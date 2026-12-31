@@ -1,3 +1,4 @@
+import { Button } from '../ui/Button'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { VNode } from 'preact'
 
@@ -28,7 +29,7 @@ vi.mock('preact/hooks', () => ({
 vi.mock('../../hooks/useBridge', () => ({ useBridge: () => f.bridge }))
 
 import { ModelDropdown } from './ModelDropdown'
-import { engineSwitchByTab } from '../../signals/engine-switch'
+import { endEngineSwitch } from '../../signals/engine-switch'
 import { EngineIcon } from '../common/EngineIcon'
 import { DropdownOption } from './DropdownOption'
 import { activeTabId, tabs } from '../../signals/tabs'
@@ -71,19 +72,20 @@ function options(node: unknown): Option[] {
 function rows(node: VNode<any>): Row[] {
   const found: Row[] = []
   walk(node.props.children, v => {
-    if (typeof v.type === 'function' && (v.type as { name?: string }).name === 'EngineRow') found.push(v.props)
+    if (typeof v.type === 'function' && (v.type as { name?: string }).name === 'SubmenuRow') found.push(v.props)
   })
   return found
 }
 
 const row = (node: VNode<any>, name: string): Row => rows(node).find(r => r.name === name)!
+const mainAgent = (node: VNode<any>, name: string) => submenu(node, 'Main agent for new chats').find(o => o.name === name)!
 const submenu = (node: VNode<any>, name: string): Option[] => options(row(node, name).children)
 
 /** The one line at the top of a submenu saying what a pick there does. */
 function pickNote(node: VNode<any>, name: string): string | undefined {
   const found: string[] = []
   walk(row(node, name).children, v => {
-    for (const child of [v.props?.children].flat()) if (typeof child === 'string' && child.startsWith('A pick')) found.push(child)
+    for (const child of [v.props?.children].flat()) if (typeof child === 'string' && /^(A pick|This chat will)/.test(child)) found.push(child)
   })
   expect(found.length).toBeLessThanOrEqual(1)
   return found[0]
@@ -106,7 +108,7 @@ function tab(engine: AgentEngine, model: string, extra: Record<string, unknown> 
 }
 
 function reset(): void {
-  engineSwitchByTab.value = new Map() // a switch a test started is not the next test's
+  endEngineSwitch('t1') // a switch a test started is not the next test's
   f.state = []
   for (const fn of Object.values(f.bridge)) fn.mockReset()
   engines.value = KNOWN_ENGINES
@@ -244,6 +246,16 @@ describe('two-level model selector built from the engine registry', () => {
     expect(f.bridge.requestEngineModels).not.toHaveBeenCalled()
   })
 
+  it('offers a new engine in a refused chat and keeps the history with the pick', () => {
+    tab('antigravity', 'old', { status: 'error', error: 'Antigravity is not signed in on this Bridge server.' })
+    receiveEngineModels({ engine: 'codex', models: [gpt] })
+    const menu = render()
+    expect(row(menu, 'Antigravity').detail).toBe('Signed out')
+    submenu(menu, 'ChatGPT')[0]!.onClick()
+    expect(f.bridge.changeModel).toHaveBeenCalledWith('t1', 'gpt-5.5', 'codex', expect.objectContaining({ entries: [] }))
+    expect(f.bridge.newAgentSession).not.toHaveBeenCalled()
+  })
+
   it('a server without the registry gets the old codex:models request only, and never engine:models', () => {
     engineCatalogs.value = {}
     // agent:preferences of a server older than engine:models: no `engines`.
@@ -264,7 +276,7 @@ describe('two-level model selector built from the engine registry', () => {
     expect(text(node)).toContain('No Antigravity models reported by the server.')
     // A signed-out account comes through the old reply too.
     receiveLegacyModels({ models: [], account: { loggedIn: false } })
-    expect(row(render(), 'ChatGPT').detail).toContain('not signed in')
+    expect(row(render(), 'ChatGPT').detail).toBe('Signed out')
   })
 
   it('says the list is loading, then that the server reported none', () => {
@@ -281,12 +293,12 @@ describe('two-level model selector built from the engine registry', () => {
     const gptOption = submenu(node, 'ChatGPT').find(o => o.name === 'GPT-5.5')!
     // The model describes itself; what a pick does is said once per submenu.
     expect(gptOption.description).toBe('Frontier')
-    expect(pickNote(node, 'ChatGPT')).toBe('A pick continues this chat on ChatGPT.')
+    expect(pickNote(node, 'ChatGPT')).toBe('This chat will continue with ChatGPT.')
     expect(pickNote(node, 'Claude')).toBeUndefined()
-    // No question first: the pick moves the chat at once.
     gptOption.onClick()
     expect(f.bridge.changeModel).toHaveBeenCalledWith('t1', 'gpt-5.5', 'codex', expect.objectContaining({ entries: expect.any(Array) }))
     expect(f.bridge.newAgentSession).not.toHaveBeenCalled()
+    endEngineSwitch('t1') // A model change is available again after the switch is refused.
     submenu(render(), 'Claude').find(o => o.name === 'Sonnet 5.6')!.onClick()
     expect(f.bridge.changeModel).toHaveBeenCalledWith('t1', 'claude-sonnet-5-6', 'claude')
   })
@@ -298,7 +310,7 @@ describe('two-level model selector built from the engine registry', () => {
     expect(submenu(node, 'ChatGPT').find(o => o.name === 'GPT-5.5')?.selected).toBe(true)
     const opus = submenu(node, 'Claude').find(o => o.name === 'Opus 5.6')!
     expect(opus).toMatchObject({ selected: false, description: 'Default for new sessions, 1M-token context' })
-    expect(pickNote(node, 'Claude')).toBe('A pick continues this chat on Claude.')
+    expect(pickNote(node, 'Claude')).toBe('This chat will continue with Claude.')
     opus.onClick()
     expect(f.bridge.changeModel).toHaveBeenCalledWith('t1', 'claude-opus-5-6', 'claude', expect.objectContaining({ entries: expect.any(Array) }))
     expect(f.bridge.newAgentSession).not.toHaveBeenCalled()
@@ -332,7 +344,7 @@ describe('two-level model selector built from the engine registry', () => {
   it('says why GPT chats cannot answer when ChatGPT is not signed in', () => {
     tab('claude', 'claude-opus-5-6')
     receiveEngineModels({ engine: 'codex', models: [gpt], signedOut: 'ChatGPT is not signed in.' })
-    expect(row(render(), 'ChatGPT').detail).toMatch(/not signed in/)
+    expect(row(render(), 'ChatGPT').detail).toBe('Signed out')
   })
 
   it('shows an engine the server cannot run as unavailable without letting it be chosen', () => {
@@ -340,8 +352,8 @@ describe('two-level model selector built from the engine registry', () => {
     receiveEngineModels({ engine: 'codex', models: [], unavailable: 'codex is not installed on this Bridge server' })
     const node = render()
     const reason = 'ChatGPT is unavailable: codex is not installed on this Bridge server'
-    expect(row(node, 'ChatGPT').detail).toBe(reason)
-    expect(submenu(node, 'Main agent for new chats').find(o => o.name === 'ChatGPT')).toMatchObject({ disabled: true, description: reason })
+    expect(row(node, 'ChatGPT')).toMatchObject({ detail: 'Unavailable', disabledReason: reason })
+    expect(submenu(node, 'Main agent for new chats').find(o => o.name === 'ChatGPT')).toMatchObject({ disabled: true, description: 'Unavailable', disabledReason: reason })
     expect(submenu(node, 'ChatGPT')).toEqual([])
   })
 })
@@ -354,7 +366,6 @@ describe('model selector follows which engines the server is signed in to', () =
 
   const claudeModels = (node: VNode<any>) => submenu(node, 'Claude')
   const gptModel = (node: VNode<any>) => submenu(node, 'ChatGPT').find(o => o.name === 'GPT-5.5')!
-  const mainAgent = (node: VNode<any>, name: string) => submenu(node, 'Main agent for new chats').find(o => o.name === name)!
 
   it('offers only the engines the server reports', () => {
     signedIn(true, true)
@@ -375,25 +386,26 @@ describe('model selector follows which engines the server is signed in to', () =
     const node = render()
     expect(claudeModels(node).every(o => !o.disabled)).toBe(true)
     expect(gptModel(node).disabled).toBe(true)
-    expect(row(node, 'ChatGPT').detail).toBe('ChatGPT is not signed in on this Bridge server.')
-    expect(mainAgent(node, 'ChatGPT')).toMatchObject({ disabled: true, description: 'ChatGPT is not signed in on this Bridge server.' })
+    expect(row(node, 'ChatGPT').detail).toBe('Signed out')
+    expect(mainAgent(node, 'ChatGPT')).toMatchObject({ disabled: true, description: 'Signed out', disabledReason: 'ChatGPT is not signed in on this Bridge server.' })
     gptModel(node).onClick()
     mainAgent(render(), 'ChatGPT').onClick()
     expect(f.bridge.changeModel).not.toHaveBeenCalled()
     expect(f.bridge.setDefaultEngine).not.toHaveBeenCalled()
   })
 
-  it('only ChatGPT signed in: Claude models are inert and a Claude main agent explains where new chats go', () => {
+  it('only ChatGPT signed in: Claude models and the selected main agent are inert', () => {
     signedIn(false, true)
     const node = render()
     expect(claudeModels(node).every(o => o.disabled)).toBe(true)
-    expect(row(node, 'Claude').detail).toBe('Claude is not signed in on this Bridge server.')
+    expect(row(node, 'Claude').detail).toBe('Signed out')
     expect(gptModel(node).disabled).toBe(false)
-    // Claude is already the main agent: it stays selected and says what happens.
+    // Claude is already the main agent: it stays selected while disabled.
     expect(mainAgent(node, 'Claude')).toMatchObject({
       selected: true,
-      disabled: false,
-      description: 'Claude is not signed in on this Bridge server. New chats open on ChatGPT.',
+      disabled: true,
+      description: 'Signed out',
+      disabledReason: 'Claude is not signed in on this Bridge server.',
     })
     claudeModels(node)[1]!.onClick()
     expect(f.bridge.changeModel).not.toHaveBeenCalled()
@@ -456,7 +468,7 @@ describe('model selector with a family-variant engine', () => {
     // No text from the engine: the model's levels describe it.
     expect(agyOpus).toMatchObject({ selected: false, description: 'Low, Medium effort' })
     expect(submenu(node, 'Antigravity').find(o => o.name === 'Gemini 4 Neon')?.description).toBe('Default Antigravity model · Low, High effort')
-    expect(pickNote(node, 'Antigravity')).toBe('A pick continues this chat on Antigravity.')
+    expect(pickNote(node, 'Antigravity')).toBe('This chat will continue with Antigravity.')
     expect(submenu(node, 'Claude').find(o => o.name === 'Opus 5.6')?.selected).toBe(true)
     agyOpus.onClick()
     expect(f.bridge.changeModel).toHaveBeenCalledWith('t1', 'claude-opus-5-6-medium', 'antigravity', expect.objectContaining({ entries: expect.any(Array) }))
@@ -469,12 +481,36 @@ describe('model selector with a family-variant engine', () => {
     expect(row(node, 'Antigravity').current).toBe('Gemini 4 Neon')
     const family = submenu(node, 'Antigravity').find(o => o.name === 'Gemini 4 Neon')!
     expect(family.selected).toBe(true)
-    expect(pickNote(node, 'Claude')).toBe('A pick continues this chat on Claude.')
+    expect(pickNote(node, 'Claude')).toBe('This chat will continue with Claude.')
     expect(pickNote(node, 'Antigravity')).toBeUndefined()
     family.onClick()
     expect(f.bridge.changeModel).not.toHaveBeenCalled()
     submenu(render(), 'Antigravity').find(o => o.name === 'Claude Opus 5.6')!.onClick()
     expect(f.bridge.changeModel).toHaveBeenCalledWith('t1', 'claude-opus-5-6-low', 'antigravity')
+  })
+
+  it.each([false, null])('handles the 6.3.289 catalog error from a healthy chat (loggedIn %s)', loggedInState => {
+    tab('claude', 'claude-opus-5-6')
+    const error = 'Antigravity is not signed in on this Bridge server. Ask an administrator to sign in from the dashboard.'
+    receiveAgentPreferences({ auth: { claude: loggedIn, codex: loggedIn, antigravity: { loggedIn: loggedInState, reason: null } } })
+    receiveEngineModels({ engine: 'antigravity', models: [], error })
+    const detail = loggedInState === false ? 'Signed out' : 'Unavailable'
+    const node = render()
+    expect(row(node, 'Antigravity')).toMatchObject({ detail, disabledReason: error })
+    expect(mainAgent(node, 'Antigravity')).toMatchObject({ disabled: true, description: detail, disabledReason: error })
+    receiveAgentPreferences({ auth: { claude: loggedIn, codex: loggedIn, antigravity: loggedIn } })
+    expect(mainAgent(render(), 'Antigravity').disabled).toBe(false)
+  })
+
+  it('distinguishes no reply from an error that includes cached models', () => {
+    tab('claude', 'claude-opus-5-6')
+    const error = 'No list available'
+    receiveEngineModels({ engine: 'antigravity', models: [], error, noReply: true })
+    expect(mainAgent(render(), 'Antigravity').disabled).toBe(false)
+    receiveEngineModels({ engine: 'antigravity', models: [neon], error })
+    expect(row(render(), 'Antigravity')).toMatchObject({ detail: 'Unavailable', disabledReason: error })
+    receiveEngineModels({ engine: 'antigravity', models: [neon] })
+    expect(mainAgent(render(), 'Antigravity').disabled).toBe(false)
   })
 
   it('offers it as the main agent and greys it out when signed out', () => {
@@ -486,14 +522,14 @@ describe('model selector with a family-variant engine', () => {
     const node = render()
     expect(submenu(node, 'Antigravity').find(o => o.name === 'Gemini 4 Neon')?.disabled).toBe(true)
     expect(submenu(node, 'Main agent for new chats').find(o => o.name === 'Antigravity'))
-      .toMatchObject({ disabled: true, description: 'Antigravity is not signed in.' })
+      .toMatchObject({ disabled: true, description: 'Signed out', disabledReason: 'Antigravity is not signed in.' })
   })
 })
 
 function findButton(node: VNode<any>, label: string): VNode<any> {
   let hit: VNode<any> | undefined
   walk(node.props.children, v => {
-    if (!hit && v.type === 'button' && [v.props.children].flat().includes(label)) hit = v
+    if (!hit && v.type === Button && [v.props.children].flat().includes(label)) hit = v
   })
   if (!hit) throw new Error(`no button ${label}`)
   return hit
@@ -513,7 +549,7 @@ describe('another engine\'s model switches the chat at once, for every engine', 
       expect(node.props.trigger.props.owner).toBe({ claude: 'Claude', codex: 'ChatGPT', antigravity: 'Antigravity' }[engine])
       const other = rows(node).find(r => r.id !== engine && r.id !== 'main-agent' && r.id !== 'effort-level' && submenu(node, r.name).length > 0)!
       node.props.onToggle()
-      expect(pickNote(render(), other.name)).toBe(`A pick continues this chat on ${other.name}.`)
+      expect(pickNote(render(), other.name)).toBe(`This chat will continue with ${other.name}.`)
       submenu(render(), other.name)[0]!.onClick()
       expect(f.bridge.changeModel).toHaveBeenCalledTimes(1)
       expect(f.bridge.changeModel).toHaveBeenCalledWith('t1', expect.any(String), other.id, expect.objectContaining({ entries: expect.any(Array) }))

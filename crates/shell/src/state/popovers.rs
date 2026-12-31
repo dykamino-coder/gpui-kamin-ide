@@ -11,7 +11,7 @@ pub struct PopoverTrack {
     shown: Vec<&'static str>,
     // GPUI may render the previous tooltip again under a stationary pointer.
     pub(super) tooltip_blocked_at: Option<(f32, f32)>,
-    /// Меню, закрытые текущим нажатием мыши.
+    /// Меню, закрытые текущим нажатием мыши; с его концом забываются.
     dismissed: Vec<&'static str>,
     /// Чей «+» держал закрытый этим нажатием выбор тула.
     dismissed_slot: Option<PanelSlot>,
@@ -106,8 +106,8 @@ impl RootView {
         if keep != "layout_popover" {
             self.layout_popover = false;
         }
-        if keep != "appearance_popover" {
-            self.appearance_popover = false;
+        if keep != "style_window" {
+            self.style_window = false;
         }
         if keep != "new_session_menu" {
             self.new_session_menu = None;

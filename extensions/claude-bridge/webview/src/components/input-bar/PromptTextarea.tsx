@@ -1,9 +1,12 @@
 import type { JSX, RefObject } from 'preact'
 import { useRef, useEffect, useState } from 'preact/hooks'
 import { tabPromptReady, mcpLoading } from '../../signals/connection'
+import { tabHibernation } from '../../signals/ui'
+import { activeEngineRefusal } from '../../signals/engine-refusal'
 import { turnBusy } from '../../lib/turn-busy'
 import { activeTabId, tabs } from '../../signals/tabs'
 import type { ConnectionRefusal } from '@kamin/bridge-contracts/types'
+import { ScrollDownPill } from './ScrollDownPill'
 
 interface PromptTextareaProps {
   textareaRef?: RefObject<HTMLTextAreaElement | null>
@@ -29,6 +32,15 @@ export function getPlaceholder(
   return 'Type your message... (Enter to send, Shift+Enter for new line)'
 }
 
+export function ComposerPrompt(props: PromptTextareaProps): JSX.Element {
+  return (
+    <div class="composer-prompt">
+      <PromptTextarea {...props} />
+      <ScrollDownPill />
+    </div>
+  )
+}
+
 export function PromptTextarea({
   textareaRef: externalRef,
   onInput,
@@ -50,13 +62,15 @@ export function PromptTextarea({
   const isBusy = turnBusy(tabId) || (!isDisconnected && mcp)
 
   const resumeNotFound = tab?.resumeNotFound === true
-  const placeholder = resumeNotFound
+  const paused = activeEngineRefusal.value !== null
+  const manual = tab?.manuallyDisconnected
+  const asleep = tab?.dormant || (tabId && connStatus === 'connected' && tabHibernation.value.get(tabId) === 'asleep')
+  const placeholder = paused ? 'Chat paused. You can still draft a message.' : resumeNotFound
     ? ''
-    : isBusy
-      ? 'Type to queue message... (will send when ready)'
-      : tab?.dormant
-        ? 'Type to continue this conversation (it connects when you start typing)'
-        : getPlaceholder(mcp, connStatus, isPromptReady, tab?.refusal)
+    : manual ? 'Disconnected. Send a message or reconnect to continue.'
+    : asleep ? 'Type your message... (Enter to send, Shift+Enter for new line)'
+    : isBusy ? 'Type to queue message... (will send when ready)'
+    : getPlaceholder(mcp, connStatus, isPromptReady, tab?.refusal)
 
   // The chat may occupy a narrow dock inside a wide window.
   const [size, setSize] = useState<'tiny' | 'compact' | 'wide'>('wide')
@@ -70,9 +84,11 @@ export function PromptTextarea({
     return () => observer.disconnect()
   }, [ref])
   const tiny = size === 'tiny'
-  const hint = size === 'wide' || resumeNotFound ? placeholder
+  const hint = paused && size !== 'wide' ? (tiny ? 'Draft…' : 'Chat paused. Draft a message…')
+    : size === 'wide' || resumeNotFound ? placeholder
+    : manual ? (tiny ? 'Send to reconnect' : 'Disconnected. Send to reconnect…')
+    : asleep ? (tiny ? 'Message…' : 'Type your message…')
     : isBusy ? (tiny ? 'Queue…' : 'Queue a message…')
-    : tab?.dormant ? (tiny ? 'Continue…' : 'Continue this chat…')
     : tab?.refusal === 'session-limit' && connStatus !== 'connected' ? (tiny ? 'Session limit' : 'Session limit reached')
     : isDisconnected ? (connStatus === 'connecting' ? 'Connecting…' : 'Disconnected…')
     : tiny ? (isPromptReady ? 'Message…' : 'Working…')

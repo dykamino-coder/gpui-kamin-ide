@@ -10,7 +10,7 @@ import { ConnectorActions } from './ConnectorActions'
 import { ConnectorConsent } from './ConnectorConsent'
 import { ConnectorToolItem } from './ConnectorToolItem'
 import { TestLogPane } from './TestLogPane'
-import { BUILTIN_TOOLS } from '../../../../shared/builtin-tools'
+import { UserTools } from './UserTools'
 import styles from './ConnectorDetail.module.css'
 
 interface Props {
@@ -31,26 +31,7 @@ export function ConnectorDetail({ server, onRemoved, onEdit }: Props): JSX.Eleme
     setStatusText(null)
   }, [serverId, server === '__builtin' ? undefined : server.status, server === '__builtin' ? undefined : server.onDemand])
 
-  if (server === '__builtin') {
-    return (
-      <div class={styles.container}>
-        <div class={styles.header}>
-          <h2>User Tools (built-in)</h2>
-          <div class={styles.meta}>
-            <span>{BUILTIN_TOOLS.length} tools via MCP</span>
-          </div>
-        </div>
-        <div class={styles.section}>
-          <div class={styles.toolsGrid}>
-            {[...BUILTIN_TOOLS].sort((a, b) => a.localeCompare(b)).map((t) => <ConnectorToolItem key={t} name={t} />)}
-          </div>
-        </div>
-        <div class={styles.nativeNote}>
-          Native CLI tools (not via MCP): Agent, WebSearch, TeamCreate, TaskCreate, Skill, ToolSearch, etc.
-        </div>
-      </div>
-    )
-  }
+  if (server === '__builtin') return <UserTools />
 
   const currentStatusDot = statusDot ?? (server.onDemand ? 'onDemand' : server.status)
   const notAllowed = server.consent?.given === false
@@ -64,7 +45,7 @@ export function ConnectorDetail({ server, onRemoved, onEdit }: Props): JSX.Eleme
       <div class={styles.header}>
         <h2>{server.name}</h2>
         <div class={styles.meta}>
-          <span class={styles.badge}>{server.type.toUpperCase()}</span>
+          <span class={styles.badge}>{server.type}</span>
           <span>
             {server.type === 'http' || server.type === 'sse'
               ? server.url || ''
@@ -74,13 +55,13 @@ export function ConnectorDetail({ server, onRemoved, onEdit }: Props): JSX.Eleme
 
         {server.sourceType === 'user' && (
           <div class={styles.meta} style="margin-top:6px;">
-            <span class={`${styles.badge} ${styles.badgeConfig}`}>~/.kbridge/mcp.json</span>
+            <span class={styles.badge}>~/.kbridge/mcp.json</span>
             <span>Yours, for every chat</span>
           </div>
         )}
         {server.sourceType === 'plugin' && (
           <div class={styles.meta} style="margin-top:6px;">
-            <span class={`${styles.badge} ${styles.badgePlugin}`}>
+            <span class={styles.badge}>
               Plugin: {server.pluginName || 'unknown'}
             </span>
             {server.marketplace && (
@@ -96,7 +77,7 @@ export function ConnectorDetail({ server, onRemoved, onEdit }: Props): JSX.Eleme
         )}
         {server.autoDiscovered && !server.sourceType && (
           <div class={styles.meta} style="margin-top:6px;">
-            <span class={`${styles.badge} ${styles.badgeAuto}`}>Auto-discovered</span>
+            <span class={styles.badge}>Auto-discovered</span>
           </div>
         )}
 
@@ -110,7 +91,7 @@ export function ConnectorDetail({ server, onRemoved, onEdit }: Props): JSX.Eleme
             title="Show in Explorer"
             onClick={() => void openFolder(bridge, server.sourcePath!)}
           >
-            <i class="fas fa-external-link-alt" style="margin-right:4px;font-size:9px;" />
+            <i class="fas fa-external-link-alt" style="margin-right:4px;font-size:12px;" />
             {server.sourcePath}
           </div>
         )}

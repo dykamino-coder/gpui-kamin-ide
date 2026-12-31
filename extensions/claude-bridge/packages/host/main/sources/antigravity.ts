@@ -6,9 +6,9 @@ import type { SourceList } from '@kamin/bridge-contracts/extension-source'
 import { antigravityHome, bridgeHome } from '../bridge-home'
 import { readJsonObject } from '../json-settings'
 import { agentFrom, agentName, asksForSettings, connectorFrom, intoClaudeForm, pluginManifest, pluginNotes, ruleFrom } from './antigravity-form'
-import { findConnectors } from './connectors'
+import { connectorFiles, findConnectors } from './connectors'
 import { entries, findFiles, instructionsAt, pages, written, type Place } from './files'
-import { failures, field, held, isObject, objectOf, put, type Context, type Failed, type Found, type Json } from './found'
+import { failures, field, held, objectOf, put, type Context, type Failed, type Found, type Json } from './found'
 import type { SourceFolder } from './moved-paths'
 import { findPlugins } from './plugins'
 
@@ -107,19 +107,9 @@ export async function findInAntigravity(context: Context): Promise<{ found: Foun
   const { unreadable, failed, read } = failures()
   const stays = whatStays(read(home.settings, readJsonObject))
 
-  const mcpServers: Json = {}
-  const mcpOAuth: Json = {}
-  const notes = new Map<string, string[]>()
-  // The older place first: a connector that is in both is taken from the newer one.
-  for (const file of [...home.connectors].reverse()) {
-    for (const [name, server] of Object.entries(objectOf(read(file, readJsonObject).mcpServers))) {
-      if (!isObject(server)) continue
-      const connector = connectorFrom(name, server)
-      put(mcpServers, name, connector.entry)
-      if (connector.registration) put(mcpOAuth, name, connector.registration)
-      notes.set(name, connector.notes)
-    }
-  }
+  // Earlier files first so that the newest definition wins.
+  const sources = [...home.connectors].reverse().map(file => read(file, readJsonObject).mcpServers)
+  const connectors = connectorFiles(connectorFrom, sources)
 
   const { installed, enabledPlugins } = await pluginLists(objectOf(read(home.choices, readJsonObject).plugins), failed)
   if (Object.keys(enabledPlugins).length) stays.push('what the plugins saved for themselves')
@@ -137,7 +127,7 @@ export async function findInAntigravity(context: Context): Promise<{ found: Foun
       }, failed),
       ...await findFiles(context, files, failed),
       ...await declarations(context, failed),
-      ...findConnectors(context, { settings: {}, connectors: { mcpServers }, credentials: { mcpOAuth }, notes }),
+      ...findConnectors(context, connectors),
     ],
     unreadable, stays,
   }

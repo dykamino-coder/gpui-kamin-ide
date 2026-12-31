@@ -18,6 +18,23 @@ pub(in crate::state::extension_documents) struct Language {
     post: Sender<Flight>,
 }
 
+impl Outbox {
+    pub(crate) fn query(
+        &self,
+        uri: &str,
+        owner: &str,
+        method: &'static str,
+        at: lsp_types::Position,
+        text: &Rope,
+    ) -> Query {
+        let (query, job) = Query::pair(method, at, text);
+        if let Some(client) = crate::host_link::client() {
+            self.send(&client, uri, owner, job);
+        }
+        query
+    }
+}
+
 impl Query {
     pub(super) fn pair(method: &'static str, at: lsp_types::Position, text: &Rope) -> (Self, Work) {
         let (post, posted) = bounded(1);

@@ -1,4 +1,5 @@
 import { flushStateWrites } from '../../state-writer'
+import { SwitchedOff } from './switched-off'
 import { SavedKeys } from './saved-keys'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -6,7 +7,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { ExternalMcpServerConfig } from '../../shared/types'
 import { LazyTools, mcpConnectionFingerprint } from './lazy-tools'
-import { loadToolSchemaCache, saveToolSchemaCache, toolSchemaKey } from './state-persistence'
+import { getMcpStore, loadToolSchemaCache, saveToolSchemaCache, toolSchemaKey } from './state-persistence'
 import type { McpServerState } from './transports/context'
 
 const profile = vi.hoisted(() => ({ root: '' }))
@@ -106,4 +107,53 @@ it.each([true, false])('commits concurrent choices together before granting cons
   expect(again.has('third')).toBe(true)
   expect(again.has('first')).toBe(!fail)
   expect(again.has('second')).toBe(!fail)
+})
+
+const busy = () => Object.assign(new Error('busy'), { code: 'EBUSY' })
+
+it('keeps earlier choices on a failed read and merges a retry from disk', async () => {
+  const allowed = new SavedKeys('allowed.json')
+  const target = path.join(profile.root, 'allowed.json')
+  fs.writeFileSync(target, '["first"]')
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  vi.spyOn(fs, 'readFileSync').mockImplementationOnce(() => { throw busy() })
+  expect(allowed.has('first')).toBe(false)
+  expect(allowed.has('first')).toBe(true)
+  vi.spyOn(fs.promises, 'readFile').mockRejectedValueOnce(busy())
+  await expect(allowed.set(['second', true])).rejects.toMatchObject({ code: 'EBUSY' })
+  expect(fs.readFileSync(target, 'utf8')).toBe('["first"]')
+  await allowed.set(['second', true])
+  expect(JSON.parse(fs.readFileSync(target, 'utf8'))).toEqual(['first', 'second'])
+})
+
+it('keeps a connector off while its switches cannot be read', async () => {
+  const switches = new SwitchedOff()
+  await switches.set(config, true)
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  vi.spyOn(fs, 'readFileSync').mockImplementationOnce(() => { throw busy() })
+  const again = new SwitchedOff()
+  expect(again.has(config)).toBe(true)
+  await again.set({ ...config, name: 'other' }, true)
+  expect(new SwitchedOff().has(config)).toBe(true)
+})
+
+it('keeps the schema cache after a temporary read failure and later discovery', async () => {
+  const raw = JSON.stringify({ [toolSchemaKey('first')]: [tool] })
+  fs.writeFileSync(file(), raw)
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  vi.spyOn(fs, 'readFileSync').mockImplementationOnce(() => { throw busy() })
+  const cache = loadToolSchemaCache()
+  cache[toolSchemaKey('second')] = [tool]
+  await saveToolSchemaCache(cache)
+  expect(onDisk()).toBe(raw)
+})
+
+it('refuses to clear a legacy store that could not be read for migration', async () => {
+  const raw = '{"mcpServers":[{"name":"original"}],"kept":1}'
+  fs.writeFileSync(path.join(profile.root, 'mcp-servers.json'), raw)
+  vi.spyOn(fs.promises, 'readFile').mockRejectedValueOnce(busy())
+  await expect(getMcpStore().set('mcpServers', [])).rejects.toMatchObject({ code: 'EBUSY' })
+  expect(onDisk()).toBe(raw)
+  await getMcpStore().set('mcpServers', [])
+  expect(JSON.parse(onDisk())).toEqual({ mcpServers: [], kept: 1 })
 })

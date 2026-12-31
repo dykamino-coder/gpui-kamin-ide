@@ -1,25 +1,24 @@
-//! Find in Files (Ctrl+Shift+F, FindInFiles 1:1): поиск текста по файлам
-//! (kamin:index:findInFiles). Бокс w720 max-h 76vh, инпут (border-b) + status
-//! («Searching…»/«Type at least 2 chars»/«N hits») + список: заголовок (rel +
-//! :line мут) + сниппет (моно, совпадение подсвечено accent-orange 35%).
+//! Find in Files (Ctrl+Shift+F): the lines with a text in the files of the
+//! project, each with the name of its file and the text marked.
 
 pub use crate::ui::fif_row::TextHit;
 
-use crate::ui::fif_row::hit_row;
-use gpui::prelude::*;
-use gpui::{AnyElement, Entity, div, px};
-use gpui_component::input::InputState;
-use gpui_component::scroll::ScrollableElement as _;
-use kamin_metrics as m;
-use kamin_theme::Palette;
-
-use crate::colors::rgba;
 use crate::host_link::ShellEvent;
-use crate::ui::search_panel::SearchPanel;
+use crate::ui::fif_row::hit_row;
+use crate::ui::pick_row::Place;
+use crate::ui::picker_frame::{self, Picker};
+use crate::ui::popover::menu::Menu;
+use crate::ui::row_reveal::RowReveal;
+use gpui::prelude::*;
+use gpui::{AnyElement, Entity, px};
+use gpui_component::input::InputState;
+use kamin_theme::Palette;
+use smol::channel::Sender;
 
 pub(crate) const MAX_ROWS: usize = 200;
+/// A line of code needs more room than a name.
+const WIDTH: f32 = 720.0;
 
-/// Рендер Find in Files. `input` — Entity<InputState> (в root.rs).
 #[allow(clippy::too_many_arguments)]
 pub fn find_in_files(
     results: &[TextHit],
@@ -28,19 +27,17 @@ pub fn find_in_files(
     busy: bool,
     generation: u64,
     summary: &str,
-    reveal: &crate::ui::row_reveal::RowReveal,
+    reveal: &RowReveal,
     input: &Entity<InputState>,
-    viewport_w: f32,
     viewport_h: f32,
-    tx: &smol::channel::Sender<ShellEvent>,
-    p: &Palette,
+    tx: &Sender<ShellEvent>,
+    p: &'static Palette,
 ) -> AnyElement {
     let accept = if !busy && active < results.len() {
         vec![ShellEvent::ActivateFindHit(generation, active)]
     } else {
         vec![]
     };
-
     let status = if busy {
         "Searching…".to_string()
     } else if query_len < 2 {
@@ -48,35 +45,35 @@ pub fn find_in_files(
     } else {
         summary.to_string()
     };
-
-    let mut list = div()
-        .flex()
-        .flex_col()
-        .pb(px(m::SPACE_2))
-        .overflow_y_scrollbar_with(&reveal.scroll);
-    for (i, h) in results.iter().take(MAX_ROWS).enumerate() {
-        list = list.child(hit_row(generation, i, h, i == active, reveal, tx, p));
-    }
-
-    let status = div()
-        .px(px(14.0))
-        .py(px(6.0))
-        .text_size(px(m::FS_XS))
-        .text_color(rgba(p.text_muted))
-        .child(status);
-    SearchPanel {
+    let list = Menu::new("fif");
+    let rows = results.iter().take(MAX_ROWS).enumerate().map(|(index, h)| {
+        let at = Place {
+            list,
+            index,
+            active: index == active,
+            reveal,
+        };
+        hit_row(at, h, generation, tx)
+    });
+    let rows: Vec<_> = rows.collect();
+    let found = !rows.is_empty();
+    let most = 0.62 * viewport_h;
+    let rows = found.then(|| picker_frame::list(list, rows, None, most, reveal));
+    let status = picker_frame::words(status, p).when(found, |line| line.mb(px(-6.0)));
+    Picker {
         name: "ov-fif",
-        width: 720.0,
-        height: 0.76 * viewport_h,
-        top: 0.10,
+        width: WIDTH,
         close: ShellEvent::CloseFindInFiles,
+        beside: true,
         accept,
-        input,
-        viewport: [viewport_w, viewport_h],
         tx,
         p,
     }
-    .around([status.into_any_element(), list.into_any_element()])
+    .around(
+        [picker_frame::field(input, p), status.into_any_element()]
+            .into_iter()
+            .chain(rows),
+    )
 }
 
 #[derive(Clone, serde::Deserialize)]

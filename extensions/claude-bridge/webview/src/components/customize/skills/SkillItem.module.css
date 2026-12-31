@@ -4,15 +4,10 @@
   gap: 10px;
   padding: 8px 16px;
   cursor: pointer;
-  transition: background 0.15s;
-}
-
-.item:hover {
-  background: var(--bg-mantle);
-}
-
-.active {
-  background: var(--bg-mantle);
+  width: 100%;
+  border: 0;
+  border-radius: var(--strip-radius);
+  text-align: start;
 }
 
 .icon {
@@ -33,6 +28,8 @@
   min-width: 0;
 }
 
+.name, .desc { display: block; }
+
 .name {
   font-size: var(--fs-sm);
   color: var(--text-primary);
@@ -43,7 +40,7 @@
 
 .desc {
   font-size: var(--fs-xs);
-  color: var(--text-disabled);
+  color: var(--text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

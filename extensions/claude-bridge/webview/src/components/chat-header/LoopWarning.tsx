@@ -1,3 +1,4 @@
+import { Button } from '../ui/Button'
 import { useState } from 'preact/hooks'
 import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 import { loopObservation } from '../../signals/loop-observation'
@@ -52,18 +53,17 @@ export function LoopWarning({ bridge, tabId, connected, working }: Props) {
   return (
     <div class={styles.notice} role="status" aria-live="polite">
       <span>{text} You can interrupt if it seems stuck.</span>
-      <button
-        type="button"
+      <Button variant="danger"
         onClick={() => {
           dismiss()
           bridge.interruptSession(tabId)
         }}
       >
         Interrupt
-      </button>
-      <button type="button" aria-label="Dismiss loop notice for this turn" onClick={dismiss}>
+      </Button>
+      <Button variant="ghost" aria-label="Dismiss loop notice for this turn" onClick={dismiss}>
         Dismiss
-      </button>
+      </Button>
     </div>
   )
 }

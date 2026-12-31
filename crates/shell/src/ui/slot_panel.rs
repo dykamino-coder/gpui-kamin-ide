@@ -4,8 +4,7 @@
 //! Тело активного тула строит вызывающий (root.rs) — сюда приходит готовым.
 
 use crate::ui::activity::tile::drop_placeholder;
-use crate::ui::slot_tabs::FA_CHEVRON_DOWN;
-use crate::ui::slot_tabs::{dots, tab};
+use crate::ui::slot_tabs::{TabLook, dots, strip, tab, widths};
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
 use kamin_metrics as m;
@@ -13,43 +12,76 @@ use kamin_theme::Palette;
 use smol::channel::Sender;
 
 use crate::activity::{PanelSlot, PanelState};
-use crate::colors::{rgba, tint};
+use crate::colors::rgba;
 use crate::host_link::ShellEvent;
-use crate::ui::focus_ring::FocusRing;
+use crate::ui::ds::buttons::{DsBtn, ds_btn};
+use crate::ui::pane;
 use crate::ui::panel_placeholder::SlotIcon;
 
-/// Пилюля «Open Tool ▾» пустого слота (accent-tint 16%).
+/// «Open Tool ▾» пустого слота.
 pub(crate) fn open_tool_btn(
     slot: PanelSlot,
     up: bool,
     tx: &Sender<ShellEvent>,
     p: &Palette,
 ) -> AnyElement {
-    let base = tint(rgba(p.accent_primary), 0.16);
-    let hover = tint(rgba(p.accent_primary), 0.26);
-    div()
-        .id(SharedString::from(format!("opentool-{}", slot.as_str())))
-        .flex()
-        .items_center()
-        .gap(px(m::SPACE_2))
-        .px(px(m::SPACE_3))
-        .py(px(m::SPACE_1))
-        .mt(px(m::SPACE_1))
-        .rounded(px(m::RADIUS_SM))
-        .bg(base)
-        .text_size(px(m::FS_SM))
-        .text_color(rgba(p.text_primary))
-        .cursor_pointer()
-        .hover(move |s| s.bg(hover))
-        .map(|button| crate::ui::tool_picker::opener(button, slot, up, tx))
-        .child("Open Tool")
-        .child(crate::ui::icon::fa(FA_CHEVRON_DOWN, 10.0))
-        .focus_ring(
-            &format!("opentool:{}", slot.as_str()),
-            m::RADIUS_SM,
-            rgba(p.accent_primary),
-        )
-        .into_any_element()
+    ds_btn(
+        DsBtn::Primary,
+        format!("opentool:{}", slot.as_str()),
+        "Open Tool",
+        p,
+    )
+    .gap(px(m::SPACE_2))
+    .mt(px(m::SPACE_2))
+    .map(|button| crate::ui::tool_picker::opener(button, slot, up, tx))
+    .child(crate::ui::icon::ui_icon("chevron-down", 14.0).text_color(rgba(p.pill_ink)))
+    .into_any_element()
+}
+
+/// The tabs of the slot as its head has room for them. `drag_over`: where the
+/// dragged tab `dragging` would stand.
+fn fitting(
+    slot: PanelSlot,
+    state: &PanelState,
+    drag_over: Option<usize>,
+    dragging: Option<&str>,
+    tx: &Sender<ShellEvent>,
+    p: &Palette,
+) -> pane::FitTabs {
+    const PLACE: f32 = 36.0;
+    let (ids, active) = (state.pinned.clone(), state.active.clone());
+    let place = drag_over.map_or(0.0, |_| PLACE + pane::TAB_GAP);
+    let (names, chosen) = (ids.clone(), active.clone());
+    let widths = move |window: &mut gpui::Window| {
+        widths(slot, &names, chosen.as_ref(), window).map(|width| width + place)
+    };
+    let (dragging, tx, p) = (dragging.map(str::to_string), tx.clone(), *p);
+    pane::fit_tabs(widths, move |tight| {
+        let tabs = div()
+            .id(SharedString::from(format!("tabs-{}", slot.as_str())))
+            .flex()
+            .items_center()
+            .gap(px(pane::TAB_GAP))
+            .size_full()
+            .overflow_x_scroll();
+        let place = |i| {
+            (drag_over == Some(i)).then(|| drop_placeholder(PLACE, 30.0, &p).into_any_element())
+        };
+        let parts = ids.iter().enumerate().flat_map(|(i, id)| {
+            let active = active.as_ref() == Some(id);
+            let look = TabLook {
+                active,
+                tight: tight && !active,
+                dragged: dragging.as_ref() == Some(id),
+            };
+            let tab = tab(slot, id, i, look, &tx, &p);
+            place(i).into_iter().chain([tab])
+        });
+        tabs.children(parts)
+            // Вставка в КОНЕЦ (overIndex == pinned.len())
+            .children(place(ids.len()))
+            .into_any_element()
+    })
 }
 
 /// Панель-слот: tabbar (pinned>0) + body|placeholder.
@@ -69,56 +101,45 @@ pub fn slot_panel(
 ) -> AnyElement {
     let mut col = div().flex().flex_col().size_full().min_h(px(0.));
 
-    // Оригинал `BottomTabBar.tsx` рисует `.strip` ВСЕГДА (даже без табов —
-    // остаётся пикер «…»), поэтому условия на непустой `pinned` нет
-    {
-        // `.strip` — gap space-1, padding 4px space-2 (сверху И снизу)
-        let mut bar = div()
-            .flex()
-            .items_center()
-            .gap(px(m::SPACE_1))
-            .flex_shrink_0()
-            .px(px(m::SPACE_2))
-            .py(px(4.0))
-            // `.strip { border-radius: var(--radius-sm) }`
-            .rounded(px(m::RADIUS_SM));
-        // `.tabs { flex: 1; min-width: 0; overflow-x: auto; gap: space-1 }` —
-        // без контейнера переполнение резалось
-        let mut tabs = div()
-            .id(SharedString::from(format!("tabs-{}", slot.as_str())))
-            .flex()
-            .items_center()
-            .gap(px(m::SPACE_1))
-            .flex_1()
-            .min_w(px(0.))
-            .overflow_x_scroll();
-        for (i, id) in state.pinned.iter().enumerate() {
-            if drag_over == Some(i) {
-                tabs = tabs.child(drop_placeholder(36.0, 24.0, p));
-            }
-            tabs = tabs.child(tab(
-                slot,
-                id,
-                i,
-                state.active.as_deref() == Some(id.as_str()),
-                dragging == Some(id.as_str()),
-                tx,
-                p,
-            ));
+    // The head stays without tabs too: its menu adds a tool.
+    let tabs = fitting(slot, state, drag_over, dragging, tx, p);
+    let unused = tabs.unused();
+    let tabs = div()
+        .flex()
+        .items_center()
+        .flex_1()
+        .min_w(px(0.))
+        .child(tabs);
+    let head = pane::tab_head(p).relative().child(strip(slot).ground());
+    let dots = dots(slot, picker_up, tx, p);
+    let page = state.active.as_deref().and_then(crate::activity::page_head);
+    let body = match (page, body) {
+        (Some(page), Some(body)) => {
+            let tabs = tabs.into_any_element();
+            return pane::over_page(
+                page,
+                head,
+                tabs,
+                unused,
+                Some(
+                    div()
+                        .relative()
+                        .child(dots)
+                        .child(strip(slot).layer())
+                        .into_any_element(),
+                ),
+                body,
+            );
         }
-        // Вставка в КОНЕЦ (overIndex == pinned.len())
-        if drag_over == Some(state.pinned.len()) {
-            tabs = tabs.child(drop_placeholder(36.0, 24.0, p));
-        }
-        bar = bar.child(tabs).child(dots(slot, picker_up, tx, p));
-        col = col.child(bar);
-    }
+        (_, body) => body,
+    };
+    col = col.child(head.child(tabs).child(dots).child(strip(slot).layer()));
 
     let content: AnyElement = match body {
         Some(el) => el,
         None => crate::ui::panel_placeholder::panel_placeholder_ex(
             label,
-            "Open new tool or drag-n-drop tool from other panels",
+            "Open a tool here, or drag one from another panel.",
             icon,
             // Оригинал: пилюля появляется только там, где placeholder получил
             // `activitySlot` — у центральной карты (`MainContent.tsx:55`) его нет
@@ -130,6 +151,32 @@ pub fn slot_panel(
             p,
         ),
     };
-    col.child(div().flex_1().min_h(px(0.)).child(content))
-        .into_any_element()
+    // Page hosts and the terminal own a separate raster and hit testing.
+    let native = state
+        .active
+        .as_deref()
+        .filter(|id| *id != "terminal" && crate::activity::dyn_tool(id).is_none());
+    let content = if let Some(id) = native {
+        let page = state
+            .pinned
+            .iter()
+            .position(|tab| tab == id)
+            .unwrap_or(state.pinned.len());
+        let body = div().size_full().child(content);
+        crate::ui::motion::turn::turning("native-tool-page", page, 0.0, body)
+            .fill()
+            .into_any_element()
+    } else {
+        content
+    };
+    col.child(
+        div()
+            .id(("slot-content", slot as usize))
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h(px(0.))
+            .child(content),
+    )
+    .into_any_element()
 }

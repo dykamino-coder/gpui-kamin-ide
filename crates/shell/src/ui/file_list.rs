@@ -16,9 +16,8 @@ use gpui_component::scroll::ScrollableElement as _;
 use kamin_metrics as m;
 use kamin_theme::Palette;
 
-use crate::colors::rgba;
 use crate::probe::registry::probe_area;
-use crate::ui::icon::codicon;
+use crate::ui::pane::tree::PAD_X;
 
 /// Дерево воркспейса: FileTreeHeader (title + тулбар) + скролл-тело с
 /// корневой папкой ОТДЕЛЬНОЙ разворачиваемой строкой (depth 0) и вложенными.
@@ -35,10 +34,8 @@ pub fn file_tree(
     has_editor_file: bool,
     p: &'static Palette,
     panel_key: &'static str,
-    // Ширина панели в логических px — бюджет усечения имён. ПАРАМЕТРОМ, а не из
-    // probe-реестра: на переигранном кадре prepaint канваса не исполняется, и
-    // панель считала бы бюджет по позапрошлой ширине (ревью компонентизации).
-    width: f32,
+    // The tree has its panel for itself
+    alone: bool,
     on_toggle: impl Fn(String) + Clone + 'static,
     on_open_file: impl Fn(String) + Clone + 'static,
     on_menu: impl Fn(String, bool, f32, f32) + Clone + 'static,
@@ -51,6 +48,7 @@ pub fn file_tree(
     // FileTreeHeader рисуется ВСЕГДА, в том числе в пустом состоянии:
     // титул «PROJECT», кнопки disabled (`FileTreeHeader.tsx:22-76`).
     let header = tree_header(
+        alone,
         workspace,
         all_collapsed,
         has_editor_file,
@@ -66,33 +64,12 @@ pub fn file_tree(
             .flex()
             .flex_col()
             .child(header)
-            .child(
-                // `.empty`: flex 1, центр, gap space-2, padding space-5
-                div()
-                    .flex_1()
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .justify_center()
-                    .gap(px(m::SPACE_2))
-                    .p(px(m::SPACE_5))
-                    .text_center()
-                    .text_color(rgba(p.text_muted))
-                    // `.emptyIcon{font-size:32px}` стоит на САМОМ `<i class=
-                    // "codicon codicon-folder emptyIcon">` (0,1,0) и проигрывает
-                    // вендорной базе (0,2,0) → фактически 16
-                    .child(codicon("\u{ea83}", 16.0).text_color(rgba(p.text_disabled)))
-                    .child(
-                        div()
-                            .text_size(px(m::FS_SM))
-                            .child("No active session with a folder."),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(m::FS_SM))
-                            .child("Pick a session in Projects, or start one with a folder."),
-                    ),
-            )
+            .child(div().flex_1().min_h(px(0.)).child(crate::ui::pane::empty(
+                "folder-open",
+                "This session has no folder",
+                Some("Pick a session in Projects, or start one with a folder."),
+                p,
+            )))
             .child(probe_area(panel_key))
             .into_any_element();
     };
@@ -131,7 +108,6 @@ pub fn file_tree(
                     &on_menu,
                     &on_select,
                     panel_key,
-                    width,
                 ),
                 TreeRow::Note { text, depth } => note_row(text, *depth, p),
                 TreeRow::Entry {
@@ -145,7 +121,6 @@ pub fn file_tree(
                     tree,
                     &selected_paths,
                     *depth as f32,
-                    width,
                     at == 1,
                     *first_of_kind,
                     p,
@@ -160,18 +135,21 @@ pub fn file_tree(
         }
     })
     .size_full()
-    .pt(px(4.0))
+    .pt(px(6.0))
+    .pb(px(m::SPACE_3))
+    .px(px(PAD_X))
     .track_scroll(&tree.scroll);
     let scroll_body = div()
         .relative()
         .flex_1()
         .min_h(px(0.))
-        .text_size(px(m::FS_SM))
         // RMB по ПУСТОЙ области тела открывает меню корня (строки гасят
         // событие своим обработчиком) — `FileTreeView.tsx:61-66`
         .on_mouse_down(gpui::MouseButton::Right, root_menu)
         .child(probe_area(panel_key))
+        .child(crate::ui::pane::tree::strip(panel_key).ground())
         .child(list)
+        .child(crate::ui::pane::tree::strip(panel_key).layer())
         .child(
             // Зазор бар↔правая кромка панели (бар прилипал к краю — юзер).
             div()

@@ -21,7 +21,6 @@ struct Fixture {
 
 impl Render for Fixture {
     fn render(&mut self, window: &mut gpui::Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let vw = f32::from(window.viewport_size().width);
         let vh = f32::from(window.viewport_size().height);
         let p = kamin_theme::ThemeKind::Dark.palette();
         let content = match self.picker {
@@ -31,7 +30,6 @@ impl Render for Fixture {
                 &Default::default(),
                 "query",
                 &self.input,
-                vw,
                 vh,
                 &self.tx,
                 p,
@@ -40,11 +38,9 @@ impl Render for Fixture {
                 &[],
                 0,
                 0,
-                false,
                 Some("No matches"),
                 &Default::default(),
                 &self.input,
-                vw,
                 vh,
                 &self.tx,
                 p,
@@ -52,11 +48,9 @@ impl Render for Fixture {
             Picker::Symbols => crate::ui::workspace_symbols::workspace_symbols(
                 &[],
                 0,
-                false,
                 5,
                 &Default::default(),
                 &self.input,
-                vw,
                 vh,
                 &self.tx,
                 p,
@@ -70,7 +64,6 @@ impl Render for Fixture {
                 "0 hits",
                 &Default::default(),
                 &self.input,
-                vw,
                 vh,
                 &self.tx,
                 p,
@@ -85,10 +78,8 @@ impl Render for Fixture {
                     cx.entity(),
                     &state,
                     Some(&self.input),
-                    true,
                     "query",
                     &Default::default(),
-                    vw,
                     vh,
                     window.scale_factor(),
                     &self.tx,

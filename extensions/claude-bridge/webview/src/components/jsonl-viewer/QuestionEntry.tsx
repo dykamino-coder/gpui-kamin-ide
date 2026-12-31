@@ -1,3 +1,4 @@
+import { Button } from '../ui/Button'
 import type { JSX } from 'preact'
 import { askedRow, type ToolResultMap } from '@kamin/bridge-client/chat-view'
 import type { ContentBlock } from '../../types/jsonl'
@@ -19,7 +20,7 @@ export function QuestionEntry({ block, rowKey, timestamp, toolResults }: {
   const { kind, title, questions, plan, outcome } = askedRow(block, block.id ? toolResults?.get(block.id) : undefined)
   return (
     <div class={`jsonl-entry jsonl-entry-assistant ${styles.row}`}>
-      <button type="button" class={styles.head} aria-expanded={open} onClick={() => setOpen(!open)}>
+      <Button size="bare" class={styles.head} aria-expanded={open} onClick={() => setOpen(!open)}>
         <i class={`fas ${kind === 'plan' ? 'fa-clipboard-check' : 'fa-circle-question'} ${styles.mark}`} aria-hidden="true" />
         <span class={styles.text}>
           <span class={styles.question}>{title}</span>
@@ -27,7 +28,7 @@ export function QuestionEntry({ block, rowKey, timestamp, toolResults }: {
         </span>
         {timestamp && <JsonlTimestamp timestamp={timestamp} />}
         <i class={`fas fa-chevron-right ${styles.arrow}`} aria-hidden="true" />
-      </button>
+      </Button>
       {open && <div class={styles.body}>{kind === 'plan' ? <JsonlTextBlock text={plan || 'The CLI did not record the text of this plan.'} />
         : <AskUserQuestionRender input={{ questions: questions.length === 1 ? [{ ...questions[0], question: undefined }] : questions }} />}</div>}
     </div>

@@ -3,6 +3,7 @@ import { useEffect, useState } from 'preact/hooks'
 import type { RunningCompaction } from '@kamin/bridge-client/transcript'
 import { compactingTabs } from '../../signals/compaction'
 import { formatElapsed } from './compaction-time'
+import light from '../ui/WaitingLight.module.css'
 import styles from './CompactionProgress.module.css'
 
 /** A running compaction, in the place where its result will stand. */
@@ -28,7 +29,7 @@ function Running({ started, tokens }: RunningCompaction) {
       <span class={styles.time} aria-hidden="true" title={tokens ? 'Time and the length of the summary so far' : undefined}>
         {formatElapsed(now - started)}{tokens ? ` · ${compactNumber(tokens)} tokens` : ''}
       </span>
-      <span class={styles.track} aria-hidden="true" />
+      <span class={`${styles.track} ${light.track}`} aria-hidden="true" />
     </div>
   )
 }

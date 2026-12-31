@@ -16,10 +16,10 @@ fn main() {
         println!("cargo:rerun-if-changed={icon}");
         let mut res = winres::WindowsResource::new();
         res.set_icon(icon);
-        res.set("FileDescription", "KaminIDE file search");
-        res.set("ProductName", "KaminIDE");
-        res.set("CompanyName", "KaminIDE");
-        res.set("LegalCopyright", "KaminIDE");
+        res.set("FileDescription", "KaminADE file search");
+        res.set("ProductName", "KaminADE");
+        res.set("CompanyName", "KaminADE");
+        res.set("LegalCopyright", "KaminADE");
         res.set(
             "Comments",
             "https://github.com/dykamino-coder/gpui-kamin-ide",

@@ -14,15 +14,27 @@ test('the page without its host keeps the theme of the workspace', { timeout: 60
   const page = await context.newPage()
   page.setDefaultTimeout(15000)
   const back = selector => page.locator(selector).evaluate(element => getComputedStyle(element).backgroundColor)
-  const LIGHT = 'rgb(251, 247, 244)', DARK = 'rgb(38, 37, 51)'
+  const LIGHT = 'rgb(252, 252, 251)', DARK = 'rgb(12, 12, 14)'
 
   await page.goto(fixture.origin)
   await page.locator('#workspace-login:not([hidden])').waitFor()
   assert.equal(await back('#workspace-gate'), LIGHT)
-  await page.locator('#workspace-token').fill('synthetic-preview-token')
+  const brand = page.locator('#workspace-gate .ws-brand')
+  assert.equal(await brand.innerText(), 'KBridge')
+  await brand.locator('svg').waitFor()
+  const token = page.locator('#workspace-token')
+  await token.focus()
+  assert.deepEqual(await token.evaluate(input => {
+    const style = getComputedStyle(input)
+    return [style.borderWidth, style.outlineStyle, style.boxShadow]
+  }), ['1px', 'none', 'none'])
+  await token.fill('synthetic-preview-token')
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
   const theme = page.getByRole('button', { name: 'Toggle theme', exact: true })
   await theme.waitFor()
+  await page.getByRole('heading', { name: 'KBridge', exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Customize' }).locator('.fa-sliders').waitFor()
+  await page.getByText('Open a chat to see its console output here.').waitFor()
   assert.equal(await page.evaluate(() => localStorage.length), 0, 'a page that follows the system keeps nothing')
   await theme.click()
   await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark')

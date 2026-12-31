@@ -1,3 +1,4 @@
+import { rememberCost } from '../../lib/recent-cost'
 import { forgetModCapability } from '../../signals/submissions'
 import { dropQueueOnEngineSwitch } from '../../signals/queue'
 import { forgetOtherEngineUsage, setTabCost, setTabUsage } from '../../signals/session-usage'
@@ -23,7 +24,9 @@ export function listenToSession({ bridge, role }: ListenerPage, { forgetActivity
   // the tab so dropdowns show the session's actual settings.
   const unsubSessionRestarted = bridge.onSessionRestarted((tabId: string, data) => {
     if (isClosedTab(tabId)) return
-    if (engineSwitchSettledBy(data, tabs.peek().find(t => t.id === tabId)?.engine)) endEngineSwitch(tabId)
+    const cur = tabs.peek().find(t => t.id === tabId)
+    const settled = engineSwitchSettledBy(data, cur?.engine)
+    if (settled) endEngineSwitch(tabId)
     pickSettled(tabId)
     const entry = terminalRegistry.get(tabId)
     // A model changed in place does not restart the PTY: clearing would throw
@@ -36,8 +39,9 @@ export function listenToSession({ bridge, role }: ListenerPage, { forgetActivity
     // Every panel hears this; only the chat panel tells the user once.
     const saidThere = data?.returns && activeTabId.peek() === tabId
     if (data?.engineNotice && role === 'chat' && !saidThere) showToast({ type: 'info', title: 'Agent', message: data.engineNotice, engine: data.engine })
-    if (data && (data.effort || data.model || data.engine)) {
-      const cur = tabs.value.find(t => t.id === tabId)
+    // A refusal may have no settings and arrive before the next list.
+    const clearPick = settled && cur?.goesTo
+    if (data && (clearPick || data.effort || data.model || data.engine)) {
       if (cur && data.engine && (cur.engine ?? LEGACY_ENGINE) !== data.engine) {
         removeTabValue(pickedEffortByTab, tabId)
         forgetModCapability(tabId)
@@ -48,8 +52,8 @@ export function listenToSession({ bridge, role }: ListenerPage, { forgetActivity
       if (data.engine) forgetOtherEngineUsage(tabId, data.engine)
       if (!cur) return
       const next = sessionSettings(cur, data)
-      if (cur.effort !== next.effort || cur.model !== next.model || cur.engine !== next.engine)
-        tabs.value = tabs.value.map(t => t.id === tabId ? { ...t, ...next } : t)
+      if (clearPick || cur.effort !== next.effort || cur.model !== next.model || cur.engine !== next.engine)
+        tabs.value = tabs.value.map(t => t.id === tabId ? { ...t, ...next, ...(clearPick && { goesTo: undefined }) } : t)
     }
   })
 
@@ -68,7 +72,11 @@ export function listenToSession({ bridge, role }: ListenerPage, { forgetActivity
   // Live 5h / 7d limits + context fill from the CLI status line; the conversation's cost (server).
   const unsubSessionUsage = bridge.onSessionUsage((tabId: string, usage) => { if (!isClosedTab(tabId)) setTabUsage(tabId, usage) })
 
-  const unsubSessionCost = bridge.onSessionCost?.((tabId: string, cost) => { if (!isClosedTab(tabId)) setTabCost(tabId, cost) }) ?? (() => {})
+  const unsubSessionCost = bridge.onSessionCost?.((tabId: string, cost) => {
+    if (isClosedTab(tabId)) return
+    setTabCost(tabId, cost)
+    rememberCost(tabs.peek().find(t => t.id === tabId), cost)
+  }) ?? (() => {})
 
   return () => {
     unsubSessionRestarted()

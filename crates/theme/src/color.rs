@@ -33,6 +33,32 @@ impl Color {
         Self { a: alpha, ..self }
     }
 
+    /// The thinnest colour that looks like `self` when it lies over `ground`,
+    /// both opaque.
+    pub fn veil_over(self, ground: Color) -> Color {
+        let need = |c: f32, g: f32| {
+            let room = if c > g { 1.0 - g } else { g };
+            if room > 0.0 {
+                (c - g).abs() / room
+            } else {
+                0.0
+            }
+        };
+        let a = (need(self.r, ground.r))
+            .max(need(self.g, ground.g))
+            .max(need(self.b, ground.b));
+        if a == 0.0 {
+            return Color { a, ..ground };
+        }
+        let part = |c: f32, g: f32| (g + (c - g) / a).clamp(0.0, 1.0);
+        Color {
+            r: part(self.r, ground.r),
+            g: part(self.g, ground.g),
+            b: part(self.b, ground.b),
+            a,
+        }
+    }
+
     /// Непрозрачный результат наложения self на подложку `bg`
     /// (для мест, где CSS давал полупрозрачный слой поверх известного фона,
     /// а нам нужен предвычисленный opaque).

@@ -10,10 +10,23 @@ impl RootView {
         self.chip_drag.is_some() || self.ed.tab_drag.is_some() || self.tool_drag.is_some()
     }
 
-    pub(crate) fn release_press(&mut self) {
-        self.commit_chip_drag();
+    /// The chat whose tab was clicked.
+    pub(crate) fn release_press(&mut self) -> Option<String> {
+        // The click of a button is told before the end of its press.
+        self.forget_press();
+        let chat = self.commit_chip_drag();
         self.release_file_tab();
         self.release_tool();
+        chat
+    }
+
+    /// The tabs of files stay over a page of the browser: a press on one of them
+    /// shows the file.
+    pub(crate) fn show_files(&self) {
+        if self.layout.file_panel_mode == "web" {
+            let files = crate::events::EdEvent::SetFileMode("files");
+            let _ = self.tx.try_send(crate::host_link::ShellEvent::Ed(files));
+        }
     }
 
     fn release_file_tab(&mut self) {
@@ -28,6 +41,7 @@ impl RootView {
         if !td.started {
             self.ed.editor_active = td.src;
             self.ed.tabs_reveal_active = true;
+            self.show_files();
             return;
         }
         // Before itself or right after itself moves nothing; `count` is the

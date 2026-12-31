@@ -49,8 +49,8 @@ it('shows inline exactly the events the fold counts, whatever record type holds 
     ({ type: 'attachment', uuid, attachment: { type } }) as unknown as JsonlEntryData
   const source = [
     row('user', 'human0', 'Please inspect'),
-    data('ctx1', 'instructions'),
-    data('ctx2', 'deferred_tools_delta'),
+    data('ctx1', 'edited_text_file'),
+    data('ctx2', 'new_service_event'),
     row('assistant', 'call3', [{ type: 'tool_use', id: 't1', name: 'Read', input: {} }]),
     row('system', 'hook4', 'Hook complete', { subtype: 'hook_response', content: 'Hook complete' }),
     row('assistant', 'speech5', [{ type: 'text', text: 'Done.' }]),

@@ -5,13 +5,22 @@ import { createHash } from 'crypto'
 import * as kaminide from 'kaminide'
 import type { DraftChats } from '@kamin/bridge-host/main/ipc/drafts'
 import type { TabManager } from '@kamin/bridge-host/main/tab-manager'
+import type { SessionPairs } from './session-pairs'
 
 /** A store name for the session's chat: fixed length, valid whatever the id. */
 export const sessionDraftKey = (sessionId: string): string =>
   `session-${createHash('sha256').update(sessionId).digest('hex').slice(0, 40)}`
 
-export function sessionDraftChats(tabToSession: ReadonlyMap<string, string>, tm: TabManager): DraftChats {
+export function sessionDraftChats(
+  { sessions: tabToSession, left }: Pick<SessionPairs, 'sessions' | 'left'>, tm: TabManager,
+): DraftChats {
   return {
+    showed: (tabId) => {
+      const session = left.get(tabId)
+      // An open tab without a session has moved on to another conversation.
+      if (tm.getTab(tabId) || !kaminide.sessions.all.some(({ id }) => id === session)) return undefined
+      return sessionDraftKey(session!)
+    },
     key: (tabId) => {
       const session = tabToSession.get(tabId)
       return session === undefined ? tabId : sessionDraftKey(session)

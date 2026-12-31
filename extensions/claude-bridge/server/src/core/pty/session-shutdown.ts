@@ -5,6 +5,7 @@ import { closeToolNotificationStream } from './mcp-tool-notify'
 import { interruptedTurn } from './restart-notice'
 import { archiveSession } from './session-archive'
 import { closeSessionQueues } from './session-exit-queue'
+import { freezeTurnState } from './session-publication'
 import { leaveQuestionsOpen } from './questions-left-open'
 import { pendingMcpCalls, rejectAllPending } from './session-mcp-call'
 import { sessions } from './session-registry'
@@ -28,7 +29,8 @@ export async function shutdownAll(): Promise<void> {
         ...[...pendingMcpCalls.values()].filter((call) => call.sessionId === id).map((call) => call.toolName),
         ...[...session.pendingElicitations.values()].map((question) => question.toolName),
       ])
-      const interrupted = interruptedTurn(session)
+      const interrupted = interruptedTurn(session, 'server_restart')
+      freezeTurnState(id)
       session.outputDebounce?.dispose()
       closeSessionQueues(session)
       await killPtyAndWait(session)

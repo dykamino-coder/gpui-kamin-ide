@@ -23,12 +23,12 @@ export function SyncTree({ nodes, depth, rootAbs, rootRel, onSelect, selectedAbs
         const relPath = rootRel ? `${rootRel}/${n.name}` : n.name
         const isSel = n.type === 'file' && selectedAbs === absPath
         return (
-          <li key={n.name} style="padding:1px 0;font-size:var(--fs-code);font-family:ui-monospace,Consolas,monospace">
+          <li key={n.name} style="padding:1px 0;font-size:var(--fs-code);font-family:var(--font-mono)">
             <span
               onClick={n.type === 'file' ? () => onSelect({ absPath, label: relPath }) : undefined}
               style={`display:inline-flex;align-items:center;gap:5px;padding:2px 6px;border-radius:var(--radius-xs);cursor:${n.type === 'file' ? 'pointer' : 'default'};color:${n.type === 'dir' ? 'var(--accent-primary)' : 'var(--text-primary)'};background:${isSel ? 'var(--bg-overlay)' : 'transparent'}`}
             >
-              <i class={n.type === 'dir' ? 'fas fa-folder' : 'fas fa-file'} style={`color:${n.type === 'dir' ? 'var(--accent-yellow)' : 'var(--text-muted)'};font-size:9px;width:10px`} />
+              <i class={n.type === 'dir' ? 'fas fa-folder' : 'fas fa-file'} style={`color:${n.type === 'dir' ? 'var(--accent-yellow)' : 'var(--text-muted)'};font-size:12px;width:10px`} />
               <span>{n.name}</span>
               {n.type === 'file' && <span style="color:var(--text-muted);margin-left:4px">{formatSize(n.size)}</span>}
             </span>

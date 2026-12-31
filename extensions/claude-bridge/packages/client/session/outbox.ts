@@ -65,6 +65,16 @@ export class ReconnectOutbox {
     return all
   }
 
+  /** A send may synchronously return a refusal. Its listener can still
+   *  cancel later messages. Leave newly held messages for the next pass. */
+  *drain(): IterableIterator<HeldMessage> {
+    for (const message of [...this.held.values()]) {
+      if (this.held.get(message.id) !== message) continue
+      this.held.delete(message.id)
+      yield message
+    }
+  }
+
   cancel(id: string): HeldMessage | undefined {
     const item = this.held.get(id)
     this.held.delete(id)

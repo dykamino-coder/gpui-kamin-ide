@@ -42,3 +42,19 @@ pub enum HoverPillSource {
     Anchor,
     Panel,
 }
+
+/// The Zen mode: every open chat on screen at once.
+#[derive(Clone, Debug)]
+pub enum ZenEvent {
+    Toggle,
+    Console(bool),
+    /// The person works in this chat now.
+    Pick(String),
+    /// Points down for the canvas, from a chat with nothing to scroll.
+    Wheel(f32),
+    /// The chat of this page is there: nothing on it is loading.
+    /// Its page, and the document that says so.
+    Stands(String, u64),
+    /// Only this chat, in the usual layout.
+    Alone(String),
+}

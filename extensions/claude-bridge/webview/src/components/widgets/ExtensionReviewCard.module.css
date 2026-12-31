@@ -1,6 +1,6 @@
 .card {
-  background: var(--bg-primary);
-  border: 1px solid var(--bg-surface);
+  background: var(--bg-raised);
+  border: 1px solid var(--ring-soft);
   border-radius: var(--radius-sm);
   overflow: hidden;
   display: flex;
@@ -35,7 +35,7 @@
 .runs {
   margin-top: 8px;
   padding-top: 8px;
-  border-top: 1px solid var(--bg-surface);
+  border-top: 1px solid var(--line);
 }
 
 .runsHead {
@@ -66,17 +66,4 @@
   font: var(--fs-code)/1.45 monospace;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-
-.toggle {
-  background: transparent;
-  border: none;
-  padding: 2px 0;
-  color: var(--accent-primary);
-  font: inherit;
-  cursor: pointer;
-}
-
-.toggle:hover {
-  text-decoration: underline;
 }

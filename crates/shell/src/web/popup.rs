@@ -55,7 +55,7 @@ pub(crate) fn set_rect(id: &str, x: i32, y: i32, w: i32, h: i32) {
 
 /// Принять текстуру попапа (зовётся с потока CEF, буфер открываем СЕЙЧАС —
 /// позже номер уже недействителен, как и у основного кадра).
-pub(crate) fn put(id: &str, handle: isize, width: i32, height: i32) {
+pub(crate) fn put(id: &str, incarnation: u64, handle: isize, width: i32, height: i32) {
     if handle == 0 || width <= 0 || height <= 0 {
         return;
     }
@@ -69,14 +69,18 @@ pub(crate) fn put(id: &str, handle: isize, width: i32, height: i32) {
     if desc.Width as i32 != width || desc.Height as i32 != height {
         return; // Chromium уже пересоздал буфер под другой размер.
     }
-    let _ = super::shared_texture::with_current_device(&device, || {
-        // Only a frame accepted for the current device generation is a new
-        // producer frame for the bounded wait-retry budget.
-        super::copy_frame::frame_arrived(&copy_key(id));
-        if let Ok(mut map) = INCOMING.lock() {
-            map.insert(id.to_string(), shared);
-        }
+    let mut frame = Some(shared);
+    let retired = super::browsers::publish(id, incarnation, || {
+        super::shared_texture::with_current_device(&device, || {
+            super::copy_frame::frame_arrived(&copy_key(id));
+            let mut map = INCOMING.lock().ok()?;
+            map.insert(id.to_string(), frame.take()?)
+        })
     });
+    if let Some(Some(previous)) = retired {
+        drop(previous);
+        super::repaint_requested();
+    }
 }
 
 /// Software-кадры попапа (RDP-режим): картинка вместо общей текстуры.

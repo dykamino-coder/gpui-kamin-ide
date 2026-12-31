@@ -1,84 +1,100 @@
-//! Инфо-элемент статус-бара: глиф, метка, тон, тултип.
+//! One value of the status bar: a sign, a text, a tip.
 
-use crate::colors::{rgba, tint};
+use crate::colors::rgba;
 use crate::ui::activate::Activate;
-use crate::ui::icon::codicon;
+use crate::ui::follow::Follow;
+use crate::ui::icon::ui_icon;
+use crate::ui::motion::glide::{Axis, Ground, Strip};
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
 use kamin_metrics as m;
 use kamin_theme::Palette;
 
-pub(crate) const CIRCLE_FILLED: &str = "\u{ea71}";
-pub(crate) const WARNING: &str = "\u{ea6c}";
-pub(crate) const CIRCLE_SLASH: &str = "\u{eabd}";
-pub(crate) const SYMBOL_KEYWORD: &str = "\u{eb62}";
-/// Инфо-элемент статус-бара (glyph опц + label + tone-цвет + tooltip).
+/// Half of the distance between two values.
+pub(crate) const SIDE: f32 = 9.0;
+
+/// What stands before the text.
+pub(crate) enum Sign {
+    None,
+    Dot(gpui::Rgba),
+    Icon(&'static str, gpui::Rgba),
+}
+
+pub(crate) const STATUS: Strip = Strip::new("status-items", Axis::Across, m::RADIUS_XS);
+pub(crate) const GAP: f32 = 7.0;
+pub(crate) const FONT: f32 = 12.3;
+
 pub(crate) fn item(
-    glyph: Option<&'static str>,
+    sign: Sign,
     label: impl Into<SharedString>,
-    tone: gpui::Rgba,
     tip: &'static str,
     p: &Palette,
-    // Клик по счётчику. У оригинала встроенные элементы информационные
-    // (`StatusBar.tsx:147-159`, `tabIndex -1`, без onClick) — навигация тут
-    // ДОБАВЛЕНА по просьбе пользователя, это осознанное отступление
-    on_click: Option<Box<dyn Fn()>>,
+    run: Option<Box<dyn Fn()>>,
 ) -> AnyElement {
-    let hover_bg = tint(rgba(p.bg_surface), 0.6);
-    // `.item:hover { color: text-primary }` (0,2,0) перебивает `.ok`/`.warn`:
-    // на ховере И глиф, И подпись уходят в `--text-primary`. Собственный
-    // `.hover().text_color()` до дочерних элементов не доходит (замерено)
-    // — красим через группу.
-    let group = SharedString::from(format!("sb-{tip}"));
-    let hover_fg = rgba(p.text_primary);
+    entry(STATUS, sign, label, tip, p, run)
+}
+
+pub(crate) fn entry(
+    strip: Strip,
+    sign: Sign,
+    label: impl Into<SharedString>,
+    tip: &'static str,
+    p: &Palette,
+    run: Option<Box<dyn Fn()>>,
+) -> AnyElement {
+    let bright = rgba(p.text_primary);
+    let id = SharedString::from(tip);
     let mut el = div()
-        .id(SharedString::from(tip))
-        .group(group.clone())
+        .id(id.clone())
+        .group(id.clone())
         .relative()
-        // Поэлементный кроп: регион у ОДНОГО, детерминированно выбранного
-        // элемента — иначе реестр хранил бы последний отрисованный
         .when(tip == "Active extensions", |d| {
             d.child(crate::probe::registry::probe_area("status-item"))
         })
         .flex()
-        // Счётчик шириной со свою подпись: сжимать его нельзя, иначе
-        // «0 active» переносится по словам и уезжает за нижний край.
+        // Never narrower than the text: it would go to a second line.
         .flex_shrink_0()
         .items_center()
-        .gap(px(4.0))
-        .px(px(m::SPACE_2))
-        .rounded(px(m::RADIUS_XS))
-        .text_size(px(m::FS_XS))
-        .text_color(tone)
-        .hover(move |s| s.bg(hover_bg).text_color(rgba(p.text_primary)))
+        .gap(px(GAP))
+        .px(px(SIDE))
         .tooltip(crate::ui::tooltip::tooltip(tip));
-    if let Some(g) = glyph {
-        el = el.child(
-            codicon(g, 12.0)
-                .text_color(tone)
-                .group_hover(group.clone(), move |st| st.text_color(hover_fg)),
-        );
-    }
-    let mut el = el.child(
-        div()
-            .child(label.into())
-            .group_hover(group, move |st| st.text_color(hover_fg)),
-    );
-    let clickable = on_click.is_some();
-    if let Some(cb) = on_click {
-        el = el.cursor_pointer().on_press(move |_, _| cb());
-    }
-    // `tabIndex={-1}` (`StatusBar.tsx:154`, комментарий оригинала прямо
-    // говорит: «keeps them out of the tab order — no no-op activation»).
-    // Мы чеканили таб-стоп ВСЕМ, включая «N failed», «N off», UTF-8 и EOL —
-    // и сами себе противоречили: `contrib()` некликабельный элемент из
-    // таб-порядка исключает
-    if !clickable {
-        return el.into_any_element();
-    }
-    crate::ui::focus_ring::focusable(
+    el = match sign {
+        Sign::None => el,
+        Sign::Dot(ink) => el.child(div().flex_shrink_0().size(px(7.0)).rounded_full().bg(ink)),
+        Sign::Icon(name, ink) => el.child(
+            ui_icon(name, 14.0)
+                .text_color(ink)
+                .group_hover(id.clone(), move |s| s.text_color(bright)),
+        ),
+    };
+    let el = el.child(div().child(label.into()).follow("name", id, bright));
+    control(
+        strip,
         el,
         &format!("sbi:{tip}"),
+        Ground::Hover(rgba(p.raise)),
+        p,
+        run,
+    )
+}
+
+/// Built-in indicators, extension commands and the update pill share one track.
+/// Passive values and downloads in progress stay out of the focus order.
+pub(crate) fn control(
+    strip: Strip,
+    el: gpui::Stateful<gpui::Div>,
+    id: &str,
+    ground: Ground,
+    p: &Palette,
+    run: Option<Box<dyn Fn()>>,
+) -> AnyElement {
+    let el = strip.cell(el, SharedString::from(id.to_owned()), ground);
+    let Some(run) = run else {
+        return el.into_any_element();
+    };
+    crate::ui::focus_ring::focusable(
+        el.cursor_pointer().on_press(move |_, _| run()),
+        id,
         m::RADIUS_XS,
         rgba(p.accent_primary),
     )

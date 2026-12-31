@@ -1,13 +1,15 @@
-//! Ограниченная retry-политика провайдера; прогресс не требует display frames.
+//! Provider backoff and first-frame wait without display-rate polling.
 
 use super::loader_cover::CoverFrame;
 use crate::web::PanelLoad;
+use kamin_metrics::WAIT_QUIET as QUIET;
 use std::time::{Duration, Instant};
 
 #[derive(Default)]
 pub(crate) struct PanelCover {
     untracked_since: Option<Instant>,
-    ready_since: Option<Instant>,
+    /// The wait of the panel: for its page and then for the first frame of it.
+    waits_since: Option<Instant>,
 }
 
 impl PanelCover {
@@ -15,44 +17,83 @@ impl PanelCover {
         if phase != PanelLoad::Untracked {
             self.untracked_since = None;
         }
-        if phase != PanelLoad::Ready {
-            self.ready_since = None;
+        match phase {
+            PanelLoad::Ready | PanelLoad::Failed => self.waits_since = None,
+            PanelLoad::Untracked | PanelLoad::Loading => {
+                self.waits_since.get_or_insert(now);
+            }
         }
         match phase {
-            PanelLoad::Untracked => {
-                let since = *self.untracked_since.get_or_insert(now);
-                if now.duration_since(since) >= Duration::from_secs(20) {
-                    CoverFrame::Failed
-                } else {
-                    CoverFrame::Shown(1.0)
-                }
-            }
-            PanelLoad::Loading => CoverFrame::Shown(1.0),
+            // A page that is there needs no cover, also when it was hidden.
+            PanelLoad::Ready => CoverFrame::Hidden,
             PanelLoad::Failed => CoverFrame::Failed,
-            PanelLoad::Ready => {
-                let since = *self.ready_since.get_or_insert(now);
-                let fade = now.duration_since(since).as_secs_f32() / 0.180;
-                if fade < 1.0 {
-                    CoverFrame::Shown(1.0 - fade)
+            PanelLoad::Untracked
+                if now.duration_since(*self.untracked_since.get_or_insert(now))
+                    >= Duration::from_secs(20) =>
+            {
+                CoverFrame::Failed
+            }
+            PanelLoad::Untracked | PanelLoad::Loading => {
+                if self.waited(now) < QUIET {
+                    CoverFrame::Quiet
                 } else {
-                    CoverFrame::Hidden
+                    CoverFrame::Shown
                 }
             }
         }
     }
+
+    /// After the reason appears, callbacks and the recovery deadlines own
+    /// the wait. Only an untracked view still needs the shell timeout.
+    pub(super) fn needs_tick(&self, frame: CoverFrame, now: Instant) -> bool {
+        matches!(frame, CoverFrame::Quiet | CoverFrame::Shown)
+            && (self.untracked_since.is_some()
+                || self.waited(now).as_secs() < crate::ui::webview_skeleton::EXPLAIN_AFTER_S)
+    }
+
+    pub(super) fn waits_since(&self) -> Option<Instant> {
+        self.waits_since
+    }
+
+    pub(super) fn waited(&self, now: Instant) -> Duration {
+        self.waits_since
+            .map_or(Duration::ZERO, |since| now.duration_since(since))
+    }
 }
+pub(super) const RARE: Duration = Duration::from_secs(60);
 pub(super) const TICK: Duration = Duration::from_millis(250);
 
+pub(super) fn interval(tries: u32) -> Duration {
+    if tries >= 45 {
+        RARE
+    } else {
+        Duration::from_millis((350.0_f32 * 1.5_f32.powi(tries as i32)).min(3000.0) as u64)
+    }
+}
+
 pub(super) fn should_retry(tries: u32, elapsed: Option<Duration>) -> bool {
-    tries < 45 && elapsed.is_none_or(|elapsed| {
-        elapsed
-            >= Duration::from_millis((350.0_f32 * 1.5_f32.powi(tries as i32)).min(3000.0) as u64)
-    })
+    elapsed.map_or(tries < 45, |age| age >= interval(tries))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn waiting_becomes_stationary_and_wakes_only_for_a_due_retry() {
+        let mut panel = PanelCover::default();
+        let start = Instant::now();
+        let frame = panel.frame(PanelLoad::Loading, start);
+        assert!(panel.needs_tick(frame, start));
+        let now = start + Duration::from_secs(5);
+        let frame = panel.frame(PanelLoad::Loading, now);
+        assert!(!panel.needs_tick(frame, now));
+        let frame = panel.frame(PanelLoad::Untracked, now);
+        assert!(panel.needs_tick(frame, now));
+        let frame = panel.frame(PanelLoad::Failed, now);
+        assert!(!panel.needs_tick(frame, now));
+        assert_eq!(interval(45), RARE);
+        assert_eq!(interval(46), RARE);
+    }
     #[test]
     fn stationary_loader_retries_to_exhaustion_with_only_bounded_ticks() {
         let mut tries = 0;
@@ -70,7 +111,8 @@ mod tests {
                 "retry budget must terminate without animated frames"
             );
         }
-        assert!(!should_retry(tries, Some(Duration::from_secs(600))));
+        assert!(!should_retry(tries, Some(RARE - TICK)));
+        assert!(should_retry(tries, Some(RARE)));
         assert!(
             should_retry(0, None),
             "Retry resets the budget and sends immediately"
@@ -81,28 +123,31 @@ mod tests {
         let mut panel = PanelCover::default();
         let start = Instant::now();
         let at = |s| start + Duration::from_secs(s);
-        assert_eq!(
-            panel.frame(PanelLoad::Untracked, start),
-            CoverFrame::Shown(1.0)
-        );
-        assert_eq!(
-            panel.frame(PanelLoad::Loading, at(13)),
-            CoverFrame::Shown(1.0)
-        );
-        assert_eq!(
-            panel.frame(PanelLoad::Loading, at(21)),
-            CoverFrame::Shown(1.0)
-        );
-        assert_eq!(
-            panel.frame(PanelLoad::Ready, at(23)),
-            CoverFrame::Shown(1.0)
-        );
-        assert_eq!(panel.frame(PanelLoad::Ready, at(24)), CoverFrame::Hidden);
-        assert_eq!(
-            panel.frame(PanelLoad::Loading, at(90)),
-            CoverFrame::Shown(1.0)
-        );
+        assert_eq!(panel.frame(PanelLoad::Untracked, start), CoverFrame::Quiet);
+        assert_eq!(panel.frame(PanelLoad::Loading, at(13)), CoverFrame::Shown);
+        assert_eq!(panel.frame(PanelLoad::Loading, at(21)), CoverFrame::Shown);
+        assert_eq!(panel.frame(PanelLoad::Ready, at(23)), CoverFrame::Hidden);
+        assert_eq!(panel.frame(PanelLoad::Loading, at(90)), CoverFrame::Quiet);
         assert_eq!(panel.frame(PanelLoad::Failed, at(91)), CoverFrame::Failed);
+    }
+
+    #[test]
+    fn a_page_that_is_there_is_shown_without_a_cover_and_a_short_wait_without_a_sign() {
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        // Shown again after Customize: the panel begins anew, its page does not.
+        assert_eq!(
+            PanelCover::default().frame(PanelLoad::Ready, start),
+            CoverFrame::Hidden
+        );
+        let mut panel = PanelCover::default();
+        assert_eq!(panel.frame(PanelLoad::Loading, start), CoverFrame::Quiet);
+        assert_eq!(
+            panel.frame(PanelLoad::Untracked, at(399)),
+            CoverFrame::Quiet
+        );
+        assert_eq!(panel.frame(PanelLoad::Loading, at(400)), CoverFrame::Shown);
+        assert_eq!(panel.waited(at(900)), Duration::from_millis(900));
     }
 
     #[test]
@@ -110,21 +155,11 @@ mod tests {
         let mut panel = PanelCover::default();
         let now = Instant::now();
         let late = now + Duration::from_secs(20);
-        assert_eq!(
-            panel.frame(PanelLoad::Untracked, now),
-            CoverFrame::Shown(1.0)
-        );
+        assert_eq!(panel.frame(PanelLoad::Untracked, now), CoverFrame::Quiet);
         assert_eq!(panel.frame(PanelLoad::Untracked, late), CoverFrame::Failed);
-        assert_eq!(
-            panel.frame(PanelLoad::Loading, late),
-            CoverFrame::Shown(1.0)
-        );
-        assert_eq!(
-            panel.frame(PanelLoad::Untracked, late),
-            CoverFrame::Shown(1.0)
-        );
+        assert_eq!(panel.frame(PanelLoad::Loading, late), CoverFrame::Shown);
+        assert_eq!(panel.frame(PanelLoad::Untracked, late), CoverFrame::Shown);
     }
-
     #[test]
     fn backoff_waits_for_deadline_and_stays_capped() {
         assert!(!should_retry(1, Some(Duration::from_millis(524))));

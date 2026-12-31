@@ -116,17 +116,18 @@ function makeTextEditor(uri: string, document: TextDocument, liveSelections: () 
 export function buildEditors(h: NsHooks, docs: DocumentsApi) {
   const editorHost = h.workspaceHost.editors
   const docMirror = h.workspaceHost.documents
-  // Reuse the editor only while the same document owns this path.
-  const cache = new Map<string, ReturnType<typeof makeTextEditor>>()
+  // The document mirror owns the lifetime. A closed editor still knows the
+  // last text of its document, so the cache must not keep either alive.
+  const cache = new WeakMap<TextDocument, ReturnType<typeof makeTextEditor>>()
   const editorFor = (uri: string | null) => {
     // Honest VS Code behaviour: no editor until its document is actually open
     // (avoids caching a TextDocument that reads `undefined` on an open race).
     if (!uri || !docMirror.get(uri)) return undefined
-    let editor = cache.get(uri)
     const current = docs.docFor(uri)
-    if (editor?.document !== current) {
+    let editor = cache.get(current)
+    if (!editor) {
       editor = makeTextEditor(uri, current, () => editorHost.getSelections(uri).map(toSelection), editorHost)
-      cache.set(uri, editor)
+      cache.set(current, editor)
     }
     return editor
   }

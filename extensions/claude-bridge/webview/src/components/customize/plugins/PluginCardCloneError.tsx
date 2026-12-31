@@ -1,6 +1,7 @@
 // Why a plugin card has no files: the marketplace gives none Bridge can read,
 // or the last install failed.
 
+import { Button } from '../../ui/Button'
 import type { JSX } from 'preact'
 import styles from './PluginCard.module.css'
 
@@ -34,11 +35,11 @@ export function PluginInstallError({ error, retrying, onRetry }: {
         <div style="margin-top:6px;font-size:var(--fs-code);opacity:0.8;font-family:var(--font-mono);white-space:pre-wrap;word-break:break-word">{error}</div>
       </div>
       <div class={styles.brokenActions}>
-        <button class={styles.openMarketplaceBtn} onClick={onRetry} disabled={retrying}>
+        <Button class={styles.grow} onClick={onRetry} disabled={retrying}>
           {retrying
             ? <><i class="fas fa-spinner fa-spin" /> Retrying…</>
             : <><i class="fas fa-rotate-right" /> Retry</>}
-        </button>
+        </Button>
       </div>
     </div>
   )

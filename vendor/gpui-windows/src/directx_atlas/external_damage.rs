@@ -19,6 +19,9 @@ use gpui::{Bounds, DevicePixels, PolychromeSprite, Scene, SceneDamage, Transform
 /// Filtering margin: a scaled sprite samples neighbouring texels, so pixels
 /// next to the mapped rectangle can change too.
 const MARGIN: f32 = 2.0;
+/// A keyed page also looks around for ink and for the paint of a label: five
+/// texels to a side, six up and down (`keyed_sprite_fragment`).
+const KEYED_REACH: (f32, f32) = (5.0, 6.0);
 
 #[derive(Default)]
 pub(crate) struct ExternalDamage {
@@ -87,6 +90,27 @@ fn samples(scene: &Scene, is_external: &impl Fn(u32) -> bool) -> bool {
             .any(|layer| samples(layer.scene(), is_external))
 }
 
+// KaminIDE patch: ground_of in shaders.hlsl chooses ONE key for every
+// pixel from the nine intersections of these columns and rows. Even a
+// vote outside the window's content mask can change the visible part.
+fn may_change_ground(hit: Bounds<DevicePixels>, sprite: &PolychromeSprite) -> bool {
+    if sprite.pad & gpui::SPRITE_KEYED == 0 {
+        return false;
+    }
+    let key = sprite.wash;
+    let [_, r, g, b] = (key.a as u32).to_be_bytes();
+    if [key.r, key.g, key.b].map(|v| (v * 255.0).round() as u8) == [r, g, b] {
+        return false;
+    }
+    let tile = sprite.tile.bounds;
+    let samples = |start: i32, len: i32, origin: i32, size: i32| {
+        let lo = start - origin;
+        [0, (size - 1) / 2, size - 1].into_iter().any(|p| (lo..lo + len).contains(&p))
+    };
+    samples(hit.origin.x.0, hit.size.width.0, tile.origin.x.0, tile.size.width.0)
+        && samples(hit.origin.y.0, hit.size.height.0, tile.origin.y.0, tile.size.height.0)
+}
+
 /// `rect` (texture pixels) as window pixels the sprite may repaint.
 fn map(rect: Bounds<DevicePixels>, sprite: &PolychromeSprite) -> SceneDamage {
     let tile = sprite.tile.bounds;
@@ -99,19 +123,22 @@ fn map(rect: Bounds<DevicePixels>, sprite: &PolychromeSprite) -> SceneDamage {
         == TransformationMatrix::unit()
         && tile.size.width.0 > 0
         && tile.size.height.0 > 0
+        && !may_change_ground(hit, sprite)
     {
         let sx = b.size.width.0 / tile.size.width.0 as f32;
         let sy = b.size.height.0 / tile.size.height.0 as f32;
+        let reach = if sprite.pad & gpui::SPRITE_KEYED != 0 { KEYED_REACH } else { (0.0, 0.0) };
+        let (mx, my) = (MARGIN + reach.0 * sx, MARGIN + reach.1 * sy);
         let x0 = b.origin.x.0 + (hit.origin.x.0 - tile.origin.x.0) as f32 * sx;
         let y0 = b.origin.y.0 + (hit.origin.y.0 - tile.origin.y.0) as f32 * sy;
         (
-            x0 - MARGIN,
-            y0 - MARGIN,
-            x0 + hit.size.width.0 as f32 * sx + MARGIN,
-            y0 + hit.size.height.0 as f32 * sy + MARGIN,
+            x0 - mx,
+            y0 - my,
+            x0 + hit.size.width.0 as f32 * sx + mx,
+            y0 + hit.size.height.0 as f32 * sy + my,
         )
     } else {
-        // A transformed sprite: its whole bounds (the mask still clips it).
+        // A transform or a possible change of ground affects the visible sprite.
         (
             b.origin.x.0,
             b.origin.y.0,
@@ -138,6 +165,7 @@ fn map(rect: Bounds<DevicePixels>, sprite: &PolychromeSprite) -> SceneDamage {
 
 #[cfg(test)]
 mod tests {
+    mod ground;
     use super::*;
     use gpui::{AtlasTextureId, AtlasTextureKind, AtlasTile, ContentMask, Point, ScaledPixels, Size, TileId};
 
@@ -158,6 +186,7 @@ mod tests {
     /// A 400×300 page tile drawn 1:1 at (100, 50).
     fn page(index: u32) -> PolychromeSprite {
         PolychromeSprite {
+            wash: Default::default(),
             pattern: gpui::Size::default(),
             corner_clip: Default::default(),
             order: 0,
@@ -184,6 +213,16 @@ mod tests {
         assert_eq!(
             map(dev(10, 20, 2, 16), &page(7)),
             SceneDamage::Rect { x: 108, y: 68, width: 6, height: 20 }
+        );
+    }
+
+    #[test]
+    fn a_keyed_page_damages_as_far_as_it_looks_for_ink() {
+        let mut s = page(7);
+        s.pad = gpui::SPRITE_KEYED;
+        assert_eq!(
+            map(dev(10, 20, 2, 16), &s),
+            SceneDamage::Rect { x: 103, y: 62, width: 16, height: 32 }
         );
     }
 

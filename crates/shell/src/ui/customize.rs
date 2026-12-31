@@ -47,11 +47,8 @@ pub fn customize_panel(
     // Живой семпл-инпут Design-страницы + его фокус (`.input:focus`)
     design_input: Option<&gpui::Entity<gpui_component::input::InputState>>,
     design_input_focused: bool,
-    // Светлая тема: у части семплов отдельные `[data-theme=light]`-состояния
-    light: bool,
     tx: &Sender<ShellEvent>,
     p: &Palette,
-    viewport: [f32; 2],
 ) -> AnyElement {
     let (title, subtitle) = title_for(active);
     let body: AnyElement = match active {
@@ -67,7 +64,7 @@ pub fn customize_panel(
                 .child(section("Notifications", vec![pref_row(
                     "pref-toasts",
                     "backgroundToasts",
-                    "Show background notifications when KaminIDE is not focused",
+                    "Show background notifications when KaminADE is not focused",
                     "Raises a native, always-on-top toast when an agent is waiting for an answer or a session just finished and the window is minimised or in the background.",
                     toasts,
                     loaded,
@@ -88,7 +85,7 @@ pub fn customize_panel(
                     "pref-skip-terminal-paste-warning",
                     "skipTerminalPasteWarning",
                     "Paste several lines into the terminal without asking",
-                    "Off by default. KaminIDE shows the text first, because every line break can run a command.",
+                    "Off by default. KaminADE shows the text first, because every line break can run a command.",
                     skip_paste_warning,
                     true,
                     tx,
@@ -96,18 +93,12 @@ pub fn customize_panel(
                 )], p))
                 .into_any_element()
         }
-        "design" => crate::ui::design_panel::design_panel(
-            design,
-            design_input,
-            design_input_focused,
-            light,
-            tx,
-            p,
-            viewport,
-        ),
-        "extensions" => {
-            crate::ui::extensions_panel::extensions_panel(extensions, ext_icons, ext_status, tx, p)
+        "design" => {
+            crate::ui::design_panel::design_panel(design, design_input, design_input_focused, tx, p)
         }
+        "extensions" => crate::ui::extensions_panel::extensions_panel(
+            None, extensions, ext_icons, ext_status, tx, p,
+        ),
         "logs" => crate::ui::logs_panel::logs_panel(
             output,
             log_filter,
@@ -137,25 +128,30 @@ pub fn customize_panel(
             .into_any_element(),
     };
 
-    // Оригинал CustomizePanel.module.css:
-    //   .header { padding: 20 24 12; border-bottom: 1px color-mix(bg-overlay 30%) }
-    //   .body   { flex: 1; overflow-y: auto; padding: 16 24 }
+    let act = (active == "extensions").then(|| crate::ui::extensions_panel::install(tx, p));
     div()
         .size_full()
         .flex()
         .flex_col()
         .min_h(px(0.))
-        .child(page_header(
-            SharedString::from(title),
-            SharedString::from(subtitle),
-            p,
-        ))
+        .child(
+            page_header(SharedString::from(title), SharedString::from(subtitle), p)
+                .relative()
+                .children(act.map(|act| {
+                    div()
+                        .absolute()
+                        .right(px(m::SPACE_6))
+                        .bottom(px(m::SPACE_3))
+                        .child(act)
+                })),
+        )
         .child(
             div()
                 .relative()
                 // Поэлементный кроп страниц Customize (parity/shots_drive.py)
                 .child(crate::probe::registry::probe_area("cz-body"))
-                .id("cz-body-scroll")
+                // Each page is scrolled by itself.
+                .id(SharedString::from(format!("cz-body-{active}")))
                 .flex_1()
                 .min_h(px(0.))
                 // `.body { overflow-y: auto }`

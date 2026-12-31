@@ -3,6 +3,7 @@
 import type { SubmissionAction } from '@kamin/bridge-submissions'
 import type { AgentEngine } from '../../shared/types'
 import type { ConnectionManager } from '../ws/kaminide-tab'
+import { requestAccountModels } from './account-models'
 import { wakeTab } from './attach'
 import type { OpenTabs } from './open-tabs'
 
@@ -19,7 +20,22 @@ export class TabActs {
     return this.connection(tabId)
   }
 
-  /** A card of the chat waits for the person, who does not see it (chat-notices.ts). */
+  /** A page that shows only this chat came on screen or left it. */
+  showBeside(tabId: string, shown: boolean): void {
+    this.open.showBeside(tabId, shown)
+  }
+
+  /** Whether the chat has a page of its own on screen. */
+  isBeside(tabId: string): boolean {
+    return this.open.isBeside(tabId)
+  }
+
+  /** Whether the chat is drawn: the active one, or one with a page of its own. */
+  isDrawn(tabId: string): boolean {
+    return this.open.isDrawn(tabId)
+  }
+
+  /** The chat needs a response even while it is on screen (chat-notices.ts). */
   markAsking(tabId: string, asks: boolean): void {
     const tab = this.open.byId.get(tabId)
     if (!tab) return
@@ -30,6 +46,7 @@ export class TabActs {
   /** The user typed in the chat: a dormant tab attaches now, a live one asks
    *  the server to wake a hibernated CLI. */
   warmSession(tabId: string): void {
+    if (this.open.byId.get(tabId)?.waits === 'manual') return
     if (!wakeTab(this.open, tabId)) this.connection(tabId)?.warmSession()
   }
 
@@ -76,15 +93,26 @@ export class TabActs {
     if (before !== chat?.goesTo()?.engine) this.open.tellListChanged()
   }
 
+  sameAccount(first: string, second: string): boolean {
+    const a = this.open.byId.get(first)?.config
+    const b = this.open.byId.get(second)?.config
+    return !!a && !!b && a.serverUrl === b.serverUrl && a.token === b.token
+  }
+
   /** An engine's model list belongs to the account, not to a chat: a chat
    *  without a socket (dormant) asks over another open chat. With none open,
    *  opening its menu is an act in it: it attaches and asks once it is back. */
   requestEngineModels(tabId: string, engine: AgentEngine, preferences: boolean): void {
-    const own = this.connection(tabId)
-    if (!own) return
-    if (own.requestEngineModels(engine, preferences)) return
-    for (const { connection } of this.open.byId.values())
-      if (connection !== own && connection.requestEngineModels(engine, preferences)) return
+    const tab = this.open.byId.get(tabId)
+    if (!tab) return
+    const own = tab.connection
+    const refused = own.getState().status === 'error'
+    if (!refused && own.requestEngineModels(engine, preferences)) return
+    for (const [id, { connection }] of this.open.byId) {
+      if (connection === own || !this.sameAccount(tabId, id)) continue
+      if (connection.getState().status === 'connected' && connection.requestEngineModels(engine, preferences)) return
+    }
+    if (refused) return requestAccountModels(this.open, tab, engine, preferences)
     wakeTab(this.open, tabId)
     own.requestEngineModels(engine, preferences, true)
   }
@@ -94,7 +122,10 @@ export class TabActs {
   }
 
   /** `view` draws no console any more (gone, hidden or refusing delivery). */
-  forgetTerminalView(view: unknown): void {
-    for (const { connection } of this.open.byId.values()) connection.terminalDrawn(view, null)
+  forgetTerminalView(view: unknown, hidden = false): void {
+    for (const { connection } of this.open.byId.values()) {
+      if (hidden) connection.console.show(view, false)
+      connection.terminalDrawn(view, null)
+    }
   }
 }

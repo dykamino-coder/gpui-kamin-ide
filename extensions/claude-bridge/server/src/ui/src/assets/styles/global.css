@@ -5,11 +5,6 @@
   margin: 0;
   padding: 0;
 }
-/* The edge of buttons and fields, as in the chat: visible on every surface of
-   both themes. The --border-* colours only part surfaces. */
-[data-theme] {
-  --control-border: color-mix(in srgb, var(--text-primary) 22%, transparent);
-}
 html {
   font-size: 16px;
   -webkit-font-smoothing: antialiased;
@@ -30,6 +25,10 @@ input,
 textarea,
 select {
   font-family: inherit;
+}
+:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
 }
 #app {
   height: 100vh;

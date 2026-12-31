@@ -6,7 +6,12 @@ beforeEach(() => {
   vi.resetModules()
   posted.frames = []
   listeners = new Map()
-  vi.stubGlobal('window', { addEventListener: (name: string, cb: (event: any) => void) => listeners.set(name, cb) })
+  vi.stubGlobal('window', {
+    addEventListener: (name: string, cb: (event: any) => void) => listeners.set(name, cb),
+    removeEventListener: (name: string, cb: (event: any) => void) => {
+      if (listeners.get(name) === cb) listeners.delete(name)
+    },
+  })
 })
 it('correlates request and reply with document identity without including arguments or result in diagnostics', async () => {
   const { inv } = await import('./bridge-transport')
@@ -37,8 +42,11 @@ it('distinguishes duplicate, unknown and another-document replies without retryi
 it('records document end as diagnostics without pretending pending mutation was cancelled', async () => {
   const { inv } = await import('./bridge-transport')
   const outcome = expect(inv('hooks:set-plugin-approval', 'synthetic')).rejects.toThrow(/outcome.*unknown/i)
+  expect(listeners.has('kamin-host-replaced')).toBe(true)
   expect(listeners.has('pagehide')).toBe(true)
   listeners.get('pagehide')!({})
   await outcome
+  expect(listeners.has('kamin-host-replaced')).toBe(false)
+  expect(listeners.has('message')).toBe(false)
   expect(posted.frames.at(-1)).toMatchObject({ kind: 'invoke-diagnostic', stage: 'renderer-ended' })
 })

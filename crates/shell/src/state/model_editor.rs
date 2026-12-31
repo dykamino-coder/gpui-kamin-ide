@@ -75,7 +75,6 @@ impl super::model::RootView {
         }
         self.modal_autofocus_pending = true;
         self.modal = Some(modal);
-        self.modal_at = Some(std::time::Instant::now());
     }
 
     // Advance after draining events. A double click cannot answer the next question.

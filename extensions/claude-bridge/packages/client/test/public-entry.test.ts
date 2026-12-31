@@ -157,6 +157,10 @@ const TRANSCRIPT = [
   'isServiceEnvelope',
   'isMainChatUserEntry',
   'userText',
+  'inputPrompts',
+  'EarlierPrompts',
+  'PROMPT_LIMIT',
+  'hasCliXmlTags',
   'TASK_STATUSES',
   'TASK_STATUS_WORD',
   'isTaskStatus',
@@ -237,6 +241,7 @@ const PROTOCOL = [
   'ReconnectSchedule',
   'RECONNECT_BASE_MS',
   'SOCKET_OPEN_TIMEOUT_MS',
+  'UPDATE_CLOSE_CODE',
   'AGENT_ENGINES',
   'AgentEngine',
   'AgentEngineInfo',
@@ -259,6 +264,7 @@ const PROTOCOL = [
   'ElicitationResponseFrame',
   'EngineBrandIcon',
   'EngineModelsRequestFrame',
+  'EngineRefusalKind',
   'ExternalPromptDefinition',
   'ExternalResourceDefinition',
   'ExternalResourceTemplateDefinition',
@@ -328,6 +334,7 @@ const PROTOCOL = [
 
 /** The ./chat-view entry: the rows a chat shows. */
 const CHAT_VIEW = [
+  'joinStepPages', 'feedKind', 'hiddenContext', 'delivery', 'taskState', 'serviceLabel', 'plainNotice', 'serviceFailure', 'singleLineNotice',
   'ChatBlock', 'ChatRow', 'ChatRowMessage', 'MessageUsage', 'RenderModels',
   'archiveModel', 'RenderModel', 'displayRows', 'DisplayRows', 'TurnBoundaryContext',
   'buildToolResultMap', 'foldToolResultsInto', 'resultChars', 'ToolResults', 'PrependedSince',
@@ -396,7 +403,7 @@ it('exports exactly the HTTP API from ./http', { timeout: 60_000 }, () => {
 it('exports the portable composer contract from ./composer', () => {
   expect([...entry().composer].sort()).toEqual([
     'WorkspaceDraft', 'WorkspaceDraftState', 'WorkspaceDraftUpdate', 'WorkspaceDraftReply', 'WorkspaceDraftWireReply',
-    'WorkspaceDraftWireState', 'CheckedDraft', 'RefusalRestore', 'emptyDraft', 'draftOf', 'validAttachment',
+    'WorkspaceDraftWireState', 'CheckedDraft', 'RefusalRestore', 'ReturnedOver', 'emptyDraft', 'draftOf', 'validAttachment',
     'attachmentLabel', 'unrestoredNotice', 'sentAttachment', 'MAX_DRAFT_BYTES', 'utf8Bytes', 'formatBytes',
     'messageTooLarge', 'hasImageDataPrefix', 'MAX_REOPEN_IMAGE_BYTES', 'imageExtensions', 'imageMime', 'imageFileName',
     'clipboardImageName', 'isUploadPath', 'isFolderUploadPath', 'isUploadedImage', 'canRestorePreview', 'ShownMessage',

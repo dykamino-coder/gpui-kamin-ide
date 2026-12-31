@@ -35,11 +35,9 @@ pub(crate) fn crop_rgba(src: &[u8], src_w: u32, rect: (u32, u32, u32, u32)) -> V
 /// Снять окно, вырезать регион `id`, записать PNG в `path`.
 #[cfg(windows)]
 pub(crate) fn capture_region(id: &str, path: &std::path::Path) -> Result<[u32; 4], String> {
-    use windows::Win32::UI::HiDpi::GetDpiForWindow;
     let bounds = crate::probe::registry::bounds_of(id).ok_or(format!("unknown region: {id}"))?;
     let hwnd = crate::probe::shot::find_window(false).ok_or("window not found")?;
-    // Safety: hwnd только что найден перечислением окон нашего процесса.
-    let scale = unsafe { GetDpiForWindow(hwnd) } as f32 / 96.0;
+    let scale = crate::probe::input::client_scale(hwnd);
     let full = path.with_extension("full.png");
     crate::probe::shot::capture_to_png_ex(&full, false)?;
     let decoder = png::Decoder::new(std::io::BufReader::new(

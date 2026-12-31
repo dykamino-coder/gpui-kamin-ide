@@ -85,6 +85,11 @@ export class QuestionLedger {
     return [...this.questions.values()].filter(question => !question.answered).map(question => question.frame)
   }
 
+  /** Which cards have no receipt yet, answered or not. */
+  standing(): [channel: string, tabId: string | null, requestId: string][] {
+    return [...this.questions.values()].map(({ kind, tabId, requestId }) => [kind, tabId, requestId])
+  }
+
   /** The cards of one tab without a receipt: open ones, and those whose answer nobody has taken yet. */
   unsettled(tabId: string): QuestionFrame[] {
     return [...this.questions.values()].filter(question => question.tabId === tabId).map(question => question.frame)

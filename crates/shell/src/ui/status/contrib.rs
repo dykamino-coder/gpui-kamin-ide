@@ -1,12 +1,12 @@
 //! Вклады расширений в статус-бар: разметка и rich-текст.
 
-use crate::colors::{rgba, tint};
+use super::item::{GAP, STATUS, control};
+use crate::colors::rgba;
 use crate::probe::registry::probe_area;
-use crate::ui::activate::Activate;
 use crate::ui::icon::codicon;
+use crate::ui::motion::glide::Ground;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
-use kamin_metrics as m;
 use kamin_theme::Palette;
 
 /// Contributed statusbar item от exthost (StatusBarItemState 1:1).
@@ -41,13 +41,9 @@ impl ContribItem {
         })
     }
 }
-/// Текст с `$(icon)`-токенами → children (глифы codicon + текст-куски).
-fn rich_text(
-    text: &str,
-    base: gpui::Rgba,
-    group: &SharedString,
-    hover: gpui::Rgba,
-) -> Vec<AnyElement> {
+/// Текст с `$(icon)`-токенами → children (глифы codicon + текст-куски). Their
+/// colour is that of the item.
+fn rich_text(text: &str) -> Vec<AnyElement> {
     let mut out = Vec::new();
     let mut rest = text;
     while let Some(start) = rest.find("$(") {
@@ -58,14 +54,7 @@ fn rich_text(
         if let Some(end) = after.find(')') {
             let name = &after[2..end];
             if let Some(glyph) = crate::ui::codicon_map::codicon_by_name(name) {
-                // `.item:hover { color: text-primary }` наследуется и
-                // глифом-codicon
-                out.push(
-                    codicon(glyph, 12.0)
-                        .text_color(base)
-                        .group_hover(group.clone(), move |st| st.text_color(hover))
-                        .into_any_element(),
-                );
+                out.push(codicon(glyph, 14.0).into_any_element());
             }
             rest = &after[end + 1..];
         } else {
@@ -101,51 +90,39 @@ pub(crate) fn contrib(it: &ContribItem, p: &Palette) -> AnyElement {
             }
         })
         .unwrap_or(rgba(p.text_muted));
-    // `.item:hover { background: bg-surface 60%; color: text-primary }` —
-    // ровно как у встроенных элементов ниже. Две копии логики разошлись:
-    // здесь стояло `text-primary 8%` и цвет текста не поднимался.
-    let hover_bg = tint(rgba(p.bg_surface), 0.6);
     let hover_fg = rgba(p.text_primary);
-    // .item: padding 0 8, radius-xs (был r-sm + py1)
-    let group = SharedString::from(format!("sbi-g-{}", it.id));
     let mut el = div()
         .id(SharedString::from(format!("sbi-{}", it.id)))
-        .group(group.clone())
         // Свой регион досье 118: раньше и оно, и 116/119/120 указывали на
         // общий `status-bar`, то есть на кроп всей полосы
         .relative()
         .child(probe_area("status-item-contributed"))
         .flex()
         .items_center()
-        .gap(px(4.0))
-        .px(px(m::SPACE_2))
-        .rounded(px(m::RADIUS_XS))
+        .flex_shrink_0()
+        .gap(px(GAP))
+        .px(px(super::item::SIDE))
         .text_color(fg)
-        .children(rich_text(&it.text, fg, &group, hover_fg));
+        .children(rich_text(&it.text));
     // Тултип — только у КЛИКАБЕЛЬНОГО элемента: некликабельный в оригинале
     // это `<button disabled>`, он гасит pointer-события, и `data-tooltip`
     // не показывается
     if let (Some(tip), true) = (&it.tooltip, it.command.is_some()) {
         el = el.tooltip(crate::ui::tooltip::tooltip(tip.clone()));
     }
-    if let Some(cmd) = it.command.clone() {
-        el = el
-            .cursor_pointer()
-            .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
-            .on_press(move |_, _| {
-                let cmd = cmd.clone();
-                crate::host_link::send_rpc("kamin:command:execute", vec![serde_json::json!(cmd)]);
-            });
-    }
-    // Кликабельный элемент — таб-стоп (`:focus-visible`)
-    if it.command.is_none() {
-        return el.into_any_element();
-    }
-    crate::ui::focus_ring::focusable(
+    let id = format!("sb:{}", it.id);
+    let Some(cmd) = it.command.clone() else {
+        return control(STATUS, el, &id, Ground::Own, p, None);
+    };
+    let el = el.hover(move |s| s.text_color(hover_fg));
+    control(
+        STATUS,
         el,
-        &format!("sb:{}", it.id),
-        m::RADIUS_XS,
-        rgba(p.accent_primary),
+        &id,
+        Ground::Hover(rgba(p.raise)),
+        p,
+        Some(Box::new(move || {
+            crate::host_link::send_rpc("kamin:command:execute", vec![serde_json::json!(cmd)]);
+        })),
     )
-    .into_any_element()
 }

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
-import { testHome } from './home.test-support'
-import { listSource, takeFromSource } from './transfer'
+import { takeListed as takeFromSource, testHome } from './home.test-support'
+import { listSource } from './transfer'
 
 const { put, json, states, keys } = testHome()
 const command = (text: string) => ({ type: 'command', command: text })

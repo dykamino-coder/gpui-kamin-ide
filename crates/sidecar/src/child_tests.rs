@@ -20,16 +20,20 @@ fn fake_host() {
     let Ok(mode) = std::env::var(FAKE_HOST) else {
         return;
     };
-    if mode == "ready-exit" {
+    if mode.starts_with("ready-") {
         // The harness has printed "test … ... " without a line break.
         println!();
         println!(
             r#"{{"kind":"evt","channel":"kamin-host:ready","payload":{{"wsPort":4100,"wsToken":"t"}}}}"#
         );
+        if mode == "ready-fail" {
+            std::process::exit(1);
+        }
         return;
     }
-    if mode == "stdin" {
-        let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
+    if let Some(path) = mode.strip_prefix("stdin:") {
+        let mut said = std::fs::File::create(path).unwrap();
+        let _ = std::io::copy(&mut std::io::stdin(), &mut said);
         return;
     }
     if let Some(path) = mode.strip_prefix("marker:") {
@@ -107,22 +111,45 @@ fn a_host_that_reports_ready_and_exits_is_reported_with_its_uptime() {
 #[test]
 fn stop_lets_the_host_exit_by_itself_also_when_it_starts_late() {
     for stop_first in [false, true] {
+        let said =
+            std::env::temp_dir().join(format!("kamin-stop-{}-{stop_first}", std::process::id()));
+        let mode = format!("stdin:{}", said.display());
         let state = crate::HostState::default();
         if stop_first {
-            state.stop(Duration::ZERO);
+            state.stop(Duration::ZERO, crate::Leaving::Closed);
         }
-        let mut child = start_owned(fake("stdin").stdin(Stdio::piped()), |_| Ok(())).unwrap();
+        let mut child = start_owned(fake(&mode).stdin(Stdio::piped()), |_| Ok(())).unwrap();
         state.hold_stdin(&mut child);
         if !stop_first {
             assert!(!state.stopping());
             std::thread::sleep(Duration::from_millis(300));
             assert!(child.try_wait().unwrap().is_none(), "the host left early");
-            state.stop(Duration::ZERO);
+            state.stop(Duration::ZERO, crate::Leaving::Update);
         }
         assert!(state.stopping());
         let (outcome, _) =
             supervise_within(child, Duration::from_secs(20), Duration::from_secs(25));
         assert!(outcome.reason.contains("exited"), "{}", outcome.reason);
+        let heard = std::fs::read_to_string(&said).unwrap();
+        assert_eq!(heard.contains("\"update\""), !stop_first, "{heard}");
+        let _ = std::fs::remove_file(said);
+    }
+}
+
+#[test]
+fn a_host_that_gave_up_a_save_does_not_count_as_saved() {
+    for (mode, clean) in [("ready-exit", true), ("ready-fail", false)] {
+        let state = crate::HostState::default();
+        let mut child = start_owned(&mut fake(mode), |_| Ok(())).unwrap();
+        state.hold_stdin(&mut child);
+        let running = state.stop(Duration::ZERO, crate::Leaving::Closed);
+        assert_eq!(running, crate::Stopped::Running);
+        let (outcome, _) =
+            supervise_within(child, Duration::from_secs(20), Duration::from_secs(25));
+        assert_eq!(outcome.clean, clean, "{}", outcome.reason);
+        state.host_ended(outcome.clean);
+        let ended = state.stop(Duration::ZERO, crate::Leaving::Closed);
+        assert_eq!(ended == crate::Stopped::Clean, clean, "{ended:?}");
     }
 }
 
@@ -160,6 +187,35 @@ fn an_accepted_attach_lets_the_host_run() {
     let _ = child.wait();
     assert!(marker.exists(), "the resumed host never ran");
     let _ = std::fs::remove_file(&marker);
+}
+
+#[cfg(windows)]
+#[test]
+fn the_profile_stays_busy_until_the_last_host_exits() {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    let name = format!("host-profile-{}", std::process::id());
+    let path = std::env::temp_dir().join(name);
+    let open = || {
+        std::fs::File::options()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .share_mode(1)
+            .open(&path)
+    };
+    let file = open().unwrap();
+    let mut child = start_owned(&mut fake("silent"), |child| {
+        crate::job::hold_profile(child, &file)
+    })
+    .unwrap();
+    drop(file);
+    let refused = open().is_err();
+    child.kill().unwrap();
+    child.wait().unwrap();
+    assert!(refused);
+    drop(open().unwrap());
+    std::fs::remove_file(path).unwrap();
 }
 
 #[cfg(windows)]

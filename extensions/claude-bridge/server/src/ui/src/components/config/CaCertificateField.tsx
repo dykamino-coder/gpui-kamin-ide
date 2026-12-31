@@ -1,68 +1,116 @@
-import { useEffect, useRef, useState } from 'preact/hooks'
-import { api, type CaCertificateInfo, type ProxySettings } from '../../services/api-client'
+import { FormField } from '../shared/FormField'
+import { action, field } from '../shared/controls'
+import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
+import type { Signal } from '@preact/signals'
+import { api, type CaCertificateInfo } from '../../services/api-client'
+import { createRequestOwner } from '../../utils/latest-request'
 import { messageOf } from '../../utils/formatters'
 import styles from './CompactConfig.module.css'
 
 /** The corporate CA: upload a file or paste its text; shows what is stored and why a file is refused. */
 export function CaCertificateField({
   caCert,
+  busy,
+  onStart,
   onStored,
   onClear,
 }: {
   caCert: string | null
-  onStored: (settings: ProxySettings) => void
+  busy: Signal<boolean>
+  onStart: () => void
+  onStored: (path: string | null, warning?: string) => void
   onClear: () => void
 }) {
   const fileRef = useRef<HTMLInputElement>(null)
   const [pasting, setPasting] = useState(false)
+  const saving = busy.value
+  const reads = useMemo(createRequestOwner, [])
   const [text, setText] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [certificates, setCertificates] = useState<CaCertificateInfo[]>([])
 
-  useEffect(() => {
-    if (!caCert) return setCertificates([])
+  useLayoutEffect(() => {
+    const token = reads.begin()
+    setCertificates([])
+    setError(null)
+    if (!caCert) return
     api
       .getCaCertInfo()
       .then((info) => {
+        if (!reads.isCurrent(token)) return
+        if (info.path !== caCert) return setError('Certificate changed. Reload to review the new settings.')
         setCertificates(info.certificates)
         setError(info.error ?? null)
       })
-      .catch((failure) => setError(`The certificate was not read: ${messageOf(failure)}`))
+      .catch((failure) => {
+        if (reads.isCurrent(token)) setError(`The certificate was not read: ${messageOf(failure)}`)
+      })
   }, [caCert])
 
   async function store(input: File | string) {
+    if (busy.value) return
+    busy.value = true
+    onStart()
+    reads.begin() // A pasted replacement can have exactly the same path.
     setError(null)
     try {
       const result = await api.uploadCaCert(input)
       setCertificates(result.certificates)
       setPasting(false)
       setText('')
-      onStored(result)
+      onStored(result.caCert)
     } catch (failure) {
-      setError(messageOf(failure))
+      setCertificates([])
+      const warning = `Certificate save not confirmed. ${messageOf(failure)}`
+      const current = await api.getCaCertInfo().catch(() => null)
+      if (!current) setError(`${warning} Reload to check the current settings.`)
+      else if (current.path !== caCert) onStored(current.path, warning)
+      else {
+        setCertificates(current.certificates)
+        setError(warning)
+      }
+    } finally {
+      busy.value = false
     }
   }
 
   return (
-    <div class={styles.proxyField}>
-      <label class={styles.proxyLabel}>CA Certificate</label>
+    <div class={field.field} role="group" aria-labelledby="ca-label" aria-busy={saving}>
+      <span id="ca-label" class={field.label}>
+        CA Certificate
+      </span>
       <div class={styles.certRow}>
         <code class={styles.certPath} title={caCert || ''}>
           {caCert || 'Not set'}
         </code>
-        <button class={styles.certUploadBtn} onClick={() => fileRef.current?.click()}>
+        <button type="button" disabled={saving} class={action.compact} onClick={() => fileRef.current?.click()}>
           <i class="fa-solid fa-upload" aria-hidden="true" /> Upload
         </button>
-        <button class={styles.certUploadBtn} aria-expanded={pasting} onClick={() => setPasting(!pasting)}>
+        <button
+          type="button"
+          disabled={saving}
+          class={action.compact}
+          aria-expanded={pasting}
+          onClick={() => setPasting(!pasting)}
+        >
           <i class="fa-solid fa-paste" aria-hidden="true" /> Paste
         </button>
         {caCert && (
-          <button class={styles.certClearBtn} aria-label="Clear CA certificate" onClick={onClear}>
+          <button
+            type="button"
+            disabled={saving}
+            class={action.deleteIcon}
+            aria-label="Clear CA certificate"
+            onClick={onClear}
+          >
             <i class="fa-solid fa-xmark" aria-hidden="true" />
           </button>
         )}
         <input
           ref={fileRef}
+          id="ca-upload"
+          aria-labelledby="ca-label"
+          disabled={saving}
           type="file"
           accept=".crt,.pem,.cer,.cert,.der"
           style={{ display: 'none' }}
@@ -76,26 +124,35 @@ export function CaCertificateField({
       </div>
       {pasting && (
         <div class={styles.certPaste}>
-          <textarea
-            class={styles.proxyInput}
+          <FormField
+            id="ca-paste"
+            label="CA certificate text"
+            type="textarea"
             rows={6}
-            aria-label="CA certificate text"
-            placeholder="-----BEGIN CERTIFICATE-----"
             value={text}
-            onInput={(e) => setText((e.target as HTMLTextAreaElement).value)}
+            onEdit={setText}
+            autoFocus
+            disabled={saving}
+            placeholder="-----BEGIN CERTIFICATE-----"
+            describe={error ? 'ca-error' : undefined}
           />
-          <button class={styles.certUploadBtn} disabled={!text.trim()} onClick={() => void store(text)}>
-            Save certificate
+          <button
+            class={action.compact}
+            type="button"
+            disabled={saving || !text.trim()}
+            onClick={() => void store(text)}
+          >
+            {saving ? 'Saving...' : 'Save certificate'}
           </button>
         </div>
       )}
       {error && (
-        <p class={styles.certError} role="alert">
+        <p class={field.error} id="ca-error" role="alert">
           {error}
         </p>
       )}
       {certificates.map((cert) => (
-        <p key={cert.fingerprint} class={styles.proxyHint}>
+        <p key={cert.fingerprint} class={field.hint}>
           {cert.subject} · issued by {cert.issuer} · expires {cert.validTo}
         </p>
       ))}

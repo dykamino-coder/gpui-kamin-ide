@@ -1,5 +1,7 @@
 import type { JSX } from 'preact'
-import { useId } from 'preact/hooks'
+import { Button } from '../../ui/Button'
+import { Field, TextInput } from '../../ui/Field'
+import { useRef } from 'preact/hooks'
 import styles from './SettingsInput.module.css'
 
 interface Props {
@@ -14,45 +16,37 @@ interface Props {
 }
 
 export function SettingsInput({ label, type, placeholder, value, onChange, labelHint, readOnly }: Props): JSX.Element {
-  const id = useId()
-  function handleKeyDown(e: KeyboardEvent): void {
-    // Allow all keyboard shortcuts in inputs (Ctrl+X, Ctrl+C, Ctrl+V, Ctrl+A)
-    e.stopPropagation()
-  }
-
+  const input = useRef<HTMLInputElement>(null)
+  const clearable = !!value && !readOnly
+  const title = <>{label}{labelHint && <span class={styles.badge}>{labelHint}</span>}</>
   return (
-    <>
-      <label class={styles.label} htmlFor={id}>
-        {label}
-        {labelHint && (
-          <span style="margin-left:8px;padding:1px 6px;border-radius:var(--radius-xs);background:var(--bg-surface);color:var(--accent-green);font-size:var(--fs-xs);font-weight:500;letter-spacing:0.2px">
-            {labelHint}
-          </span>
-        )}
-      </label>
-      <div style="position:relative">
-        <input
-          id={id}
-          readOnly={readOnly}
-          class={styles.input}
-          {...(type === 'password' ? { type: 'password' as const } : { type: 'text' as const })}
-          placeholder={placeholder}
-          value={value}
-          onInput={(e) => onChange((e.target as HTMLInputElement).value)}
-          onKeyDown={handleKeyDown}
-          style={value ? 'padding-right:28px' : undefined}
-        />
-        {value && !readOnly && (
-          <button
-            onClick={() => onChange('')}
-            style="position:absolute;right:6px;top:50%;transform:translateY(-50%);background:none;border:none;color:var(--text-disabled);cursor:pointer;font-size:var(--fs-xs);padding:2px 4px"
-            data-tooltip="Clear"
-            type="button"
-          >
-            <i class="fas fa-trash" />
-          </button>
-        )}
-      </div>
-    </>
+    <div class={styles.setting}>
+      <Field label={title}>
+        {binding => <div class={styles.control}>
+          <TextInput
+            {...binding}
+            inputRef={input}
+            class={clearable ? styles.clearable : undefined}
+            {...(type === 'password' ? { type: 'password' as const } : { type: 'text' as const })}
+            readOnly={readOnly}
+            placeholder={placeholder}
+            value={value}
+            onInput={e => onChange(e.currentTarget.value)}
+            onKeyDown={e => e.stopPropagation()}
+          />
+          {clearable && (
+            <Button
+              size="icon"
+              variant="ghost"
+              class={styles.clear}
+              icon="fa-xmark"
+              aria-label={`Clear ${label}`}
+              data-tooltip="Clear"
+              onClick={() => { onChange(''); input.current?.focus() }}
+            />
+          )}
+        </div>}
+      </Field>
+    </div>
   )
 }

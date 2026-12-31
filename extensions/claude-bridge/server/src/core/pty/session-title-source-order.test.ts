@@ -67,3 +67,7 @@ it.each(['claude', 'codex', 'antigravity'] as const)(
     expect(restarted.sessionTitle).toBe('My chat')
   },
 )
+
+it('names a chat after a shell command without the markup of the CLI', () => {
+  expect(titleSnippet('<bash-input>git status</bash-input>')).toBe('git status')
+})

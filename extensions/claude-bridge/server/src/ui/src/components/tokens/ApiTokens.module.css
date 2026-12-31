@@ -10,11 +10,11 @@
   align-items: center;
   gap: 10px;
   font-size: 18px;
-  font-weight: 600;
+  font-weight: 560;
   color: var(--text-primary);
 }
 .headerIcon {
-  color: var(--accent-coral);
+  color: var(--text-primary);
   font-size: 20px;
 }
 .subtitle {
@@ -22,24 +22,8 @@
   color: var(--text-muted);
   font-weight: 400;
 }
-.createBtn {
+.header button {
   margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 16px;
-  font-size: 13px;
-  font-weight: 600;
-  color: #fff;
-  background: var(--accent-coral);
-  border: none;
-  border-radius: var(--radius-md);
-  cursor: pointer;
-  transition: var(--transition-fast);
-}
-.createBtn:hover {
-  filter: brightness(1.1);
-  box-shadow: var(--shadow-sm);
 }
 
 /* Empty state */
@@ -52,7 +36,7 @@
   color: var(--text-muted);
   font-size: 14px;
   background: var(--bg-secondary);
-  border: 1px dashed var(--border-primary);
+  border: 1px solid var(--border-primary);
   border-radius: var(--radius-lg);
 }
 .empty i {
@@ -73,7 +57,7 @@
   gap: 8px;
   padding: 14px 16px;
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 560;
   color: var(--text-primary);
   border-bottom: 1px solid var(--border-primary);
 }
@@ -82,57 +66,4 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
-}
-
-/* Modal form */
-.formGroup {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-bottom: 16px;
-}
-.formGroup:last-child {
-  margin-bottom: 0;
-}
-.label {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-secondary);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-}
-.input,
-.input:focus,
-/* Modal footer buttons */
-.cancelBtn {
-  padding: 8px 16px;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-secondary);
-  background: transparent;
-  border: 1px solid var(--control-border);
-  border-radius: var(--radius-md);
-  cursor: pointer;
-  transition: var(--transition-fast);
-}
-.cancelBtn:hover {
-  background: var(--bg-hover);
-}
-.submitBtn {
-  padding: 8px 20px;
-  font-size: 13px;
-  font-weight: 600;
-  color: #fff;
-  background: var(--accent-coral);
-  border: none;
-  border-radius: var(--radius-md);
-  cursor: pointer;
-  transition: var(--transition-fast);
-}
-.submitBtn:hover {
-  filter: brightness(1.1);
-}
-.submitBtn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
 }

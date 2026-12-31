@@ -358,6 +358,8 @@ async function execute(command) {
       emit(rec.assistant([{ type: 'text', text: `recall: ${hits.join(' | ')}` }]))
       break
     }
+    case '/fake-unanswered':
+      break // the person stopped the turn: the transcript has the message alone
     case '/fake-next-usage':
       emit(rec.assistant([{ type: 'text', text: 'Synthetic post-compact usage' }], 17000))
       break

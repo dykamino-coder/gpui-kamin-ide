@@ -1,0 +1,30 @@
+.history {
+  display: flex;
+  flex-direction: column;
+  position: absolute;
+  inset: 0;
+  background: var(--term-bg);
+  color: var(--text-secondary);
+  z-index: 1;
+  min-width: 0;
+}
+.messages {
+  flex: 1;
+  overflow: auto;
+  padding: 8px 14px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 13px/1.4 var(--font-mono);
+  user-select: text;
+}
+.row { margin-top: 1em; }
+.text { color: var(--text-primary); padding-inline-start: 2ch; }
+.user { color: var(--accent-green); }
+.agent { color: var(--accent-purple); }
+.status {
+  position: relative;
+  min-height: 28px;
+  padding: 4px 12px;
+  text-align: center;
+  font-size: var(--fs-sm);
+}

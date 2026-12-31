@@ -1,7 +1,25 @@
 //! Отрисовка готового кадра; владение идентификатором остаётся у элемента.
 use super::element_registry::*;
 use gpui::{Bounds, Corners, Pixels, px};
-pub(super) fn paint(id: &str, radius: f32, bounds: Bounds<Pixels>, window: &mut gpui::Window) {
+/// The ground of a site until its own frame covers it. A page of an extension
+/// has none: the panel is seen through it.
+fn site_ground(
+    id: &str,
+    bounds: Bounds<Pixels>,
+    corners: Corners<Pixels>,
+    window: &mut gpui::Window,
+) {
+    if !super::is_clear(id) {
+        window.paint_quad(gpui::fill(bounds, p_bg()).corner_radii(corners));
+    }
+}
+
+pub(super) fn paint(
+    id: &str,
+    corners: Corners<Pixels>,
+    bounds: Bounds<Pixels>,
+    window: &mut gpui::Window,
+) {
     remember_origin(id, &bounds);
     super::shared_texture::remember_device(window);
     super::shared_texture::drain_dead(window);
@@ -14,22 +32,26 @@ pub(super) fn paint(id: &str, radius: f32, bounds: Bounds<Pixels>, window: &mut 
     let got = super::shared_texture::texture_for(id, window, want);
     super::diag::tex_took(_tex_started.elapsed().as_micros() as u32);
     super::page_frame::painted(id, None, want);
+    let ground = super::page_ground::key(id);
     if let Some(tex) = got {
+        let tex = ground.map_or_else(|| tex.clone(), |ground| tex.on_ground(ground));
         let (tw, th) = tex.size();
         let scale = window.scale_factor();
         let want_w = (f32::from(bounds.size.width) * scale).round() as i32;
         let want_h = (f32::from(bounds.size.height) * scale).round() as i32;
         let mismatched = super::frame_size::mismatch(id, (tw, th), (want_w, want_h), scale);
-        if mismatched {
+        if mismatched && !kamin_metrics::layout_moving() {
             super::diag::cropped();
-            super::frame_size::nudge_if_lost(id);
+            super::frame_size::chase(id);
             note_mismatch(id);
         } else {
+            super::frame_size::settled(id);
             clear_mismatch(id);
         }
-        window.paint_quad(gpui::fill(bounds, p_bg()).corner_radii(Corners::all(px(radius))));
+        site_ground(id, bounds, corners, window);
         let big_mismatch = (tw - want_w).abs() * 10 > want_w || (th - want_h).abs() * 10 > want_h;
-        let stale = big_mismatch && mismatch_ms(id) > STRETCH_AFTER_MS;
+        let stale =
+            !kamin_metrics::layout_moving() && big_mismatch && mismatch_ms(id) > STRETCH_AFTER_MS;
         if stale {
             super::diag::stretched();
             // Ввод — по этому кадру: страница всё ещё его размера (H37).
@@ -39,7 +61,7 @@ pub(super) fn paint(id: &str, radius: f32, bounds: Bounds<Pixels>, window: &mut 
                     origin: bounds.origin,
                     size: bounds.size,
                 },
-                Corners::all(px(radius)),
+                corners,
                 &tex.cropped(tw, th),
             );
             return;
@@ -69,17 +91,15 @@ pub(super) fn paint(id: &str, radius: f32, bounds: Bounds<Pixels>, window: &mut 
         };
         let full_w = f32::from(bounds.size.width);
         let full_h = f32::from(bounds.size.height);
-        let right_gap = full_w - draw_w >= radius;
-        let bottom_gap = full_h - draw_h >= radius;
+        let radius = f32::from(corners.bottom_right);
+        let right_gap = full_w - draw_w >= radius.max(1.0);
+        let bottom_gap = full_h - draw_h >= radius.max(1.0);
+        let unless = |gap: bool, corner: Pixels| if gap { px(0.) } else { corner };
         let c = Corners {
-            top_left: px(radius),
-            top_right: if right_gap { px(0.) } else { px(radius) },
-            bottom_left: if bottom_gap { px(0.) } else { px(radius) },
-            bottom_right: if right_gap || bottom_gap {
-                px(0.)
-            } else {
-                px(radius)
-            },
+            top_left: corners.top_left,
+            top_right: unless(right_gap, corners.top_right),
+            bottom_left: unless(bottom_gap, corners.bottom_left),
+            bottom_right: unless(right_gap || bottom_gap, corners.bottom_right),
         };
         window.paint_external_texture_px(draw_px, c, &shown);
         if right_gap {
@@ -89,8 +109,8 @@ pub(super) fn paint(id: &str, radius: f32, bounds: Bounds<Pixels>, window: &mut 
                 size: gpui::size(px(full_w - draw_w), px(draw_h)),
             };
             let c = Corners {
-                top_right: px(radius),
-                bottom_right: px(radius),
+                top_right: corners.top_right,
+                bottom_right: unless(bottom_gap, corners.bottom_right),
                 ..Corners::default()
             };
             window.paint_external_texture(rect, c, &strip);
@@ -102,8 +122,8 @@ pub(super) fn paint(id: &str, radius: f32, bounds: Bounds<Pixels>, window: &mut 
                 size: gpui::size(px(full_w), px(full_h - draw_h)),
             };
             let c = Corners {
-                bottom_left: px(radius),
-                bottom_right: px(radius),
+                bottom_left: corners.bottom_left,
+                bottom_right: corners.bottom_right,
                 ..Corners::default()
             };
             window.paint_external_texture(rect, c, &strip);
@@ -132,11 +152,15 @@ pub(super) fn paint(id: &str, radius: f32, bounds: Bounds<Pixels>, window: &mut 
         let want_w = (f32::from(bounds.size.width) * scale).round() as i32;
         let want_h = (f32::from(bounds.size.height) * scale).round() as i32;
         let frame = (isz.width.0, isz.height.0);
-        if super::frame_size::mismatch(id, frame, (want_w, want_h), scale) {
+        if !kamin_metrics::layout_moving()
+            && super::frame_size::mismatch(id, frame, (want_w, want_h), scale)
+        {
             super::diag::cropped();
-            super::frame_size::nudge_if_lost(id);
+            super::frame_size::chase(id);
+        } else {
+            super::frame_size::settled(id);
         }
-        window.paint_quad(gpui::fill(bounds, p_bg()).corner_radii(Corners::all(px(radius))));
+        site_ground(id, bounds, corners, window);
         let draw = gpui::Bounds {
             origin: bounds.origin,
             size: gpui::size(
@@ -151,7 +175,7 @@ pub(super) fn paint(id: &str, radius: f32, bounds: Bounds<Pixels>, window: &mut 
             origin: gpui::point(gpui::DevicePixels(0), gpui::DevicePixels(0)),
             size: gpui::size(gpui::DevicePixels(reg_w), gpui::DevicePixels(reg_h)),
         };
-        let _ = window.paint_image_region(draw, Corners::all(px(radius)), image, 0, false, region);
+        let _ = window.paint_image_region(draw, corners, image, 0, false, region, ground);
         if let Some((pimg, (rx, ry, rw, rh))) = super::popup::sw_frame(id) {
             let psz = pimg.size(0);
             let want_w = (rw as f32 * scale).round() as i32;
@@ -169,7 +193,8 @@ pub(super) fn paint(id: &str, radius: f32, bounds: Bounds<Pixels>, window: &mut 
                 origin: gpui::point(gpui::DevicePixels(0), gpui::DevicePixels(0)),
                 size: gpui::size(gpui::DevicePixels(reg_w), gpui::DevicePixels(reg_h)),
             };
-            let _ = window.paint_image_region(rect, Corners::default(), pimg, 0, false, region);
+            let _ =
+                window.paint_image_region(rect, Corners::default(), pimg, 0, false, region, None);
         }
         super::diag::sw_paint();
         super::diag::paint();

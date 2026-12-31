@@ -15,7 +15,7 @@
   justify-content: space-between;
   padding: 8px 12px;
   background: var(--bg-secondary);
-  font-size: 12px;
+  font-size: 13px;
   color: var(--text-muted);
   z-index: 6;
 }
@@ -47,24 +47,6 @@
   background: var(--accent-red);
 }
 
-.reconnectBtn {
-  background: var(--bg-tertiary);
-  border: 1px solid var(--control-border);
-  color: var(--text-secondary);
-  padding: 4px 10px;
-  border-radius: 4px;
-  font-size: 11px;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.reconnectBtn:hover {
-  background: var(--border-primary);
-  color: var(--text-primary);
-}
-
 .quickActions {
   display: flex;
   align-items: center;
@@ -75,47 +57,12 @@
   z-index: 6;
 }
 
-.quickBtn {
-  background: var(--bg-tertiary);
-  border: 1px solid var(--control-border);
-  color: var(--text-secondary);
-  padding: 4px 10px;
-  border-radius: 4px;
-  font-size: 11px;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  transition:
-    background 0.15s,
-    color 0.15s,
-    border-color 0.15s;
-  white-space: nowrap;
-}
-
-.quickBtn:hover {
-  background: var(--border-primary);
-  color: var(--text-primary);
-  border-color: var(--text-muted);
-}
-
-.quickBtn i {
-  font-size: 10px;
-}
-
 .engineSwitch {
   display: flex;
   flex-wrap: wrap;
   flex-basis: 100%;
   gap: 2px;
   margin-right: 8px;
-}
-.engineSwitch .quickBtn {
-  transition: none;
-}
-.engineSwitch [aria-pressed='true'] {
-  border-color: var(--accent-blue);
-  color: var(--text-primary);
 }
 .notice {
   padding: 8px 12px;
@@ -130,10 +77,6 @@
   z-index: 6;
   background: var(--bg-secondary);
 }
-.quickBtn:disabled {
-  opacity: 0.5;
-  cursor: wait;
-}
 
 .terminalWrapper {
   flex: 1;
@@ -147,7 +90,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(10, 12, 15, 0.85);
+  background: color-mix(in srgb, var(--bg-terminal) 85%, transparent);
   z-index: 10;
 }
 
@@ -204,9 +147,9 @@
 .placeholderHints code {
   background: var(--bg-tertiary);
   padding: 2px 6px;
-  border-radius: 3px;
+  border-radius: var(--radius-sm);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: 13px;
   color: var(--accent-blue);
 }
 
@@ -216,7 +159,7 @@
   gap: 6px;
   margin-top: 12px;
   color: var(--text-secondary);
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .shortcutRow {
@@ -229,16 +172,10 @@
   background: var(--bg-tertiary);
   border: 1px solid var(--border-primary);
   padding: 2px 8px;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-secondary);
   min-width: 80px;
   text-align: center;
-}
-
-.quickBtn:focus-visible,
-.reconnectBtn:focus-visible {
-  outline: 2px dashed var(--text-primary);
-  outline-offset: 3px;
 }

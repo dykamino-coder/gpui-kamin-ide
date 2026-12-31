@@ -1,7 +1,12 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { antigravityInputGrammar } from './antigravity-permission-mode'
 import { TerminalInputScreen } from './terminal-input-screen'
 import type { PtySession } from '../types/pty'
 import { reconcileSessionInputSurface, setSessionPromptReady, submitCoordinatedText } from './session-input-coordinator'
+
+vi.mock('./antigravity-catalog', () => ({
+  lastAntigravityModels: () => [{ id: 'model-low', name: 'model (Low)' }],
+}))
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -32,7 +37,7 @@ function terminal(text = 'hello', initial = '', readPasteRow?: () => string | un
   } as unknown as PtySession
   let revision = 0
   let panel = 0
-  function paint(draft: string, kind: 'composer' | 'panel' | 'unknown' = 'composer') {
+  function paint(draft: string, kind: 'composer' | 'panel' | 'unknown' = 'composer', completion?: string) {
     if (kind === 'panel') panel++
     reconcileSessionInputSurface(session, {
       revision: ++revision,
@@ -40,6 +45,7 @@ function terminal(text = 'hello', initial = '', readPasteRow?: () => string | un
       returned: kind === 'composer' ? panel : 0,
       kind,
       draft,
+      completion,
       complete: kind !== 'unknown',
     })
     output?.()
@@ -170,10 +176,38 @@ it('ignores stale rows, unrelated text and differently sized placeholders', () =
   expect(t.enter()).toHaveLength(1)
 })
 
-it('allows one native slash completion', () => {
-  const t = terminal('/model')
-  vi.advanceTimersByTime(50)
-  t.paint('', 'panel')
-  vi.advanceTimersByTime(80)
-  expect(t.enter()).toHaveLength(1)
+it.each([
+  ['/model', '> /model  Choose a model\r\nKeyboard: ↑↓ Navigate enter Select esc Cancel'],
+  ['/model', '> /models  Something else\r\nKeyboard: ↑↓ Navigate enter Select esc Cancel'],
+  ['hello', 'Keyboard: ↑↓ Navigate enter Select esc Cancel'],
+  ['/model', 'Keyboard: ↑↓ Navigate enter Select esc Cancel'],
+  ['hello', 'Keyboard: esc Exit'],
+  ['/model', 'Keyboard: esc Exit'],
+])('only an exact completion takes Enter for %s (%s)', async (body, control) => {
+  const screen = new TerminalInputScreen(antigravityInputGrammar)
+  const paint = async (data: string) => {
+    screen.output(data)
+    await vi.advanceTimersByTimeAsync(10)
+  }
+  try {
+    await paint('history\r\n────────\r\n> \r\n────────\r\n? for shortcuts model · low\x1b[3;3H')
+    expect(screen.current.kind).toBe('composer')
+    const t = terminal(body, '', () => screen.pasteRow)
+    vi.advanceTimersByTime(50)
+    await paint(body + '\x1b[5;1H\x1b[2K' + control)
+    const { draft, kind, completion } = screen.current
+    t.paint(draft ?? '', kind === 'panel' ? 'panel' : 'unknown', completion)
+    vi.advanceTimersByTime(5000)
+    if (control.startsWith('> /model ')) {
+      expect(t.enter()).toHaveLength(1)
+      return
+    }
+    expect(t.enter()).toHaveLength(0)
+    expect(t.result).toHaveBeenCalledExactlyOnceWith(false)
+    expect(screen.current.kind).toBe('panel')
+    await paint('\x1b[5;1H\x1b[J? for shortcuts model · low')
+    expect(screen.current).toMatchObject({ kind: 'composer', draft: body, returned: 1 })
+  } finally {
+    screen.dispose()
+  }
 })

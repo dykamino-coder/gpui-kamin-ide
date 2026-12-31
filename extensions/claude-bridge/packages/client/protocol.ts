@@ -9,6 +9,7 @@ export {
   type AgentEngineInfo,
   type DashboardEngineId,
   type EngineModelInfo,
+  type EngineRefusalKind,
 } from './session/engine-description.js'
 export { ENGINE_ICONS, type EngineBrandIcon } from './session/engine-icons.js'
 export { type ConnectionConfig, type PermissionState } from './session/tab-types.js'
@@ -47,4 +48,4 @@ export type * from './session/session-create-message.js'
 export type * from './session/mcp-timing.js'
 export * from './transport/wire-versions.js'
 export { ReconnectSchedule } from './transport/schedule.js'
-export { RECONNECT_BASE_MS, SOCKET_OPEN_TIMEOUT_MS } from './transport/policy.js'
+export { RECONNECT_BASE_MS, SOCKET_OPEN_TIMEOUT_MS, UPDATE_CLOSE_CODE } from './transport/policy.js'

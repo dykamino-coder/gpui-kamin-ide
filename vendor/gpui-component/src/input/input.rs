@@ -570,7 +570,9 @@ impl RenderOnce for Input {
                 foreground: cx.theme().foreground,
                 muted_foreground: cx.theme().muted_foreground,
                 background: cx.theme().editor_background(),
-                border: cx.theme().border,
+                // KaminIDE patch: the guides have a colour of their own.
+                border: (cx.theme().highlight_theme.style.editor_indent_guide)
+                    .unwrap_or(cx.theme().border),
                 selection: cx.theme().selection,
                 caret: cx.theme().caret,
                 diagnostics: gpui_base::input::DiagnosticColors {
@@ -607,7 +609,8 @@ impl RenderOnce for Input {
                     right: self.size.input_px(),
                     bottom: self.size.input_py(),
                     left: if state.presentation(cx).is_code_editor() {
-                        self.size.input_px().min(px(6.))
+                        // KaminIDE patch: a wider column of line numbers.
+                        px(12.6)
                     } else {
                         self.size.input_px()
                     },

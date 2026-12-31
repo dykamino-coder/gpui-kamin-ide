@@ -264,6 +264,17 @@
     }
   },
   {
+    "id": "api:dismissDraftNotice",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "invoke:workspace:draft:dismiss"
+    ],
+    "sources": {
+      "packages/contracts/api-chat.ts": 1
+    }
+  },
+  {
     "id": "api:dismissQueued",
     "status": "supported-in-browser-host",
     "provider": "routes",
@@ -415,6 +426,28 @@
     ],
     "sources": {
       "packages/contracts/api-tabs.ts": 1
+    }
+  },
+  {
+    "id": "api:getCatalogIcon",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "invoke:plugins:catalog-icon"
+    ],
+    "sources": {
+      "packages/contracts/api-plugins.ts": 1
+    }
+  },
+  {
+    "id": "api:getHostTools",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "invoke:tools:available"
+    ],
+    "sources": {
+      "packages/contracts/api-plugins.ts": 1
     }
   },
   {
@@ -820,6 +853,17 @@
     "provider": "routes",
     "routes": [
       "invoke:hooks:plugin-approval-upload"
+    ],
+    "sources": {
+      "packages/contracts/api-hooks.ts": 1
+    }
+  },
+  {
+    "id": "api:hooksPutOffReview",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "invoke:hooks:put-off-review"
     ],
     "sources": {
       "packages/contracts/api-hooks.ts": 1
@@ -1262,6 +1306,17 @@
     "provider": "routes",
     "routes": [
       "event:ask-user-question"
+    ],
+    "sources": {
+      "packages/contracts/api-prompts.ts": 1
+    }
+  },
+  {
+    "id": "api:onQuestionsStanding",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "event:questions:standing"
     ],
     "sources": {
       "packages/contracts/api-prompts.ts": 1
@@ -1766,6 +1821,29 @@
     ],
     "sources": {
       "packages/contracts/api-chat.ts": 1
+    }
+  },
+  {
+    "id": "api:onRowsMissed",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "event:jsonl-missed"
+    ],
+    "sources": {
+      "packages/contracts/api-history.ts": 1
+    }
+  },
+  {
+    "id": "api:onOnePage",
+    "status": "explicitly-not-applicable-with-reason",
+    "reason": "KaminIDE gives each chat of its Zen mode a page of its own; a browser page always shows the whole Bridge",
+    "evidence": "extension/src/chat-views.ts",
+    "routes": [
+      "event:page:one"
+    ],
+    "sources": {
+      "packages/contracts/api-tabs.ts": 1
     }
   },
   {
@@ -2785,6 +2863,17 @@
     ],
     "sources": {
       "packages/contracts/api-file-panel.ts": 1
+    }
+  },
+  {
+    "id": "api:showConsole",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "send:pty-visible"
+    ],
+    "sources": {
+      "packages/contracts/api-chat.ts": 1
     }
   },
   {

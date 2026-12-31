@@ -17,6 +17,25 @@ afterEach(async () => {
   server = undefined
 })
 
+it('keeps the structured refusal after the server closes and clears it on an explicit retry', async () => {
+  server = new WebSocketServer({ port: 0, host: '127.0.0.1' })
+  server.once('connection', socket => socket.once('message', () => {
+    socket.send(JSON.stringify({ type: 'session:error', error: 'Reworded', engineRefusal: 'disabled', retry: false }))
+    socket.close(1011, 'Session error')
+  }))
+  await new Promise(resolve => server!.once('listening', resolve))
+  const port = (server.address() as { port: number }).port
+  const window = { isDestroyed: () => false, webContents: { send: vi.fn() } }
+  const tab = new ConnectionManager({ serverUrl: `ws://127.0.0.1:${port}`, token: 'local' } as any, window as any, 'tab')
+  managers.push(tab)
+  tab.connect()
+  await vi.waitFor(() => expect(tab.getExtendedState()).toMatchObject({
+    status: 'error', error: 'Reworded', engineRefusal: 'disabled', closeCode: 1011,
+  }))
+  tab.connect()
+  expect(tab.getExtendedState().engineRefusal).toBeUndefined()
+})
+
 it('stops on a refused token and shows the refusal instead of reconnecting', async () => {
   let attempts = 0
   server = new WebSocketServer({ port: 0, host: '127.0.0.1' })

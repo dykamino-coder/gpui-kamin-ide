@@ -5,6 +5,7 @@ pub(super) fn message(method: &str, uncertain: bool) -> String {
             "change the session pin",
             "Its previous setting was restored.",
         ),
+        "kamin:sessions:closeUnpinned" => ("close the unpinned tabs", "They are still open."),
         "kamin:sessions:deactivate" => ("close the session", "It is still open."),
         "kamin:sessions:delete" => ("delete the session", "It is still in the list."),
         "kamin:sessions:deleteProject" => ("remove the project", "It is still in the list."),

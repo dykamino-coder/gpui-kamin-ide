@@ -1,3 +1,5 @@
+import { Strip } from '../shared/Strip'
+import { action } from '../shared/controls'
 import { useEffect, useState } from 'preact/hooks'
 import { api } from '../../services/api-client'
 import { Card, SectionHeader } from '../shared'
@@ -26,7 +28,7 @@ export function McpUsageReport() {
       <SectionHeader
         title="MCP tool usage"
         action={
-          <button type="button" class={styles.button} disabled={loading} onClick={refresh}>
+          <button type="button" class={action.compact} disabled={loading} onClick={refresh}>
             Refresh
           </button>
         }
@@ -63,11 +65,12 @@ export function McpUsageReport() {
       {report && report.rows.length === 0 && <p>No MCP catalogs observed yet.</p>}
       {report && report.rows.length > 0 && (
         <>
-          <div class={styles.switch} role="group" aria-label="MCP usage grouping">
-            <button type="button" class={styles.button} aria-pressed={!servers} onClick={() => setServers(false)}>
+          <div class={`${action.group} ${styles.switch}`} role="group" aria-label="MCP usage grouping">
+            <Strip />
+            <button type="button" class={action.option} aria-pressed={!servers} onClick={() => setServers(false)}>
               Tools ({report.rows.length})
             </button>
-            <button type="button" class={styles.button} aria-pressed={servers} onClick={() => setServers(true)}>
+            <button type="button" class={action.option} aria-pressed={servers} onClick={() => setServers(true)}>
               MCP servers ({report.servers.length})
             </button>
           </div>

@@ -24,6 +24,7 @@ export type CreateWebviewOptions = WebviewPanelOptions & WebviewOptions
 /** Registry-facing controls for one live panel — how inbound renderer events
  *  reach the extension-facing emitters. */
 export interface PanelControls {
+  modal?: boolean
   owner?: string
   /** Logical document currently published by this mounted provider/panel. */
   document?: () => string
@@ -48,6 +49,8 @@ export interface ViewRegistration {
   extensionId: string
   provider: WebviewViewProvider
   extensionRoot: string | undefined
+  /** `retainContextWhenHidden`: its page lives on while hidden. */
+  retained: boolean
   generation: string
 }
 

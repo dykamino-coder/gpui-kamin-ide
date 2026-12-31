@@ -116,7 +116,7 @@ Grep path="/workspace" pattern="${after}" glob="${name}" output_mode="files_with
       await current.getByRole('button', { name: 'Pin tab', exact: true }).click()
       await poll(async () => (await raw(page, 'restoreTabsState')).some(t => t.id === tab && t.pinned), { code: 'SHELL_PIN' })
       await page.getByRole('button', { name: 'bottom panel menu', exact: true }).click()
-      await page.getByRole('button', { name: 'Move to right', exact: true }).click()
+      await page.getByRole('menuitem', { name: 'Move to right', exact: true }).click()
       await page.getByRole('tablist', { name: 'right panels', exact: true }).getByRole('tab', { name: 'KBridge Console', exact: true }).waitFor()
       const second = await context.newPage()
       try {

@@ -2,8 +2,11 @@ import {
   olderPageRequest,
   type HistoryCursor
 } from '../session/history.js'
+import { mainPromptText, promptEnding, type QueueEntry } from '@kamin/bridge-submissions'
 import { transcriptStorage } from './transcript-storage.js'
 import { SOCKET_OPEN } from '../transport/socket.js'
+import { REPLAY_TAIL_MAX } from '../session/chat-replay-window.js'
+import { heldPage } from './opening-history.js'
 import type { SentRecord } from '../session/sent-record.js'
 import { isChatStoredEntry } from '../session/chat-stored-entries.js'
 import type { ChatHistoryStore, HistoryRange } from './chat-history-store.js'
@@ -51,11 +54,15 @@ export async function getMirrorCursor(this: ChatHistoryStore): Promise<HistoryCu
   return cursor ?? null
 }
 
-export async function readMirrorTail(this: ChatHistoryStore, maxRecords: number): Promise<unknown[]> {
+/** A row that can say what became of a message: the message as the CLI stored it, or its refusal. */
+const settlesMessage = (row: { type?: unknown }): boolean =>
+  mainPromptText(row as QueueEntry) !== undefined || promptEnding(row as QueueEntry) !== undefined
+
+export async function readMessagesSince(this: ChatHistoryStore, since: number): Promise<unknown[]> {
   this.ensureMirror()
   const { mirror, conversationId } = this
   if (!mirror || !(await mirror.readCursor()) || mirror !== this.mirror) return []
-  const rows = await mirror.readTail(maxRecords)
+  const rows = await mirror.readSince(since, settlesMessage)
   return mirror === this.mirror && conversationId === this.conversationId ? rows : []
 }
 
@@ -65,7 +72,14 @@ export async function loadOlderPage(this: ChatHistoryStore, beforePos: number, c
     this.host.sendRaw(olderPageRequest(beforePos, range))
     return
   }
-  if (!range) this.ensureMirror()
+  if (!range) {
+    const records = heldPage(this.getChatEntries(REPLAY_TAIL_MAX), beforePos, count)
+    if (records) {
+      emitPageEvent(this.window.webContents, 'jsonl:older-page', this.tabId, { beforePos, records, fromTs, toTs })
+      return
+    }
+    this.ensureMirror()
+  }
   const mirror = this.mirror, conversation = this.conversationId
   // Offline, an empty page is not the start of the history: the mirror may
   // not hold that range, or cannot be read. Say so, and the chat asks again.

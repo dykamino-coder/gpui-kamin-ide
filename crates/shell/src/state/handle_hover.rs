@@ -7,7 +7,6 @@
 
 use gpui::{AnyElement, Context, MouseDownEvent};
 use kamin_metrics as m;
-use kamin_theme::Palette;
 
 use crate::root::{DragKind, RootView};
 use crate::ui::splitter::{h_handle, v_handle};
@@ -31,13 +30,8 @@ impl DragKind {
 }
 
 impl RootView {
-    /// The handle that `kind` drags.
-    pub(crate) fn splitter(
-        &self,
-        kind: DragKind,
-        p: &Palette,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    /// The handle that `kind` drags, for the panel after it.
+    pub(crate) fn splitter(&self, kind: DragKind, cx: &mut Context<Self>) -> AnyElement {
         let (id, columns) = (kind.handle_id(), kind.between_columns());
         let (show, dragging) = (self.handle_show(kind), self.drag.is_some());
         let down = cx.listener(move |this, e: &MouseDownEvent, window, cx| {
@@ -50,17 +44,19 @@ impl RootView {
                 cx.notify();
             }
         });
-        if columns {
-            return v_handle(id, p, show, dragging, down, hover);
-        }
-        // The right column holds its rail too and is 4 wider than its card:
-        // the grip stands in the middle of the card.
-        let (left, right) = if kind == DragKind::RightSplit {
-            (4.0, m::ACTIVITY_BAR_WIDTH)
-        } else {
-            (0.0, 0.0)
+        // Where the middle of the gap is, seen from the panel after it: the gap
+        // beside the sidebar is all on its right, a column holds half of its
+        // own, and a lower panel stands below its gap.
+        let middle = match kind {
+            DragKind::Sidebar => m::gap() / 2.0,
+            DragKind::MainFile | DragKind::FileRight => 0.0,
+            _ => -m::gap() / 2.0,
         };
-        h_handle(id, p, show, dragging, right, left, down, hover)
+        let from = middle - m::HANDLE / 2.0;
+        if columns {
+            return v_handle(id, show, dragging, from, down, hover);
+        }
+        h_handle(id, show, dragging, from, down, hover)
     }
 
     /// Remembers the hover of the handle. `true`: the look changed.

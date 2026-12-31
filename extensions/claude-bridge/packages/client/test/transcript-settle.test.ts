@@ -7,6 +7,13 @@ import { QueueRowClaims, settleFromTranscript, transcriptHasUuid, type HeldRecei
 const row = (uuid: string, ord: number, content = 'hello') => ({ type: 'user', uuid, _ord: ord, message: { content } })
 
 describe('settleFromTranscript', () => {
+  it('ends the doubt about a message with the row that shows it', () => {
+    const doubted: HeldReceipt = { id: 'a', text: 'hi', state: 'uncertain', uuid: 'u1', retryable: true, actions: ['dismiss'], warning: 'lost' }
+    const [settled] = settleFromTranscript([doubted], [], [row('u1', 1)]).list
+    expect(settled).toMatchObject({ state: 'read', committed: true, retryable: false, actions: [] })
+    expect(settled!.warning).toBeUndefined()
+  })
+
   it('settles by the stored UUID of an arrived row and drops the draft', () => {
     const pending: HeldReceipt = { id: 'a', state: 'read', uuid: 'u1', text: 'hello', draft: { text: 'hello' } }
     const other: HeldReceipt = { id: 'b', state: 'queued', text: 'later' }

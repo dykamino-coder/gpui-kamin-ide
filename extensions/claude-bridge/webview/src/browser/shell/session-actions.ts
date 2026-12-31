@@ -4,6 +4,7 @@ import { showToast } from '../../signals/toasts'
 import type { PersistedTabState } from '@kamin/bridge-contracts/types'
 import { scheduleSaveTabsState, togglePinTab } from '../../lib/tabs-persist'
 import { errorText, ownErrors } from '../../lib/own-errors'
+import { resumeChat } from '../../lib/chat-focus'
 
 export function activateSession(id: string): void {
   sidebarMode.value = 'sessions'; activeCustomizePanel.value = null
@@ -32,6 +33,8 @@ export function renameSession(id: string): void {
   activateSession(id)
   // Same CLI rename flow as the native host; title events update every view.
   window.kaminBridge.submitText(id, '/rename')
+  // Double click leaves the tab/row itself focused. A keyboard menu owns its return.
+  if (document.activeElement?.matches('.ws-session-open,[role=tab]')) resumeChat()
 }
 export function closeSession(id: string): void {
   window.kaminBridge.closeTab(id)

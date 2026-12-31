@@ -1,6 +1,6 @@
 .note {
   color: var(--text-secondary);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.5;
 }
 .scroll {
@@ -9,35 +9,13 @@
 }
 .summary {
   font-size: 15px;
-  font-weight: 600;
+  font-weight: 560;
   margin: 12px 0 6px;
-}
-.button {
-  background: var(--bg-tertiary);
-  border: 1px solid var(--control-border);
-  border-radius: var(--radius-md);
-  padding: 5px 10px;
-  color: var(--text-secondary);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-.button:hover {
-  background: var(--bg-hover);
-  color: var(--text-primary);
-}
-.button:disabled {
-  opacity: 0.5;
-  cursor: default;
 }
 .switch {
   display: flex;
   gap: 6px;
   margin: 12px 0;
-}
-.switch button[aria-pressed='true'] {
-  color: var(--accent-blue);
-  border-color: var(--accent-blue);
 }
 .expand {
   background: transparent;
@@ -56,7 +34,7 @@
 .table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 12px;
+  font-size: 13px;
   text-align: left;
 }
 .table th,

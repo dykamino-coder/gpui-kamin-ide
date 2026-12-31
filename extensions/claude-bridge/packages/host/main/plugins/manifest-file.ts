@@ -54,14 +54,24 @@ export function pluginManifestObject(pluginRoot: string, read = pluginFileReader
   return completed(pluginRoot, read)
 }
 
-/** Async (cancellable scans). A candidate whose folder is absent is skipped. */
-export async function pluginManifestObjectAsync(pluginRoot: string): Promise<Manifest | undefined> {
+/** Данные одного обхода, включая отсутствующие файлы. */
+export async function manifestFiles(pluginRoot: string) {
+  const entries = await fs.promises.readdir(pluginRoot).catch(() => null)
+  const names = entries && new Set(entries.map(name => name.toLowerCase()))
+  const possible = (relative: string) => !names || names.has(relative.split(/[/\\]/)[0]!.toLowerCase())
   const values = new Map<string, unknown>()
   await Promise.all(PLUGIN_MANIFEST_CANDIDATES.map(async candidate => {
+    if (!possible(candidate.path)) return
     const file = path.join(pluginRoot, candidate.path)
-    if (!fs.existsSync(path.dirname(file))) return
     values.set(candidate.path, await readPluginJsonAsync(file))
   }))
+  return { values, possible, hasManifest: [...values.values()].some(Boolean), marketplace: PLUGIN_MARKETPLACE_CANDIDATES.some(possible) }
+}
+
+export type ManifestFiles = Awaited<ReturnType<typeof manifestFiles>>
+
+export async function pluginManifestObjectAsync(pluginRoot: string): Promise<Manifest | undefined> {
+  const { values } = await manifestFiles(pluginRoot)
   return completed(pluginRoot, relative => values.get(relative))
 }
 

@@ -9,6 +9,8 @@ use std::sync::{LazyLock, Mutex};
 
 use kamin_theme::{Color, Palette};
 
+mod page;
+
 /// Сырые `colors` активной contributed-темы (ключ VS Code → значение).
 /// Оригинал (contributed-theme.ts::applyVars) пробрасывает В ВЕБВЬЮ ВСЮ
 /// colors-семью как `--vscode-<key dot→dash>` ПОВЕРХ дефолтов — вебвью моста
@@ -193,12 +195,7 @@ fn vars_with(p: &Palette, light: bool, contributed: Option<&[(String, String)]>)
             p.accent_rosewater
         }),
     );
-    // Поверхность нативных меню shell (`ui/context_menu.rs`, оверлей-меню):
-    // bg_surface + рамка text_primary@0.06. Отдельные имена вне `--vscode-*`,
-    // чтобы raw-проброс contributed-темы (`menu.*`) не развёл поповеры вебвью
-    // с нативным меню, и чтобы не менять `--bg-surface` прочих потребителей.
-    vars.push(("--kamin-menu-background".into(), hx(p.bg_surface)));
-    vars.push(("--kamin-menu-border".into(), ra(p.text_primary, 0.06)));
+    vars.extend(page::vars(p));
     // Токены xterm/Monaco моста — читаются страницами как есть
     vars.push(("--editor-bg".into(), hx(p.editor_bg)));
     vars.push(("--editor-fg".into(), hx(p.editor_fg)));
@@ -209,7 +206,7 @@ fn vars_with(p: &Palette, light: bool, contributed: Option<&[(String, String)]>)
     ));
     vars.push((
         "--vscode-font-family".into(),
-        "'Bricolage Grotesque',system-ui,sans-serif".into(),
+        "'Geist',system-ui,sans-serif".into(),
     ));
     // Базовый кегль страниц расширений — подпись шкалы (`FS_LABEL`).
     vars.push((
@@ -248,8 +245,8 @@ pub fn theme_block(p: &Palette, light: bool) -> String {
     format!(
         concat!(
             r#"<style id="__kaminThemeVars">:root{{{vars};color-scheme:{scheme};}}</style>"#,
-            "<style>html,body{{color:var(--vscode-foreground);",
-            "background-color:var(--vscode-editor-background);",
+            "<style>html{{background:var(--kamin-page-ground);}}",
+            "html,body{{color:var(--vscode-foreground);",
             "font-family:var(--vscode-font-family,system-ui,sans-serif);",
             "font-size:var(--vscode-font-size,14px);margin:0;padding:0 20px;}}",
             "a{{color:var(--vscode-textLink-foreground);text-decoration:none;}}",
@@ -276,6 +273,7 @@ pub fn theme_block(p: &Palette, light: bool) -> String {
 /// `__kaminTheme` (слушатель из [`theme_block`]) и переписывает переменные.
 /// Звать после `theme_sync::apply` (палитра уже переключена).
 pub fn push_live() {
+    crate::web::site_scheme::follow_theme();
     let p = kamin_theme::current_palette();
     let light = kamin_theme::current_is_light();
     let kind = if light { "vscode-light" } else { "vscode-dark" };

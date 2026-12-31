@@ -31,8 +31,9 @@
 }
 
 .status .action {
-  padding: 4px 7px;
-  min-height: 28px;
+  padding: 0 9px;
+  min-height: 26px;
+  border-radius: 8px;
   flex-shrink: 0;
   font-size: var(--fs-xs);
   font-weight: 500;
@@ -54,7 +55,7 @@
 }
 
 :global(.jsonl-entry-user) :global(.entry-text) {
-  transition: opacity 0.15s ease-out;
+  transition: opacity var(--motion-fast) ease-out;
 }
 
 /* Read by a screen reader only. */

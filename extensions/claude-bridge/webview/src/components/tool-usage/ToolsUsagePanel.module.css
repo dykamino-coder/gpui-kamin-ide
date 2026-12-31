@@ -1,0 +1,65 @@
+.sum {
+  padding: 4px 10px 8px;
+  color: var(--text-muted);
+  font-size: 12.3px;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  min-height: 34px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  font-size: 13.5px;
+  text-align: left;
+}
+
+.row > i { font-size: 15px; line-height: 20px; }
+
+.row:hover { color: var(--text-primary); background: var(--bg-raised); }
+
+.name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.time, .count {
+  color: var(--text-muted);
+  font-size: 12.3px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.count { min-width: 22px; color: var(--text-secondary); text-align: right; }
+
+.failed { color: var(--accent-red); font-size: 12.3px; white-space: nowrap; }
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 2px 8px;
+}
+
+.back { flex-shrink: 0; }
+
+.title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--text-primary);
+  font-size: 13.5px;
+  font-weight: 560;
+}
+
+.note { padding: 12px; color: var(--text-muted); font-size: 12.3px; }

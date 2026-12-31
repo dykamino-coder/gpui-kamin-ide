@@ -1,183 +1,131 @@
-//! Бренд, переключатель сайдбара и вкладки сессий в титлбаре.
+//! The left end of the top strip and the session tabs.
 
 use crate::colors::rgba;
+use crate::host_link::ShellEvent;
 use crate::probe::registry::probe_area;
-use crate::ui::activate::{Activate, centre};
-use crate::ui::focus_ring::FocusRing;
-use crate::ui::icon::{FA_PLUS, fa};
+use crate::ui::activate::centre;
+use crate::ui::icon::ui_icon;
 use crate::ui::titlebar::TitlebarState;
 use crate::ui::titlebar_buttons::action_button;
 use gpui::prelude::*;
-use gpui::{AnyElement, SharedString, div, img, px, svg};
+use gpui::{AnyElement, div, px};
 use kamin_metrics as m;
 use kamin_theme::Palette;
 
-/// Левый кластер: логотип и переключатель сайдбара.
-pub(crate) fn left_cluster(
-    p: &Palette,
-    state: &TitlebarState,
-    toggle: Box<dyn Fn()>,
-) -> AnyElement {
-    // Ширина auto: вкладки не должны смещаться при изменении сайдбара.
+/// Zen replaces the sidebar toggle with the hidden rail's Customize button.
+/// The command button stands in for the sidebar's search field in both modes.
+pub(crate) fn left_cluster(p: &Palette, state: &TitlebarState) -> AnyElement {
+    let send = |event: ShellEvent| {
+        let tx = state.tx.clone();
+        move |_: &mut gpui::Window, _: &mut gpui::App| {
+            let _ = tx.try_send(event.clone());
+        }
+    };
+    let (id, tip, event, icon) = if state.zen {
+        (
+            "zen-customize",
+            "Customize",
+            ShellEvent::Cz(crate::events::CzEvent::ToggleCustomize),
+            gpui::svg()
+                .path(crate::ui::activity::glyphs::CUSTOMIZE)
+                .flex_shrink_0()
+                .size(px(16.0)),
+        )
+    } else {
+        (
+            "toggle-sidebar",
+            if state.sidebar_visible {
+                "Hide sidebar"
+            } else {
+                "Show sidebar"
+            },
+            ShellEvent::ToggleSidebar,
+            ui_icon("panel-left", 16.0),
+        )
+    };
     div()
         .relative()
-        .h_full()
+        .flex_shrink_0()
         .flex()
         .items_center()
-        .flex_shrink_0()
-        .overflow_hidden()
+        .gap(px(m::SPACE_1))
         .child(probe_area("left-cluster"))
-        .child(
-            // .brand: 42×42, лого kaminoid 26px
-            div()
-                .relative()
-                // `-webkit-app-region: no-drag` (`Titlebar.module.css:24`):
-                // тяга за логотип НЕ двигает окно
-                .occlude()
-                .w(px(m::TITLEBAR_HEIGHT))
-                .h(px(m::TITLEBAR_HEIGHT))
-                .flex()
-                .items_center()
-                .justify_center()
-                .flex_shrink_0()
-                .child(probe_area("brand"))
-                .child(
-                    img(SharedString::from("icons/kaminoid.svg"))
-                        .w(px(26.0))
-                        .h(px(26.0)),
-                ),
-        )
-        .child(
-            // TitlebarQuickActions: gap 1px, padding 0 8
-            div()
-                .relative()
-                .flex()
-                .items_center()
-                .gap(px(1.0))
-                .px(px(m::SPACE_2))
-                .flex_shrink_0()
-                .child(probe_area("quick-actions"))
-                .child(action_button(
-                    "toggle-sidebar",
-                    m::ICON_BUTTON_ROUND,
-                    m::RADIUS_SM,
-                    if state.sidebar_visible {
-                        "Hide sidebar"
-                    } else {
-                        "Show sidebar"
-                    },
-                    p,
-                    state.sidebar_visible,
-                    false,
-                    move |_, _| toggle(),
-                    // ⚠ gpui svg БЕЗ text_color рисует ПУСТО (не наследует
-                    // currentColor — пойман юзером), поэтому цвет считаем сами
-                    // по тем же правилам, что `TitlebarQuickActions.module.css`:
-                    // .btn = text-secondary, .active = text-primary.
-                    // `.btn:hover { color: text-primary }` поднимает и SVG —
-                    // собственный `.hover()` до него не доходит, поэтому
-                    // группа + `group_hover`
-                    svg()
-                        .path(SharedString::from("icons/panel-left.svg"))
-                        .w(px(14.0))
-                        .h(px(12.0))
-                        .text_color(rgba(if state.sidebar_visible {
-                            p.text_primary
-                        } else {
-                            p.text_secondary
-                        }))
-                        .group_hover("qa-toggle-sidebar", {
-                            let tp = rgba(p.text_primary);
-                            move |st| st.text_color(tp)
-                        })
-                        .into_any_element(),
-                )),
-        )
+        .child(action_button(
+            id,
+            tip,
+            p,
+            false,
+            send(event),
+            (icon, None),
+            Some(crate::ui::tabs::chip_style::TABS),
+        ))
+        .when(!state.sidebar_shown, |el| {
+            el.child(action_button(
+                "command-search",
+                "Open command palette (Ctrl+Shift+P)",
+                p,
+                false,
+                send(ShellEvent::TogglePalette),
+                (ui_icon("search", 16.0), None),
+                Some(crate::ui::tabs::chip_style::TABS),
+            ))
+        })
         .into_any_element()
 }
 
-/// Слот табов сессий: чипы, «+», спейсер-драг.
+/// Behind the tabs stand "+" and at least so much place that moves the window.
+const BESIDE: f32 = 38.0 + 24.0;
+
+/// The place of `tabs_row`.
 pub(crate) fn tabs_slot(
     p: &Palette,
     state: &TitlebarState,
     tabs: Option<AnyElement>,
 ) -> AnyElement {
-    // `.tabsSlot`: flex 1, min-w 0, padding 0 12. Внутри — `.strip` с
-    // чипами, затем «+» и только потом спейсер-drag: в
-    // `SessionTabs.tsx` кнопка стоит ПЕРЕД `.spacer`, поэтому зазор
-    // чип→«+» = её собственный margin 6, а не 12 слота плюс 6.
     div()
         .relative()
-        // Ширина слота уходит в реестр: по ней стрип считает бюджет
-        // чипов и решает, уводить ли лишние в «N ⌄» (root.rs)
         .child(probe_area("tabs-slot"))
         .flex_1()
         .min_w(px(0.))
-        .flex()
-        .items_center()
         .h_full()
-        .px(px(m::SPACE_3))
-        .children(tabs.map(|tabs| {
-            // `.strip`: flex 1, min-w 0, скролл чипов скрыт. «+» и
-            // спейсер — ЕГО дети (`SessionTabs.tsx:120-134`), а не
-            // соседи слота: раньше стрип держался `flex_shrink`, и
-            // распорку приходилось компенсировать сиблингом
-            div()
-                .flex()
-                .items_center()
-                .flex_1()
-                .min_w(px(0.))
-                .overflow_hidden()
-                .h_full()
-                .child(tabs)
-                .child(
-                    // «+» в кружочке → дропдаун New session in folder…/Empty session
-                    div()
-                        .id("new-session")
-                        .occlude()
-                        .relative()
-                        .focus_ring("tb:new-session", 13.0, rgba(p.accent_primary))
-                        .child(probe_area("new-session"))
-                        .w(px(26.0))
-                        .h(px(26.0))
-                        // `.newTab` margin 0 6px — и, поскольку кнопка внутри
-                        // стрипа перед спейсером, это ВЕСЬ зазор от чипа
-                        .mx(px(6.0))
-                        .flex_shrink_0()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded_full()
-                        .bg(rgba(p.bg_surface))
-                        .text_color(rgba(p.text_muted))
-                        .cursor_pointer()
-                        .hover(move |s| {
-                            // color-mix(accent 36%, surface) — НЕПРОЗРАЧНЫЙ микс
-                            // (alpha-вариант просвечивал титлбар)
-                            let a = rgba(p.accent_primary);
-                            let b = rgba(p.bg_surface);
-                            let mix = gpui::Rgba {
-                                r: a.r * 0.36 + b.r * 0.64,
-                                g: a.g * 0.36 + b.g * 0.64,
-                                b: a.b * 0.36 + b.b * 0.64,
-                                a: 1.0,
-                            };
-                            s.bg(mix).text_color(rgba(p.accent_primary))
-                        })
-                        .tooltip(crate::ui::tooltip::tooltip("New session…"))
-                        .on_press({
-                            let tx = state.tx.clone();
-                            move |_, _| {
-                                let (x, y) = centre("new-session");
-                                let _ = tx.try_send(
-                                    crate::host_link::ShellEvent::ToggleNewSessionMenu(x, y),
-                                );
-                            }
-                        })
-                        .child(fa(FA_PLUS, 12.0)),
-                )
-                // `.spacer` flex 1 1 auto, min-w 24 — drag от корня
-                .child(div().flex_1().min_w(px(24.0)).h_full())
-        }))
+        .px(px(if state.room.full() { m::SPACE_2 } else { 0.0 }))
+        .children(tabs)
+        .text_color(rgba(p.text_muted))
         .into_any_element()
+}
+
+/// The tabs, "+" behind the last one, and the rest that moves the window.
+/// `full`: there is place for more than the button of the hidden tabs.
+pub(crate) fn tabs_row(
+    p: &'static Palette,
+    tx: smol::channel::Sender<ShellEvent>,
+    full: bool,
+    tabs: impl FnOnce(f32, &mut gpui::Window, &gpui::App) -> AnyElement + 'static,
+) -> AnyElement {
+    crate::ui::tabs::room::in_room(move |width, window, cx| {
+        let room = if full { width - BESIDE } else { 0.0 };
+        div()
+            .flex()
+            .items_center()
+            .size_full()
+            .overflow_hidden()
+            .child(tabs(room, window, cx))
+            .when(full, |row| {
+                row.child(action_button(
+                    "new-session",
+                    "New session…",
+                    p,
+                    false,
+                    move |_, _| {
+                        let (x, y) = centre("new-session");
+                        let _ = tx.try_send(ShellEvent::ToggleNewSessionMenu(x, y));
+                    },
+                    (ui_icon("plus", 16.0), None),
+                    Some(crate::ui::tabs::chip_style::TABS),
+                ))
+                .child(div().flex_1().min_w(px(24.0)).h_full())
+            })
+            .into_any_element()
+    })
+    .into_any_element()
 }

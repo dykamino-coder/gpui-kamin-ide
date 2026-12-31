@@ -1,0 +1,48 @@
+/* Two or three parts of one panel: one plate, the shown part raised on it. */
+.strip {
+  display: flex;
+  flex-shrink: 0;
+  margin: var(--panel-tab-margin, 0 2px 8px);
+  --strip-edge: var(--button-radius);
+  --strip-inset: 2px;
+  padding: var(--strip-inset);
+  background: var(--bg-raised);
+  border-radius: var(--strip-edge);
+}
+
+.tab {
+  position: relative;
+  display: inline-flex;
+  flex: var(--panel-tab-flex, 1);
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  height: var(--panel-tab-height, 26px);
+  padding: 0 var(--panel-tab-padding, min(4%, 11px));
+  border: 0;
+  border-radius: var(--strip-radius);
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: var(--fs-tab);
+  font-weight: 500;
+}
+
+.count {
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.tab:disabled { cursor: wait; }
+.strip[data-wrap] { flex-wrap: wrap; container-type: inline-size; }
+.strip[data-wrap] .tab { flex: 1 0 auto; }
+
+/* Even groups wrap in pairs instead of leaving one wide tab alone. */
+@container (max-width: 24em) {
+  .strip[data-wrap]:has(> button:first-of-type:nth-last-of-type(even)) .tab {
+    flex-basis: 50%;
+    min-width: max-content;
+    box-sizing: border-box;
+  }
+}

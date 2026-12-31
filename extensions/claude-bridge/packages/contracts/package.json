@@ -14,6 +14,7 @@
     }
   },
   "exports": {
+    "./program-question": "./program-question.ts",
     "./agent-events": "./agent-events.ts",
     "./agent-info": "./agent-info.ts",
     "./agent-preferences": "./agent-preferences.ts",
@@ -39,6 +40,7 @@
     "./client-frames-transfer": "./client-frames-transfer.ts",
     "./claude-chat-commands": "./claude-chat-commands.ts",
     "./claude-models": "./claude-models.ts",
+    "./tool-guide": "./tool-guide.ts",
     "./client-tools": "./client-tools.ts",
     "./codex-chat-commands": "./codex-chat-commands.ts",
     "./collaboration": "./collaboration.ts",
@@ -125,6 +127,7 @@
     "./plan-usage": "./plan-usage.ts",
     "./session-usage": "./session-usage.ts",
     "./statusline": "./statusline.ts",
-    "./sync-types": "./sync-types.ts"
+    "./sync-types": "./sync-types.ts",
+    "./tab-types": "./tab-types.ts"
   }
 }

@@ -3025,7 +3025,7 @@ impl Interactivity {
                 .record_debug_bounds(debug_selector.clone(), bounds);
         }
 
-        self.paint_hover_group_handler(window, cx);
+        self.paint_hover_group_handler(element_state.as_deref(), window, cx);
 
         if style.visibility == Visibility::Hidden {
             return;
@@ -3338,35 +3338,16 @@ impl Interactivity {
             // and a registered one keeps a retained copy of this paint from
             // moving (`Window::retained_movable`).
             if let Some(hover_state) = hover_state {
+                if !cx.has_active_drag() {
+                    let hovered = hitbox.is_hovered(window);
+                    settle_hover(&hover_state, |state| &mut state.element, hovered, window, cx);
+                }
                 window.on_mouse_event(move |_: &MouseMoveEvent, phase, window, cx| {
                     let hovered = hitbox.is_hovered(window);
                     let was_hovered = hover_state.borrow().element;
                     if phase == DispatchPhase::Capture && hovered != was_hovered {
                         hover_state.borrow_mut().element = hovered;
                         window.notify_hover(current_view, cx);
-                    }
-                });
-            }
-        }
-
-        if let Some(group_hover) = self.rare.as_deref().and_then(|rare| rare.group_hover_style.as_ref()) {
-            if let Some(group_hitbox_id) = GroupHitboxes::get(&group_hover.group, cx) {
-                let hover_state = element_state
-                    .as_ref()
-                    .and_then(|element| element.hover_state.as_ref())
-                    .cloned();
-                let current_view = window.current_view();
-
-                window.on_mouse_event(move |_: &MouseMoveEvent, phase, window, cx| {
-                    let group_hovered = group_hitbox_id.is_hovered(window);
-                    let was_group_hovered = hover_state
-                        .as_ref()
-                        .is_some_and(|state| state.borrow().group);
-                    if phase == DispatchPhase::Capture && group_hovered != was_group_hovered {
-                        if let Some(hover_state) = &hover_state {
-                            hover_state.borrow_mut().group = group_hovered;
-                            window.notify_hover(current_view, cx);
-                        }
                     }
                 });
             }
@@ -3679,8 +3660,13 @@ impl Interactivity {
                     .clone();
 
                 let tooltip_is_hoverable = tooltip_builder.hoverable;
+                let source = hitbox.bounds;
                 let build_tooltip = Rc::new(move |window: &mut Window, cx: &mut App| {
-                    Some(((tooltip_builder.build)(window, cx), tooltip_is_hoverable))
+                    // KaminIDE patch: the builder may ask where its element stands.
+                    window.tooltip_source = Some(source);
+                    let view = (tooltip_builder.build)(window, cx);
+                    window.tooltip_source = None;
+                    Some((view, tooltip_is_hoverable))
                 });
                 // Use bounds instead of testing hitbox since this is called during prepaint.
                 let check_is_hovered_during_prepaint = Rc::new({
@@ -3688,6 +3674,7 @@ impl Interactivity {
                     let source_bounds = hitbox.bounds;
                     move |window: &Window| {
                         !window.last_input_was_keyboard()
+                            && !window.mouse_left
                             && pending_mouse_down.borrow().is_none()
                             && source_bounds.contains(&window.mouse_position())
                     }
@@ -3811,22 +3798,48 @@ impl Interactivity {
         });
     }
 
-    fn paint_hover_group_handler(&self, window: &mut Window, cx: &mut App) {
-        let group_hitbox = self
+    // KaminIDE patch: layout reads the group's last hover before hitboxes exist.
+    // Even invisible members must track it, both on entry and when an overlay
+    // takes the pointer without a mouse move. Register just once, before Hidden.
+    fn paint_hover_group_handler(
+        &self,
+        element: Option<&InteractiveElementState>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let Some(group) = self
             .rare()
             .and_then(|rare| rare.group_hover_style.as_ref())
-            .and_then(|group_hover| GroupHitboxes::get(&group_hover.group, cx));
-
-        if let Some(group_hitbox) = group_hitbox {
-            let was_hovered = group_hitbox.is_hovered(window);
-            let current_view = window.current_view();
-            window.on_mouse_event(move |_: &MouseMoveEvent, phase, window, cx| {
-                let hovered = group_hitbox.is_hovered(window);
-                if phase == DispatchPhase::Capture && hovered != was_hovered {
-                    cx.notify(current_view);
-                }
-            });
+            .and_then(|style| GroupHitboxes::get(&style.group, cx))
+        else {
+            return;
+        };
+        let state = element.and_then(|element| element.hover_state.clone());
+        let painted = group.is_hovered(window);
+        if let Some(state) = &state
+            && !cx.has_active_drag()
+        {
+            settle_hover(state, |s| &mut s.group, painted, window, cx);
         }
+
+        let view = window.current_view();
+        window.on_mouse_event(move |_: &MouseMoveEvent, phase, window, cx| {
+            if phase != DispatchPhase::Capture {
+                return;
+            }
+            let hovered = group.is_hovered(window);
+            if let Some(state) = &state {
+                let mut state = state.borrow_mut();
+                if state.group == hovered {
+                    return;
+                }
+                state.group = hovered;
+            } else if hovered == painted {
+                return;
+            }
+            // A group's style may affect layout inside a retained subtree.
+            cx.notify(view);
+        });
     }
 
     fn paint_scroll_listener(
@@ -4190,6 +4203,33 @@ pub struct ElementHoverState {
 
     /// True if this element is hovered, false otherwise
     pub element: bool,
+
+    /// KaminIDE patch: where the pointer rested when a frame took the hover away.
+    left_at: Option<Point<Pixels>>,
+}
+
+/// KaminIDE patch: an element is laid out with the hover its last mouse move told it of.
+/// A layout, a key or the pointer leaving the window change what is hovered without one:
+/// the painted element tells it. A hover that a frame took away does not come back while
+/// the pointer rests, or a style that moves the element would switch it for ever.
+fn settle_hover(
+    state: &Rc<RefCell<ElementHoverState>>,
+    shown: fn(&mut ElementHoverState) -> &mut bool,
+    hovered: bool,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let pointer = window.mouse_position();
+    {
+        let mut state = state.borrow_mut();
+        if *shown(&mut state) == hovered || hovered && state.left_at == Some(pointer) {
+            return;
+        }
+        *shown(&mut state) = hovered;
+        state.left_at = (!hovered).then_some(pointer);
+    }
+    let view = window.current_view();
+    window.defer(cx, move |window, cx| window.notify_hover(view, cx));
 }
 
 pub(crate) enum ActiveTooltip {
@@ -4224,15 +4264,12 @@ pub(crate) fn clear_active_tooltip_if_not_hoverable(
     active_tooltip: &Rc<RefCell<Option<ActiveTooltip>>>,
     window: &mut Window,
 ) {
-    let should_clear = match active_tooltip.borrow().as_ref() {
-        None => false,
-        Some(ActiveTooltip::WaitingForShow { .. }) => false,
-        Some(ActiveTooltip::Visible { is_hoverable, .. }) => !is_hoverable,
-        Some(ActiveTooltip::WaitingForHide { .. }) => false,
-    };
+    // KaminIDE patch: a press or scroll ends the pending hover too. Dropping
+    // its timer needs no refresh, unlike taking a visible tooltip away.
+    let should_clear = matches!(active_tooltip.borrow().as_ref(),
+        Some(ActiveTooltip::WaitingForShow { .. } | ActiveTooltip::Visible { is_hoverable: false, .. }));
     if should_clear {
-        active_tooltip.borrow_mut().take();
-        window.refresh();
+        clear_active_tooltip(active_tooltip, window);
     }
 }
 
@@ -4261,6 +4298,10 @@ pub(crate) fn register_tooltip_mouse_handlers(
 ) {
     let current_view = window.current_view();
     let show_delay = show_delay.unwrap_or(DEFAULT_TOOLTIP_SHOW_DELAY);
+    // A tooltip shown by a long touch stays for as long as the finger does.
+    if !long_press_tooltip_active.get() {
+        drop_tooltip_of_moved_element(active_tooltip, &check_is_hovered_during_prepaint, window);
+    }
 
     window.on_mouse_event({
         let active_tooltip = active_tooltip.clone();
@@ -4338,6 +4379,30 @@ pub(crate) fn register_tooltip_mouse_handlers(
             }
         }
     });
+}
+
+/// KaminIDE patch: an element that a layout took away from a resting pointer sends no mouse event.
+/// Its tooltip still asks the place where the element stood when the tooltip was scheduled.
+fn drop_tooltip_of_moved_element(
+    active_tooltip: &Rc<RefCell<Option<ActiveTooltip>>>,
+    is_hovered_now: &Rc<dyn Fn(&Window) -> bool>,
+    window: &mut Window,
+) {
+    let shown = match active_tooltip.borrow().as_ref() {
+        Some(ActiveTooltip::WaitingForShow { .. }) => false,
+        Some(ActiveTooltip::Visible {
+            is_hoverable: false,
+            ..
+        }) => true,
+        _ => return,
+    };
+    if is_hovered_now(window) {
+        return;
+    }
+    active_tooltip.borrow_mut().take();
+    if shown {
+        window.on_next_frame(|window, _| window.refresh());
+    }
 }
 
 /// Handles displaying tooltips when an element is hovered.
@@ -5126,6 +5191,8 @@ mod border_hit_tests;
 
 #[cfg(test)]
 mod tests {
+    mod cancel_tooltip;
+
     use super::*;
     use crate::{
         AnyWindowHandle, AppContext as _, Context, GestureTuning, InputEvent, Keystroke,
@@ -5170,6 +5237,9 @@ mod tests {
         // An offset outside a range not measured yet is left to the clamp.
         assert!((p(-40.4, 0.0, 1.25) + 51.0).abs() < 1e-4);
     }
+
+    // KaminIDE patch: group state must follow hit testing even when hidden.
+    include!("hidden_group_tests.rs");
 
     struct GroupHoverTestView {
         render_count: Rc<Cell<usize>>,
@@ -5778,6 +5848,216 @@ mod tests {
             .unwrap();
 
         (test_app, any_window, captured_active_tooltip)
+    }
+
+    /// A row whose name brightens with it; `inks` keeps the colour of every layout.
+    struct HoveredRow {
+        left: Pixels,
+        inks: Rc<RefCell<Vec<crate::Hsla>>>,
+    }
+
+    #[derive(crate::IntoElement)]
+    struct Ink(Rc<RefCell<Vec<crate::Hsla>>>);
+
+    impl crate::RenderOnce for Ink {
+        fn render(self, window: &mut Window, _: &mut App) -> impl IntoElement {
+            self.0.borrow_mut().push(window.text_style().color);
+            crate::Empty
+        }
+    }
+
+    impl Render for HoveredRow {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().size_full().text_color(crate::black()).child(
+                div()
+                    .id("row")
+                    .group("row")
+                    .absolute()
+                    .left(self.left)
+                    .size(px(40.))
+                    .child(
+                        div()
+                            .id("name")
+                            .group_hover("row", |style| style.text_color(crate::white()))
+                            .child(Ink(self.inks.clone())),
+                    ),
+            )
+        }
+    }
+
+    #[test]
+    fn what_was_laid_out_as_hovered_changes_back_without_a_mouse_move() {
+        for way in ["exit", "key", "layout"] {
+            let mut app = TestAppContext::single();
+            let inks = Rc::new(RefCell::new(Vec::new()));
+            let window = app.add_window({
+                let inks = inks.clone();
+                move |_, _| HoveredRow {
+                    left: px(0.),
+                    inks,
+                }
+            });
+            let any_window: crate::AnyWindowHandle = window.into();
+            let send = |app: &mut TestAppContext, event: crate::PlatformInput| {
+                app.update_window(any_window, |_, window, cx| {
+                    window.dispatch_event(event, cx);
+                })
+                .unwrap();
+                app.run_until_parked();
+            };
+            let position = point(px(10.), px(10.));
+            let enter = MouseMoveEvent {
+                position,
+                ..Default::default()
+            };
+            app.run_until_parked();
+            send(&mut app, enter.to_platform_input());
+            assert_eq!(inks.borrow().last(), Some(&crate::white()), "{way}");
+            match way {
+                "exit" => send(&mut app, MouseExitEvent::default().to_platform_input()),
+                "key" => send(
+                    &mut app,
+                    crate::PlatformInput::KeyDown(KeyDownEvent {
+                        keystroke: crate::Keystroke::parse("a").unwrap(),
+                        is_held: false,
+                        prefer_character_input: false,
+                    }),
+                ),
+                _ => {
+                    window
+                        .update(&mut app, |view, _, cx| {
+                            view.left = px(200.);
+                            cx.notify();
+                        })
+                        .unwrap();
+                    app.run_until_parked();
+                }
+            }
+            app.update_window(any_window, |_, window, _| window.refresh())
+                .unwrap();
+            app.run_until_parked();
+            assert_eq!(inks.borrow().last(), Some(&crate::black()), "{way}");
+            let drawn = inks.borrow().len();
+            app.run_until_parked();
+            assert_eq!(inks.borrow().len(), drawn, "{way}: no more frames");
+            let back = point(if way == "layout" { px(210.) } else { px(11.) }, px(10.));
+            send(
+                &mut app,
+                MouseMoveEvent {
+                    position: back,
+                    ..Default::default()
+                }
+                .to_platform_input(),
+            );
+            assert_eq!(inks.borrow().last(), Some(&crate::white()), "{way}: back");
+        }
+    }
+
+    struct MovingTooltipOwner {
+        left: Pixels,
+        built: Rc<Cell<usize>>,
+    }
+
+    impl Render for MovingTooltipOwner {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let built = self.built.clone();
+            div().size_full().child(
+                div()
+                    .id("moving-target")
+                    .absolute()
+                    .left(self.left)
+                    .size(px(40.))
+                    .tooltip(move |_, cx| {
+                        built.set(built.get() + 1);
+                        cx.new(|_| crate::Empty).into()
+                    }),
+            )
+        }
+    }
+
+    #[test]
+    fn a_tooltip_goes_with_an_element_that_leaves_a_resting_pointer() {
+        for already_shown in [false, true] {
+            let mut app = TestAppContext::single();
+            let built = Rc::new(Cell::new(0));
+            let window = app.add_window({
+                let built = built.clone();
+                move |_, _| MovingTooltipOwner {
+                    left: px(0.),
+                    built,
+                }
+            });
+            let any_window: crate::AnyWindowHandle = window.into();
+            let draw = |app: &mut TestAppContext| {
+                app.update_window(any_window, |_, window, cx| window.draw(cx).clear(cx))
+                    .unwrap();
+            };
+            draw(&mut app);
+            app.update_window(any_window, |_, window, cx| {
+                let position = point(px(10.), px(10.));
+                window.dispatch_event(
+                    MouseMoveEvent {
+                        position,
+                        ..Default::default()
+                    }
+                    .to_platform_input(),
+                    cx,
+                );
+            })
+            .unwrap();
+            if already_shown {
+                app.dispatcher.advance_clock(DEFAULT_TOOLTIP_SHOW_DELAY);
+                app.run_until_parked();
+                assert_eq!(built.get(), 1);
+            }
+            window
+                .update(&mut app, |view, _, cx| {
+                    view.left = px(200.);
+                    cx.notify();
+                })
+                .unwrap();
+            draw(&mut app);
+            app.dispatcher.advance_clock(DEFAULT_TOOLTIP_SHOW_DELAY * 2);
+            app.run_until_parked();
+            draw(&mut app);
+            assert_eq!(built.get(), usize::from(already_shown));
+            let shown = app
+                .update_window(any_window, |_, window, _| {
+                    window.rendered_frame.tooltip_requests.iter().flatten().count()
+                })
+                .unwrap();
+            assert_eq!(shown, 0, "already shown: {already_shown}");
+        }
+    }
+
+    #[test]
+    fn a_tooltip_ends_with_the_frame_that_shows_it_no_more() {
+        let mut app = TestAppContext::single();
+        let window = app.add_window(|_, _| MovingTooltipOwner {
+            left: px(0.),
+            built: Rc::default(),
+        });
+        let any_window: crate::AnyWindowHandle = window.into();
+        let held = |app: &mut TestAppContext| {
+            app.update_window(any_window, |_, window, _| {
+                window.rendered_frame.tooltip_requests.iter().flatten().count()
+            })
+            .unwrap()
+        };
+        for (left, after) in [(10., 1), (100., 0)] {
+            app.run_until_parked();
+            app.update_window(any_window, |_, window, cx| {
+                let event = MouseMoveEvent {
+                    position: point(px(left), px(10.)),
+                    ..Default::default()
+                };
+                window.dispatch_event(event.to_platform_input(), cx);
+            })
+            .unwrap();
+            app.dispatcher.advance_clock(DEFAULT_TOOLTIP_SHOW_DELAY);
+            app.run_until_parked();
+            assert_eq!(held(&mut app), after);
+        }
     }
 
     #[test]

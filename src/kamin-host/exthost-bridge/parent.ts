@@ -6,12 +6,13 @@
 import { type ChildProcess, fork } from "node:child_process"
 import type { FileQuery } from "../../exthost/host-services.js"
 import { createHostIncidentLogs } from "../incident-log.js"
+import { JsonStore } from "../json-store.js"
 import { RpcEndpoint } from "../rpc.js"
 import { containedPatterns, findFiles } from "../services/find-files.js"
 import { serveBroadcast } from "./broadcast.js"
 import { childPort, killProcessTree, type ParentDeps, type ExtHostHandle } from "./child-port.js"
 import {
-  CHILD_INVOKE, CHILD_READY, CHILD_RESTART, CHILD_WATCHES,
+  CHILD_DRAINING, CHILD_FLUSH, CHILD_INVOKE, CHILD_READY, CHILD_RESTART, CHILD_WATCHES,
   EXTHOST_ROLE_ARG, EXTHOST_ROLE_VALUE,
   type ExtHostSeed, type HostFilesOp, type HostFsOp, type HostSessionOp,
   HOST_BROADCAST, HOST_WEBVIEW_REJECTED, HOST_FS, HOST_FILES, HOST_REQUEST_RENDERER, HOST_SEED, HOST_SESSION,
@@ -31,15 +32,15 @@ const RESPAWN_GIVE_UP = 6
 /** One card for the state of the extension host: a newer one replaces it. */
 const HOST_NOTICE = "exthost-state"
 
-export function forkExtHost(deps: ParentDeps): ExtHostHandle {
+export function forkExtHost(deps: ParentDeps): ExtHostHandle & { flushStorage(): Promise<boolean> } {
   let endpoint: RpcEndpoint | null = null
   let child: ChildProcess | null = null
   let disposed = false
-  let stopping: Promise<void> | undefined
-  const stop = (): Promise<void> => {
+  let stopping: Promise<boolean> | undefined
+  const stop = (why?: unknown): Promise<boolean> => {
     ready = false
-    if (!child || !endpoint) return Promise.resolve()
-    stopping ??= stopChild(child, endpoint)
+    if (!child || !endpoint) return Promise.resolve(false)
+    stopping ??= stopChild(child, endpoint, why)
     return stopping
   }
   let respawnAttempts = 0
@@ -135,6 +136,10 @@ export function forkExtHost(deps: ParentDeps): ExtHostHandle {
         if (deps.broadcast(b.channel, b.payload) === false && b.channel === "kamin:webview:post") ep.emit(HOST_WEBVIEW_REJECTED, b.payload)
       } else if (channel === CHILD_WATCHES && endpoint === ep) {
         watchFor(payload as boolean)
+      } else if (channel === CHILD_DRAINING && disposed && endpoint === ep) {
+        // Start parent writes alongside the child's final writes. The final
+        // barrier still joins them and checks for later edits after CHILD_STOP.
+        void JsonStore.flushAll(true)
       } else if (channel === CHILD_RESTART && endpoint === ep) {
         void stop()
       } else if (channel === CHILD_READY && !stopping) {
@@ -174,7 +179,7 @@ export function forkExtHost(deps: ParentDeps): ExtHostHandle {
     childGeneration += 1
     tFork = Date.now()
     console.error(`[boot] fork exthost: ${selfScript} execArgv=${JSON.stringify(process.execArgv)}`)
-    const proc = fork(selfScript, [`--${EXTHOST_ROLE_ARG}=${EXTHOST_ROLE_VALUE}`], {
+    const proc = fork(selfScript, [`--${EXTHOST_ROLE_ARG}=${EXTHOST_ROLE_VALUE}`, `--data-dir=${deps.dataDir}`], {
       silent: true,
       // `advanced` (structured clone) IPC, not the default `json`: extensions
       // round-trip binary data through vscode.workspace.fs (Uint8Array). With
@@ -246,15 +251,21 @@ export function forkExtHost(deps: ParentDeps): ExtHostHandle {
   spawn()
 
   return {
+    flushStorage: async () => {
+      const peer = endpoint
+      if (!peer || stopping || disposed) return false
+      const saved = await peer.call<unknown>(CHILD_FLUSH).catch(() => false)
+      return peer === endpoint && saved === true
+    },
     invoke: async <T,>(method: string, ...params: unknown[]): Promise<T> => {
       await whenReady() // block until the child's dispatch table is live (or time out)
       if (!endpoint) throw new Error("exthost child not ready")
       return await endpoint.call<T>(CHILD_INVOKE, method, ...params)
     },
-    dispose: () => {
+    dispose: (why) => {
       disposed = true
       failReadyWaiters("exthost disposed")
-      return stop().finally(() => { logs.close() })
+      return stop(why).finally(() => { void logs.close() })
     },
   }
 }

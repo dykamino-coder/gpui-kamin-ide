@@ -1,5 +1,7 @@
 //! Normal document teardown waits for its last local state, independently of the POST FIFO.
 //! A failed handoff retains the renderer rather than silently losing the last input.
+mod renderer;
+use renderer::{cancel, request};
 use std::collections::HashMap;
 use std::sync::{
     LazyLock, Mutex,
@@ -14,7 +16,16 @@ struct Pending {
     incarnation: u64,
     document: u64,
     started: Instant,
+    /// Its answer came and was not taken: another fault than a silent page.
+    answered: bool,
     done: Continuation,
+}
+impl Pending {
+    /// The shell still takes what this document sends. The last state of one it
+    /// has turned away is of no use, and its page must not stay for want of it.
+    fn counts(&self) -> bool {
+        crate::host::webview_state::accepts_document(&self.owner, self.document)
+    }
 }
 static PENDING: LazyLock<Mutex<HashMap<String, Pending>>> = LazyLock::new(Default::default);
 static SERIAL: AtomicU64 = AtomicU64::new(1);
@@ -24,7 +35,7 @@ pub(super) fn pending(id: &str) -> bool {
 }
 
 pub(super) fn before(id: &str, done: impl FnOnce() + Send + 'static) {
-    before_guarded(id, move || {
+    begin(id, false, move || {
         done();
         true
     });
@@ -41,6 +52,16 @@ pub(crate) fn dispose_then(id: &str, done: impl FnOnce() + Send + 'static) {
 
 // A delayed destructive action revalidates its reason on the renderer thread.
 pub(super) fn before_guarded(id: &str, done: impl FnOnce() -> bool + Send + 'static) {
+    // A conditional close of a Zen chat is a cache eviction. Explicit
+    // disposal and process exit still follow the unconditional path.
+    begin(
+        id,
+        crate::host::webview_documents::chat_of(id).is_some(),
+        done,
+    );
+}
+
+fn begin(id: &str, evict: bool, done: impl FnOnce() -> bool + Send + 'static) {
     let Some((owner, incarnation, document)) = super::browsers::snapshot_address(id) else {
         done();
         return;
@@ -61,11 +82,12 @@ pub(super) fn before_guarded(id: &str, done: impl FnOnce() -> bool + Send + 'sta
                 incarnation,
                 document,
                 started: Instant::now(),
+                answered: false,
                 done: Box::new(done),
             },
         );
     }
-    super::browsers::execute_script(id, &format!("window.__kaminHandoff({token})"));
+    request(id.to_owned(), incarnation, token, evict);
 }
 
 pub(super) fn accept(id: &str, owner: &str, incarnation: u64, message: &serde_json::Value) -> bool {
@@ -81,10 +103,7 @@ pub(super) fn accept(id: &str, owner: &str, incarnation: u64, message: &serde_js
 
 fn finish(id: &str, completed: Pending) {
     if super::browsers::token(id) == Some(completed.incarnation) && !(completed.done)() {
-        super::browsers::execute_script(
-            id,
-            &format!("window.__kaminCancelHandoff({})", completed.token),
-        );
+        cancel(id, completed.incarnation, completed.token);
     }
 }
 
@@ -96,17 +115,54 @@ fn take_completed(
 ) -> Option<Pending> {
     Some({
         let mut pending = PENDING.lock().unwrap();
-        let p = pending.get(id)?;
+        let p = pending.get_mut(id)?;
+        p.answered = true;
+        let document = message["document"].as_u64()?;
         if p.owner != owner
             || p.incarnation != incarnation
             || message["token"].as_u64() != Some(p.token)
-            || message["document"].as_u64() != Some(p.document)
-            || !crate::host::webview_state::receive_owned(owner, message)
         {
+            return None;
+        }
+        // The token says which page was asked, and it answers for itself. Its state
+        // counts only from the document that was served and is still the current one:
+        // any other has been turned away, and nothing more will come from it.
+        let counts = document == p.document && p.counts();
+        if counts && !crate::host::webview_state::receive_owned(owner, message) {
             return None;
         }
         pending.remove(id).unwrap()
     })
+}
+
+/// The window no longer ticks the normal watchdog. During shutdown an
+/// unanswered request must not retain the browser indefinitely. Only
+/// address the exact renderer which sealed the document.
+pub(super) fn retry_exit() -> usize {
+    let waiting: Vec<_> = PENDING
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|(id, p)| (id.clone(), p.incarnation, p.token))
+        .collect();
+    let count = waiting.len();
+    for (id, incarnation, token) in waiting {
+        request(id, incarnation, token, false);
+    }
+    count
+}
+
+/// A regular timeout keeps the page for retry. Only at process exit,
+/// release unresponsive renderers after the final retry window instead.
+pub(super) fn release_exit() -> usize {
+    let waiting = std::mem::take(&mut *PENDING.lock().unwrap());
+    let count = waiting.len();
+    for (id, pending) in waiting {
+        if super::browsers::token(&id) == Some(pending.incarnation) {
+            super::browsers::close_now(&id);
+        }
+    }
+    count
 }
 
 pub(super) fn watchdog() {
@@ -129,16 +185,24 @@ pub(super) fn watchdog() {
             .collect()
     };
     for (id, p) in expired {
+        if !p.counts() {
+            // Nothing it sends arrives: kept, it would look alive on the screen.
+            super::startup_log(format!(
+                "[wv:state-handoff-failed] view={} token={} dead-page-replaced",
+                serde_json::json!(id),
+                p.token
+            ));
+            finish(&id, p);
+            continue;
+        }
         super::startup_log(format!(
-            "[wv:state-handoff-failed] view={} token={} renderer-retained",
+            "[wv:state-handoff-failed] view={} token={} answered={} renderer-retained",
             serde_json::json!(id),
-            p.token
+            p.token,
+            p.answered
         ));
         if super::browsers::token(&id) == Some(p.incarnation) {
-            super::browsers::execute_script(
-                &id,
-                &format!("window.__kaminCancelHandoff({})", p.token),
-            );
+            cancel(&id, p.incarnation, p.token);
         }
     }
 }

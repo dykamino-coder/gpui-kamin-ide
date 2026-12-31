@@ -1,18 +1,20 @@
 //! Навигация Customize: список панелей и иконки.
 
-use crate::colors::{rgba, tint};
+use crate::colors::rgba;
 use crate::events::CzEvent;
 use crate::host_link::ShellEvent;
-use crate::ui::activate::Activate;
 use crate::ui::codicon_map::codicon_by_name;
-use crate::ui::focus_ring::FocusRing;
-use crate::ui::icon::codicon;
+use crate::ui::ds::choices::Choices;
+use crate::ui::icon::{codicon, ui_icon};
+use crate::ui::motion::turn::folding;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
 use kamin_metrics as m;
 use kamin_theme::Palette;
 use smol::channel::Sender;
 
+/// The pages share a highlight and the ground of the shown one.
+const NAV: Choices = Choices::list("cz-nav");
 /// Пункты навигации (CustomizeMode.tsx PANELS).
 pub const PANELS: [(&str, &str, &str); 5] = [
     ("settings", "settings-gear", "Settings"),
@@ -65,13 +67,13 @@ pub fn customize_nav(
             div()
                 .flex()
                 .items_center()
-                .px(px(12.0))
-                .py(px(m::SPACE_2))
-                .text_size(px(m::FS_XS))
-                .letter_spacing(px(m::FS_XS * 0.08))
+                .px(px(20.0))
+                .h(px(26.0))
+                .text_size(px(11.0))
+                .letter_spacing(px(11.0 * 0.075))
                 .font(crate::ui::typo::ss01(gpui::FontWeight::MEDIUM))
                 .text_color(rgba(p.text_muted))
-                .child("CUSTOMIZE"),
+                .child("Customize"),
         );
     let mut list = div().flex().flex_col().gap(px(2.0)).px(px(m::SPACE_2));
     let send = |events: Vec<CzEvent>| {
@@ -99,10 +101,16 @@ pub fn customize_nav(
         let first = c.views.first().filter(|_| !child_shown);
         let mut events = vec![CzEvent::ToggleCustomizeContribGroup(c.id.clone())];
         events.extend(first.map(|v| CzEvent::SetCustomizeContribPage(v.id.clone())));
-        let chevron = codicon(if folded { "\u{eab6}" } else { "\u{eab4}" }, 14.0)
-            .flex_shrink_0()
-            .text_color(rgba(p.text_muted));
-        let row = nav_row(format!("cz-contrib-{}", c.id), child_shown, p, send(events));
+        let id = format!("cz-contrib-{}", c.id);
+        let arrow = if folded {
+            "chevron-right"
+        } else {
+            "chevron-down"
+        };
+        let arrow = ui_icon(arrow, 14.0).text_color(rgba(p.text_muted));
+        let chevron = folding("arrow", !folded, arrow);
+        // The ground is of the page; its group only answers when it hides it.
+        let row = nav_row(id, folded && child_shown, p, send(events));
         list = list.child(
             row.child(chevron)
                 .child(nav_icon(&c.icon))
@@ -118,35 +126,20 @@ pub fn customize_nav(
             );
         }
     }
-    col.child(list).into_any_element()
+    col.child(NAV.around(list)).into_any_element()
 }
 
-/// A row of the navigation. The shown one keeps its tint under the pointer.
+/// A row of the navigation.
 fn nav_row(
     id: String,
     shown: bool,
     p: &Palette,
     open: impl Fn() + 'static,
 ) -> impl ParentElement + Styled + IntoElement {
-    let (hover_bg, bright) = (tint(rgba(p.bg_surface), 0.5), rgba(p.text_primary));
-    div()
-        .id(SharedString::from(id.clone()))
-        .focus_ring(&id, 4.0, rgba(p.accent_primary))
-        .flex()
+    NAV.item(id, shown, p, open)
         .items_center()
-        .gap(px(m::SPACE_2))
+        .gap(px(10.0))
         .px(px(m::SPACE_3))
-        .py(px(m::SPACE_2))
-        .rounded(px(m::RADIUS_SM))
+        .h(px(36.0))
         .text_size(px(m::FS_MD))
-        .cursor_pointer()
-        .map(|row| match shown {
-            true => row
-                .bg(tint(rgba(p.accent_primary), 0.16))
-                .text_color(bright),
-            false => row
-                .text_color(rgba(p.text_secondary))
-                .hover(move |s| s.bg(hover_bg).text_color(bright)),
-        })
-        .on_press(move |_, _| open())
 }

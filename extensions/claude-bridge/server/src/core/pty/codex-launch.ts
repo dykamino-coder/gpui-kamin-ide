@@ -1,3 +1,4 @@
+import { codexPlanUsage } from './session-codex-usage'
 import { codexReattached } from './engine-reattached'
 import { codexCallContext, codexToolLimit } from './codex-tool-limit'
 // ============================================================================
@@ -42,6 +43,10 @@ import { createCodexSession } from './session-codex'
 export const codexDriver: EngineDriver = {
   id: 'codex',
   reattached: codexReattached,
+  sleepingUsage({ model, effort }) {
+    const limits = codexRuntime().account.knownLimits()
+    return limits ? codexPlanUsage(limits, model ?? null, effort ?? null) : undefined
+  },
   // `launch` resolves once the app-server answered: no message waits for a prompt.
   firstPrompt: null,
   modelSwitch: codexModelSwitch,

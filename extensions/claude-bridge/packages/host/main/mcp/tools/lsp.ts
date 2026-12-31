@@ -51,7 +51,7 @@ export async function lspDiagnostics(input: Record<string, unknown>, context?: T
     },
   ], context?.signal, true)
   if (!combined.length && errors.length) return errorResult(errors.join('\n'))
-  if (!served) return errorResult(`Diagnostics are unavailable for ${file}: no enabled plugin language server reports them for this file type, and no KaminIDE extension has reported any. This does not mean the file has no errors.`)
+  if (!served) return errorResult(`Diagnostics are unavailable for ${file}: no enabled plugin language server reports them for this file type, and no KaminADE extension has reported any. This does not mean the file has no errors.`)
   if (combined.length === 0) return textResult(`No diagnostics for ${file}.`)
   const sev = ['Error', 'Warning', 'Info', 'Hint']
   return rowsResult(combined, context, (d, index) => {
@@ -142,7 +142,7 @@ function queryResult<T>({ values, errors, served }: Answer<T>, file: string, wha
   if (values.length) return format(values)
   if (errors.length) return errorResult(errors.join('\n'))
   return served ? textResult(`No ${what} found for ${file}.`)
-    : errorResult(`No language server provides ${what} for ${file}: no enabled plugin or KaminIDE extension serves this file type. Use Grep or Read instead.`)
+    : errorResult(`No language server provides ${what} for ${file}: no enabled plugin or KaminADE extension serves this file type. Use Grep or Read instead.`)
 }
 
 /** Asks the host's own providers; undefined when none is registered for the file. */

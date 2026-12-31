@@ -13,7 +13,7 @@
 //! for the next whole frame (`LayerCache::keep`).
 
 use super::super::{
-    DirectXRenderer, batch_area, group_batch::LayerInstances, group_region::Region,
+    DirectXRenderer, batch_area, group_batch::LayerInstances, group_region::Region, lone_quad::Part,
 };
 use super::{bounds, disjoint, extent, gather, region};
 use anyhow::Result;
@@ -188,8 +188,21 @@ impl DirectXRenderer {
                         self.gather_scene(layer.scene(), rects, all, g);
                     }
                 }
-                PrimitiveBatch::Paths(_) | PrimitiveBatch::Surfaces(_) => {
-                    g.ops.push(Op::Each(scene, batch))
+                PrimitiveBatch::Paths(_) => g.ops.push(Op::Each(scene, batch)),
+                PrimitiveBatch::Surfaces(range) => {
+                    for part in self.surface_parts(scene, range) {
+                        match part {
+                            Part::Surfaces(run) => g.ops.push(Op::Each(scene, PrimitiveBatch::Surfaces(run))),
+                            Part::Quad(quad) => g.gather_runs(
+                                Kind::Quads,
+                                &mut all.quads,
+                                &[quad],
+                                rects,
+                                |q| extent(q.bounds, &q.content_mask, Some(&q.transformation), 1.0),
+                                |q| &mut q.content_mask,
+                            ),
+                        }
+                    }
                 }
                 PrimitiveBatch::Shadows(r) => {
                     let got = gather(
@@ -354,7 +367,7 @@ impl DirectXRenderer {
             Kind::Underlines => self.draw_underlines(start, len),
             Kind::Mono(t) => self.draw_monochrome_sprites(t, start, len),
             Kind::Subpixel(t) => self.draw_subpixel_sprites(t, start, len),
-            Kind::Poly(t) => self.draw_polychrome_sprites(t, start, len),
+            Kind::Poly(t) => self.draw_polychrome_sprites(t, &instances.poly[range], start),
         }
     }
 }

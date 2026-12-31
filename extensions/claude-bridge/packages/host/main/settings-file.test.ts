@@ -185,3 +185,62 @@ it('does not overwrite a repair made while automatic recovery waits for the file
   expect(own.read()).toEqual({ repaired: true })
   expect(asideOf('recover.json')).toEqual([])
 })
+
+it('does not save startup defaults over a temporarily locked configuration', async () => {
+  const name = 'open-claude-bridge-config.json'
+  const file = path.join(dir, name)
+  const raw = '{"layout":{"sidebarWidth":439}}'
+  fs.writeFileSync(file, raw)
+  const read = fs.readFileSync
+  const busy = vi.spyOn(fs, 'readFileSync').mockImplementation((name, options) => {
+    if (name === file) throw Object.assign(new Error('busy'), { code: 'EBUSY' })
+    return read(name, options)
+  })
+  const opening = ConfigStore.open(dir)
+  expect(notices.showWarningMessage).not.toHaveBeenCalled()
+  const store = await opening
+  busy.mockRestore()
+  expect(store.firstUse).toBe(false)
+  store.setLayout({ sidebarWidth: 310 })
+  await flushStateWrites()
+  expect(fs.readFileSync(file, 'utf8')).toBe(raw)
+  expect(asideOf(name)).toEqual([])
+  expect(new ConfigStore(dir).getLayout().sidebarWidth).toBe(439)
+  await vi.waitFor(() => expect(notices.showWarningMessage).toHaveBeenCalledOnce())
+})
+
+it('blocks upload during a read error without persisting defaults over the upload choices', async () => {
+  const name = 'home-sync.json'
+  const file = path.join(dir, name)
+  const raw = '{"homeSync":{"enabled":true,"off":["plugins"]}}'
+  fs.writeFileSync(file, raw)
+  bindHomeSyncStore(fileHomeSyncStore(dir))
+  vi.spyOn(fs, 'readFileSync').mockImplementationOnce(() => { throw Object.assign(new Error('denied'), { code: 'EACCES' }) })
+  expect(homeSyncSettings().enabled).toBe(false)
+  await flushStateWrites()
+  expect(fs.readFileSync(file, 'utf8')).toBe(raw)
+  expect(asideOf(name)).toEqual([])
+  expect(homeSyncSettings()).toMatchObject({ enabled: true, off: ['plugins'] })
+})
+
+it.skipIf(process.platform !== 'win32')('opens the saved connection before an edit made during a short lock', async () => {
+  const file = path.join(dir, 'open-claude-bridge-config.json')
+  const config = { serverUrl: 'ws://fixture.invalid', token: 'synthetic' }
+  fs.writeFileSync(file, JSON.stringify({ config, layout: { sidebarWidth: 439 } }))
+  const read = fs.readFileSync
+  let attempts = 0
+  vi.spyOn(fs, 'readFileSync').mockImplementation((name, options) => {
+    if (name === file && ++attempts <= 4) throw Object.assign(new Error('busy'), { code: 'EBUSY' })
+    return read(name, options)
+  })
+  const opening = ConfigStore.open(dir)
+  const edit = opening.then(store => store.setNotifications({ backgroundToasts: false }))
+  expect(notices.showWarningMessage).not.toHaveBeenCalled()
+  expect((await opening).firstUse).toBe(false)
+  expect(attempts).toBe(5)
+  expect(await edit).toBe(true)
+  expect(JSON.parse(read(file, 'utf8'))).toMatchObject({
+    config, layout: { sidebarWidth: 439 }, notifications: { backgroundToasts: false },
+  })
+  expect(notices.showWarningMessage).not.toHaveBeenCalled()
+})

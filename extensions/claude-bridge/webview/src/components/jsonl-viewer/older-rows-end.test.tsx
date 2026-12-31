@@ -13,7 +13,7 @@ import { activeTabId, tabs } from '../../signals/tabs'
 import { ArchivePages } from './ArchivePages'
 import { JsonlViewer } from './JsonlViewer'
 import styles from './JsonlViewer.module.css'
-import buttonStyles from '../ui/Button.module.css'
+import buttonStyles from '@kamin/bridge-ui/Button.module.css'
 
 type Listener = (tab: string, page: unknown) => void
 const bridge = vi.hoisted(() => ({

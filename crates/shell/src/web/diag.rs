@@ -174,6 +174,8 @@ pub(crate) fn report(instrumentation: &gpui::Instrumentation) {
     // Кадры с раскладкой корня против кадров одних изолированных вью.
     let g_root = gpui::frame_perf::ROOT_LAYOUTS.swap(0, Ordering::Relaxed);
     let g_iso = gpui::frame_perf::ISOLATED_FRAMES.swap(0, Ordering::Relaxed);
+    // Кадры, где в готовой картинке только сдвинулись живые части.
+    let g_live = gpui::frame_perf::LIVE_FRAMES.swap(0, Ordering::Relaxed);
     // #76, sw-путь: средняя цена копии кадра, покрытие dirty, интервал кадров.
     let sw_put = SW_PUT_US.swap(0, Ordering::Relaxed);
     let sw_dirty = SW_DIRTY_PCT_SUM.swap(0, Ordering::Relaxed);
@@ -202,11 +204,11 @@ pub(crate) fn report(instrumentation: &gpui::Instrumentation) {
     }
     if super::diag_clock::has_activity(&[
         f, p, r, b, m, c, d, us, mx, ctx, tex, gd, gp, g_swap, g_dropped, gf, g_pre, g_hit, g_pnt,
-        g_nodes, g_runs, g_meas, g_taffy, g_measus, g_reused, g_root, g_iso, sw_put, sw_dirty,
-        sw_gap, g_shaped, g_cachedl, g_shape_ms, stretched, exact, died, presented,
+        g_nodes, g_runs, g_meas, g_taffy, g_measus, g_reused, g_root, g_iso, g_live, sw_put,
+        sw_dirty, sw_gap, g_shaped, g_cachedl, g_shape_ms, stretched, exact, died, presented,
     ]) {
         emit_line(format!(
-            "[cef] interval_ms={interval}: кадров {f}, кадров окна {d}, отрисовок {p}, заказов {r}, занято {b}, не тот размер {m}, обрезано {c}, растянуто {stretched}, точно {exact}, кадр окна в среднем {avg} мкс, худший {mx} мкс, из них состояние {ctx_avg} мкс; текстуры {tex} мс, строк дерева {rows}; окно сложило {gf} кадров: сцена {gd} мс, презент {gp} мс, из них вызов Present {g_swap} мс, не отдано кадров {g_dropped} (раскладка {g_pre} мс, попадания {g_hit} мс, рисование {g_pnt} мс); узлов на кадр {per}, замеров на кадр {per_meas}, проходов {g_runs}; taffy {g_taffy} мс, замеры {g_measus} мс; переиграно вью {g_reused}; раскладок корня {g_root}, кадров без корня {g_iso}; шейпинг: промахов {g_shaped} ({g_shape_ms} мс), из кэша {g_cachedl}; presented {presented}"
+            "[cef] interval_ms={interval}: кадров {f}, кадров окна {d}, отрисовок {p}, заказов {r}, занято {b}, не тот размер {m}, обрезано {c}, растянуто {stretched}, точно {exact}, кадр окна в среднем {avg} мкс, худший {mx} мкс, из них состояние {ctx_avg} мкс; текстуры {tex} мс, строк дерева {rows}; окно сложило {gf} кадров: сцена {gd} мс, презент {gp} мс, из них вызов Present {g_swap} мс, не отдано кадров {g_dropped} (раскладка {g_pre} мс, попадания {g_hit} мс, рисование {g_pnt} мс); узлов на кадр {per}, замеров на кадр {per_meas}, проходов {g_runs}; taffy {g_taffy} мс, замеры {g_measus} мс; переиграно вью {g_reused}; раскладок корня {g_root}, кадров без корня {g_iso}, живых {g_live}; шейпинг: промахов {g_shaped} ({g_shape_ms} мс), из кэша {g_cachedl}; presented {presented}"
         ));
     }
     // #76: топ self-time prepaint по типам элементов (KAMIN_PREPAINT_PROF=1).

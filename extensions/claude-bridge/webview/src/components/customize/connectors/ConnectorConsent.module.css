@@ -1,7 +1,7 @@
 .card {
   margin-top: 16px;
   padding: 12px 16px;
-  border: 1px solid var(--bg-overlay);
+  border: 1px solid var(--ring);
   border-radius: var(--radius-md);
 }
 
@@ -35,25 +35,4 @@
   align-items: center;
   gap: 12px;
   margin-top: 12px;
-}
-
-.allow {
-  padding: 6px 16px;
-  border: none;
-  border-radius: var(--radius-xs);
-  background: var(--accent-action);
-  color: var(--accent-action-fg);
-  font-size: var(--fs-sm);
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.allow:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
-.allow:focus-visible {
-  outline: 2px solid var(--accent-primary);
-  outline-offset: 2px;
 }

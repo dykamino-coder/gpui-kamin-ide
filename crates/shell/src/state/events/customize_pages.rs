@@ -39,90 +39,6 @@ impl RootView {
             ShellEvent::Cz(CzEvent::StatusBarRemove(id)) => {
                 self.status_items.remove(&id);
             }
-            ShellEvent::Cz(CzEvent::ThemesList(themes)) => {
-                // Сохранённая тема при ПЕРВОМ списке: без кэша она применится
-                // здесь, а с кэшем сверится с файлом — его мог обновить
-                // поставщик, пока приложение не работало.
-                if self.contrib_theme_asked.is_none()
-                    && let Some(saved) = crate::layout_store::load_raw_key("contributedThemeId")
-                    && let Some(saved_id) = saved.as_str()
-                    && let Some((id, _, path, dark_ui)) =
-                        themes.iter().find(|(id, _, _, _)| id == saved_id).cloned()
-                {
-                    let _ = self
-                        .tx
-                        .try_send(ShellEvent::Cz(CzEvent::SetContributedTheme(
-                            id, path, dark_ui,
-                        )));
-                }
-                // ФОЛБЭК: расширения загрузились (список НЕ пуст), а активной
-                // темы среди них нет — поставщик удалён/выключен. Откат на
-                // builtin + чистка персиста и бут-кэша (иначе кэш поднимал бы
-                // мёртвую тему вечно).
-                if !themes.is_empty()
-                    && let Some(active) = self.contrib_theme_id.clone()
-                    && !themes.iter().any(|(id, _, _, _)| *id == active)
-                {
-                    let _ = std::fs::remove_file(crate::theme_sync::theme_cache_path());
-                    let choice = self.theme_choice;
-                    let _ = self.tx.try_send(ShellEvent::SetThemeChoice(choice));
-                }
-                self.contrib_themes = themes;
-            }
-            ShellEvent::Cz(CzEvent::IconThemesList(list)) => {
-                // Реестр contributed приехал → чистим слоты от id, которых нет
-                // ни среди builtin, ни в расширениях (в persist оставался
-                // мусор из отладочных прогонов: панель показывала заглушку
-                // несуществующего тула, плитки для него в баре нет)
-                if self.activity.prune_unknown() {
-                    self.save_activity();
-                }
-                // Restore персиста icon-темы при первом списке
-                if self.icon_theme_id.is_none()
-                    && let Some(saved) = crate::layout_store::load_raw_key("iconThemeId")
-                    && let Some(saved_id) = saved.as_str()
-                    && let Some((id, _, path)) =
-                        list.iter().find(|(id, _, _)| id == saved_id).cloned()
-                {
-                    let _ = self
-                        .tx
-                        .try_send(ShellEvent::Cz(CzEvent::SetIconTheme(Some((id, path)))));
-                }
-                self.icon_themes = list;
-            }
-            ShellEvent::Cz(CzEvent::SetIconTheme(choice)) => match choice {
-                None => {
-                    crate::icon_theme::set_active(None);
-                    self.icon_theme_id = None;
-                    crate::layout_store::save_patch(
-                        serde_json::json!({ "iconThemeId": serde_json::Value::Null }),
-                    );
-                }
-                Some((id, path)) => {
-                    let tx = self.tx.clone();
-                    std::thread::spawn(move || {
-                        let Some(client) = host_link::client() else {
-                            return;
-                        };
-                        match client.request("kamin:iconTheme:load", vec![serde_json::json!(path)])
-                        {
-                            Ok(doc) => {
-                                let theme = crate::icon_theme::IconTheme::parse(&doc);
-                                let _ = tx.try_send(ShellEvent::Cz(CzEvent::IconThemeLoaded(
-                                    id,
-                                    Box::new(theme),
-                                )));
-                            }
-                            Err(e) => eprintln!("iconTheme load failed: {e}"),
-                        }
-                    });
-                }
-            },
-            ShellEvent::Cz(CzEvent::IconThemeLoaded(id, theme)) => {
-                crate::icon_theme::set_active(Some(*theme));
-                crate::layout_store::save_patch(serde_json::json!({ "iconThemeId": &id }));
-                self.icon_theme_id = Some(id);
-            }
             ShellEvent::Cz(CzEvent::UpdateAvailable(info)) => {
                 self.update_available = Some(info);
             }
@@ -164,6 +80,12 @@ impl RootView {
                         &container,
                         tool.as_ref().map(|tool| tool.location.as_str()),
                     );
+                    if let Some(slot) = crate::activity::PanelSlot::ALL
+                        .into_iter()
+                        .find(|slot| self.activity.is_pinned(*slot, &container))
+                    {
+                        self.want_slot(slot);
+                    }
                     self.save_activity();
                     if opened {
                         self.persist_active_session_layout();

@@ -19,6 +19,21 @@ pub(crate) struct Snapshot {
     sequence: u64,
     state: Option<Arc<Value>>,
     dirty: bool,
+    /// The host has no such page now: asking again changes nothing until the
+    /// page speaks or its view is named anew, and a resolve takes it along.
+    refused: bool,
+    /// How often the view was named: a refusal asked for before the last time
+    /// says nothing about the page the host knows now.
+    named: u64,
+}
+
+impl Snapshot {
+    fn name(&mut self) {
+        self.named += 1;
+        if std::mem::take(&mut self.refused) {
+            sync::wake();
+        }
+    }
 }
 #[cfg(feature = "probe")]
 pub(crate) fn resource_counts() -> [Option<usize>; 1] {
@@ -34,6 +49,7 @@ pub(crate) fn bind(id: &str, provider: &str) {
     let id = key.as_str();
     let mut states = STATES.lock().unwrap();
     let snapshot = states.entry(id.into()).or_default();
+    snapshot.name();
     if snapshot.provider != provider {
         *snapshot = Snapshot {
             provider: provider.into(),
@@ -49,6 +65,7 @@ pub(crate) fn bind_project(id: &str, provider: &str, project: Value) {
     let id = key.as_str();
     let mut states = STATES.lock().unwrap();
     let snapshot = states.entry(id.into()).or_default();
+    snapshot.name();
     if snapshot.provider != provider || snapshot.project != project {
         *snapshot = Snapshot {
             provider: provider.into(),
@@ -162,6 +179,7 @@ pub(crate) fn receive_owned(id: &str, message: &Value) -> bool {
     snapshot.sequence = sequence;
     snapshot.state = state;
     snapshot.dirty = true;
+    snapshot.refused = false;
     drop(states);
     sync::wake();
     true

@@ -1,6 +1,7 @@
-import { awaitsAnswer, canReturn, closingQueue, parkClosed } from './closing-queue.js'
+import { awaitsAnswer, canReturn, closingQueue, inFlight, parkClosed } from './closing-queue.js'
 import { DeliveryReturns, type Local } from './delivery-returns.js'
 import { canReplay } from '@kamin/bridge-client/session/handoff'
+import { RecalledMessages } from './recalled-messages.js'
 import type { DeliveryPort, Target, SubmissionJournal } from './submission-journal.js'
 import { follow, matches, readdress, submissionAddress, type Address } from './submission-address.js'
 import type { Held } from './submission-window.js'
@@ -14,9 +15,11 @@ export class HostDelivery {
   private readonly returns: DeliveryReturns
   private readonly preparing = new Set<Held>()
   private readonly waiting = new Set<string>()
+  private readonly recalled: RecalledMessages
 
   constructor(private journal: SubmissionJournal, private port: DeliveryPort, private active: () => boolean) {
     this.returns = new DeliveryReturns(journal, port, active, this)
+    this.recalled = new RecalledMessages(journal)
   }
 
   private target(tab: string) { return this.journal.chats.bind(tab, this.port.target(tab)) }
@@ -76,11 +79,24 @@ export class HostDelivery {
 
   retry(held: Held, inventory: Parameters<typeof canReplay>[1]): void {
     const route = held.delivery, target = this.target(held.tabId)
-    if (!route || !target || target.session !== inventory.sessionId || !matches(follow(route, target), target) ||
+    // Inventory can arrive before sync lets us send. Prove replay now and
+    // return to the local queue. Only pump may send, once target.session is ready.
+    const session = target?.receiptSession ?? target?.session
+    if (!route || !target || !session || session !== inventory.sessionId || !matches(follow(route, target), target) ||
         !canReplay(route.attempt, inventory, held.id, route.chatKey ?? route.conversation, target.chatKey ?? target.conversation)) return
-    this.windows.set(held.tabId, { session: target.session!, generation: inventory.receiptWindow! })
+    this.windows.set(held.tabId, { session, generation: inventory.receiptWindow! })
     delete Object.assign(route, follow(route, target)).attempt
     Object.assign(held.receipt, { state: 'queued', actions: ['cancel'], cancelable: true, warning: undefined })
+    this.journal.changed(held)
+  }
+
+  /** The server has it. Taking it back is for the server from here on. */
+  arrived(held: Held): void {
+    const route = held.delivery!
+    route.attempt!.answered = true
+    if (!route.returning) return
+    delete route.returning
+    held.receipt.warning = undefined
     this.journal.changed(held)
   }
 
@@ -93,8 +109,7 @@ export class HostDelivery {
   /** The chat has a session, or is on the engine it goes to: only that one is given a message. */
   attached(tab: string, created = true, reason?: string): void {
     const session = this.target(tab)?.session
-    if (session && this.waiting.has(tab) && !this.journal.submissions.of(tab).some(h =>
-      h.delivery?.attempt?.session === session && !h.delivery.attempt.answered)) this.waiting.delete(tab)
+    if (session && this.waiting.has(tab) && !this.journal.submissions.of(tab).some(inFlight)) this.waiting.delete(tab)
     // The generation comes right after creation; an older server sends none, and gets a first attempt without retry proof.
     if (created && session && !this.windows.has(tab) && this.local(tab).length) setTimeout(() => { void this.pump(tab) }, 1000).unref()
     else void this.pump(tab, reason)
@@ -119,18 +134,24 @@ export class HostDelivery {
       return this.closed(tab)
     }
     if (channel === 'session:submission') {
+      if (item?.turnInterrupted) this.recalled.hold(tab)
       if (Array.isArray(item?.known)) {
-        // A server snapshot must not mark messages still on this host as lost.
-        const local = this.local(tab)
-        if (local.length) item.known = [...new Set([...item.known, ...local.map(h => h.id)])]
+        // A server snapshot must not mark messages this host still answers for as lost:
+        // the ones that wait here, and one that went out while the list was on its way.
+        const ours = this.journal.submissions.of(tab).filter(h =>
+          h.delivery && !h.delivery.attempt?.answered && !h.receipt.committed && h.receipt.state === 'queued')
+        if (ours.length) item.known = [...new Set([...item.known, ...ours.map(h => h.id)])]
       }
       if (item?.receiptWindow && item.sessionId) {
         this.windows.set(tab, { session: item.sessionId, generation: item.receiptWindow })
         void this.pump(tab)
       }
       if (item?.id && item.sessionId) {
-        const attempt = this.journal.submissions.get(tab, item.id)?.delivery?.attempt
-        if (attempt) attempt.answered = true
+        const route = this.journal.submissions.get(tab, item.id)?.delivery
+        if (route?.attempt) {
+          route.attempt.answered = true
+          delete route.returning
+        }
       }
     }
     if (channel === 'connection-state-changed' || channel === 'session-restarted') {
@@ -151,12 +172,18 @@ export class HostDelivery {
     if (channel === 'session:escape') {
       const rows = this.local(tab)
       const session = this.target(tab)?.session
-      if (rows.length) return this.returns.restore(tab, rows).then(() => !!session && this.target(tab)?.session === session)
+      const lost = this.recalled.take(tab, session, this.waiting.has(tab))
+      if (!lost.length && !rows.length) return
+      return (lost.length ? this.recalled.recall(lost) : Promise.resolve())
+        .then(() => rows.length ? this.returns.restore(tab, rows, { asked: true }) : undefined)
+        .then(() => !!session && this.target(tab)?.session === session)
     }
     if (channel !== 'submission-action') return
     const held = this.local(tab).find(row => row.id === id)
+    const lost = action === 'cancel' ? this.recalled.take(tab, this.target(tab)?.session, this.waiting.has(tab), id as string) : []
+    if (lost.length) return this.recalled.recall(lost).then(() => false)
     if (!held) return
-    if (action === 'cancel') return this.returns.restore(tab, [held]).then(() => false)
+    if (action === 'cancel') return this.returns.restore(tab, [held], { asked: true }).then(() => false)
     if (action === 'steer') {
       held.delivery.steer = true
       return Promise.resolve(this.journal.save()).then(() => false)
@@ -176,7 +203,7 @@ export class HostDelivery {
     const changed = rows.filter(h => h.delivery.returning || !matches(h.delivery, target) ||
       (!h.delivery.chatKey && !h.delivery.conversation && !target.session))
     if (!changed.length && (!target.session || this.waiting.has(tab))) return
-    const work = changed.length ? this.returns.restore(tab, changed, false, reason) : this.transmit(tab, target, rows)
+    const work = changed.length ? this.returns.restore(tab, changed, { reason, asked: this.recalled.all(changed) }) : this.transmit(tab, target, rows)
     const done = work.finally(() => this.running.delete(tab))
     this.running.set(tab, done)
     return changed.length && rows.length > changed.length ? done.then(() => this.pump(tab)) : done

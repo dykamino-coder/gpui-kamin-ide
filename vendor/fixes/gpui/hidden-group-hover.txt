@@ -1,0 +1,6 @@
+A hidden group member now remembers group hover before the visibility return.
+The original paint listener only invalidated the view. A second listener below
+the return updated layout state, so entry required an extra layout and a popup
+could leave room for a hidden button. Keep one listener and reconcile stationary
+pointer changes in paint for both visible and hidden members. Covered by
+hidden_group_hover_tracks_layout_and_occlusion.

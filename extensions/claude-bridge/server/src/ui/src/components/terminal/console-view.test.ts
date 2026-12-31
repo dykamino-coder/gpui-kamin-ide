@@ -152,3 +152,45 @@ it('opens no terminal for a page that left while xterm was loading', async () =>
   expect(browser.term).toBeNull()
   expect(page.container.listeners.size).toBe(0)
 })
+
+it('repaints the open screen with the page and stops watching when disposed', async () => {
+  let update!: () => void
+  const observe = vi.fn()
+  const disconnect = vi.fn()
+  const root = {}
+  Object.assign(page.page, { documentElement: root })
+  const colors = new Map([
+    ['--bg-terminal', 'paper'],
+    ['--text-primary', 'ink'],
+    ['--accent-blue', 'blue'],
+    ['--bg-active', 'selected'],
+  ])
+  Object.assign(page.page.defaultView, {
+    getComputedStyle: () => ({ getPropertyValue: (name: string) => colors.get(name) ?? '' }),
+    MutationObserver: class {
+      constructor(apply: () => void) {
+        update = apply
+      }
+      observe = observe
+      disconnect = disconnect
+    },
+  })
+  const view = await open()
+  const term = browser.term
+  term.options = browser.options
+  expect(term.options.theme).toMatchObject({
+    background: 'paper',
+    foreground: 'ink',
+    cursor: 'blue',
+    selectionBackground: 'selected',
+    selectionInactiveBackground: 'selected',
+  })
+  expect(observe).toHaveBeenCalledWith(root, { attributes: true, attributeFilter: ['data-theme'] })
+  colors.set('--bg-terminal', 'night')
+  colors.set('--text-primary', 'moon')
+  update()
+  expect(term.options.theme).toMatchObject({ background: 'night', foreground: 'moon' })
+  expect(term.reset).not.toHaveBeenCalled()
+  view?.dispose()
+  expect(disconnect).toHaveBeenCalledOnce()
+})

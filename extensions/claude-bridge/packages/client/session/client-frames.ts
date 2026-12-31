@@ -15,6 +15,8 @@ import type {
 import type { AgentEngine } from './engine-description.js'
 import type { TransferFrame } from './client-frames-transfer.js'
 
+import type { ConsoleFrame } from './console-frames.js'
+export type { SessionDrawnFrame, SessionConsoleRequestFrame } from './console-frames.js'
 export type { SessionCreateMessage }
 
 /** What the client reports for each post hook it ran, so no engine runs it again (contracts hook-decision.ts re-exports it). */
@@ -45,23 +47,14 @@ export interface SessionResizeFrame {
   rows: number
 }
 
-/** The client's console drew the output up to `total` (the server's running count of this connection). */
-export interface SessionDrawnFrame {
-  type: 'session:drawn'
-  total: number
-}
-
-/** A page draws this console and lacks what it printed before (answered by a `session:output` with `screen`). */
-export interface SessionConsoleRequestFrame {
-  type: 'session:console-request'
-}
-
 /** Client explicitly ends the session (Disconnect button / tab close). Unlike a
  *  bare socket drop, which only detaches the session for a grace window, this
  *  destroys it; `handoff` passes it to another client first. */
 export interface SessionEndFrame {
   type: 'session:end'
   handoff?: boolean
+  /** The app closes: a running turn is cut, and what waited goes back to the person (server 6.3.289). */
+  leaving?: boolean
 }
 
 /** Resume a stored conversation. The released client builds it from the same
@@ -190,8 +183,7 @@ export type ClientMessage =
   | SessionInputFrame
   | SessionInterruptFrame
   | SessionResizeFrame
-  | SessionDrawnFrame
-  | SessionConsoleRequestFrame
+  | ConsoleFrame
   | SessionConfigReadyFrame
   | SessionChangeEffortFrame
   | SessionChangeModelFrame

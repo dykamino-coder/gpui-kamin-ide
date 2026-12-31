@@ -3,9 +3,11 @@
 import { keepUnreadable } from './durable-file'
 import { workspaceScope } from '../workspace-credentials'
 import { boundClaims } from '@kamin/bridge-client/transcript'
+import { settled } from '../closing-queue'
 import type { DeliveryPort } from '../host-delivery'
 import {
   deliveryKey, WorkspaceSubmissionState,
+  type Delivery,
   type Settled, type SubmissionState,
   type SubmissionStorage,
 } from '../submission-state'
@@ -32,7 +34,7 @@ export interface NativeSubmissionsContext {
    *  filed by chat and a chat's comes back when a tab is bound to it. */
   storage?: SubmissionStorage
   /** Settle restored receipts against the local mirror before showing them. */
-  transcriptOnDisk?: (tabId: string) => Promise<readonly QueueEntry[]>
+  transcriptOnDisk?: (tabId: string, since: number) => Promise<readonly QueueEntry[]>
   /** Attaches a dormant tab to its conversation, as the user's first act in
    *  it does: restored unconfirmed messages are settled by the server's list. */
   attach?: (tabId: string) => void
@@ -46,6 +48,15 @@ export function scopeOf(ctx: NativeSubmissionsContext) {
 }
 
 const empty = (): SubmissionState => ({ submissions: [], consumedRows: [] })
+
+/** A chat on disk that no tab shows and that still owes an outcome for a message. */
+export interface WaitingChat extends Pick<Delivery, 'engine' | 'model' | 'effort' | 'cwd' | 'conversation'> {
+  chatKey: string
+  /** Something in it was never handed over: it goes out once the chat is open. */
+  queued: boolean
+  /** Its tab was closed after the hand-over: only the person opens it again. */
+  closed: boolean
+}
 
 /** The stored state, by chat. Chats no tab shows yet stay as they were. */
 export class ChatFiledStorage implements SubmissionStorage {
@@ -89,6 +100,21 @@ export class ChatFiledStorage implements SubmissionStorage {
     try { this.stored(); this.blocked = false }
     catch { this.blocked = true }
     return !this.blocked
+  }
+
+  /** The journal is written with the message, the list of open chats is not: after a
+   *  stop at any moment it alone names every chat whose message has no outcome yet. */
+  waiting(): WaitingChat[] {
+    const chats = new Map<string, WaitingChat>()
+    for (const { delivery, receipt } of this.stored().submissions) {
+      if (!delivery?.chatKey || settled(receipt)) continue
+      const { chatKey, conversation, engine, model, effort, cwd, attempt } = delivery
+      const chat = chats.get(chatKey) ?? { chatKey, conversation, engine, model, effort, cwd, queued: false, closed: true }
+      chat.queued ||= receipt.state === 'queued' && !attempt
+      chat.closed &&= !!attempt?.answered
+      chats.set(chatKey, chat)
+    }
+    return [...chats.values()]
   }
 
   /** The records of the chats being restored, under their tab ids; they leave

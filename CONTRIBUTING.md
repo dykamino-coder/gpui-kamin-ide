@@ -1,4 +1,4 @@
-# Разработка и выпуск KaminIDE
+# Разработка и выпуск KaminADE
 
 Этот документ — источник истины для людей и ИИ-агентов. Архитектурные правила
 описаны в `ARCHITECTURE.md`, общие инструкции ИИ-агентам — в `CLAUDE.md`, а
@@ -179,14 +179,16 @@ evidence с момента получения, независимо от име�
 
 Агент самостоятельно организует приём в следующем порядке:
 
-1. **Выбрать внешнюю папку.** Переиспользовать уже согласованную private inbox
+1. **Выбрать закрытую папку.** Переиспользовать уже согласованную private inbox
    текущего расследования. Если её нет, создать
-   `~/kaminide-private-diagnostics/<case>/<capture>/<source>/` на macOS/Linux
-   либо `%USERPROFILE%\kaminide-private-diagnostics\<case>\<capture>\<source>\`
-   на Windows и сообщить человеку точный путь. До присвоения INC ID достаточно
-   локального имени case; это не повод создавать дубликат incident. Проверить
-   фактический путь с учётом symlinks: он должен находиться вне public checkout и
-   всех его worktrees. Ограничить доступ средствами файловой системы, когда
+   `.work/diagnostics/<case>/<capture>/<source>/` в
+   [рабочей папке проекта](#work-folder) и сообщить человеку точный путь. До
+   присвоения INC ID достаточно локального имени case; это не повод создавать
+   дубликат incident. До копирования проверить фактический путь с учётом
+   symlinks и то, что `.work` — отдельный репозиторий без remote
+   (`git -C .work remote` ничего не печатает): тогда внешний репозиторий не
+   может добавить её файлы даже через `git add -f`. Без такой `.work` взять папку
+   вне checkout. Ограничить доступ средствами файловой системы, когда
    это доступно без нового OS permission prompt. Не запрашивать Computer Use
    или доступ к чужой инфраструктуре ради передачи готовых файлов.
 2. **Сохранить происхождение.** Записать источник, время получения, размеры и
@@ -206,7 +208,7 @@ evidence с момента получения, независимо от име�
    отдельной копией с provenance; pattern scan не заменяет содержательную
    проверку. Credentials не попадают даже в private evidence repository.
 4. **Разделить результаты.** Сырые файлы, извлечённые фрагменты, архивы и полный
-   analysis хранить вне public worktree. В public допускаются только явно
+   analysis хранить только в `.work/diagnostics`, не рядом с кодом. В public допускаются только явно
    подготовленные sanitized карточки и выводы; synthetic fixtures должны быть
    проверены как искусственные, а не объявлены безопасными по расширению.
    Когда поручение включает оформление incident/PR по этому flow, агент сам
@@ -223,7 +225,7 @@ evidence с момента получения, независимо от име�
 
 Если человек уже положил экспорт в public checkout, агент сам проверяет
 tracking/staging, переносит однозначно переданные для этой задачи untracked
-копии во внешнюю inbox с проверкой SHA-256 и сообщает новый путь. Папка
+копии в закрытую inbox с проверкой SHA-256 и сообщает новый путь. Папка
 `archive/` внутри того же checkout не решает проблему. Чужие, действующие или
 неоднозначные файлы не перемещаются; для них сначала уточняется источник.
 Staged/tracked материалы нельзя молча удалять из индекса или переписывать в
@@ -245,7 +247,7 @@ inbox `crash-logs/` и `crsh-logs/`. Это защита от случайног
 
 ```bash
 git fetch origin --prune
-git worktree add ../work-session-hover \
+git worktree add .work/seats/session-hover \
   -b fix/session-hover origin/main
 ```
 
@@ -259,6 +261,31 @@ git rev-list --left-right --count HEAD...origin/main
 
 Нельзя переключать, переписывать или очищать `main` и чужие worktree. Чужие
 незакоммиченные изменения сохраняются и не включаются в текущую задачу.
+
+<a id="work-folder"></a>
+
+### Одна рабочая папка
+
+Всё, что создаётся ради проекта и не входит в код, лежит в `.work` основного
+checkout. Другие места — домашняя папка, папка с проектами, корень диска — не
+используются.
+
+| Папка | Что в ней |
+|---|---|
+| `.work/seats` | worktree и клоны, по одной папке на задачу |
+| `.work/builds` | target-папки, распакованные сборки и установщики |
+| `.work/cache` | загружаемое и восстановимое: пакеты, инструменты, кэш компилятора |
+| `.work/diagnostics` | закрытые материалы расследований, журналы, пробные профили |
+| `.work/refs` | исходники других проектов для чтения |
+
+- `.work` исключена из Git и сама является отдельным пустым репозиторием без
+  remote. Создать её: `git init .work`. Поэтому `git clean -fdx` основного
+  checkout её не удаляет, а `git add -f` не добавляет её файлы.
+- Кто создал папку, тот её и удаляет, когда задача принята или закрыта.
+  Перед удалением worktree незакоммиченное коммитится в ветку. Сборки, профили и
+  распакованные программы удаляются сразу после проверки, для которой их сделали.
+- Временное, что программы пишут в системную `TEMP`, удаляется в конце той же
+  проверки по точному имени папки.
 
 ## 2. Обычный change PR
 
@@ -312,11 +339,11 @@ python scripts/check_event_routing.py
 git diff --check
 ```
 
-Корневой Node-контур:
+Корневой Node-контур из корня репозитория:
 
 ```bash
-npm ci
-npm run check
+npm --prefix . ci
+npm --prefix . run check
 ```
 
 Если менялся Bridge server:
@@ -349,8 +376,9 @@ npm --prefix extensions/claude-bridge/webview ci
 npm --prefix extensions/claude-bridge/webview run build
 ```
 
-В Git намеренно входят `builtin-extensions/claude-bridge/extension.js` и
-собранные `*.html`. Их diff должен соответствовать исходникам.
+В Git намеренно входят файлы из `builtin-extensions/claude-bridge/` —
+`extension.js`, страницы `chat.html`, `tools.html` и `customize.html` вместе
+с их скриптами и стилями в `pages/`. Их diff должен соответствовать исходникам.
 
 Workflow `.github/workflows/pr-checks.yml` автоматически выполняет этот контур
 для затронутых частей каждого PR. Job `required quality gate` имеет стабильное
@@ -396,7 +424,7 @@ commit должен входить в tag существующего опубл�
 
 Jobs `Windows Rust tests (no GUI acceptance)` и `Windows installer build (no
 GUI acceptance)` параллельно выполняют компиляцию с Rust tests и, при
-необходимости, сборку installer на Windows runners. Они **не запускают KaminIDE
+необходимости, сборку installer на Windows runners. Они **не запускают KaminADE
 как пользователь** и не проверяют CEF, мышь,
 клавиатуру, focus или восстановление extension-host. Их зелёный статус нельзя
 записывать как прохождение Windows runtime merge gate. `required quality gate`
@@ -519,7 +547,7 @@ PR явно называет владельца наблюдения и не у�
 - Task: BR-31
 - Windows runtime merge gate: passed
 - Candidate: <exact PR head or merge-candidate SHA>
-- Scenario: <what was done in a running Windows KaminIDE>
+- Scenario: <what was done in a running Windows KaminADE>
 - Observed: <actual result and acceptance threshold>
 - Evidence: <task-specific immutable evidence URL>
 ```
@@ -733,7 +761,7 @@ docs/process пачка release не создают.
 `.github/dependabot.yml` раз в неделю проверяет версии GitHub Actions и
 самостоятельно открывает PR с меткой `github_actions`, когда доступно обновление.
 Такой PR не является следствием соседнего change PR, не обновляет установленную
-версию KaminIDE и не публикует релиз. Само появление PR не означает, что его
+версию KaminADE и не публикует релиз. Само появление PR не означает, что его
 можно автоматически смержить.
 
 Мейнтейнер включает уже открытые Dependabot PR в snapshot общего запуска
@@ -779,13 +807,13 @@ release PR выбирает две новые уникальные patch-вер�
 
 | Компонент     | Источник истины                                | Производные файлы                                     |
 | ------------- | ---------------------------------------------- | ----------------------------------------------------- |
-| KaminIDE      | `Cargo.toml` → `[workspace.package].version`   | `Cargo.lock`                                          |
+| KaminADE      | `Cargo.toml` → `[workspace.package].version`   | `Cargo.lock`                                          |
 | Bridge server | `extensions/claude-bridge/server/package.json` | `package-lock.json`; runtime читает manifest напрямую |
 
 Индивидуальные `crates/*/Cargo.toml` используют `version.workspace = true` и
 вручную не повышаются. Корневой `package.json`, builtin extension, dashboard,
 VS Code API и Claude Code versions — независимые версии и в обычном релизе
-KaminIDE не меняются.
+KaminADE не меняются.
 
 Server manifest и lockfile обновляются одной командой:
 
@@ -803,7 +831,7 @@ lockfile. CI отклоняет coordinated version bump, если в diff от�
 body; функциональные исправления оформляются отдельным change PR. Заголовок:
 
 ```text
-chore(release): KaminIDE 1.0.43 / server 6.3.118
+chore(release): KaminADE 1.0.43 / server 6.3.118
 ```
 
 Фактические номера выбираются после последнего `fetch`; номера из примера не
@@ -892,6 +920,8 @@ node scripts/build_setup_rust.mjs
 `scripts/build_rust_installer.mjs`, NSIS-секция сборщика): его стаб ловился
 эвристиками антивирусов как дроппер — Kaspersky ругался на 1.0.47.
 
+В интерфейсе и ярлыках программа называется KaminADE. Для совместимости с обновлениями
+имена файлов выпуска, каталог установки и ключ удаления сохраняют прежнее написание.
 Результат имеет имя `KaminIDE_<version>_x64-setup.exe`. Вместе с provenance он
 загружается как Actions artifact `kaminide-release-<commit-sha>` с ограниченным
 сроком хранения. Этот artifact не является опубликованным релизом. Build guards проверяют,
@@ -925,7 +955,7 @@ test. Он также может собрать тот же кандидат л�
 3. версия в UI и `%LOCALAPPDATA%\Programs\KaminIDE-GPUI\version.txt`;
 4. `DisplayVersion` в
    `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\KaminIDE-GPUI`;
-5. контекстное меню `Open with KaminIDE`;
+5. контекстное меню `Open with KaminADE`;
 6. проверка `%TEMP%\kaminide-install.log` и in-app update.
 
 Для изменений самого installer выполняется полная матрица из

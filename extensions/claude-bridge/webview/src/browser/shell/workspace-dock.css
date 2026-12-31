@@ -1,0 +1,85 @@
+/* The tools of the browser window: their heads, the sheet they share and what
+   opens over it. */
+.ws-work-area { display: flex; flex: 1; min-height: 0; }
+.ws-dock { position: relative; display: grid; flex: 1; grid-template-rows: 46px minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); min-width: 0; }
+.ws-dock.has-right { grid-template-columns: minmax(0, 1fr) 1px minmax(180px, var(--ws-right-width)); }
+.ws-dock.has-bottom { grid-template-rows: 46px minmax(0, var(--ws-main-ratio)) 1px 46px minmax(0, var(--ws-bottom-ratio)); }
+.ws-slot-header { position: relative; display: flex; align-items: center; gap: 4px; min-width: 0; padding: 0 10px; }
+.ws-slot-header:has(.ws-dock-menu), .ws-rail:has(.ws-more-menu),
+.ws-chat-strip:has(.ws-session-menu) { z-index: var(--z-dropdown); }
+.ws-slot-main { grid-area: 1 / 1; }
+.ws-slot-bottom { grid-area: 4 / 1; }
+.ws-slot-right { grid-area: 1 / 3; }
+.ws-dock:not(.has-bottom) .ws-slot-bottom, .ws-dock:not(.has-right) .ws-slot-right { display: none; }
+.ws-panel-tabs { display: flex; flex: 1; align-items: center; gap: 2px; min-width: 0; overflow: auto; scrollbar-width: none; }
+.ws-shell .ws-panel-tab { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 10px; border-radius: 8px; color: var(--text-muted); font-size: 13px; white-space: nowrap; }
+.ws-shell .ws-panel-tab:hover { color: var(--text-primary); }
+.ws-shell .ws-panel-tab.selected { color: var(--text-primary); }
+.ws-panel-tab i { font-size: 15px; }
+.ws-shell .ws-slot-header > .ws-icon { width: 30px; height: 30px; border-radius: 8px; }
+.ws-panel-content { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; font-size: var(--fs-md); }
+.ws-content-main { grid-area: 2 / 1; }
+.ws-content-bottom { grid-area: 5 / 1; }
+.ws-content-right { grid-area: 2 / 3 / -1 / 4; }
+.ws-agent-sections { flex: none; padding: 0 8px; overflow-x: auto; }
+.ws-agent-sections [role="tab"] { flex: 1; justify-content: center; --panel-tab-padding: 4px; }
+.ws-agents { flex: 1; padding: 0 8px 8px; overflow: auto; }
+
+/* A divider is one line; what takes the pointer is wider than it. */
+.ws-dock-split { position: relative; z-index: 2; background: var(--line); }
+.ws-dock-split::before { position: absolute; inset: -4px 0; content: ""; }
+.ws-bottom-split { grid-area: 3 / 1; cursor: row-resize; }
+.ws-right-split { grid-area: 1 / 2 / -1 / 3; cursor: col-resize; }
+.ws-right-split::before { inset: 0 -4px; }
+
+
+.ws-drop-target { position: absolute; z-index: 90; display: flex; align-items: center; justify-content: center; border-radius: 14px; background: color-mix(in srgb, var(--bg-raised) 92%, transparent); box-shadow: inset 0 0 0 1.5px var(--ring); color: var(--text-secondary); }
+.ws-drop-main { inset: 8px 36% 52% 8px; }
+.ws-drop-bottom { inset: 52% 36% 8px 8px; }
+.ws-drop-right { inset: 8px 8px 8px 66%; }
+.ws-drop-target:hover { background: var(--bg-surface); color: var(--text-primary); }
+
+/* Menus */
+.ws-session-menu-backdrop { position: fixed; inset: 0; z-index: 200; }
+.ws-session-menu, .ws-dock-menu, .ws-more-menu { position: absolute; z-index: 100; min-width: 190px; padding: 6px; border-radius: 16px; background: var(--bg-pop); box-shadow: 0 0 0 1px var(--ring), var(--shadow-pop); }
+.ws-dock-menu { top: 42px; right: 8px; }
+.ws-more-menu { top: 96px; left: 54px; }
+.ws-shell :is(.ws-session-menu, .ws-dock-menu, .ws-more-menu) button { display: flex; align-items: center; justify-content: flex-start; width: 100%; height: 34px; padding: 0 10px; border-radius: 10px; color: var(--text-primary); font-size: 13.5px; text-align: left; white-space: nowrap; }
+.ws-shell :is(.ws-session-menu, .ws-dock-menu, .ws-more-menu) button:hover { background: var(--bg-surface); }
+.ws-dock-menu strong { display: block; padding: 6px 10px 4px; color: var(--text-muted); font-size: 12px; font-weight: 500; }
+
+/* Notes: a send while the host is away uses the shared toasts. */
+.ws-notices { position: fixed; right: 64px; bottom: 42px; z-index: 3000; display: flex; flex-direction: column; gap: 8px; max-width: 350px; }
+.ws-notices > div { position: relative; padding: 13px 40px 13px 16px; border-radius: 16px; background: var(--bg-pop); box-shadow: 0 0 0 1px var(--ring), var(--shadow-pop); font-size: 13px; }
+.ws-notices strong { font-weight: 560; }
+.ws-notices p { margin-top: 3px; color: var(--text-secondary); line-height: 1.5; }
+.ws-notices button { position: absolute; top: 9px; right: 9px; }
+
+@media (max-width: 1000px) {
+  .ws-dock.has-right { grid-template-columns: minmax(0, 1fr) 1px 180px; }
+}
+
+.ws-compact .ws-more-menu { top: 42px; left: 8px; }
+.ws-compact .ws-notices { right: 12px; bottom: 12px; left: 12px; max-width: none; }
+.ws-compact :is(.ws-dock, .ws-dock.has-right, .ws-dock.has-bottom) { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+.ws-compact .ws-panel-content { grid-area: 1 / 1; }
+.ws-compact .ws-agent-sections { padding-top: 8px; }
+.ws-compact :is(.ws-dock-split, .ws-slot-header) { display: none; }
+
+.ws-welcome, .ws-console-empty {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: safe center;
+  overflow: auto;
+  text-align: center;
+  padding: var(--space-4);
+  gap: var(--space-3);
+}
+.ws-welcome h1, .ws-welcome p { margin: 0; }
+.ws-welcome p { max-width: 32ch; color: var(--text-secondary); line-height: 1.5; text-wrap: balance; }
+.ws-welcome-actions { display: flex; justify-content: center; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); }
+.ws-console-empty { color: var(--text-muted); font-size: var(--fs-sm); text-wrap: balance; }
+.ws-console-empty i { font-size: var(--fs-2xl); }

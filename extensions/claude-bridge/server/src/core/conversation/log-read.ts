@@ -2,6 +2,7 @@
 // its rows, its last row and where its whole lines end.
 
 import fs from 'node:fs'
+import { finalRecord } from './journal-record'
 import { readIfPresent } from '../utils/file-state'
 import * as accounting from '@kamin/bridge-contracts/engine-accounting'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
@@ -108,17 +109,25 @@ function parentIn(line: string): string | null {
   }
 }
 
-/** A crash mid-append leaves a line without its newline: cut it, so the next
- *  append does not glue onto it. The copy position (manifest) is saved after
- *  the append, so the pump copies that entry again. */
+/** Complete a whole final object. A partial write is discarded and
+ *  replayed by the pump from the last committed manifest position. */
 export function cutTornTail(file: string): { last: string | null; size: number } {
   const fd = readIfPresent(() => fs.openSync(file, 'r+'))
   if (fd === undefined) return { last: null, size: 0 }
   try {
     const size = fs.fstatSync(fd).size
     const keep = wholeLinesEndOf(fd, size)
+    if (keep < size) {
+      const tail = readRange(fd, keep, size)
+      if (tail.length !== size - keep || fs.fstatSync(fd).size !== size)
+        throw new Error('Journal changed during repair')
+      if (finalRecord(tail)) {
+        if (fs.writeSync(fd, '\n', size) !== 1) throw new Error('Cannot terminate journal record')
+        return { last: lastParent(fd, size + 1), size: size + 1 }
+      }
+      fs.ftruncateSync(fd, keep)
+    }
     const last = lastParent(fd, keep)
-    if (keep < size) fs.ftruncateSync(fd, keep)
     return { last, size: keep }
   } finally {
     fs.closeSync(fd)

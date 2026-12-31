@@ -86,8 +86,8 @@ pub(crate) fn place_window(hwnd_raw: isize, x: f32, y: f32, height: f32) {
             Some(HWND_TOPMOST),
             (x * scale) as i32,
             (y * scale) as i32,
-            (crate::toast::WIDTH * scale).round() as i32 + fw,
-            (height * scale).round() as i32 + fh,
+            (crate::toast::WIDTH * super::stack::scale() * scale).round() as i32 + fw,
+            (height * super::stack::scale() * scale).round() as i32 + fh,
             SWP_NOACTIVATE,
         );
     }
@@ -167,13 +167,7 @@ pub fn raw_hwnd(_window: &gpui::Window) -> isize {
 /// Клик по карточке отдаёт фокус главному окну (`focus_main`).
 #[cfg(windows)]
 pub fn focus_main() {
-    use windows::Win32::UI::WindowsAndMessaging::{SW_RESTORE, SetForegroundWindow, ShowWindow};
-    if let Some(hwnd) = crate::probe::shot::find_window(false) {
-        unsafe {
-            let _ = ShowWindow(hwnd, SW_RESTORE);
-            let _ = SetForegroundWindow(hwnd);
-        }
-    }
+    crate::startup::waiting::focus_main();
 }
 #[cfg(not(windows))]
 pub fn focus_main() {}

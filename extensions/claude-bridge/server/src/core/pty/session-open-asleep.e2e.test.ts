@@ -1,7 +1,7 @@
 // A sleeping chat opened to be read (session:resume with startAsleep) shows its
 // history and starts no engine; the first act in it starts one, once.
-import './session-switch-fixture.test-support'
-import { createChat, port, say } from './session-codex-fixture.test-support'
+import { tokenHash } from '@kamin/bridge-host/sync-namespace'
+import { createChat, port, say } from './session-enabled-engines.test-support'
 import { switchTo } from './session-switch-fixture.test-support'
 import { endTestSessions } from '../../../test-support/end-sessions'
 import { Client, text } from '../../../test-support/session-client'
@@ -81,6 +81,25 @@ it.each(['claude', 'codex', 'antigravity'])(
   },
   90_000,
 )
+it.each(['claude', 'codex', 'antigravity'])(
+  'opens a visible %s console without submitting a turn, even with another warm from typing',
+  async (engine) => {
+    const id = await conversation(engine, 'remember the harbour')
+    const chat = await open(id)
+    await asleep(chat)
+    await chat.entry((e) => e.type === 'user')
+    const from = chat.frames.length
+    chat.send({ type: 'session:warm' })
+    chat.send({ type: 'session:warm' })
+    await chat.next((f) => f.type === 'session:restarted', 30_000, from)
+    await new Promise((resolve) => setTimeout(resolve, 500))
+    expect(turns(chat)).toBe(1)
+    expect(await sessions()).toHaveLength(1)
+    expect(chat.frames.filter((f) => f.type === 'session:restarted')).toHaveLength(1)
+  },
+  90_000,
+)
+
 it('keeps a model change and a message made while the engine starts', async () => {
   const id = await conversation('codex', 'remember the harbour')
   const chat = await open(id)
@@ -137,6 +156,12 @@ it.each(
     chat.send({ type: 'engine:models', engine: 'codex', token: 'tok-a' })
     await chat.next((f) => f.type === 'engine:models')
     expect(await sessions()).toHaveLength(0)
+    const snapshot = await fetch(`http://127.0.0.1:${port}/api/sync/${tokenHash('tok-a')}/project`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer tok-a', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ projectPath: '/work/project', plugins: {} }),
+    })
+    expect(snapshot.status, await snapshot.text()).toBe(200)
     // The start goes on, and the running chat answers the same way.
     chat.send({ type: 'session:config-ready', hookSyncFailed: false, codexHookProtocol: 1 })
     chat.send({ type: 'session:submitText', data: 'one', submissionId: 'one' })

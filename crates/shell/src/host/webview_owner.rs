@@ -38,14 +38,22 @@ struct Ownership {
     /// not to the open folder, so their key never carries a project and a folder
     /// switch neither forgets nor re-resolves them.
     window: HashSet<String>,
+    /// The scope a view came with: the extension host decides it (`viewScope`),
+    /// also for the pages no manifest names, and it outlives a new inventory.
+    stated: HashMap<String, bool>,
 }
 static OWNERS: LazyLock<Mutex<Ownership>> = LazyLock::new(Default::default);
 
 impl Ownership {
+    fn of_window(&self, id: &str) -> bool {
+        let stated = self.stated.get(id).copied();
+        stated.unwrap_or_else(|| self.window.contains(id))
+    }
+
     /// The project part of `id`'s key: `None` for a window view, else the folder.
     fn project_of(&self, id: &str) -> Option<Option<String>> {
         let root = self.project.as_ref()?;
-        Some(if self.window.contains(id) {
+        Some(if self.of_window(id) {
             None
         } else {
             root.clone()
@@ -118,11 +126,8 @@ pub(super) fn identity(payload: &Value, registration: bool) -> Option<String> {
     // A registration (trusted exthost event) states the view's scope; later
     // events of the view are checked against what it registered.
     if registration {
-        if payload.get("scope").and_then(Value::as_str) == Some("window") {
-            owner.window.insert(id.into());
-        } else {
-            owner.window.remove(id);
-        }
+        let window = payload.get("scope").and_then(Value::as_str) == Some("window");
+        owner.stated.insert(id.into(), window);
     }
     if owner.project_of(id) != Some(project.clone()) {
         #[cfg(test)]
@@ -182,6 +187,7 @@ pub(super) fn revoke(extension: &str, provider: &str, id: &str) {
     }
     if owner.runtime.get(id) == Some(&(extension.into(), provider.into())) {
         owner.runtime.remove(id);
+        owner.stated.remove(id);
     }
 }
 

@@ -29,7 +29,7 @@ const UNINSTALL_KEY: &str =
 
 /// What traces of the old Electron Bridge exist on this machine. Any `true`
 /// means the "remove old Bridge" button should show.
-#[derive(Default)]
+#[derive(Clone, Copy, Default)]
 pub struct BridgeFootprint {
     pub found: bool,
     /// Installed via Squirrel (Update.exe present or an Uninstall entry).
@@ -160,6 +160,10 @@ fn run_uninstaller(cmd_line: &str) {
 /// Report which traces of the old Electron Bridge exist. Drives the visibility
 /// of the "remove old Bridge" button in Settings.
 pub fn detect_electron_bridge() -> BridgeFootprint {
+    // Redirecting APPDATA does not redirect the current user's registry.
+    if cfg!(test) {
+        return BridgeFootprint::default();
+    }
     #[cfg(windows)]
     {
         let squirrel = squirrel_present();
@@ -189,6 +193,9 @@ pub fn detect_electron_bridge() -> BridgeFootprint {
 /// blocking `cmd /C <Squirrel uninstaller>` (which waits for the uninstaller to
 /// fully exit) otherwise froze the whole UI ("Not Responding") for its duration.
 pub fn uninstall_electron_bridge() -> Result<String, String> {
+    if cfg!(test) {
+        return Err("unavailable in tests".into());
+    }
     #[cfg(windows)]
     {
         let mut done: Vec<&str> = Vec::new();

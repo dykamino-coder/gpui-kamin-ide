@@ -1,3 +1,5 @@
+import { FormField } from '../shared/FormField'
+import { action } from '../shared/controls'
 import { signal } from '@preact/signals'
 import { useEffect } from 'preact/hooks'
 import { copyText } from '@kamin/bridge-ui/copy-text'
@@ -35,7 +37,7 @@ async function fetchTokens() {
 }
 
 async function handleCreate() {
-  if (!newName.value.trim()) return
+  if (creating.value || !newName.value.trim()) return
   creating.value = true
   try {
     await callJson('tokens.create', { json: { name: newName.value.trim() } })
@@ -98,7 +100,7 @@ export function ApiTokens() {
         <i class={`fa-solid fa-key ${styles.headerIcon}`} />
         API Tokens
         <span class={styles.subtitle}>{tokens.value.length} tokens</span>
-        <button class={styles.createBtn} onClick={openCreate}>
+        <button class={action.primary} onClick={openCreate}>
           <i class="fa-solid fa-plus" />
           Create Token
         </button>
@@ -136,7 +138,7 @@ export function ApiTokens() {
             }}
           >
             <li>Create a token above</li>
-            <li>Download and install the KaminIDE client</li>
+            <li>Download and install the KaminADE client</li>
             <li>Enter the server URL and your token in the client settings</li>
             <li>Click Connect — you're ready to use Claude</li>
           </ol>
@@ -154,35 +156,44 @@ export function ApiTokens() {
         footer={
           <>
             <button
-              class={styles.cancelBtn}
+              class={action.ghost}
               onClick={() => {
                 showModal.value = false
               }}
             >
               Cancel
             </button>
-            <button class={styles.submitBtn} onClick={handleCreate} disabled={creating.value || !newName.value.trim()}>
+            <button
+              class={action.primary}
+              form="create-token"
+              type="submit"
+              aria-busy={creating.value}
+              disabled={creating.value || !newName.value.trim()}
+            >
               {creating.value ? 'Creating...' : 'Create'}
             </button>
           </>
         }
       >
-        <div class={styles.formGroup}>
-          <label class={styles.label}>Name</label>
-          <input
-            class={styles.input}
-            type="text"
-            placeholder="e.g. My Laptop, John, Work PC"
+        <form
+          id="create-token"
+          onSubmit={(event) => {
+            event.preventDefault()
+            void handleCreate()
+          }}
+        >
+          <FormField
+            id="token-name"
+            label="Name"
             value={newName.value}
-            onInput={(e) => {
-              newName.value = (e.target as HTMLInputElement).value
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') handleCreate()
-            }}
+            required
             autoFocus
+            placeholder="e.g. My Laptop, John, Work PC"
+            onEdit={(value) => {
+              newName.value = value
+            }}
           />
-        </div>
+        </form>
       </Modal>
     </div>
   )

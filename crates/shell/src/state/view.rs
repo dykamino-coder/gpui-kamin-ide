@@ -14,9 +14,11 @@ use gpui::{AnyElement, Context, IntoElement, Render, Window, div};
 
 impl Render for RootView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::ui::motion::layout::advance(window, cx);
         crate::web::drawn();
         #[cfg(all(debug_assertions, windows))]
         crate::native_acceptance::device::observe(window);
+        let _held = crate::web::diag_held::event("window/build");
         let _draw_started = std::time::Instant::now();
         let _ctx_started = std::time::Instant::now();
         let crate::state::frame_ctx::FrameCtx {
@@ -41,42 +43,65 @@ impl Render for RootView {
             self.last_frame_viewport = (viewport_w, viewport_h);
             cx.notify();
         }
-        // Welcome (~30 элементов) нужен только ветке «нет активной сессии»:
-        // при живой сессии строить его и выбрасывать — работа в мусор.
-        let welcome_el: AnyElement = if has_active {
-            gpui::Empty.into_any_element()
+        let zen = self.zen_shown();
+        let body = if zen {
+            self.zen_body(p, window, cx)
         } else {
-            self.welcome(p)
+            // Welcome (~30 элементов) нужен только ветке «нет активной сессии»:
+            // при живой сессии строить его и выбрасывать — работа в мусор.
+            let welcome_el: AnyElement = if has_active {
+                gpui::Empty.into_any_element()
+            } else {
+                self.welcome(p)
+            };
+            let chat_content: AnyElement = self.chat_content(window, cx, p, has_active, welcome_el);
+
+            // ── Колонка чата: chat + mainBottom drawer (по mainBottomVisible)
+            let main_column: AnyElement =
+                self.main_column(window, cx, p, no_sessions, main_split, chat_content);
+
+            // ── Файловая колонка: [modeHeader Files|Web] + контент + drawer
+            let file_column: AnyElement = self.file_column(window, cx, p, file_bottom_px);
+
+            // ── Правая колонка: [card+rail] / handle(pr 48) / [card+rail]
+            let right_column_el: AnyElement = self.right_column(window, cx, p);
+
+            let columns = self.column_wraps(
+                cx,
+                [main_column, file_column, right_column_el],
+                [sidebar_w, file_w, right_w],
+                no_sessions,
+            );
+            self.body_row(
+                p,
+                columns,
+                log_filter_focused,
+                design_input_focused,
+                no_sessions,
+            )
         };
-        let chat_content: AnyElement = self.chat_content(window, cx, p, has_active, welcome_el);
-
-        // ── Колонка чата: chat + mainBottom drawer (по mainBottomVisible)
-        let main_column: AnyElement =
-            self.main_column(window, cx, p, no_sessions, main_split, chat_content);
-
-        // ── Файловая колонка: [modeHeader Files|Web] + контент + drawer
-        let file_column: AnyElement = self.file_column(window, cx, p, viewport_h, file_bottom_px);
-
-        // ── Правая колонка: [card+rail] / handle(pr 48) / [card+rail]
-        let right_column_el: AnyElement = self.right_column(window, cx, p);
-
-        // Панельные элементы (сиблинги в body-flex) — вынесены, т.к. body
-        // условно показывает либо колонки, либо welcome на всю область.
-        let crate::state::columns::wraps::Wraps {
-            main_wrap,
-            main_file_handle,
-            file_wrap,
-            file_right_handle,
-            right_wrap,
-            right_fills,
-        } = self.column_wraps(
-            cx,
+        // The chats have the whole width under the strip.
+        let left = (!zen).then(|| self.left_side(window, cx, p, sidebar_w));
+        let sidebar_handle = (!zen).then(|| self.sidebar_handle(cx)).flatten();
+        let top = self.top_strip(p, window, viewport_w, cx);
+        let status = crate::ui::status_bar::status_bar(
+            self.status_counts,
+            self.update_available.as_ref().map(|u| u.version.clone()),
+            self.update_progress,
+            self.status_items.values().cloned().collect(),
+            !self.ed.editor_tabs.is_empty(),
+            self.ed.editor_tabs.get(self.ed.editor_active).map(|tab| {
+                let caret = tab.input.read(cx).cursor_position();
+                (caret.line + 1, caret.character + 1)
+            }),
+            self.ed
+                .editor_tabs
+                .get(self.ed.editor_active)
+                .map(|t| t.eol)
+                .filter(|_| !self.ed.editor_tabs.is_empty()),
+            env!("CARGO_PKG_VERSION"),
+            &self.tx,
             p,
-            main_column,
-            file_column,
-            right_column_el,
-            file_w,
-            right_w,
         );
         let root = div()
             .relative()
@@ -112,66 +137,52 @@ impl Render for RootView {
                     let _ = tx.try_send(ShellEvent::Ed(EdEvent::CloseFileMenu));
                 }))
             })
-            // Клик мимо веб-вью гасит фокус страницы: без этого каретка в
-            // чате/консоли мигала и ловила ввод после ухода в наш интерфейс.
-            .child(before_all(|e: &gpui::MouseDownEvent| {
-                crate::web::blur_if_outside(e.position.x.into(), e.position.y.into());
-            }))
+            // A page dialog disables bind_mouse, including its normal blur.
+            .when(self.page_windows.open(), |root| {
+                root.child(before_all(|e: &gpui::MouseDownEvent| {
+                    crate::web::blur_if_outside(e.position.x.into(), e.position.y.into());
+                }))
+            })
             // ↑/↓ в инпут-оверлеях перехватываем в ФАЗЕ CAPTURE: фокус
             // держит `Input` оверлея, и его собственная обработка стрелок
             // (движение каретки) съедает клавишу раньше корневых биндингов.
             .capture_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, _, cx| {
+                if this.page_key(&ev.keystroke.key, cx) {
+                    return;
+                }
                 if this.picker_key(&ev.keystroke, cx) {
                     cx.stop_propagation();
                     cx.notify();
                 }
             }))
-            .map(|root| self.bind_actions(root, cx))
-            .map(|root| self.bind_mouse(root, cx))
+            .when(!self.page_windows.open(), |root| {
+                self.bind_actions(root, cx)
+            })
+            .when(!self.page_windows.open(), |root| self.bind_mouse(root, cx))
+            .child(crate::web::own_text(&self.focus_handle))
             .flex()
-            .flex_col()
             .size_full()
             .font(ui_font())
             .text_color(rgba(p.text_primary))
-            // Браузерный `line-height: normal` для Bricolage = 1.169 (замер в
-            // оригинале: 13px → 15.2px строка). gpui по умолчанию 1.618 —
-            // из-за этого КАЖДАЯ строка без фиксированной высоты выходила
-            // на ~5px выше оригинала (нав Customize: 39 вместо 31.2).
-            .line_height(gpui::relative(1.169))
+            .line_height(gpui::relative(1.25))
             .map(|root| self.with_canvas_layers(root, p, cx))
-            .map(|root| self.with_chrome(root, p, window, viewport_w))
-            .child(self.body_row(
-                window,
-                cx,
-                p,
-                main_wrap,
-                main_file_handle,
-                file_wrap,
-                file_right_handle,
-                right_wrap,
-                right_fills,
-                sidebar_w,
-                log_filter_focused,
-                design_input_focused,
-                no_sessions,
-            ))
-            .child(crate::ui::status_bar::status_bar(
-                self.status_counts,
-                self.update_available.as_ref().map(|u| u.version.clone()),
-                self.update_progress,
-                self.status_items.values().cloned().collect(),
-                !self.ed.editor_tabs.is_empty(),
-                self.ed
-                    .editor_tabs
-                    .get(self.ed.editor_active)
-                    .map(|t| t.eol)
-                    .filter(|_| !self.ed.editor_tabs.is_empty()),
-                env!("CARGO_PKG_VERSION"),
-                &self.tx,
-                p,
-            ))
+            .children(left)
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_w(gpui::px(0.))
+                    .h_full()
+                    .flex()
+                    .flex_col()
+                    .children(crate::ui::card::sheet(p))
+                    .child(top)
+                    .child(body)
+                    .when(!zen, |column| column.child(status))
+                    .children(sidebar_handle),
+            )
             // Скрим под инпутными оверлеями затемняет фон только в main.
-            .map(|root| self.with_main_overlays(root, p))
+            .map(|root| self.with_main_overlays(root))
             // Весь стек оверлеев (тултипы/меню/пикеры/модалки) — слоем
             // ЭТОГО окна, второго окна больше нет.
             .child(self.overlay_stack(window, cx));

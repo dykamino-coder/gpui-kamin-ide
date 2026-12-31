@@ -9,12 +9,15 @@ import '@kamin/bridge-ui/terminal-console/console.css'
 import { buildTerminalTheme } from '../theme/terminal-theme'
 import { resolvedTheme, themeNonce } from '../theme/apply-theme'
 import { consoleClipboard } from '../lib/clipboard'
+import { rememberWriter } from '../lib/chat-focus'
+import { askHost } from '../lib/page-shown'
 import { useBridge } from './useBridge'
 import { terminalRegistry, createTerminalEntry, releaseTerminalEntry, queueTerminalOutput } from '../signals/terminal-registry'
 import { consolesHosted, holdColdOutput, takeColdOutput } from '../signals/terminal-cold'
 import { terminalSnapshots } from '../signals/terminal-snapshots'
 import { terminalAtBottom } from '../signals/ui'
 import { activeTabId } from '../signals/tabs'
+import { followConsoleFont } from './terminal-font'
 import { enableTerminalRenderer } from './terminal-renderer'
 
 /** True once the terminal buffer holds ANY non-blank line — used to keep the
@@ -41,7 +44,7 @@ export interface TerminalRefs {
   hasOutput: boolean
 }
 
-export function useTerminal(tabId: string): TerminalRefs {
+export function useTerminal(tabId: string, zen = false, logOnly = false): TerminalRefs {
   const bridge = useBridge()
   // Preact useRef with explicit null initial value — cast to avoid undefined in type
   const containerRef = useRef<HTMLDivElement>(null) as { current: HTMLDivElement | null }
@@ -53,13 +56,14 @@ export function useTerminal(tabId: string): TerminalRefs {
     const container = containerRef.current
     if (!container || terminalRef.current) return
 
+    setHasOutput(false)
     const terminal = new Terminal({
       // Match KaminIDE's native terminal (TerminalSession): --font-mono @ 13px.
       fontFamily: getComputedStyle(document.documentElement).getPropertyValue('--font-mono').trim()
-        || "'Cascadia Code', 'Fira Code', 'JetBrains Mono', 'Consolas', monospace",
+        || "var(--font-mono)",
       fontSize: 13,
       lineHeight: 1.2,
-      cursorBlink: true,
+      cursorBlink: !zen,
       cursorStyle: 'block',
       theme: buildTerminalTheme(),
       ...CONSOLE_OPTIONS,
@@ -115,17 +119,31 @@ export function useTerminal(tabId: string): TerminalRefs {
       if (stored) terminal.write(stored)
     } catch { /* malformed historical snapshot */ }
 
-    const disposeRenderer = enableTerminalRenderer(terminal)
+    // Все видимые чаты Zen вместе обходятся без контекстов WebGL.
+    const disposeRenderer = zen ? undefined : enableTerminalRenderer(terminal)
+    if (zen) terminal.attachCustomWheelEventHandler(() => terminal.buffer.active.baseY > 0)
+    const leaveFont = followConsoleFont(terminal, document.fonts, () => {
+      // A hidden console is fitted when it is shown.
+      if (container.clientWidth > 0 && container.clientHeight > 0) fitAddon.fit()
+    })
 
-    // Forward terminal input to server
+    // xterm consumes printable keys itself, sometimes without a DOM input.
+    // Its automatic replies also produce onData and must not count as typing.
+    terminal.onKey?.(({ key }) => {
+      if (key && !/[\x00-\x1f\x7f]/.test(key) && container.hasAttribute('data-chat-console')) {
+        rememberWriter(tabId, false)
+      }
+    })
+
+    // Forward terminal input to server. The terminal also answers the CLI by itself.
     terminal.onData((data: string) => {
-      bridge.sendInput(tabId, data)
+      if ((zen || logOnly) && (document.hidden || activeTabId.peek() !== tabId || (logOnly && data !== '\x03'))) return
+      askHost(() => bridge.sendInput(tabId, data))
     })
 
     // Forward terminal resize to server
-    terminal.onResize(({ cols, rows }) => {
-      bridge.resize(tabId, cols, rows)
-    })
+    const tellSize = (cols: number, rows: number): void => askHost(() => bridge.resize(tabId, cols, rows))
+    terminal.onResize(({ cols, rows }) => tellSize(cols, rows))
 
     // Track scroll position for the "Scroll down" pill above the input bar.
     // Only meaningful for the active tab — inactive tabs stay true.
@@ -144,9 +162,9 @@ export function useTerminal(tabId: string): TerminalRefs {
 
     // One shared tick checkpoints only parsed writes. Snapshot payloads never
     // enter the UI state API or a multi-tab IPC serialization.
-    const snapshot = terminalSnapshots.attach(tabId, scrollback => serializeAddon.serialize({ scrollback }))
+    const snapshot = zen ? undefined : terminalSnapshots.attach(tabId, scrollback => serializeAddon.serialize({ scrollback }))
     const snapshotDirty = terminal.onWriteParsed(() => {
-      if (!terminalRegistry.get(tabId)?.needsClear) snapshot.markDirty()
+      if (!terminalRegistry.get(tabId)?.needsClear) snapshot?.markDirty()
     })
     terminalRef.current = terminal
     fitAddonRef.current = fitAddon
@@ -160,21 +178,21 @@ export function useTerminal(tabId: string): TerminalRefs {
     }
 
     // Send initial size
-    bridge.resize(tabId, terminal.cols, terminal.rows)
+    tellSize(terminal.cols, terminal.rows)
     let redrawTimer: ReturnType<typeof setTimeout> | null = null
     if (held?.lost) {
       terminal.write('\x1b[90m[Console output while this console was not shown is too large to keep; the CLI redraws its screen]\x1b[0m\r\n')
       // A size change makes a terminal CLI repaint its whole screen.
       const { cols, rows } = terminal
       if (cols > 2) {
-        bridge.resize(tabId, cols - 1, rows)
-        redrawTimer = setTimeout(() => { redrawTimer = null; bridge.resize(tabId, terminal.cols, terminal.rows) }, 150)
+        tellSize(cols - 1, rows)
+        redrawTimer = setTimeout(() => { redrawTimer = null; tellSize(terminal.cols, terminal.rows) }, 150)
       }
     }
 
     return () => {
       snapshotDirty.dispose()
-      snapshot.detach() // close invalidates the owner before this cleanup
+      snapshot?.detach() // close invalidates the owner before this cleanup
 
       try { firstOutput.dispose() } catch { /* already disposed */ }
       if (redrawTimer) clearTimeout(redrawTimer)
@@ -187,14 +205,15 @@ export function useTerminal(tabId: string): TerminalRefs {
       // the addon, but explicit dispose surfaces WebGL context release
       // immediately so a fast tab-recreate doesn't pile up zombie GL
       // contexts.
-      disposeRenderer()
+      leaveFont()
+      disposeRenderer?.()
       disposeConsole()
       try { serializeAddon.dispose() } catch { /* ignore */ }
       terminal.dispose()
       terminalRef.current = null
       fitAddonRef.current = null
     }
-  }, [tabId])
+  }, [tabId, zen, logOnly])
 
   // Live theme switching — when the user toggles dark/light/system the CSS
   // variables on <html> change first, then this effect rebuilds the

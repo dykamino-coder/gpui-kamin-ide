@@ -5,6 +5,7 @@
 // the extension host.)
 import * as kaminide from 'kaminide'
 import { openSessionRecord } from '@kamin/bridge-client/host'
+import { isAgentEngine } from '@kamin/bridge-host/shared/types'
 import { readBridgeMeta } from './agent-session'
 import type { BridgeHost } from './bridge-host'
 import { nativeSessionRecord } from './native-session-record'
@@ -14,6 +15,8 @@ import type { SessionPairs } from './session-pairs'
  *  MCP discovery and its first replay. */
 const RESTORE_DELAY_MS = 4000
 const POOL_MAX = 4
+/** The message journal is held by another program: it is read again. */
+const JOURNAL_RETRY_MS = 2000
 /** Painting goes one session at a time, spaced out. */
 const PREFILL_START_MS = 8000
 const PREFILL_STAGGER_MS = 3000
@@ -30,17 +33,46 @@ export class WarmPool {
     private readonly bind: (sessionId: string, tabId: string) => void,
   ) {}
 
-  schedule(): void {
+  /** `waitingOnly`: a replaced host has its tabs back, only messages may be without one. */
+  schedule(waitingOnly = false, delay = RESTORE_DELAY_MS): void {
     if (this.timer) return
     this.timer = setTimeout(() => {
       this.timer = null
       try {
-        this.restore()
+        if (!this.openWaiting()) this.schedule(true, JOURNAL_RETRY_MS)
+        if (!waitingOnly) this.restore()
       } catch (error) {
         // An optimisation: the sessions open without it, only later.
         console.warn('[sessions] Could not prepare the recent chats', error)
       }
-    }, RESTORE_DELAY_MS)
+    }, delay)
+  }
+
+  /** A chat with a message that has no outcome is open after every start, whatever the
+   *  pool holds: a queued one goes out when the server answers, any other shows its card.
+   *  False: the journal could not be read. */
+  private openWaiting(): boolean {
+    const { serverUrl, token } = this.host.getConfigStore().get()
+    if (!token) return true
+    const waiting = this.host.waitingChats()
+    const tm = this.host.getTabManager()
+    const asleep = { background: true, dormant: true }
+    for (const { chatKey, conversation, engine, model, effort, cwd, queued, closed } of waiting ?? []) {
+      const owner = kaminide.sessions.all.find((s) => s.metadata?.bridgeChatKey === chatKey ||
+        (conversation && readBridgeMeta(s.metadata)?.conversationId === conversation))
+      if (owner) {
+        const current = this.pairs.tabs.get(owner.id)
+        if (!queued || !owner.open || this.closed.has(owner.id) || (current && tm.getTab(current))) continue
+        const tabId = openSessionRecord(tm, { serverUrl, token }, nativeSessionRecord(owner), asleep)
+        if (!this.pairs.sessions.has(tabId)) this.bind(owner.id, tabId)
+      } else if (!conversation && !closed) {
+        // Its session was not written in time. The new tab gets one (ChatAdoption).
+        openSessionRecord(tm, { serverUrl, token }, {
+          cwd, chatKey, ...(isAgentEngine(engine) ? { engine, model, ...(effort ? { effort } : {}) } : {}),
+        }, asleep)
+      }
+    }
+    return waiting !== undefined
   }
 
   restore(): void {
@@ -76,10 +108,12 @@ export class WarmPool {
       this.prefills.delete(timer)
       if (this.pairs.tabs.get(sessionId) !== tabId) return
       const connection = this.host.getTabManager().getConnection(tabId)
-      if (!connection) return
+      // A first reveal (including a Zen pane) already requested its own
+      // replay. A late broadcast would also invalidate other views.
+      if (!connection || connection.wasShown) return
       void connection.replayFromMirror().then(
-        (painted) => connection.replayJsonlToRenderer({ mirrorPainted: painted > 0 }),
-        () => connection.replayJsonlToRenderer(),
+        (painted) => { if (!connection.wasShown) connection.replayJsonlToRenderer({ mirrorPainted: painted > 0 }) },
+        () => { if (!connection.wasShown) connection.replayJsonlToRenderer() },
       )
     }, delay)
     this.prefills.add(timer)

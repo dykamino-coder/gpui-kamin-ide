@@ -8,6 +8,7 @@
 // the folder. A repository can carry the local settings too, hence the trust.
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
+import { folderKey } from '../utils/folder-key'
 import path from 'node:path'
 import { projectClaudeDir } from '../bridge-home'
 import { readOwn } from '../own-files'
@@ -40,11 +41,6 @@ function upwards(folder: string): string[] {
   }
 }
 
-const sameFolder = (folder: string): string => {
-  const full = path.resolve(folder)
-  return process.platform === 'win32' ? full.toLowerCase() : full
-}
-
 /** How many of `folders` lie in the repository, and the main checkout when it is a worktree. */
 async function repository(folders: string[]): Promise<{ inside: string[]; main?: string }> {
   for (const [at, folder] of folders.entries()) {
@@ -67,9 +63,9 @@ async function projectScope(folder: string, own: Json, user: Json): Promise<Exte
   const folders = upwards(folder)
   const { inside, main } = await repository(folders)
   const projectFolder = inside[inside.length - 1]!
-  const projects = new Map(Object.entries(isObject(own.projects) ? own.projects : {}).map(([key, value]) => [sameFolder(key), value]))
+  const projects = new Map(Object.entries(isObject(own.projects) ? own.projects : {}).map(([key, value]) => [folderKey(key), value]))
   const entryOf = (at: string): Json | undefined => {
-    const entry = projects.get(sameFolder(at))
+    const entry = projects.get(folderKey(at))
     return isObject(entry) ? entry : undefined
   }
   const project = entryOf(projectFolder) ?? (main ? entryOf(main) : undefined)
@@ -96,7 +92,7 @@ async function projectScope(folder: string, own: Json, user: Json): Promise<Exte
       if (found.has(config.name) || refused.has(config.name)) continue
       // As written, so that a changed command is asked about again and a new
       // value of a variable in it is not.
-      const key = createHash('sha256').update(JSON.stringify([sameFolder(at), config.name, entries[config.name]])).digest('hex')
+      const key = createHash('sha256').update(JSON.stringify([folderKey(at), config.name, entries[config.name]])).digest('hex')
       found.set(config.name, {
         ...config, sourceType: 'project', projectRoot: at, description: `From ${path.basename(at) || at}/.mcp.json`,
         consent: { key, given: everything || allowed.has(config.name) },

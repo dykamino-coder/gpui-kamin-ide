@@ -75,10 +75,18 @@ test('a chat that connects as it is opened is not called empty before its histor
   send('tab:disconnect', tab)
   await state(tab, 'disconnected', before)
 
-  // The page shows the chat and asks for its rows at once, as it does on a click.
+  // Selecting a manually disconnected chat must leave it offline.
+  send('tab:switch', tab)
+  assert.equal(await invoke('tab:get-active'), tab)
+  const selected = (await invoke('tab:list')).find((row: { id: string }) => row.id === tab)
+  assert.equal(selected.status, 'disconnected')
+  assert.equal(selected.manuallyDisconnected, true)
+  assert.equal(resumes.filter(one => one.chat === CHAT).length, 1)
+
+  // The person reconnects and the page asks for rows before the server replies.
   const opened = frames.length
   const said = () => frames.slice(opened).filter(frame => frame.channel === 'jsonl-status' && frame.args[0] === tab).map(frame => frame.args[1])
-  send('tab:switch', tab)
+  send('tab:reconnect', tab)
   send('jsonl:request-replay', tab)
   const server = await resumed(CHAT, 2)
   await invoke('tab:get-active') // Everything the host said to the two frames above is here.

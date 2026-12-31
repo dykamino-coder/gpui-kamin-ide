@@ -4,7 +4,8 @@ import { act } from 'preact/test-utils'
 import { useRef } from 'preact/hooks'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useDialogFocus } from './dialog-focus'
-import { escapePriority, useEscapeLayer } from './escape-router'
+import { bindDialogFocus } from '@kamin/bridge-ui/dialog-focus'
+import { registerEscapeLayer, escapePriority, useEscapeLayer } from './escape-router'
 
 const close = vi.fn()
 function Dialog({ id, open }: { id: string; open: boolean }) {
@@ -114,4 +115,67 @@ it('of two open dialogs the upper one holds the focus, and gives it back to the 
   expect(focused()).toBe('b')
   show('a')
   expect(focused()).toBe('a')
+})
+
+
+it('closes only the upper dialog and preserves the form, focus and scroll lock below', () => {
+  const original = document.body.style.overflow
+  document.body.style.overflow = 'auto'
+  composer.focus()
+  const form = document.createElement('div')
+  form.tabIndex = -1
+  form.innerHTML = '<input autofocus value="Example"><button tabindex="-1">Skip</button><button disabled>Wait</button>'
+  const notice = document.createElement('div')
+  notice.tabIndex = -1
+  notice.innerHTML = '<button autofocus>Dismiss</button>'
+  host.append(form, notice)
+  const layers = new Set<() => void>()
+  function open(current: HTMLElement) {
+    function close() {
+      unregister()
+      restore()
+      current.remove()
+      layers.delete(close)
+    }
+    const unregister = registerEscapeLayer(escapePriority.dialog, close, () => current)
+    const restore = bindDialogFocus({ current }, {
+      initial: () => current.querySelector<HTMLElement>('[autofocus]'),
+      lockScroll: true,
+    })
+    layers.add(close)
+  }
+  try {
+    open(form)
+    const input = form.querySelector('input')!
+    expect(document.activeElement).toBe(input)
+    expect(press('Tab').defaultPrevented).toBe(true)
+    expect(document.activeElement).toBe(input)
+    open(notice)
+    expect(document.activeElement).toBe(notice.firstElementChild)
+    press('Escape')
+    expect(notice.isConnected).toBe(false)
+    expect(document.activeElement).toBe(input)
+    expect(input.value).toBe('Example')
+    expect(document.body.style.overflow).toBe('hidden')
+    press('Escape')
+    expect(form.isConnected).toBe(false)
+    expect(document.activeElement).toBe(composer)
+    expect(document.body.style.overflow).toBe('auto')
+  } finally {
+    for (const close of [...layers].reverse()) close()
+    document.body.style.overflow = original
+  }
+})
+
+it('makes only the top dialog interactive and releases its siblings in order', async () => {
+  await show('a')
+  expect(composer.inert).toBe(true)
+  await show('a', 'b')
+  expect(document.getElementById('a')!.inert).toBe(true)
+  expect(document.getElementById('b')!.inert).not.toBe(true)
+  await show('a')
+  expect(document.getElementById('a')!.inert).toBe(false)
+  expect(composer.inert).toBe(true)
+  await show()
+  expect(composer.inert).toBe(false)
 })

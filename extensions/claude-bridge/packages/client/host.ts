@@ -41,6 +41,7 @@ export { ReconnectSchedule } from './transport/schedule.js'
 export type { LinkHost, RetryPlan } from './transport/link-host.js'
 export {
   readFrame,
+  writeFrame,
   describeLostFrame,
   statedSubmissionWire,
   DegradedFrames,
@@ -149,7 +150,8 @@ export { transcriptFrame } from './host/transcript-frames.js'
 // Where transcript copies and downloads are stored (the Node storage: @kamin/bridge-client/node).
 export * from './host/transcript-storage.js'
 // Session ends, refused drafts, start fields and help cards of a tab.
-export { closeSessionEndTransports, waitForSessionClosed, type ClosingSocket } from './host/session-close.js'
+export type { Leaving } from './host/tab-end.js'
+export { closeSessionEndTransports, sessionEnds, waitForSessionClosed, type ClosingSocket } from './host/session-close.js'
 export { MAX_REFUSAL_RESTORES, RefusalRestores, type CheckedDraft, type RefusalRestore } from './host/refusal-restores.js'
 export { hostStartFields } from './host/session-start-fields.js'
 export { SessionHelpSnapshots, type HelpCard } from './host/session-help-snapshots.js'

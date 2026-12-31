@@ -1,14 +1,18 @@
 //! Реестр экземпляров CEF. Вызовы CEF всегда вне блокировки автомата.
+mod create;
+mod progress;
 mod recovery;
+mod registry;
 
-pub(crate) use super::browser_size::{nudge, resize, resize_pending, scale_of, wanted_size};
+pub(crate) use super::browser_size::{resize, resize_pending, scale_of, wanted_size};
 use super::runtime::Runtime;
 use cef::*;
+pub(super) use progress::{answered, created, loaded, navigating, painted};
 pub(super) use recovery::{Failure, failed, watchdog};
-use std::sync::{LazyLock, Mutex};
+pub(super) use registry::{publish, serve, with_owner};
+use std::sync::LazyLock;
 use std::time::Instant;
-static RUNTIME: LazyLock<Mutex<Runtime<Browser>>> =
-    LazyLock::new(|| Mutex::new(Runtime::default()));
+static RUNTIME: LazyLock<registry::Registry> = LazyLock::new(Default::default);
 #[cfg(debug_assertions)]
 pub(super) fn observe_keyed_mutex(id: &str, present: bool) -> bool {
     RUNTIME
@@ -26,21 +30,9 @@ pub(super) fn snapshot_address(id: &str) -> Option<(String, u64, u64)> {
     if !r.current(id, e.incarnation) || !e.js || e.external || e.browser.is_none() {
         return None;
     }
-    let document = crate::host::webview_state::document(&e.owner)?;
+    let document =
+        crate::host::webview_state::document(&e.owner).map(|n| e.document.unwrap_or(n))?;
     Some((e.owner.clone(), e.incarnation, document))
-}
-pub(super) fn publish<T>(id: &str, token: u64, f: impl FnOnce() -> T) -> Option<T> {
-    let r = RUNTIME.lock().ok()?;
-    r.current(id, token).then(f)
-}
-/// Capture and use a document address without crossing a renderer replacement.
-pub(super) fn with_owner<T>(id: &str, owner: &str, f: impl FnOnce(u64) -> T) -> Option<T> {
-    let r = RUNTIME.lock().ok()?;
-    let e = r.entries.get(id)?;
-    (e.owner == owner
-        && crate::host::webview_owner::key(id) == owner
-        && r.current(id, e.incarnation))
-    .then(|| f(e.incarnation))
 }
 pub(super) fn document_ready(id: &str, incarnation: u64, document: u64) -> bool {
     let mut r = RUNTIME.lock().unwrap();
@@ -56,17 +48,6 @@ pub(super) fn document_ready(id: &str, incarnation: u64, document: u64) -> bool 
     r.proof(id, incarnation, true, false, Instant::now());
     true
 }
-pub(super) fn created(id: &str, token: u64, browser: Browser) -> Result<bool, Browser> {
-    RUNTIME
-        .lock()
-        .unwrap()
-        .created(id, token, browser, Instant::now())
-}
-pub(super) fn pending_scale(id: &str) {
-    if let Some(e) = RUNTIME.lock().unwrap().entries.get_mut(id) {
-        e.notify = true;
-    }
-}
 pub(super) fn accelerated(id: &str) -> bool {
     RUNTIME
         .lock()
@@ -77,12 +58,6 @@ pub(super) fn accelerated(id: &str) -> bool {
 }
 pub(crate) fn panel_load(id: &str) -> super::PanelLoad {
     RUNTIME.lock().unwrap().panel_load(id)
-}
-pub(super) fn proof(id: &str, token: u64, js: bool, frame: bool) {
-    RUNTIME
-        .lock()
-        .unwrap()
-        .proof(id, token, js, frame, Instant::now());
 }
 pub(super) fn changed(id: &str) -> bool {
     let revision = crate::host::webview_documents::html_rev(id);
@@ -101,9 +76,9 @@ pub(crate) fn exists(id: &str) -> bool {
 fn claimed(id: &str) -> bool {
     token(id).is_some()
 }
-pub(crate) fn open(id: &str, url: &str, width: i32, height: i32, scale: f32) {
+pub(crate) fn open(id: &str, url: &str, width: i32, height: i32, scale: f32) -> bool {
     if !super::process::is_live() {
-        return;
+        return false;
     }
     let owner = crate::host::webview_owner::key(id);
     if RUNTIME
@@ -118,7 +93,7 @@ pub(crate) fn open(id: &str, url: &str, width: i32, height: i32, scale: f32) {
             dispose_now(&id);
             open(&id, &url, width, height, scale);
         });
-        return;
+        return false;
     }
     let revision = crate::host::webview_documents::html_rev(id);
     let incarnation = {
@@ -131,56 +106,14 @@ pub(crate) fn open(id: &str, url: &str, width: i32, height: i32, scale: f32) {
             r = RUNTIME.lock().unwrap();
         }
         let Some(token) = r.request(id, &owner, revision, super::sw_mode(), Instant::now()) else {
-            return;
+            return false;
         };
-        r.navigating(id, token, url, Instant::now());
+        r.target(id, url);
         token
     };
-    super::browser_size::set_wanted(id, width, height, scale);
-    let accelerated = accelerated(id);
-    let mut client = super::browser_client::create(id, incarnation);
-    let window_info = WindowInfo {
-        windowless_rendering_enabled: 1,
-        // В software-режиме (RDP) общие текстуры выключены: с ними CEF без
-        // GPU-композитинга не шлёт кадры вовсе (см. `web::sw_mode`). Иначе
-        // кадр — готовой текстурой D3D11 (`on_accelerated_paint`).
-        shared_texture_enabled: accelerated.into(),
-        // Chromium выдаёт кадры по изменениям страницы. Запрос из paint
-        // замыкает цикл paint → CEF → repaint даже у статичной страницы.
-        external_begin_frame_enabled: 0,
-        ..Default::default()
-    };
-    // При внешнем begin-frame `windowless_frame_rate` игнорируется — темп
-    // задаём мы (документация CEF, подтверждено демо cef-mixer).
-    let settings = BrowserSettings {
-        // 120: на ресайзе каждый кадр дорог, а на статичной странице Chromium
-        // кадров всё равно не шлёт — простой это не греет. Под RDP кадр = сеть,
-        // но требование юзера — плавность скролла чата «как Chrome»: Chrome под
-        // RDP рендерит 60 — ставим те же 60, лаг ввода снимают глушённые
-        // ФОНОВЫЕ анимации, не кап интерактивных кадров (оценивается при
-        // создании вью; сменился транспорт — новые вью получат новый темп).
-        windowless_frame_rate: super::diag_why::frame_rate(id),
-        // Непрозрачный фон под цвет карточки. Пока Chromium не перевёрстывал
-        // страницу под новый размер, незакрытая часть кадра приходит
-        // прозрачной — и рисовалась ЧЁРНОЙ полосой (видно на быстром драге).
-        // С этим фоном полоса совпадает с карточкой и в глаза не бросается.
-        background_color: 0xFF1E1E2E,
-        ..Default::default()
-    };
-    // АСИНХРОННО: синхронный вариант требует потока CEF, а он теперь свой
-    // (`process.rs`). Ссылку на браузер отдаст `on_after_created`.
-    let ok = browser_host_create_browser(
-        Some(&window_info),
-        Some(&mut client),
-        Some(&url.into()),
-        Some(&settings),
-        None,
-        None,
-    );
-    if ok != 1 {
-        eprintln!("[cef] заказ браузера вью {id} отклонён");
-        failed(id, incarnation, Failure::Creation);
-    }
+    super::browser_size::begin(id, width, height, scale);
+    create::post(id, incarnation, url);
+    true
 }
 
 pub(crate) fn handle(id: &str) -> Option<Browser> {
@@ -198,18 +131,6 @@ pub(crate) fn ids() -> Vec<String> {
 }
 pub(super) fn reapable() -> Vec<String> {
     RUNTIME.lock().unwrap().reapable()
-}
-pub(super) fn loaded(id: &str, incarnation: u64) {
-    RUNTIME
-        .lock()
-        .unwrap()
-        .loaded(id, incarnation, Instant::now());
-}
-pub(super) fn navigating(id: &str, incarnation: u64, url: &str) {
-    RUNTIME
-        .lock()
-        .unwrap()
-        .navigating(id, incarnation, url, Instant::now());
 }
 fn close_handle(browser: Option<Browser>) {
     if let Some(browser) = browser {
@@ -255,7 +176,7 @@ pub(super) fn close_if(id: &str, eligible: impl FnOnce() -> bool + Send + 'stati
         true
     });
 }
-fn close_now(id: &str) {
+pub(super) fn close_now(id: &str) {
     crate::host::webview_page::closing(id);
     let browser = {
         let mut r = RUNTIME.lock().unwrap();

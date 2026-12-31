@@ -172,7 +172,7 @@ describe('sync turned off', () => {
       const resumed = await Client.open(port)
       resumed.send({ type: 'session:resume', token: 'tok-a', ...V1, conversationId, cwd, engine })
       const created = await resumed.next((f) => f.type === 'session:created' || f.type === 'session:error', 30_000)
-      expect(created, JSON.stringify(created)).toMatchObject({ type: 'session:created' })
+      expect(created, JSON.stringify(created)).toMatchObject({ type: 'session:created', engine })
     },
     120_000,
   )
@@ -223,17 +223,21 @@ describe('sync turned on or off while a chat runs', () => {
     await switchTo(client, 'antigravity')
   }, 120_000)
 
-  it("a failed upload still refuses Antigravity: only the owner's choice means defaults", async () => {
-    const client = await Client.open(port)
-    client.send({
-      type: 'session:create',
-      token: 'tok-a',
-      ...V1,
-      hookSyncFailed: true,
-      engine: 'antigravity',
-      cwd: '/work/failed',
-    })
-    const created = await client.next((f) => f.type === 'session:created' || f.type === 'session:error', 30_000)
-    expect(JSON.stringify(created)).toContain('synchronization failed')
-  }, 60_000)
+  it.each(['claude', 'codex', 'antigravity'])(
+    'refuses a failed upload before launching %s',
+    async (engine) => {
+      const client = await Client.open(port)
+      client.send({
+        type: 'session:create',
+        token: 'tok-a',
+        ...V1,
+        hookSyncFailed: true,
+        engine,
+        cwd: '/work/failed',
+      })
+      const created = await client.next((f) => f.type === 'session:created' || f.type === 'session:error', 30_000)
+      expect(JSON.stringify(created)).toContain('synchronization failed')
+    },
+    60_000,
+  )
 })

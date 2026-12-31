@@ -196,7 +196,12 @@ impl DirectXRenderer {
     pub(super) fn prepare_group_targets(&mut self, scene: &Scene) -> Result<Vec<bool>> {
         let device = self.dev().device.clone();
         self.blur.group_regions.clear();
-        for group in &scene.groups {
+        for (group, lone) in scene.groups.iter().zip(&self.blur.group_lone) {
+            // KaminIDE patch: a lone quad keeps only its number in the atlas.
+            if lone.is_some() {
+                self.blur.group_regions.push(Region::full(1, 1));
+                continue;
+            }
             let regions = Region::for_group(group, self.width, self.height);
             self.blur
                 .group_regions

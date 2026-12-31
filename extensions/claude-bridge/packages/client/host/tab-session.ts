@@ -11,6 +11,7 @@ import type { TabEngine } from '../session/tab-engine.js'
 import type { TabPermissions } from '../session/tab-permissions.js'
 import type { SessionLink } from '../transport/link.js'
 import type { ChatHistoryStore } from './chat-history-store.js'
+import { rememberTail } from './muted-tail.js'
 import { nextState } from './connection-state.js'
 import type { ConversationDeletion } from './deletion.js'
 import { LeftCards } from './left-cards.js'
@@ -72,6 +73,8 @@ export class TabSession<S extends TabSocket = TabSocket> {
   /** The server ends a session with `session:closed`, after its SessionEnd hooks. */
   endsWithReceipt = false
   private shown = false
+  get wasShown(): boolean { return this.shown }
+  private resumeTail: ReturnType<typeof rememberTail>
   private readonly frames = new FrameIdentity()
   private readonly resync = new ReconnectResync()
   private readonly help: SessionHelpSnapshots<readonly unknown[]>
@@ -102,7 +105,7 @@ export class TabSession<S extends TabSocket = TabSocket> {
     this.core = new SessionCore(tabCoreHost(this), ports.socket, conversationId ?? null, (entry) => ports.recordIdentity?.(tabId, entry))
     this.idle = new SessionIdleTracker((rawTitle, status) => {
       this.permissions.retryPermissionChoice()
-      if (attentionFor({ kind: 'turn-end', status })) tabHooks.onSessionIdle?.(tabId, rawTitle)
+      if (status !== 'command' && attentionFor({ kind: 'turn-end', status })) tabHooks.onSessionIdle?.(tabId, rawTitle)
     })
   }
 
@@ -120,14 +123,19 @@ export class TabSession<S extends TabSocket = TabSocket> {
   setMuted(muted: boolean): void {
     const { history } = this
     const returning = !muted && this.muted && this.shown
-    const behind = !muted && history.batcher.takeWithheld()
+    if (muted && !this.muted && this.shown) this.resumeTail = rememberTail(history)
     this.muted = muted
     history.batcher.setMuted(muted)
     if (muted) return
+    const resume = this.resumeTail
+    this.resumeTail = undefined
     this.shown = true
+    const count = history.batcher.missedMainRows
+    const behind = history.batcher.takeWithheld()
     const withheld = history.streams.takeWithheld()
-    if (returning && behind) history.replayJsonlToRenderer()
-    else if (returning) for (const entry of withheld) emitPageEvent(this.window.webContents, 'streaming-entry', this.tabId, entry)
+    if (!returning) return
+    if (behind && !resume?.(count)) return history.replayJsonlToRenderer()
+    for (const entry of withheld) emitPageEvent(this.window.webContents, 'streaming-entry', this.tabId, entry)
   }
 
   socketOpened(sock: S): void {
@@ -139,7 +147,7 @@ export class TabSession<S extends TabSocket = TabSocket> {
     this.idle.armSettle()
     // Only for the chat on screen: another one brings what it missed when it is shown.
     if (this.resync.opened(!this.muted)) {
-      try { emitPageEvent(this.window.webContents, 'bridge:reconnected') } catch { /* window gone */ }
+      try { emitPageEvent(this.window.webContents, 'bridge:reconnected', this.tabId) } catch { /* window gone */ }
     }
     // Defer session:create/resume until the external MCP servers have settled (see whenExternalToolsReady).
     // The gate is bounded and resolves instantly on a warm start / reconnect,
@@ -150,9 +158,16 @@ export class TabSession<S extends TabSocket = TabSocket> {
 
   /** Update the state and tell the views and the host. */
   setState(state: ExtendedConnectionState): void {
+    this.enterState(state)
+    this.connection.publishState()
+  }
+
+  /** The state without telling the views: another one follows in the same step. */
+  enterState(state: ExtendedConnectionState): void {
     const { connection, link, history, tools } = this
     const next = nextState(connection.state, state, this.identity.hold !== null, link.intentional)
     if (next.status !== 'authenticated' || next.sessionId !== connection.state.sessionId) {
+      this.resumeTail = undefined
       history.stopImageProgress()
       history.streams.clearCompaction()
     }
@@ -167,15 +182,14 @@ export class TabSession<S extends TabSocket = TabSocket> {
       this.commands.reset()
       tools.mcp.lost()
     }
-    connection.publishState()
   }
 
   disconnect(opts: DisconnectOptions = {}): void {
     disconnectTab(this, opts)
   }
 
-  failSession(error: string, awaitClosed = false): void {
-    failTabSession(this, error, awaitClosed)
+  failSession(error: string, awaitClosed = false, reason?: ExtendedConnectionState['engineRefusal']): void {
+    failTabSession(this, error, awaitClosed, reason)
   }
 
   /** Whether the frame was handed to an open socket of this session. */
@@ -206,6 +220,7 @@ export class TabSession<S extends TabSocket = TabSocket> {
     const skills = () => this.ports.skills(this.window, this.tabId)
     if (this.help.intercept(msg, helpInfo, skills, (card) => this.dispatchMessage({ ...msg, ...card } as ServerMessage))) return
     if (msg.type === 'session:not-running') return this.start.notRunning()
+    if (msg.type === 'session:created' && !this.start.accepts(msg.engine, msg.engineNotice)) return
     // Handoff, receipts and a resume the server could not find are the core's.
     const own = this.core.receive(msg)
     if (!own) return
@@ -216,14 +231,13 @@ export class TabSession<S extends TabSocket = TabSocket> {
     if (this.start.hooks.receive(msg as Parameters<TabStart<S>['hooks']['receive']>[0])) return
     if (msg.type === 'session:created' || msg.type === 'session:started') {
       this.endsWithReceipt = msg.sessionEndProtocol === 1
-      this.console.started(msg)
     }
     if (msg.type === 'session:created' || msg.type === 'session:restarted' || msg.type === 'session:started') {
-      this.hibernating = false
-      this.start.opened(msg.type !== 'session:created')
+      this.start.opened(msg)
+      this.console.started(msg)
       this.tools.mcp.owner = msg.mcpTaskOwner
     }
-    if (msg.type === 'session:activity' && msg.hibernation) this.hibernating = msg.hibernation !== 'awake'
+    if (msg.type === 'session:activity' && msg.hibernation) this.start.sleepChanged(msg.hibernation)
     this.turn.receive(msg)
     if (msg.type === 'commands:request') return this.tools.reporter.report(true)
     if (this.commands.receiveFrame(msg, this.connection.state.sessionId) || this.tools.mcp.receive(msg)) return

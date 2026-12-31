@@ -1,5 +1,8 @@
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { Button } from '../ui/Button'
+import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { escapePriority, useEscapeLayer } from '../../lib/escape-router'
+import { useChatPopup } from '../../hooks/useChatPopup'
+import { keepChatWriter, menuReturn } from '../../lib/chat-focus'
 import { useBridge } from '../../hooks/useBridge'
 import { isBrowserHost } from '../../lib/webview-api'
 import { copyWithFeedback } from '../../lib/clipboard'
@@ -13,10 +16,12 @@ import { SESSION_MENU, type SessionMenuAction, type SessionMenuResult } from '@k
 import './session-menu.css'
 import { showSystemLines } from '../../signals/turn-steps'
 import { TurnStepsButton } from './TurnStepsButton'
+import { useMenuSection } from './useMenuSection'
 import { CommandsButton } from './CommandsButton'
 import { DiagnosticButton } from './DiagnosticButton'
 import { MemoryInfoButton } from './MemoryInfoButton'
 import { ChatStatistics } from './ChatStatistics'
+import { DisconnectButton } from './DisconnectButton'
 import { RegenerateTitleButton } from './RegenerateTitleButton'
 import { DownloadJsonlButton } from './DownloadJsonlButton'
 import { errorText, ownErrors } from '../../lib/own-errors'
@@ -30,15 +35,21 @@ export function SessionMenu({ tabId, title, connected, conversationId }: Props) 
   const panel = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState(false)
   const [targets, setTargets] = useState(false)
+  const choices = useMenuSection(targets)
   const [state, setState] = useState<{ pinned?: boolean; hasFolder?: boolean }>({})
   const pinned = browser ? pinnedTabs.value.has(tabId) : state.pinned
-  const close = () => { setOpen(false); setTargets(false); trigger.current?.focus() }
+  const restore = useRef<ReturnType<typeof menuReturn> | null>(null)
+  const show = () => { restore.current = menuReturn(trigger.current); setOpen(true) }
+  const close = () => { setOpen(false); setTargets(false); restore.current?.() }
+  useChatPopup(open, panel, 'header')
   useEscapeLayer(open, escapePriority.menu, () => {
     if (targets) { setTargets(false); panel.current?.querySelector<HTMLButtonElement>('.open-project')?.focus() }
     else close()
   }, () => panel.current)
 
-  useEffect(() => {
+  // Move focus in the same commit that enables Escape. A deferred focus
+  // could otherwise take it back from the opener while the menu closes.
+  useLayoutEffect(() => {
     if (!open) return
     let live = true
     panel.current?.scrollTo?.(0, 0)
@@ -52,7 +63,8 @@ export function SessionMenu({ tabId, title, connected, conversationId }: Props) 
     }
     const outside = (e: Event) => {
       const el = e.target as Element
-      if (panel.current?.contains(el) || trigger.current?.contains(el) || el.closest?.('.commands-popover')) return
+      if (panel.current?.contains(el) || trigger.current?.contains(el)) return
+      if (e.type === 'pointerdown') restore.current?.(true)
       setOpen(false)
       setTargets(false)
     }
@@ -88,11 +100,11 @@ export function SessionMenu({ tabId, title, connected, conversationId }: Props) 
   }
 
   return <>
-    <button class="session-title" type="button" ref={trigger} aria-expanded={open}
-      onClick={() => open ? close() : setOpen(true)}
-      onKeyDown={e => { if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true) } }}>
-      <span>{title}</span><i class="fas fa-chevron-down" aria-hidden="true" />
-    </button>
+    <Button size="bare" class="session-title" aria-label={title} data-tooltip={title} buttonRef={trigger} aria-expanded={open}
+      onMouseDown={keepChatWriter} onClick={() => open ? close() : show()}
+      onKeyDown={e => { if (e.key === 'ArrowDown') { e.preventDefault(); show() } }}>
+      <span>{title}</span><span class="session-folder" /><i class="fas fa-chevron-down" aria-hidden="true" />
+    </Button>
     <div class="session-actions" role="group" aria-label="Session actions" ref={panel} hidden={!open}
       onKeyDown={e => {
         if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
@@ -102,38 +114,39 @@ export function SessionMenu({ tabId, title, connected, conversationId }: Props) 
         list[(index + (e.key === 'ArrowDown' ? 1 : -1) + list.length) % list.length]?.focus()
       }}>
       <TurnStepsButton />
-      <button type="button" aria-pressed={showSystemLines.value}
+      <Button size="bare" aria-pressed={showSystemLines.value}
         onClick={() => { showSystemLines.value = !showSystemLines.value }}>
         <i class="fas fa-filter" aria-hidden="true" />Show system lines
-      </button>
+      </Button>
       <hr />
-      <button type="button" disabled={pinned === undefined} onClick={() => void run(pinned ? 'unpin' : 'pin')}>
+      <Button size="bare" disabled={pinned === undefined} onClick={() => void run(pinned ? 'unpin' : 'pin')}>
         <i class="fas fa-thumbtack" />{pinned ? 'Unpin session' : 'Pin session'}
-      </button>
-      {connected && <RegenerateTitleButton onClick={() => { close(); bridge.regenerateTitle(tabId) }} />}
-      {conversationId && <button type="button" class="copy-id"
+      </Button>
+      <RegenerateTitleButton disabled={!connected} onClick={() => { close(); bridge.regenerateTitle(tabId) }} />
+      <DisconnectButton disabled={!connected} onClick={() => { close(); bridge.disconnectTab(tabId) }} />
+      {conversationId && <Button size="bare" class="copy-id"
         onClick={() => void copyWithFeedback(conversationId, 'Copied')}>
         <i class="far fa-copy" aria-hidden="true" />Copy conversation ID
-      </button>}
+      </Button>}
       <DownloadJsonlButton menu onDownload={() => ownErrors(bridge).downloadJsonl(tabId)} />
       <DiagnosticButton tabId={tabId} />
       {!browser && <>
-        <button type="button" class="open-project" disabled={!state.hasFolder} aria-expanded={targets}
+        <Button size="bare" class="open-project" disabled={!state.hasFolder} aria-expanded={targets}
           onClick={() => setTargets(!targets)}>
           <i class="fas fa-arrow-up-right-from-square" />Open in<i class="fas fa-chevron-right" />
-        </button>
-        {targets && <div class="session-targets">
-          <button type="button" onClick={() => void run('explorer')}><i class="fas fa-folder-open" />File Explorer</button>
-          <button type="button" onClick={() => void run('terminal')}><i class="fas fa-terminal" />Terminal</button>
+        </Button>
+        {targets && <div class="session-targets" ref={choices}>
+          <Button size="bare" onClick={() => void run('explorer')}><i class="fas fa-folder-open" />File Explorer</Button>
+          <Button size="bare" onClick={() => void run('terminal')}><i class="fas fa-terminal" />Terminal</Button>
         </div>}
       </>}
       <hr />
-      <CommandsButton tabId={tabId} visible={open} />
+      <CommandsButton tabId={tabId} onOpen={close} returnFocus={outside => restore.current?.(outside)} />
       {open && <MemoryInfoButton />}
       {open && <ChatStatistics key={tabId} tabId={tabId} />}
       <hr />
-      <button class="delete-session" type="button" disabled={browser ? !conversationId : pinned === undefined}
-        onClick={() => void run('delete')}><i class="far fa-trash-can" />Delete session</button>
+      <Button size="bare" class="delete-session" disabled={browser ? !conversationId : pinned === undefined}
+        onClick={() => void run('delete')}><i class="far fa-trash-can" />Delete session</Button>
     </div>
   </>
 }

@@ -2,10 +2,12 @@
 // messages between extension APIs and sandboxed renderer documents.
 import { randomUUID } from "node:crypto"
 import { EventEmitter } from "./shared.js"
-import { type ClosedPage, deliverControlFrame, reviveSpeakingPage } from "./webview-control-frames.js"
+import { type ClosedPage, deliverControlFrame, ownMessage } from "./webview-control-frames.js"
 import { EarlyViewMessages } from "./webview-early.js"
 import { ViewOwnerKey } from "./webview-key.js"
-import { acceptSnapshot, deliverOwnedMessage, disposeMountedMessage, forgetExtensionViews, registerMountedProvider, resolveMountedProvider } from "./webview-owner.js"
+import { createModalPage, type ModalOptions } from "./webview-modal.js"
+import { acceptSnapshot, deliverInOrder, deliverOwnedMessage, disposeMountedMessage, forgetExtensionViews, registerMountedProvider, resolveMountedProvider } from "./webview-owner.js"
+import type { PageHost } from "./webview-page.js"
 import { createEditorPanel } from "./webview-panel.js"
 import { WebviewPostQueue } from "./webview-post-queue.js"
 import { WebviewRestoration, type ChooseLegacyOwner } from "./webview-restoration.js"
@@ -117,6 +119,12 @@ export class Webviews {
   }
 
   /** Start restoration once a renderer connects; retry failed/pending entries. */
+  /** The shell drops its modal queue with the connection. Retire its owners
+   * so waiting pages can recover locally and new requests get a new turn. */
+  disconnectModals(): void {
+    for (const panel of this.panels.values()) if (panel.modal) panel.hostDispose?.()
+  }
+
   restore(activate?: (viewType: string) => Promise<void>): void {
     this.restoration.restore(activate)
   }
@@ -124,20 +132,20 @@ export class Webviews {
 
   /** `window.registerWebviewViewProvider(viewId, provider)` — store the provider;
    *  it's invoked when the renderer first shows the view (resolveView). */
-  registerWebviewViewProvider(viewId: string, provider: WebviewViewProvider, extensionRoot?: string, extensionId = "", scope?: "window"): { dispose: () => void } {
+  registerWebviewViewProvider(viewId: string, provider: WebviewViewProvider, extensionRoot?: string, extensionId = "", scope?: "window", retained = false): { dispose: () => void } {
     this.workspace.scope(viewId, scope === "window")
     return registerMountedProvider(this.messageOwner(), this.viewOwners, this.mountedViews,
-      id => { this.resolveView(id) }, viewId, provider, extensionRoot, extensionId)
+      id => { this.resolveView(id) }, viewId, provider, extensionRoot, extensionId, retained)
   }
 
   /** Renderer asks to show a webview VIEW (its sidebar body mounted). Resolve it
    *  once: build a webview keyed by `viewId`, call the provider (which sets
    *  `.webview.html`), and route inbound messages/lifecycle via the panels Map. */
-  resolveView(viewId: string, snapshot?: { provider: string; state: unknown; hasState?: boolean; project?: string | null; key?: string }): void {
+  resolveView(viewId: string, snapshot?: { provider: string; state: unknown; hasState?: boolean; project?: string | null; key?: string }, hidden = false): void {
     if (!this.workspace.active()) return
     const registration = this.viewProviders.get(viewId)
     if (!registration) throw new Error(`Webview view provider not registered: ${viewId}`)
-    if (!this.mountedViews.has(viewId)) this.mountedViews.set(viewId, true)
+    if (hidden || !this.mountedViews.has(viewId)) this.mountedViews.set(viewId, !hidden)
     const stateKey = this.workspace.key(registration.extensionRoot, viewId, registration.extensionId)
     // No Rust snapshot is not a command to erase the provider's saved state.
     const project = this.workspace.projectOf(viewId)
@@ -183,12 +191,12 @@ export class Webviews {
         state.html = v; state.revision = revision
         resolvedHtml.set(stateKey, { html: v, roots: roots.fsPaths, revision })
       },
-      // d.ts (twice): "You cannot send messages to a hidden webview, even with
-      // retainContextWhenHidden enabled" — so a hidden VIEW always refuses.
+      // As a panel (webview-panel.ts): a hidden view takes posts when it is
+      // retained, for its page may wait for an answer. One that is closed refuses.
       // Said in the log like the queue's refusals: the first, then at 10, 100...
       postMessage: (msg: unknown): Promise<boolean> => {
         const document = `${identity.generation}:${state.revision}`
-        if (isCurrent() && state.visible) return enqueuePost(viewId, msg, stateKey, document)
+        if (isCurrent() && (state.visible || registration.retained)) return enqueuePost(viewId, msg, stateKey, document)
         const refused = ++state.refused
         if (/^10*$/.test(String(refused))) {
           refusedLog(viewId, stateKey, document, isCurrent() ? "view hidden" : "view not current", refused > 1 ? { refused } : {})
@@ -240,11 +248,18 @@ export class Webviews {
   }
 
   createPanel(viewType: string, title: string, showOptions: unknown, options: CreateWebviewOptions, extensionRoot?: string, restoreState?: unknown, ownerExtId?: string) {
-    const id = idOf(++this.seq)
-    const owner = JSON.stringify(["editor", ownerExtId ?? "", this.lifetime, id, true])
-    return createEditorPanel({ posts: this.posts, workspace: this.workspace, panels: this.panels,
-      panelMeta: this.panelMeta, panelProviders: this.panelProviders, panelOwner: this.panelOwner,
-      persist: () => { this.persist() } }, id, owner, viewType, title, showOptions, options, extensionRoot, restoreState, ownerExtId)
+    const [id, owner] = this.newPage(ownerExtId)
+    return createEditorPanel(this.pageHost(), id, owner, viewType, title, showOptions, options, extensionRoot, restoreState, ownerExtId)
+  }
+  createModal(viewType: string, title: string, options: ModalOptions, extensionRoot: string | undefined, ownerExtId: string) {
+    return createModalPage(this.pageHost(), ...this.newPage(ownerExtId), viewType, title, options, extensionRoot, ownerExtId)
+  }
+  private newPage(ownerExtId = "", id = idOf(++this.seq)): [id: string, owner: string] {
+    return [id, JSON.stringify(["editor", ownerExtId, this.lifetime, id, true])]
+  }
+  private pageHost(): PageHost {
+    return { posts: this.posts, workspace: this.workspace, panels: this.panels, panelMeta: this.panelMeta,
+      panelProviders: this.panelProviders, panelOwner: this.panelOwner, persist: () => { this.persist() } }
   }
 
   /** Extensions whose package.json declares `kaminWebviewReplay`: frames their
@@ -261,20 +276,10 @@ export class Webviews {
       replayExtensions: this.replayExtensions, closed: this.closedPages }
     const control = deliverControlFrame(ctx, id, msg, owner)
     if (control !== undefined) return control
-    reviveSpeakingPage(ctx, id, owner)
-    return deliverOwnedMessage(this.messageOwner(), id, msg, owner)
+    return deliverOwnedMessage(this.messageOwner(), id, ownMessage(ctx, id, msg, owner), owner)
   }
-  /** A page's queued frames, in order, in one call. A frame whose delivery
-   *  threw ends the answer: it and the rest stay unanswered (sent again). */
   deliverMessages(id: string, msgs: readonly unknown[], owner?: string): boolean[] {
-    const answers: boolean[] = []
-    for (const msg of msgs) {
-      try { answers.push(this.deliverMessage(id, msg, owner)) } catch (error) {
-        console.error("[webview] delivery of a queued frame failed", error)
-        break
-      }
-    }
-    return answers
+    return deliverInOrder(msgs, msg => this.deliverMessage(id, msg, owner))
   }
   private messageOwner() { return { workspace: this.workspace, active: this.activeViews, views: this.viewProviders, panels: this.panels, early: this.early } }
   /** The renderer reported the panel's active/visible state changed. */

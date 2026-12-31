@@ -32,7 +32,8 @@ const settle = () => act(async () => { await new Promise((done) => setTimeout(do
 
 it('draws nothing in the open chat when another chat gets a row', async () => {
   const root = document.body.appendChild(document.createElement('div'))
-  await act(async () => { render(<ChatRoot />, root) })
+  const notice = vi.fn(() => <span data-notice>Draft problem</span>)
+  await act(async () => { render(<ChatRoot renderAboveInput={notice} />, root) })
   await act(async () => {
     tabs.value = [tab('here'), tab('there')]
     activeTabId.value = 'here'
@@ -53,5 +54,11 @@ it('draws nothing in the open chat when another chat gets a row', async () => {
   // The closed menus of the input bar have nothing to draw.
   expect(drawn).not.toContain('DropdownOption')
   expect(root.textContent).toContain('says h2')
+  const first = notice.mock.results.at(-1)?.value
+  expect(first).toBeDefined()
+  await act(async () => { activeTabId.value = 'there' })
+  await settle()
+  expect(notice.mock.results.at(-1)?.value).not.toBe(first)
+  expect(root.querySelectorAll('[data-notice]')).toHaveLength(1)
   render(null, root)
 }, 20_000)

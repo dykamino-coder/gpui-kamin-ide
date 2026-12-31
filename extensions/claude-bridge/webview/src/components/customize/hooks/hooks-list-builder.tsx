@@ -1,5 +1,6 @@
 // Groups, sorts and filters the list of the Active tab.
 
+import { Button } from '../../ui/Button'
 import type { JSX } from 'preact'
 import { prettifyPluginName } from '../../../utils/prettify-plugin-name'
 import { TypeChip } from './HookChips'
@@ -65,19 +66,11 @@ interface RowProps {
 export function HookListRow({ fh, selected, onSelect }: RowProps): JSX.Element {
   const summary = commandSummary(fh.handler)
   return (
-    <button
-      type="button"
+    <Button size="bare"
       aria-pressed={selected}
       onClick={onSelect}
-      style={`
-        width:100%;text-align:left;display:flex;flex-direction:column;gap:4px;
-        padding:8px 12px;border:none;cursor:pointer;
-        background:${selected ? 'var(--bg-surface)' : 'transparent'};
-        border-radius:var(--radius-sm);
-        transition:background var(--transition-fast);
-      `}
-      onMouseEnter={(e) => { if (!selected) e.currentTarget.style.background = 'var(--tint-muted-soft)' }}
-      onMouseLeave={(e) => { if (!selected) e.currentTarget.style.background = 'transparent' }}
+      class={selected ? 'hook-row selected' : 'hook-row'}
+      style="width:100%;text-align:left;display:flex;flex-direction:column;gap:4px;padding:8px 12px;border:none;cursor:pointer;background:transparent"
     >
       <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
         <strong style="color:var(--text-primary);font-size:var(--fs-sm)">{eventDescription(fh.event)}</strong>
@@ -89,6 +82,6 @@ export function HookListRow({ fh, selected, onSelect }: RowProps): JSX.Element {
       <code style="display:block;text-overflow:ellipsis;white-space:nowrap;overflow:hidden;width:100%;font-size:var(--fs-xs);color:var(--text-secondary)">
         {summary}
       </code>
-    </button>
+    </Button>
   )
 }

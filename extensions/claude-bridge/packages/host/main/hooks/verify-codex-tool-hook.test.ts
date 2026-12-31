@@ -1,3 +1,4 @@
+import { hookScope } from '../sync/hook-scope'
 import os from 'node:os'
 import fs from 'node:fs/promises'
 import path from 'node:path'
@@ -110,7 +111,7 @@ describe('local Codex command hook verification', () => {
     await expect(verifyCodexToolHook(pluginRequest, declaration)).rejects.toThrow()
     await fs.writeFile(
       approvals,
-      JSON.stringify({ 'sample@local': [hashPluginHook(request.event, group.matcher, handler)] }),
+      JSON.stringify({ 'sample@local': [hashPluginHook(request.event, group.matcher, handler, await hookScope({ installPath: profile.home }))] }),
     )
     await expect(verifyCodexToolHook(pluginRequest, declaration,'allowed')).resolves.toBe(profile.home)
     await expect(verifyCodexToolHook({...pluginRequest,cwd:'allowed'}, declaration,'other')).rejects.toThrow()

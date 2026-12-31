@@ -26,10 +26,10 @@ export function newTab(
     opts.permissionSelection,
     host.hooks,
   )
-  connection.prepareHookSnapshot = () => syncConfiguration(config, false)
+  connection.prepareHookSnapshot = (explain) => syncConfiguration(config, false, explain)
   const tab: Tab = {
     id: tabId,
-    restoredKey: (opts.restored as { chatKey?: string } | undefined)?.chatKey,
+    restoredKey: opts.chatKey,
     chatRecord: () => chatReaders.get(host.hooks)?.(tabId),
     config,
     connection,
@@ -40,7 +40,7 @@ export function newTab(
     engine: config.engine,
     model: config.model,
     effort: opts.restored?.effort ?? config.effort,
-    waits: opts.dormant ? 'dormant' : opts.background ? undefined : 'syncing',
+    waits: opts.restored?.manuallyDisconnected ? 'manual' : opts.dormant ? 'dormant' : opts.background ? undefined : 'syncing',
   }
   if (resume) {
     rememberResume(tab, resume.conversationId)

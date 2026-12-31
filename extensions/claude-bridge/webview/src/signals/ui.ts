@@ -1,9 +1,10 @@
 import { storage } from "@bridge/storage"
 import { computed, signal } from '@preact/signals'
+import type { OnePage } from '@kamin/bridge-contracts/tab-types'
 import { DEFAULT_MODEL_ID } from '@kamin/bridge-client/composer'
 
 export type SidebarMode = 'sessions' | 'customize'
-export type CustomizePanel = 'landing' | 'settings' | 'skills' | 'agents' | 'mcp' | 'plugins' | 'sources' | 'monitors' | 'sync' | 'logs' | 'hooks' | 'stats' | 'compatibility' | null
+export type CustomizePanel = 'landing' | 'settings' | 'skills' | 'agents' | 'mcp' | 'plugins' | 'sources' | 'monitors' | 'sync' | 'logs' | 'hooks' | 'stats' | 'design' | 'compatibility' | null
 
 // True until the first `useInit` pass finishes restoring persisted tabs/state.
 // Gates the main panel's empty view: while restoring we show a "Restoring…" cue
@@ -136,3 +137,5 @@ export const pinnedTitleColors = signal<Record<string, string>>(_pinnedTitleColo
 // Seeded as undefined (= "still loading") so the gate modal doesn't flash on
 // mount before useInit reads the config.
 export const hasToken = signal<boolean | undefined>(undefined)
+/** Set in the page of one chat (the Zen mode of the program). */
+export const onePage = signal<OnePage | undefined>(undefined)

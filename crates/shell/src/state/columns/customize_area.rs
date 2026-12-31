@@ -1,7 +1,6 @@
 //! Область Customize: панель на всю рабочую зону (колонки скрыты).
 
 use crate::state::model::RootView;
-use crate::ui::webview_body::gap_wrap;
 use gpui::prelude::*;
 use gpui::{IntoElement, div, px};
 use kamin_theme::Palette;
@@ -13,7 +12,6 @@ impl RootView {
         p: &'static Palette,
         log_filter_focused: bool,
         design_input_focused: bool,
-        viewport: [f32; 2],
     ) -> E
     where
         E: gpui::ParentElement + gpui::Styled + gpui::prelude::Element,
@@ -22,8 +20,11 @@ impl RootView {
             // Customize: панель на всю область (колонки скрыты,
             // раскладка не трогается — восстановится по выходу)
             body.child(
-                div().flex_1().min_w(px(0.)).h_full().child(gap_wrap(
-                    crate::ui::glint::glint_surface_wv_holed(
+                div()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .h_full()
+                    .child(crate::ui::card::edge_panel(
                         p,
                         if self.cz.customize_panel == "contrib"
                             && !self.cz.customize_pages.iter().any(|c| {
@@ -78,18 +79,15 @@ impl RootView {
                                     crate::web::ensure_html_view(contrib_id);
                                 }
                                 // Страницу рисует CEF: обычный элемент кадра,
-                                // без дыры в фоне. Край в край, без инсетов и
-                                // радиуса — страница красит себя сама.
+                                // без дыры в фоне.
                                 div()
                                     .id("cz-contrib")
                                     .relative()
                                     .size_full()
                                     .child(crate::probe::registry::probe_area("cz-contrib"))
-                                    // Радиус как у остальных вью (нижние углы
-                                    // страницы срезались прямыми).
                                     .child(crate::web::web_view(
                                         contrib_id,
-                                        kamin_metrics::RADIUS_PANEL_BODY,
+                                        crate::ui::card::edge_view(),
                                     ))
                                     .into_any_element()
                             } else {
@@ -98,17 +96,19 @@ impl RootView {
                                 // и попытки, иначе подписи не появятся вовсе.
                                 let id = self.cz.customize_contrib.clone().unwrap_or_default();
                                 let owner = crate::host::webview_owner::key(&id);
-                                let secs = self
+                                let waited = self
                                     .view_resolve_start
                                     .get(&owner)
-                                    .map(|t| t.elapsed().as_secs())
-                                    .unwrap_or(0);
+                                    .map(std::time::Instant::elapsed)
+                                    .unwrap_or_default();
                                 let tries =
                                     self.view_resolve_tries.get(&owner).copied().unwrap_or(0);
                                 div()
                                     .relative()
                                     .size_full()
-                                    .child(crate::ui::webview_skeleton::skeleton(secs, tries, p))
+                                    .child(crate::ui::webview_skeleton::skeleton(
+                                        &id, waited, tries, p,
+                                    ))
                                     .into_any_element()
                             };
                             // Хедер `h1` + «Contributed by an
@@ -137,15 +137,11 @@ impl RootView {
                                 &self.design,
                                 self.cz.design_input.as_ref(),
                                 design_input_focused,
-                                self.theme == kamin_theme::ThemeKind::Light,
                                 &self.tx,
                                 p,
-                                viewport,
                             )
                         },
-                    )
-                    .into_any_element(),
-                )),
+                    )),
             )
         })
     }

@@ -29,7 +29,6 @@ vi.mock('./InputControls', () => ({ InputControls: () => null }))
 vi.mock('./AttachButton', () => ({ AttachButton: () => null }))
 vi.mock('./VoiceButton', () => ({ VoiceButton: () => null }))
 vi.mock('./UsageLimitsRow', () => ({ UsageLimitsRow: () => null }))
-vi.mock('./ScrollDownPill', () => ({ ScrollDownPill: () => null }))
 vi.mock('./ActiveFileStatusBar', () => ({ ActiveFileStatusBar: () => null }))
 
 import { InputBar } from './InputBar'
@@ -51,7 +50,7 @@ const key = async (init: KeyboardEventInit) => {
     field().dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }))
   })
 }
-const sendButton = () => root.querySelector<HTMLButtonElement>('.input-textarea-row button:last-of-type')!
+const sendButton = () => root.querySelector<HTMLButtonElement>('.send-btn')!
 
 async function mount(engine: string, busy: boolean, attachments: (typeof IMAGE)[]): Promise<void> {
   id = 'attachment-only-' + ++serial
@@ -108,6 +107,10 @@ describe.each(['claude', 'codex', 'antigravity'])('an attachment without text on
     await key({ key: 'Enter' })
     expect(f.sent).not.toHaveBeenCalled()
     expect(f.stop).not.toHaveBeenCalled()
+    sendButton().focus()
+    await act(() => sendButton().click())
+    expect(f.stop).toHaveBeenCalledOnce()
+    expect(document.activeElement).toBe(field())
   })
 })
 

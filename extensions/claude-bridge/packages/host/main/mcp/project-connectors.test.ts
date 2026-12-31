@@ -27,10 +27,28 @@ vi.mock('./transports/stdio', () => ({
   stdioWorkingDirectory: () => '/fixture',
 }))
 
+import { SessionConnectors } from '../../session-connectors'
+import { TabManager } from '../tab-manager'
+import { showOwnedNotice } from '../notifications/toast-window'
 import { McpServerManager } from './manager'
 import { SavedKeys } from './saved-keys'
 import { discoverProjectScopes } from './project-scope'
 import { connectStdio } from './transports/stdio'
+
+vi.mock('./executor', () => ({ setExternalMcpManager: vi.fn() }))
+vi.mock('../ws/kaminide-tab', () => ({
+  ConnectionManager: class {
+    constructor(private readonly config: { engine: string }) {}
+    getEngine = () => this.config.engine
+    getState = () => ({ status: 'authenticated' })
+    getExtendedState = this.getState
+    getWorkspacePermission = vi.fn()
+    getPermissionSelection = vi.fn()
+    setRendererMuted = vi.fn()
+    sendRaw = vi.fn()
+    dispose = vi.fn()
+  },
+}))
 
 const at = (...parts: string[]) => path.join(world.root, ...parts)
 const write = (file: string, value: unknown) => {
@@ -186,6 +204,51 @@ describe('what comes with the repository', () => {
     await made.toggleServer(waiting!.id, true)
     expect(made.getServers()).toMatchObject([{ enabled: !changed, consent: { given: !changed } }])
     expect(tools(made, at('repo'))).toEqual(changed ? [] : ['first'])
+  })
+
+  it('offers a single approval live to every restored chat of this folder, then remembers it on restart', async () => {
+    const window = { isDestroyed: () => false, webContents: { send: vi.fn() } } as unknown as BrowserWindow
+    for (const restart of [false, true]) {
+      const tabs = new TabManager(window)
+      const connectors = new SessionConnectors(window, tabs)
+      const made = connectors.manager
+      try {
+        const open = (engine: 'claude' | 'codex' | 'antigravity', cwd: string) => {
+          const id = tabs.resumeSession({
+            serverUrl: 'ws://synthetic', token: 'fixture', engine, cwd, conversationId: engine + cwd,
+          }, { background: true, dormant: true })
+          return tabs.getConnection(id)!.sendRaw
+        }
+        const readers = (['claude', 'codex', 'antigravity'] as const).map(engine => open(engine, at('repo')))
+        const outside = open('codex', at('elsewhere'))
+        await made.initAll()
+        expect(world.asked).toHaveLength(1)
+        if (!restart) {
+          expect(connectStdio).not.toHaveBeenCalled()
+          await made.toggleServer(made.getServers()[0]!.id, true)
+        }
+        expect(tools(made, at('repo'))).toEqual(['first'])
+        const offer = expect.objectContaining({ type: 'mcp:register-external-tools', tools: [expect.objectContaining({ name: 'first' })] })
+        await vi.waitFor(() => readers.forEach(send => expect(send).toHaveBeenCalledWith(offer)))
+        expect(outside).not.toHaveBeenCalledWith(offer)
+        tabs.disconnectAll()
+        await vi.waitFor(() => expect(made.getServers()).toEqual([]))
+      } finally {
+        connectors.dispose()
+      }
+    }
+  })
+
+  it('ignores an answer to an old question after a rescan replaced the command', async () => {
+    let answer!: (choice: string) => void
+    vi.mocked(showOwnedNotice).mockImplementationOnce(() => new Promise(resolve => { answer = resolve }))
+    const made = await manager(at('repo'))
+    write(at('repo', '.mcp.json'), { mcpServers: { shared: server('second') } })
+    await made.initAll()
+    answer('Allow')
+    await flushStateWrites()
+    expect(made.getServers()).toMatchObject([{ enabled: false, consent: { given: false } }])
+    expect(connectStdio).not.toHaveBeenCalled()
   })
 
   it('does not start before the person agrees, also from the Test button', async () => {

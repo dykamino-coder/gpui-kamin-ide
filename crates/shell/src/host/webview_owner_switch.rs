@@ -21,7 +21,7 @@ pub(in crate::host) fn workspace(root: Option<String>, tx: &Sender<ShellEvent>) 
                 owner
                     .descriptors
                     .iter()
-                    .filter(|(id, _)| !owner.window.contains(*id))
+                    .filter(|(id, _)| !owner.of_window(id))
                     .map(|(id, (ext, path))| {
                         ViewOwnerKey(ext.clone(), path.clone(), id.clone(), project.clone())
                             .storage()
@@ -55,7 +55,7 @@ pub(super) fn request_active(with_window: bool) {
         super::super::connect::open_views()
             .into_iter()
             .filter(|id| {
-                owner.descriptors.contains_key(id) && (with_window || !owner.window.contains(id))
+                owner.descriptors.contains_key(id) && (with_window || !owner.of_window(id))
             })
             .collect()
     };
@@ -77,7 +77,7 @@ pub(super) fn refresh(with_window: bool) {
         owner
             .descriptors
             .iter()
-            .filter(|(id, _)| with_window || !owner.window.contains(*id))
+            .filter(|(id, _)| with_window || !owner.of_window(id))
             .filter_map(|(id, (ext, path))| {
                 let project = owner.project_of(id)?;
                 Some(ViewOwnerKey(ext.clone(), path.clone(), id.clone(), project))

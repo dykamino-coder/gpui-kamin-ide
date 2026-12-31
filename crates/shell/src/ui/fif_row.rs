@@ -2,10 +2,10 @@
 
 use crate::colors::{rgba, tint};
 use crate::host_link::ShellEvent;
+use crate::ui::pick_row::{Place, pick_row};
 use gpui::prelude::*;
 use gpui::{AnyElement, StyledText, div, px};
 use kamin_metrics as m;
-use kamin_theme::Palette;
 use std::ops::Range;
 
 /// Хит текстового поиска (одна строка совпадения).
@@ -40,67 +40,46 @@ fn match_range(s: &str, start: usize, end: usize) -> Range<usize> {
 }
 
 pub(crate) fn hit_row(
-    generation: u64,
-    row_index: usize,
+    at: Place,
     h: &TextHit,
-    first: bool,
-    reveal: &crate::ui::row_reveal::RowReveal,
+    generation: u64,
     tx: &smol::channel::Sender<ShellEvent>,
-    p: &Palette,
 ) -> AnyElement {
-    let base = if first {
-        tint(rgba(p.accent_primary), 0.14)
-    } else {
-        gpui::transparent_black().into()
-    };
+    let (p, index) = (at.list.p, at.index);
+    let g = &p.glass;
     let found = match_range(&h.snippet, h.match_start, h.match_end);
     let mark = gpui::HighlightStyle {
-        color: Some(rgba(p.text_primary).into()),
+        color: Some(rgba(g.ink).into()),
         background_color: Some(tint(rgba(p.accent_orange), 0.35).into()),
         ..Default::default()
     };
-    let at = crate::ui::pick_row::Place {
-        list: "fif",
-        index: row_index,
-        active: first,
-        reveal,
-    };
     let id = format!("{}-{}", h.abs, h.line);
-    crate::ui::pick_row::pick_row(at, &id, tx, p, move |tx| {
-        let _ = tx.try_send(ShellEvent::ActivateFindHit(generation, row_index));
+    pick_row(at, &id, tx, move |tx| {
+        let _ = tx.try_send(ShellEvent::ActivateFindHit(generation, index));
     })
     .flex_col()
+    .items_start()
     .gap(px(2.0))
-    .rounded(px(m::RADIUS_XS))
-    .bg(base)
     // header: rel + :line
     .child(
         div()
+            .w_full()
             .flex()
             .items_baseline()
             .gap(px(4.0))
             .text_size(px(m::FS_XS))
-            .text_color(rgba(p.text_muted))
-            .child(
-                div()
-                    .min_w(px(0.))
-                    .overflow_hidden()
-                    .text_ellipsis()
-                    .whitespace_nowrap()
-                    .child(h.rel.clone()),
-            )
+            .text_color(rgba(g.ink_3))
+            .child(div().min_w(px(0.)).truncate().child(h.rel.clone()))
             .child(div().flex_shrink_0().child(format!(":{}", h.line))),
     )
     // One line of text: what does not fit is cut at its end. The host keeps the match near the
     // start of the snippet, so it stays in sight.
     .child(
         div()
-            .overflow_hidden()
-            .text_ellipsis()
-            .whitespace_nowrap()
+            .w_full()
+            .truncate()
             .font_family("JetBrains Mono")
             .text_size(px(m::FS_XS))
-            .text_color(rgba(p.text_secondary))
             .child(
                 StyledText::new(h.snippet.clone())
                     .with_highlights((!found.is_empty()).then_some((found, mark))),

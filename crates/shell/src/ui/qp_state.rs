@@ -75,7 +75,7 @@ impl QuickPickState {
             .filter(|i| passes(&self.items[*i]))
             .collect();
         let separator = |row: usize| self.items[rows[row]].separator;
-        let height = |row| super::qp_row::height(separator(row), row == 0, self.can_pick_many);
+        let height = |row| super::qp_row::height(separator(row), row == 0);
         let shown = Rc::new(Shown {
             query: query.to_string(),
             selectable: (0..rows.len()).filter(|row| !separator(*row)).collect(),

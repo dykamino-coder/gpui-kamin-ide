@@ -1,4 +1,5 @@
 mod frame;
+pub(crate) mod zoom; // KaminIDE patch: independent client scale.
 use std::{cell::Cell, rc::Rc, sync::atomic::Ordering};
 
 use anyhow::Context as _;
@@ -80,6 +81,9 @@ impl WindowsWindowInner {
         wparam: WPARAM,
         lparam: LPARAM,
     ) -> LRESULT {
+        // KaminIDE patch: a message that holds the window thread is named.
+        // `DefWindowProc` is left out: it runs the loop of a moved window.
+        let hold = gpui::foreground_hold::hold("message", msg, None);
         let handled = match msg {
             // `DefWindowProc` answers `MA_NOACTIVATE` for a left click on `HTCAPTION`.
             // The activation is only triggered when `DefWindowProc` handles the following `WM_NCLBUTTONDOWN`.
@@ -90,6 +94,7 @@ impl WindowsWindowInner {
             WM_MOUSEACTIVATE => Some(MA_ACTIVATE as isize),
             WM_ACTIVATE => self.handle_activate_msg(wparam),
             WM_CREATE => self.handle_create_msg(handle),
+            zoom::MSG => self.handle_ui_scale(handle, wparam), // KaminIDE patch: client zoom.
             WM_MOVE => self.handle_move_msg(handle, lparam),
             WM_SIZE => self.handle_size_msg(wparam, lparam),
             WM_GETMINMAXINFO => self.handle_get_min_max_info_msg(lparam),
@@ -111,7 +116,7 @@ impl WindowsWindowInner {
             WM_QUERYENDSESSION => Some(1),
             WM_ENDSESSION => self.handle_end_session_msg(wparam),
             WM_MOUSEMOVE => self.handle_mouse_move_msg(handle, lparam, wparam),
-            WM_MOUSELEAVE | WM_NCMOUSELEAVE => self.handle_mouse_leave_msg(),
+            WM_MOUSELEAVE | WM_NCMOUSELEAVE => self.handle_mouse_leave_msg(handle),
             WM_NCMOUSEMOVE => self.handle_nc_mouse_move_msg(handle, lparam),
             // Treat double click as a second single click, since we track the double clicks ourselves.
             // If you don't interact with any elements, this will fall through to the windows default
@@ -171,6 +176,7 @@ impl WindowsWindowInner {
             WM_GETOBJECT => self.handle_wm_getobject(wparam, lparam),
             _ => None,
         };
+        drop(hold);
         if let Some(n) = handled {
             LRESULT(n)
         } else {
@@ -192,34 +198,32 @@ impl WindowsWindowInner {
         Some(0)
     }
 
+    // KaminIDE patch: desktop bounds in logical units overlap at mixed DPI.
+    // Use the native window before either bounds callback can save its display.
+    fn sync_monitor(&self, handle: HWND) {
+        // SAFETY: only queries the window. Keep the last display if minimized
+        // or if the monitor disappeared while its information was being read.
+        let monitor = unsafe { MonitorFromWindow(handle, MONITOR_DEFAULTTONULL) };
+        let current = self.state.display.get();
+        if !monitor.is_invalid()
+            && monitor != current.handle
+            && let Some(display) = WindowsDisplay::new(
+                WindowsDisplay::display_id_for_monitor(monitor),
+                current.forced_scale,
+            )
+        {
+            self.state.display.set(display);
+        }
+    }
+
     fn handle_move_msg(&self, handle: HWND, lparam: LPARAM) -> Option<isize> {
         let origin = logical_point(
             lparam.signed_loword() as f32,
             lparam.signed_hiword() as f32,
-            self.state.scale_factor.get(),
+            self.state.scale_factor.monitor(), // KaminIDE patch: desktop units.
         );
         self.state.origin.set(origin);
-        let size = self.state.logical_size.get();
-        let center_x = origin.x.as_f32() + size.width.as_f32() / 2.;
-        let center_y = origin.y.as_f32() + size.height.as_f32() / 2.;
-        let monitor_bounds = self.state.display.get().bounds();
-        if center_x < monitor_bounds.left().as_f32()
-            || center_x > monitor_bounds.right().as_f32()
-            || center_y < monitor_bounds.top().as_f32()
-            || center_y > monitor_bounds.bottom().as_f32()
-        {
-            // center of the window may have moved to another monitor
-            let monitor = unsafe { MonitorFromWindow(handle, MONITOR_DEFAULTTONULL) };
-            // minimize the window can trigger this event too, in this case,
-            // monitor is invalid, we do nothing.
-            if !monitor.is_invalid() && self.state.display.get().handle != monitor {
-                // we will get the same monitor if we only have one
-                self.state.display.set(WindowsDisplay::new(
-                    WindowsDisplay::display_id_for_monitor(monitor),
-                    self.state.display.get().forced_scale,
-                )?);
-            }
-        }
+        self.sync_monitor(handle);
         if let Some(mut callback) = self.state.callbacks.moved.take() {
             callback();
             self.state.callbacks.moved.set(Some(callback));
@@ -229,7 +233,7 @@ impl WindowsWindowInner {
 
     fn handle_get_min_max_info_msg(&self, lparam: LPARAM) -> Option<isize> {
         let min_size = self.state.min_size?;
-        let scale_factor = self.state.scale_factor.get();
+        let scale_factor = self.state.scale_factor.monitor(); // KaminIDE patch: native minimum size.
         let boarder_offset = &self.state.border_offset;
 
         unsafe {
@@ -308,6 +312,7 @@ impl WindowsWindowInner {
     ) {
         let new_logical_size = device_size.to_pixels(scale_factor);
 
+        self.sync_monitor(self.hwnd);
         self.state.logical_size.set(new_logical_size);
         if should_resize_renderer
             && let Err(e) = self.state.renderer.borrow_mut().resize(device_size)
@@ -456,7 +461,7 @@ impl WindowsWindowInner {
         if handled { Some(0) } else { Some(1) }
     }
 
-    fn handle_mouse_leave_msg(&self) -> Option<isize> {
+    fn handle_mouse_leave_msg(&self, handle: HWND) -> Option<isize> {
         self.state.hovered.set(false);
         // The next window's `WM_SETCURSOR` picks its own cursor, so we just clear
         // the flag for tight `is_cursor_visible()` semantics.
@@ -467,6 +472,14 @@ impl WindowsWindowInner {
                 .callbacks
                 .hovered_status_change
                 .set(Some(callback));
+        }
+        // KaminIDE patch: elements hear of it too. The message for the frame of the
+        // window also comes when the pointer goes on into the window: then it has not left.
+        if pointer_is_elsewhere(handle)
+            && let Some(mut func) = self.state.callbacks.input.take()
+        {
+            func(PlatformInput::MouseExited(MouseExitEvent::default()));
+            self.state.callbacks.input.set(Some(func));
         }
 
         Some(0)
@@ -947,7 +960,7 @@ impl WindowsWindowInner {
             .get()
             .forced_scale
             .unwrap_or(new_dpi / USER_DEFAULT_SCREEN_DPI as f32);
-        self.state.scale_factor.set(new_scale_factor);
+        let new_scale_factor = self.state.scale_factor.set_monitor(new_scale_factor); // KaminIDE patch: retain UI zoom.
         self.state.border_offset.update(handle).log_err();
 
         self.state
@@ -1800,7 +1813,7 @@ fn get_frame_thicknessy(dpi: u32) -> i32 {
     resize_frame_thickness + padding_thickness
 }
 
-fn notify_frame_changed(handle: HWND) {
+pub(crate) fn notify_frame_changed(handle: HWND) {
     unsafe {
         SetWindowPos(
             handle,
@@ -1858,4 +1871,12 @@ mod forced_frame_tests {
             }
         }
     }
+}
+
+/// KaminIDE patch: another window is under the cursor. False where the cursor
+/// cannot be asked, as on a desktop that is not shown.
+fn pointer_is_elsewhere(handle: HWND) -> bool {
+    let mut cursor = POINT::default();
+    // SAFETY: both calls only read; `cursor` outlives them.
+    unsafe { GetCursorPos(&mut cursor).is_ok() && WindowFromPoint(cursor) != handle }
 }

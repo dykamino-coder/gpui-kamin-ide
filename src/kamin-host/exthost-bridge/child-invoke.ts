@@ -6,6 +6,7 @@ import { join as joinPath } from "node:path"
 import type { ExtHost } from "../../exthost/index.js"
 import * as documents from "../services/documents.js"
 import * as editors from "../services/editors.js"
+import { flushChildStorage } from "./flush-storage.js"
 
 type Fn = (...params: unknown[]) => unknown
 
@@ -59,10 +60,11 @@ export function buildInvokeTable(host: ExtHost, revive: (arg: unknown) => unknow
     webviewMessages: (id, msgs, owner) => host.webviewMessages(s(id), Array.isArray(msgs) ? msgs : [], typeof owner === "string" ? owner : undefined),
     webviewViewState: (id, active, visible, column) => { host.webviewViewState(s(id), active as boolean, visible as boolean, typeof column === "number" ? column : undefined) },
     webviewDisposed: (id) => { host.webviewDisposed(s(id)) },
-    resolveWebviewView: (viewId, snapshot) => { host.resolveWebviewView(s(viewId), snapshot as { provider: string; state: unknown; hasState?: boolean } | undefined) },
+    resolveWebviewView: (viewId, snapshot, hidden) => { host.resolveWebviewView(s(viewId), snapshot as { provider: string; state: unknown; hasState?: boolean } | undefined, hidden === true) },
+    disconnectModals: () => { host.disconnectModals() },
     restoreWebviews: () => { host.restoreWebviews() },
     webviewPersistState: (id, state, provider, hasState, project, owner) => host.webviewPersistState(s(id), state, typeof provider === "string" ? provider : undefined, hasState !== false, project as string | null | undefined, typeof owner === "string" ? owner : undefined),
-    flushWebviewState: () => host.flushWebviewState(),
+    flushWebviewState: () => host.flushWebviewState() && flushChildStorage(),
     // ── tree views (B7b/B10) ──
     treeGetChildren: (viewId, handle) => host.treeGetChildren(s(viewId), handle as string | undefined),
     treeReportSelection: (viewId, handles) => { host.treeReportSelection(s(viewId), handles as string[]) },
@@ -88,6 +90,7 @@ export function buildInvokeTable(host: ExtHost, revive: (arg: unknown) => unknow
       finally { if (!documents.getDoc(s(uri))) editors.dropEditor(s(uri)) }
     },
     "doc:save": (uri, owner, version) => { documents.syncDocSave(s(uri), tabOwner(owner), n(version)) },
+    "editor:session": (id, selection) => { editors.setSessionEditor(id, selection) },
     "editor:active": (uri) => { editors.setActiveEditor(uri as string | null) },
     "editor:selections": (uri, sels) => { editors.setEditorSelections(s(uri), sels as editors.HostSelection[]) },
   }

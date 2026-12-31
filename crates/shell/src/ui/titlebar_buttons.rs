@@ -1,50 +1,63 @@
-//! Кнопки титлбара: системные контролы и действия.
+//! The buttons of the top strip.
 
-use crate::colors::{rgba, tint};
+mod action;
+
+pub(crate) use action::{action_button, strip_button};
+
+use crate::colors::rgba;
 use crate::probe::registry::probe_area;
 use crate::ui::activate::Activate;
 use crate::ui::focus_ring::FocusRing;
-use crate::ui::icon::codicon;
+use crate::ui::icon::{CHROME_CLOSE, CHROME_MAXIMIZE, CHROME_MINIMIZE, CHROME_RESTORE, codicon};
+use crate::ui::motion::glide::{Axis, Ground, Strip};
 use gpui::prelude::*;
-use gpui::{AnyElement, App, SharedString, Window, WindowControlArea, div, px};
+use gpui::{AnyElement, WindowControlArea, div, px};
 use kamin_metrics as m;
 use kamin_theme::Palette;
 
-/// Оконный контрол: 36×36 круг (TitlebarButton.module.css).
-pub(crate) fn control_button(
+/// Under the button that closes the window, as in every program of Windows.
+const CLOSE: u32 = 0xd5_383b;
+
+/// The buttons at the right end of the strip share a highlight.
+pub(crate) fn right_strip() -> Strip {
+    Strip::new("top-right", Axis::Across, m::RADIUS_ITEM)
+}
+
+pub(super) const CONTROL_W: f32 = 42.0;
+
+/// The three buttons of the window. Their signs are drawn by `control_signs`.
+pub(crate) fn controls(maximized: bool, p: &Palette) -> gpui::Div {
+    let maximize = if maximized { "Restore" } else { "Maximize" };
+    div()
+        .flex()
+        .items_center()
+        .child(control("win-min", "Minimize", p, WindowControlArea::Min))
+        .child(control("win-max", maximize, p, WindowControlArea::Max))
+        .child(control("win-close", "Close", p, WindowControlArea::Close))
+}
+
+fn control(
     id: &'static str,
-    glyph: &'static str,
     tip: &'static str,
     p: &Palette,
     area: WindowControlArea,
-    danger: bool,
-) -> impl IntoElement {
-    let (hover_bg, hover_fg) = if danger {
-        (rgba(p.accent_red), rgba(p.bg_primary))
+) -> AnyElement {
+    let highlight = if matches!(area, WindowControlArea::Close) {
+        gpui::rgb(CLOSE)
     } else {
-        (rgba(p.bg_surface), rgba(p.text_primary))
+        rgba(p.bg_surface)
     };
-    div()
+    let button = div()
         .id(id)
-        .group(id)
-        .relative()
         .child(probe_area(id))
         // occlude: перекрывает корневой Drag-hitbox титлбара (иначе NCHITTEST
         // вернул бы HTCAPTION и клик утёк бы в драг окна)
         .occlude()
         .window_control_area(area)
-        .w(px(m::ICON_BUTTON_TITLEBAR))
+        .w(px(CONTROL_W))
         .h(px(m::ICON_BUTTON_TITLEBAR))
-        .mx(px(m::SPACE_1))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded_full()
-        .focus_ring(
-            &format!("tbc:{id}"),
-            m::ICON_BUTTON_TITLEBAR / 2.0,
-            rgba(p.accent_primary),
-        )
+        .rounded(px(m::RADIUS_ITEM))
+        .focus_ring(&format!("tbc:{id}"), m::RADIUS_ITEM, rgba(p.accent_primary))
         .tooltip(crate::ui::tooltip::tooltip(tip))
         .on_press(move |window, _cx| match area {
             WindowControlArea::Min => window.minimize_window(),
@@ -62,108 +75,77 @@ pub(crate) fn control_button(
                 }
             }
             WindowControlArea::Drag => {}
-        })
-        // Замер оригинала (CDP): computed font-size глифа = 16px, ink
-        // 10.4×11.2 лог.; при 13 у нас выходило 6.4×8.0 — заметно мельче
-        // Text inherits its color during layout. The pointer can be occluded
-        // or yield to the keyboard before paint, so switch complete layers.
-        .child(
-            control_icon(glyph)
-                .text_color(rgba(p.text_muted))
-                .group_hover(id, |s| s.invisible()),
-        )
-        .child(
+        });
+    right_strip()
+        .cell(button, id, Ground::Hover(highlight))
+        .into_any_element()
+}
+
+/// The signs of the three buttons. They are drawn together with the highlight:
+/// the sign and the ground under it always belong to one state.
+pub(crate) fn control_signs(
+    maximized: bool,
+    p: &Palette,
+) -> impl Fn(Option<&str>) -> Option<AnyElement> + 'static {
+    let (idle, bright) = (rgba(p.text_secondary), rgba(p.text_primary));
+    let maximize = if maximized {
+        CHROME_RESTORE
+    } else {
+        CHROME_MAXIMIZE
+    };
+    move |over| {
+        let sign = |id: &str, glyph: &'static str, lit: gpui::Rgba| {
+            let ink = if over == Some(id) { lit } else { idle };
             div()
-                .absolute()
-                .inset_0()
-                .rounded_full()
+                .w(px(CONTROL_W))
                 .flex()
                 .items_center()
                 .justify_center()
-                .bg(hover_bg)
-                .invisible()
-                .group_hover(id, |s| s.visible())
-                .child(control_icon(glyph).text_color(hover_fg)),
-        )
+                .child(control_icon(glyph).text_color(ink))
+        };
+        let signs = div()
+            .absolute()
+            .top_0()
+            .right_0()
+            .bottom_0()
+            .flex()
+            .items_center()
+            .child(sign("win-min", CHROME_MINIMIZE, bright))
+            .child(sign("win-max", maximize, bright))
+            .child(sign("win-close", CHROME_CLOSE, gpui::rgb(0xff_ffff)));
+        Some(signs.into_any_element())
+    }
 }
+
+// The size of the sign as measured in the original program: 16 px of the font.
 fn control_icon(glyph: &'static str) -> gpui::Div {
     let icon = codicon(glyph, 16.0);
     #[cfg(test)]
     let icon = icon.child(tests::GlyphInk);
     icon
 }
-/// Иконка-действие титлбара. Точные размеры per-кнопка:
-/// quick-action/theme 28×28 r8; LayoutToggles 26×26 r12 (их CSS различается).
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn action_button(
-    id: &'static str,
-    size: f32,
-    radius: f32,
-    tip: &'static str,
-    p: &Palette,
-    active: bool,
-    muted: bool,
-    on_click: impl Fn(&mut Window, &mut App) + 'static,
-    child: AnyElement,
-) -> impl IntoElement {
-    let hover_bg = rgba(p.bg_surface);
-    let mut btn = div()
-        .id(id)
-        // Группа для `group_hover` детей: у SVG цвет задан аргументом и на
-        // `.hover()` кнопки не реагирует
-        .group(SharedString::from(format!("qa-{id}")))
-        .occlude() // не отдаёт клик корневому Drag титлбара
-        // relative + probe_area: bounds триггера уходят в реестр, поповеры
-        // считают анкор от НИХ (в оригинале — `getBoundingClientRect`
-        // анкора), а не от зашитых офсетов
-        .relative()
-        .child(probe_area(id))
-        .w(px(size))
-        .h(px(size))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(radius))
-        .cursor_pointer()
-        // quickAction = text-secondary; theme .trigger = text-muted
-        .text_color(rgba(if muted {
-            p.text_muted
-        } else {
-            p.text_secondary
-        }))
-        .hover(move |s| s.bg(hover_bg).text_color(rgba(p.text_primary)))
-        .tooltip(crate::ui::tooltip::tooltip(tip))
-        .on_press(move |w, cx| on_click(w, cx))
-        .child(child);
-    if active {
-        btn = btn
-            .bg(tint(rgba(p.accent_primary), 0.16))
-            .text_color(rgba(p.text_primary));
-    }
-    crate::ui::focus_ring::focusable(btn, &format!("tb:{id}"), radius, rgba(p.accent_primary))
-}
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui::{Context, Render, TestAppContext, VisualTestContext, point};
+    use gpui::{App, Context, Render, TestAppContext, VisualTestContext, Window, point};
 
     struct Titlebar(bool);
+
+    fn dark() -> &'static Palette {
+        kamin_theme::ThemeKind::Dark.palette()
+    }
 
     impl Render for Titlebar {
         fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
             crate::ui::focus_ring::begin_frame(window, cx);
             div()
-                .size_full()
+                .w(px(126.))
+                .h(px(200.))
                 .relative()
-                .child(control_button(
-                    "win-close",
-                    crate::ui::icon::CHROME_CLOSE,
-                    "Close",
-                    kamin_theme::ThemeKind::Dark.palette(),
-                    WindowControlArea::Close,
-                    true,
-                ))
+                .child(right_strip().ground())
+                .child(controls(false, dark()))
+                .child(right_strip().over(control_signs(false, dark())))
                 .when(self.0, |el| el.child(div().absolute().inset_0().occlude()))
         }
     }
@@ -183,18 +165,18 @@ mod tests {
         }
     }
 
+    /// Whether a white sign and the red ground are painted. The highlight is
+    /// told of the pointer after the frame that saw it.
     fn colors(cx: &mut VisualTestContext) -> (bool, bool) {
-        cx.update(|window, cx| {
-            window.draw(cx).clear(cx);
-            let p = kamin_theme::ThemeKind::Dark.palette();
+        for _ in 0..2 {
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+        }
+        cx.update(|window, _| {
             let quads = window.painted_quads();
-            let has = |color| {
-                quads
-                    .iter()
-                    .any(|q| q.background.as_solid() == Some(rgba(color).into()))
+            let has = |color: gpui::Rgba| {
+                (quads.iter()).any(|q| q.background.as_solid() == Some(color.into()))
             };
-            assert_ne!(has(p.text_muted), has(p.bg_primary), "one glyph is visible");
-            (has(p.bg_primary), has(p.accent_red))
+            (has(gpui::rgb(0xff_ffff)), has(gpui::rgb(CLOSE)))
         })
     }
 
@@ -203,9 +185,9 @@ mod tests {
         let _scope = crate::ui::focus_ring::test_scope::isolate(cx);
         cx.update(crate::startup::configure);
         let (view, cx) = cx.add_window_view(|_, _| Titlebar(false));
-        cx.update(|window, cx| window.simulate_mouse_move(point(px(150.), px(100.)), cx));
+        cx.update(|window, cx| window.simulate_mouse_move(point(px(60.), px(150.)), cx));
         let idle = colors(cx);
-        cx.update(|window, cx| window.simulate_mouse_move(point(px(18.), px(18.)), cx));
+        cx.update(|window, cx| window.simulate_mouse_move(point(px(105.), px(18.)), cx));
         let hovered = colors(cx);
         assert_eq!(idle, (false, false));
         assert_eq!(hovered, (true, true));

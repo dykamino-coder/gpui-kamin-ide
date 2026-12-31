@@ -33,6 +33,26 @@ async function publish(names: string[], version = 'one', projectPath?: string, u
   expect(response.status).toBe(200)
 }
 
+it('restarts a fresh chat with changed startup plugins before its first message, without a false turn', async () => {
+  await publish([])
+  const client = await chat('claude')
+  const id = client.frames.find((f) => f.type === 'session:created')!.sessionId
+  const old = getSession(id)!
+  const from = client.frames.length
+  await publish(['fresh'])
+  const started = await client.next((f) => f.type === 'session:restarted' || f.hibernation === 'asleep', 30_000, from)
+  expect(started).toMatchObject({ type: 'session:restarted', engine: 'claude' })
+  const ready = await client.next((f) => f.hibernation === 'awake', 5000, from)
+  const replacement = getSession(ready.sessionId)!
+  expect(replacement).not.toBe(old)
+  expect(getSessionPluginDirs(replacement.settingsDir)).toHaveLength(1)
+  expect(client.frames.slice(from).filter((f) => f.hibernation === 'waking' || f.isWorking)).toEqual([])
+  expect(client.frames.slice(from).some((f) => f.type === 'session:submission' && f.id)).toBe(false)
+  await teach(client, 'claude', 'first')
+  expect(client.frames.slice(from).filter((f) => f.type === 'session:restarted')).toHaveLength(1)
+  client.close()
+}, 60_000)
+
 it('changes launch plugins between turns, defers for a question and keeps the conversation', async () => {
   const client = await chat('claude')
   await teach(client, 'claude', 'apple')
@@ -45,14 +65,13 @@ it('changes launch plugins between turns, defers for a question and keeps the co
   expect(client.frames.some((f) => f.hibernation)).toBe(false)
   session.pendingElicitations.delete('q')
   sessionPolicyChanged(id)
-  await client.next((f) => f.hibernation === 'asleep', 3000, from)
-  expect(client.frames.some((f) => f.hibernation === 'waking')).toBe(false)
-  await Promise.all([knows(client, 'claude', id, 'apple'), teach(client, 'claude', 'orange')])
+  const awake = await client.next((f) => f.hibernation === 'awake', 30_000, from)
+  expect(client.frames.some((f) => f.hibernation === 'asleep' || f.hibernation === 'waking')).toBe(false)
+  await Promise.all([knows(client, 'claude', awake.sessionId, 'apple'), teach(client, 'claude', 'orange')])
   const accepted = client.frames
     .slice(from)
     .filter((f) => f.type === 'session:submission' && (f.state === 'read' || f.state === 'fallback'))
   expect(accepted.map((f) => f.id)).toEqual([expect.stringMatching(/^recall-apple-/), 'teach-orange'])
-  const awake = await client.next((f) => f.hibernation === 'awake', 3000, from)
   const next = getSession(awake.sessionId)!
   const directories = getSessionPluginDirs(next.settingsDir)
   expect(directories).toHaveLength(2)
@@ -67,10 +86,10 @@ it('changes launch plugins between turns, defers for a question and keeps the co
   await publish([])
   await publish(['second', 'first'], 'one', '/work/project')
   await client.next((f) => f.pluginsPending === false, 3000, changed)
-  expect(client.frames.filter((f) => f.hibernation === 'asleep')).toHaveLength(1)
+  expect(client.frames.filter((f) => f.type === 'session:restarted')).toHaveLength(1)
   next.pendingElicitations.delete('q')
   await publish([], 'one', '/work/project', true)
-  await client.next((f) => f.hibernation === 'asleep', 3000, changed)
+  await client.next((f) => f.hibernation === 'awake', 30_000, changed)
   client.close()
 }, 60_000)
 

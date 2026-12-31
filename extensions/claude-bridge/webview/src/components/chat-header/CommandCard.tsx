@@ -1,7 +1,9 @@
+import { Button } from '../ui/Button'
 import type { JSX } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type { RunningCommand } from '@kamin/bridge-contracts/commands'
 import { useBridge } from '../../hooks/useBridge'
+import { askHost, canRead } from '../../lib/page-shown'
 
 export const isCommandActive = (command: RunningCommand): boolean =>
   ['running', 'stopping', 'disconnected'].includes(command.status)
@@ -41,7 +43,7 @@ export function CommandOutput({ tabId, id, poll }: { tabId: string; id: string; 
       received = true
       if (!poll) clearInterval(timer)
     })
-    const read = () => bridge.commandAction(tabId, 'output', id)
+    const read = () => { if (canRead()) askHost(() => bridge.commandAction(tabId, 'output', id)) }
     const refresh = () => {
       clearInterval(timer)
       if (document.hidden || (!poll && received)) return
@@ -84,8 +86,7 @@ export function CommandCard({
   return (
     <article class={`commands-card commands-${command.status}`}>
       <div class="commands-card-row">
-        <button
-          type="button"
+        <Button size="bare"
           class="commands-disclosure"
           aria-expanded={expanded}
           aria-label={`${expanded ? 'Collapse' : 'Expand'} task: ${title}`}
@@ -99,10 +100,9 @@ export function CommandCard({
             {command.status !== 'indeterminate' && <span class="commands-duration">{commandDuration(command, now)}</span>}
             {command.status !== 'running' && <span class="commands-status">{status}</span>}
           </span>
-        </button>
+        </Button>
         {active && (
-          <button
-            type="button"
+          <Button size="icon" variant="danger"
             class="commands-icon commands-stop"
             aria-label={`Stop task: ${title}`}
             title="Stop task"
@@ -110,7 +110,7 @@ export function CommandCard({
             onClick={() => bridge.commandAction(tabId, 'stop', command.id)}
           >
             <i class="fas fa-stop" aria-hidden="true" />
-          </button>
+          </Button>
         )}
       </div>
       {expanded && (

@@ -11,7 +11,7 @@ import { endSubmission } from '@kamin/bridge-submissions'
 // Replacing the receipt or closing the tab releases it without a second queue.
 const resend = new WeakMap<Submission, { text: string; original?: unknown }>()
 const current = (tabId: string, id: string) => submissions.peek().get(tabId)?.find(row => row.id === id)
-const WARNING = 'KaminIDE did not confirm delivery. Retry sends this same message again; it will not run twice.'
+const WARNING = 'KaminADE did not confirm delivery. Retry sends this same message again; it will not run twice.'
 
 export function onUndelivered(channel: string, args: unknown[]): void {
   if (channel === 'pty-submit-text') {
@@ -28,8 +28,14 @@ export function onUndelivered(channel: string, args: unknown[]): void {
   showToast({
     type: 'error',
     title: 'Not confirmed',
-    message: `${what} was not confirmed by KaminIDE. Check the chat before repeating it.`,
+    message: `${what} was not confirmed by KaminADE. Check the chat before repeating it.`,
   })
+}
+
+/** A live Retry can own the only copy of the wire text. */
+export function hasLocalRetry(): boolean {
+  for (const rows of submissions.peek().values()) if (rows.some(row => resend.has(row))) return true
+  return false
 }
 
 /** Retry an unconfirmed prompt with its original id. False when it was not ours. */

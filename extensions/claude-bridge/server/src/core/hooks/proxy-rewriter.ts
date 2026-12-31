@@ -20,6 +20,7 @@ import { conditionForCli } from './hook-condition'
 import { HTTP_HOOK_EVENTS, HTTP_HOOK_RELAY } from './http-hook-answer'
 import { BASH_HOME_ENV, BASH_HOME_HEADER } from './hook-environment'
 import { buildHookCommandRelay, HOOK_RELAY_TOKEN_ENV } from './command-relay'
+import { relayTimeoutSeconds } from './startup-receipt'
 
 /** Whether a relayed command hook goes to the CLI as a native http hook.
  *  Async hooks stay on the command relay: an http hook has no `asyncRewake`.
@@ -140,7 +141,7 @@ function rewrite(
               condition.serverRule?.tool === 'Bash',
             ),
           ],
-          timeout: h.timeout,
+          timeout: relayTimeoutSeconds(reg),
           if: condition.cliIf,
           statusMessage: h.statusMessage,
           once,

@@ -1,19 +1,38 @@
 //! probe `click`/`drag` — синтетический ввод мыши БЕЗ курсора/foreground:
 //! WM_MOUSEMOVE/WM_LBUTTONDOWN/WM_LBUTTONUP через PostMessage прямо в main
 //! HWND. Координаты приходят в ЛОГИЧЕСКИХ px client-области (та же система,
-//! что probe_registry bounds) → ×scale (GetDpiForWindow/96) в lparam.
+//! что probe_registry bounds) → ×scale (DPI и размер интерфейса) в lparam.
 //! Разблокирует live-верификацию pointer-механик (reorder, dnd, сплиттеры).
 
 #![cfg(windows)]
 
 pub use crate::probe::keys::{press_key_to, type_text_to};
 
-use windows::Win32::Foundation::{LPARAM, POINT, WPARAM};
+use std::sync::atomic::{AtomicU32, Ordering};
+use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
 use windows::Win32::Graphics::Gdi::ClientToScreen;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::WindowsAndMessaging::{
     PostMessageW, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL,
 };
+
+// Probe commands run off the window thread. Read the scale that produced
+// the current logical regions, including a user-selected interface size.
+static CLIENT_SCALE: AtomicU32 = AtomicU32::new(0);
+
+pub(crate) fn record_scale(scale: f32) {
+    CLIENT_SCALE.store(scale.to_bits(), Ordering::Relaxed);
+}
+
+pub(crate) fn client_scale(hwnd: HWND) -> f32 {
+    let scale = f32::from_bits(CLIENT_SCALE.load(Ordering::Relaxed));
+    if scale > 0.0 {
+        scale
+    } else {
+        // SAFETY: this is our window, before the first layout.
+        unsafe { GetDpiForWindow(hwnd) as f32 / 96.0 }
+    }
+}
 
 /// MK_LBUTTON для wparam зажатой ЛКМ.
 const MK_LBUTTON: usize = 0x0001;
@@ -31,7 +50,7 @@ fn post(msg: u32, wparam: usize, x: i32, y: i32) -> Result<(), String> {
 /// Логические px → клиентские физические px (lparam-система WndProc).
 fn scaled(x: f32, y: f32) -> Result<(i32, i32), String> {
     let hwnd = crate::probe::shot::find_window(false).ok_or("main window not found")?;
-    let scale = unsafe { GetDpiForWindow(hwnd) } as f32 / 96.0;
+    let scale = client_scale(hwnd);
     Ok(((x * scale).round() as i32, (y * scale).round() as i32))
 }
 
@@ -157,7 +176,9 @@ pub fn drag_release(x: f32, y: f32) -> Result<(), String> {
 
 /// Перетащить и отпустить.
 pub fn drag_to(x1: f32, y1: f32, x2: f32, y2: f32) -> Result<(), String> {
+    // A drag may change the client scale; its endpoint is still the same pixel.
+    let (end_x, end_y) = scaled(x2, y2)?;
     drag_hold(x1, y1, x2, y2)?;
     sleep_ms(40);
-    drag_release(x2, y2)
+    post(WM_LBUTTONUP, 0, end_x, end_y)
 }

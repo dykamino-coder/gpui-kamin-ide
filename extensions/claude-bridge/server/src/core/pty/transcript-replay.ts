@@ -140,6 +140,8 @@ function showEmpty({ at, output, index, follow }: ReplayParts, filePath: string)
     output.status({ status: 'watching', filePath, compacted: true })
   }
   at.lastOffset = 0
+  at.pagedEnd = null
+  at.lastShown = undefined
   follow()
   index.ready(filePath)
   output.status({

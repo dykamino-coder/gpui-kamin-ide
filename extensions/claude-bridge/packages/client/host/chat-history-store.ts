@@ -15,7 +15,7 @@ export interface HistoryTodos {
   settle?(): void
 }
 export interface HistorySocket { readyState: number; pause(): void; resume(): void }
-import { MIRROR_PAINT_RECORDS, ensureMirror, getMirrorCursor, loadOlderPage, memoryReaches, readMirrorTail, replayFromMirror } from './chat-history-mirror.js'
+import { MIRROR_PAINT_RECORDS, ensureMirror, getMirrorCursor, loadOlderPage, memoryReaches, readMessagesSince, replayFromMirror } from './chat-history-mirror.js'
 import { keepWithinLimits, recordsAdded, recordsCleared, toolUsageHistory } from './chat-history-memory.js'
 import { getViewSnapshot, replayJsonlToRenderer, type ViewSnapshot } from './chat-history-replay.js'
 import { ChatReplayWindow, REPLAY_TAIL_MAX } from '../session/chat-replay-window.js'
@@ -86,7 +86,7 @@ export class ChatHistoryStore {
 
   getViewSnapshot(maxRecords = 200): ViewSnapshot { return getViewSnapshot.call(this, maxRecords) }
 
-  replayJsonlToRenderer(opts: { mirrorPainted?: boolean; to?: (channel: string, ...args: unknown[]) => void } = {}): void { return replayJsonlToRenderer.call(this, opts) }
+  replayJsonlToRenderer(opts: { opening?: boolean; mirrorPainted?: boolean; to?: (channel: string, ...args: unknown[]) => void } = {}): void { return replayJsonlToRenderer.call(this, opts) }
 
   async replayFromMirror(
     maxRecords = MIRROR_PAINT_RECORDS,
@@ -99,7 +99,7 @@ export class ChatHistoryStore {
 
   async getMirrorCursor(): Promise<HistoryCursor | null> { return getMirrorCursor.call(this) }
 
-  async readMirrorTail(maxRecords: number): Promise<unknown[]> { return readMirrorTail.call(this, maxRecords) }
+  async readMessagesSince(since: number): Promise<unknown[]> { return readMessagesSince.call(this, since) }
 
   async loadOlderPage(beforePos: number, count: number, range?: HistoryRange): Promise<void> { return loadOlderPage.call(this, beforePos, count, range) }
 
@@ -212,8 +212,11 @@ export class ChatHistoryStore {
     }
     // Append only live rows. Replay arrives tail-first, so advancing the cursor
     // here would lose earlier rows on restart. replayComplete uses rewriteInOrder.
-    if (!replay && this.mirrorHead)
-      void this.mirror?.append(entries, this.mirrorHead)
+    if (!replay && this.mirrorHead) {
+      // Queued work belongs to this cache even if the tab changes conversation.
+      const held = this.cachedJsonlEntries
+      void this.mirror?.append(entries, this.mirrorHead, () => held)
+    }
     if (added.length) recordsAdded(this, added)
   }
 

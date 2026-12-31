@@ -1,4 +1,5 @@
-import { useSignal } from '@preact/signals'
+import { ChoiceInput } from '../ui/Field'
+import styles from './AskUserOption.module.css'
 
 interface AskUserOptionProps {
   label: string
@@ -10,43 +11,18 @@ interface AskUserOptionProps {
   onChange: () => void
 }
 
-/** A selectable option row rendered as a bordered card: transparent at rest,
- *  a soft surface on hover, and an accent border + tint when chosen — so the
- *  picked answer reads at a glance instead of relying on the tiny radio dot. */
+/** One offered answer: its number, its words, and the pill colours once it is
+ *  chosen, so the picked answer reads at a glance. */
 export function AskUserOption({ label, name, value, checked, kind, onChange }: AskUserOptionProps) {
-  const hovered = useSignal(false)
-  const border = checked ? 'var(--accent-primary)' : 'var(--control-border)'
-  const background = checked
-    ? 'color-mix(in srgb, var(--accent-primary) 14%, transparent)'
-    : hovered.value ? 'var(--bg-surface)' : 'transparent'
-
   return (
-    <label
-      style={{
-        display: 'flex',
-        alignItems: 'center',
-        gap: '10px',
-        padding: '9px 12px',
-        borderRadius: '10px',
-        border: `1px solid ${border}`,
-        background,
-        cursor: 'pointer',
-        transition: 'background 0.15s, border-color 0.15s',
-        fontSize: 'var(--fs-sm)',
-        fontWeight: checked ? 500 : 400,
-        color: checked ? 'var(--text-primary)' : 'var(--text-secondary)',
-      }}
-      onMouseEnter={() => { hovered.value = true }}
-      onMouseLeave={() => { hovered.value = false }}
-    >
-      <input
-        {...(kind === 'checkbox' ? { type: 'checkbox' as const } : { type: 'radio' as const })}
+    <label class={styles.option}>
+      <ChoiceInput customMark type={kind ?? 'radio'}
         name={name}
         value={String(value)}
         checked={checked}
         onChange={onChange}
-        style="accent-color:var(--accent-primary);width:15px;height:15px;flex-shrink:0;margin:0;"
       />
+      <span class={styles.mark} aria-hidden="true">{checked ? <i class="fas fa-check" /> : value + 1}</span>
       <span>{label}</span>
     </label>
   )

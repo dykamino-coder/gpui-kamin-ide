@@ -1,5 +1,9 @@
+import type { EngineRefusalKind } from '@kamin/bridge-contracts/types'
 import { sendFrameNow } from './session-wire'
 import { WebSocket as WS } from 'ws'
+
+/** Движок не запускается на этом сервере. Остальные ошибки запуска относятся к чату. */
+export class EngineUnavailableError extends Error {}
 
 type ErrorSocket = Pick<WS, 'readyState' | 'send' | 'close'>
 
@@ -29,8 +33,9 @@ export function sendSessionError(
   closeCode = 1011,
   closeReason = 'Session error',
   retry = true,
+  engineRefusal?: EngineRefusalKind,
 ): void {
   if (ws.readyState !== WS.OPEN) return
-  sendFrameNow(ws, { type: 'session:error', error, fatal: true, ...(retry ? {} : { retry: false }) })
+  sendFrameNow(ws, { type: 'session:error', error, fatal: true, engineRefusal, ...(retry ? {} : { retry: false }) })
   ws.close(closeCode, closeReason)
 }

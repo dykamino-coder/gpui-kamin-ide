@@ -1,3 +1,4 @@
+import { selectedScope, type HookScope } from './hook-scope'
 import crypto from 'crypto'
 import fs from 'fs'
 import { toolsForRoute } from '@kamin/bridge-contracts/client-tools'
@@ -7,8 +8,8 @@ import { readEffectivePluginManifest } from '../plugins/effective-manifest'
 import { listEnabledInstalledPlugins } from '../plugins/enabled'
 import { collectPluginHooks, type HookSettings } from '../plugins/hook-declarations'
 
-export function hashPluginHook(event: string, matcher: string | undefined, handler: unknown): string {
-  return crypto.createHash('sha256').update(JSON.stringify({ event, matcher, handler })).digest('hex').slice(0, 16)
+export function hashPluginHook(event: string, matcher: string | undefined, handler: unknown, scope?: HookScope, engines?: string[]): string {
+  return crypto.createHash('sha256').update(JSON.stringify({ event, matcher, handler, revision: scope?.revision, engines })).digest('hex').slice(0, 16)
 }
 
 /** Hashes the person's reviews of this owner allowed; undefined: never reviewed. */
@@ -36,25 +37,36 @@ export async function forgetApprovals(owners: readonly string[]): Promise<void> 
   }
 }
 
-export function filterApprovedHooks(pluginId: string, hooks: HookSettings): HookSettings {
+export function filterApprovedHooks(pluginId: string, hooks: HookSettings, scope?: HookScope): HookSettings {
   const approved = new Set(approvedHashes(pluginId))
   if (!approved.size) return {}
 
+  const published = new Set<string>()
   const out: HookSettings = {}
   for (const [event, rawMatchers] of Object.entries(hooks)) {
     if (!Array.isArray(rawMatchers)) continue
     const kept: unknown[] = []
     for (const rawMatcher of rawMatchers) {
       if (!rawMatcher || typeof rawMatcher !== 'object') continue
-      const matcher = rawMatcher as { matcher?: string; hooks?: unknown[] }
-      const handlers = (matcher.hooks ?? []).filter((handler) =>
-        approved.has(hashPluginHook(event, matcher.matcher, handler)),
-      )
+      const matcher = rawMatcher as { matcher?: string; engines?: string[]; hooks?: unknown[] }
+      if (!Array.isArray(matcher.hooks)) continue
+      const handlers = matcher.hooks.filter(handler => {
+        const hash = hashPluginHook(event, matcher.matcher, handler, scope, matcher.engines)
+        if (published.has(hash) || !approved.has(hash)) return false
+        published.add(hash)
+        return true
+      })
       if (handlers.length > 0) kept.push({ ...matcher, hooks: handlers })
     }
     if (kept.length > 0) out[event] = kept
   }
   return out
+}
+
+export async function approvedPluginHooks(plugin: { key: string; installPath: string }, hooks: HookSettings, cwd?: string): Promise<HookSettings> {
+  if (!Object.keys(hooks).length) return {}
+  const scope = await selectedScope(plugin.key, plugin.installPath, cwd)
+  return scope ? filterApprovedHooks(plugin.key, hooks, scope) : {}
 }
 
 /** Complete effective plugin tool-hook declarations for one trusted tab root. */
@@ -65,7 +77,7 @@ export async function scopedToolHookPlugins(cwd?: string) {
       const manifest = await readEffectivePluginManifest(plugin.installPath, plugin.name, plugin.marketplace)
       const hooks = rewritePluginMcpMatchers(
         plugin.name,
-        filterApprovedHooks(plugin.key, collectPluginHooks(plugin.installPath, manifest)),
+        await approvedPluginHooks(plugin, collectPluginHooks(plugin.installPath, manifest), cwd),
       )
       return { id: plugin.key, sourceRoot: plugin.installPath, hooks }
     }),

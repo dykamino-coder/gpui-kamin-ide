@@ -1,9 +1,12 @@
+import { expect } from 'vitest'
 import WebSocket from 'ws'
 
 export type Frame = Record<string, any> & { type: string }
 
 export class Client {
   private static readonly sockets = new Set<WebSocket>()
+  private requestedEngine?: string
+  private switchTarget?: string
   readonly frames: Frame[] = []
   private waiters: Array<{ pred: (f: Frame) => boolean; resolve: (f: Frame) => void }> = []
   /** Answers every mcp:call like the KaminIDE host would. */
@@ -18,6 +21,16 @@ export class Client {
     ws.once('close', () => Client.sockets.delete(ws))
     ws.on('message', (raw) => {
       const frame = JSON.parse(String(raw)) as Frame
+      // Assert at the wire, including tests which only wait for an answer.
+      // A resume follows the saved conversation, not the caller's default.
+      if (frame.type === 'session:created' && this.requestedEngine) {
+        expect.soft(frame.engine, 'session:create started a different engine').toBe(this.requestedEngine)
+        this.requestedEngine = undefined
+      }
+      if (frame.type === 'session:restarted' && frame.engineSwitch && this.switchTarget) {
+        expect.soft(frame.engine, 'session:switch-engine started a different engine').toBe(this.switchTarget)
+        this.switchTarget = undefined
+      }
       this.frames.push(frame)
       if (frame.type === 'mcp:call') this.mcpCalls.push(frame)
       this.respond(frame)
@@ -68,6 +81,9 @@ export class Client {
   }
 
   send(msg: Frame): void {
+    if (msg.type === 'session:create') this.requestedEngine = msg.engine
+    if (msg.type === 'session:resume') this.requestedEngine = undefined
+    if (msg.type === 'session:switch-engine') this.switchTarget = msg.engine
     this.ws.send(JSON.stringify(msg))
   }
 

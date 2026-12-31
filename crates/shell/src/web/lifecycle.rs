@@ -1,8 +1,10 @@
 //! Владелец жизненного цикла: видимость и ревизия управляют экземпляром renderer.
 use super::*;
 /// Когда вью пропало из раскладки (для отсрочки выгрузки).
-static HIDDEN_AT: LazyLock<Mutex<std::collections::HashMap<String, std::time::Instant>>> =
-    LazyLock::new(|| Mutex::new(std::collections::HashMap::new()));
+// None: this hidden interval already had its eviction attempt. A silent page keeps
+// its state until reveal or explicit close, without a recurring handoff timer.
+type Hidden = std::collections::HashMap<String, Option<std::time::Instant>>;
+static HIDDEN_AT: LazyLock<Mutex<Hidden>> = LazyLock::new(Default::default);
 
 /// Сколько скрытое вью живёт до выгрузки. Достаточно, чтобы щёлканье по тулам
 /// туда-обратно не убивало renderer, и мало, чтобы память возвращалась.
@@ -33,39 +35,39 @@ pub(super) fn reap_hidden_at(
         if NEVER_REAP.contains(&id.as_str()) {
             continue;
         }
-        if visible.contains(&id) {
+        if visible.contains(&id) || retained.contains(&id) {
             if let Ok(mut m) = HIDDEN_AT.lock() {
                 m.remove(&id);
             }
-            continue;
-        }
-        if retained.contains(&id) {
             continue;
         }
         let expired = {
             let Ok(mut m) = HIDDEN_AT.lock() else {
                 continue;
             };
-            let deadline = *m.entry(id.clone()).or_insert(now) + HIDDEN_TTL;
+            // Zen already retains a row behind the reader. A second grace
+            // here would allow a fast scroll to fill memory with every page.
+            let deadline = if crate::host::webview_documents::chat_of(&id).is_some() {
+                now
+            } else {
+                now + HIDDEN_TTL
+            };
+            let attempt = m.entry(id.clone()).or_insert(Some(deadline));
+            let Some(deadline) = *attempt else { continue };
             if deadline > now {
                 respawn::REAP.at(deadline);
-            }
-            now >= deadline
-        };
-        if expired {
-            respawn::REAP.at(now + std::time::Duration::from_secs(1));
-            if handoff::pending(&id) {
                 continue;
             }
+            *attempt = None;
+            !handoff::pending(&id)
+        };
+        if expired {
             browsers::close_if(&id.clone(), move || {
                 let (visible, retained) = visibility::reap_sets();
                 if visible.contains(&id) || retained.contains(&id) {
                     return false;
                 }
-                println!(
-                    "[cef] вью {id} скрыт дольше {}s — выгружаю renderer",
-                    HIDDEN_TTL.as_secs()
-                );
+                println!("[cef] suspending hidden renderer {id}");
                 HIDDEN_AT.lock().unwrap().remove(&id);
                 visibility::notify_view_state(&id, false);
                 true
@@ -95,10 +97,11 @@ pub fn ensure_html_view(view_id: &str) {
         let (w, h) = element::last_size(id).unwrap_or((800.0, 600.0));
         let scale = browsers::scale_of(id);
         let scale = if scale > 0.1 { scale } else { 1.0 };
-        open(id, &url, w.round() as i32, h.round() as i32, scale);
-        // Вью поднялось (первый показ или возврат после reap) — сообщаем
-        // exthost, иначе он считает его скрытым и не шлёт посты.
-        visibility::notify_view_state(id, true);
+        // Redraws while creation is pending must not flood the host with
+        // duplicate visibility messages.
+        if browsers::open(id, &url, w.round() as i32, h.round() as i32, scale) {
+            visibility::notify_view_state(id, true);
+        }
         return;
     }
     // Стор обновился — перечитываем ту же страницу: обработчик схемы отдаст
@@ -106,7 +109,8 @@ pub fn ensure_html_view(view_id: &str) {
     // переход на другую сессию просто меняет содержимое.
     if browsers::changed(id) {
         let (w, h) = element::last_size(id).unwrap_or((800.0, 600.0));
-        let scale = browsers::scale_of(id).max(1.0);
+        // A sub-100% interface on a 96 DPI display has a valid scale below one.
+        let scale = browsers::scale_of(id);
         let id = id.to_string();
         browsers::close_then(&id.clone(), move || {
             browsers::open(&id, &url, w.round() as i32, h.round() as i32, scale);
@@ -116,4 +120,5 @@ pub fn ensure_html_view(view_id: &str) {
 
 pub(super) fn forget(id: &str) {
     HIDDEN_AT.lock().unwrap().remove(id);
+    page_head::foot::forget(id);
 }

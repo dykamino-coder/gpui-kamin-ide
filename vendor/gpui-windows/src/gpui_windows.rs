@@ -47,7 +47,10 @@ pub(crate) use window::*;
 pub(crate) use wrapper::*;
 
 pub use events::RESIZE_PRESENTATION_BOOST;
+// KaminIDE patch: the UI scale changes the client, never desktop placement.
+pub use events::zoom::{initial_ui_scale, request_ui_scale, set_initial_ui_scale, system_text_scale};
 pub use platform::WindowsPlatform;
+pub use window::first_frame::FirstFrame;
 // KaminIDE patch: kept group images that differed from their redraw.
 pub use directx_renderer::group_scrub_mismatches;
 // KaminIDE patch: stand-only whole-frame check of damage redraw.

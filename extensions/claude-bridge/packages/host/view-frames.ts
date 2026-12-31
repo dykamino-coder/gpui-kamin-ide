@@ -17,11 +17,28 @@
 // frame goes to it again. A catch-up carries the latest state of every chat.
 
 import { spentReceipt, type SubmissionUpdate } from '@kamin/bridge-submissions'
+import type { WorkspaceDraftWireState } from '@kamin/bridge-contracts/workspace-draft'
+import type { HostFrame } from '@kamin/bridge-contracts/workspace-protocol'
 
 /** Console output: the frames only a view drawing a console needs. */
 export const CONSOLE_OUTPUT = 'pty-output'
 /** Tells a view of the chats whose console output it was not given. */
 const CONSOLE_MISSED = 'pty-missed'
+/** Tells a view of the chats whose rows it was not given. */
+export const ROWS_MISSED = 'jsonl-missed'
+
+/** What a view draws of a conversation. The chats of a page miss it one by one,
+ *  so each page has its own record: one for all pages said that a chat was
+ *  whole because another page had drawn it. */
+const ROWS = new Set([
+  'jsonl-display', 'jsonl-entries', 'jsonl-subagent-entries', 'jsonl-status', 'streaming-entry', 'streaming-delta', 'streaming-status',
+])
+
+/** The chats a view was not given everything of. */
+export interface Missed { consoles: string[]; rows: string[] }
+
+const DRAFT_STATE = 'workspace:draft:state'
+const TOKEN_STATE = 'config-ready'
 
 /** Frames of a chat that leave its activity and capability as the page holds
  *  them: transcript, stream, console output and usage. */
@@ -41,6 +58,13 @@ function record(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined
 }
 
+/** The receipt of one message and its chat. */
+function receiptOf({ channel, args }: { channel?: unknown; args?: unknown }): { tabId: string; receipt: SubmissionUpdate } | undefined {
+  if (channel !== 'session:submission' || !Array.isArray(args) || typeof args[0] !== 'string') return undefined
+  const receipt = args[1] as SubmissionUpdate | undefined
+  return receipt?.id ? { tabId: args[0], receipt } : undefined
+}
+
 /** Which restatable state a frame carries, if any. */
 export function stateKind(channel: string, payload: unknown): Kind | undefined {
   const p = record(payload)
@@ -57,10 +81,14 @@ export class ViewFrames<V extends object> {
   /** Chats whose CLI reports its state by hooks: their pages ignore console output. */
   private hooked = new Set<string>()
 
-  /** Per view, the chats whose console output it was not given. */
-  private missed = new WeakMap<V, Set<string>>()
+  /** Per view, the chats it was not given the console output or the rows of. */
+  private missed = new WeakMap<V, Record<keyof Missed, Set<string>>>()
 
-  /** Per view and chat, the messages it may still show as on their way. */
+  /** Per view, the newest states it was not given: the draft of each chat, and
+   *  whether there is a token (under its channel). */
+  private states = new WeakMap<V, Map<string, HostFrame>>()
+
+  /** Per view and chat, the messages it was told of and has not heard the end of. */
   private waiting = new WeakMap<V, Map<string, Set<string>>>()
 
   /** `view` shows this message as on its way: a catch-up says how it ended. */
@@ -72,41 +100,83 @@ export class ViewFrames<V extends object> {
     else chats.set(tabId, new Set([id]))
   }
 
-  /** Whether `view` waits for this message's end, once. */
-  takeWaiting(view: V, tabId: string, id: string): boolean {
-    const chats = this.waiting.get(view)
-    const ids = chats?.get(tabId)
-    if (!ids?.delete(id)) return false
-    if (!ids.size) chats!.delete(tabId)
-    return true
+  /** Whether `view` waits for the end of this message, or of any of the chat. */
+  waits(view: V, tabId: string | null | undefined, id?: string): boolean {
+    const ids = tabId ? this.waiting.get(view)?.get(tabId) : undefined
+    return !!ids && (id === undefined || ids.has(id))
+  }
+
+  /** `view` is told of a message, or missed a word of it. The host can settle it
+   *  in silence later, so only a last word the view has taken ends the wait. */
+  tells<F extends { channel?: unknown; args?: unknown }>(view: V, frame: F): F {
+    const told = receiptOf(frame)
+    if (told) this.waitsFor(view, told.tabId, told.receipt.id)
+    return frame
+  }
+
+  took(view: V, frame: { channel?: unknown; args?: unknown }): void {
+    const told = receiptOf(frame)
+    if (!told || !spentReceipt(told.receipt)) return
+    const chats = this.waiting.get(view), ids = chats?.get(told.tabId)
+    if (ids?.delete(told.receipt.id) && !ids.size) chats!.delete(told.tabId)
   }
 
   forgetChat(view: V, tabId: unknown): void {
-    this.waiting.get(view)?.delete(tabId as string)
+    if (typeof tabId !== 'string') return
+    this.held.get(view)?.delete(tabId)
+    this.waiting.get(view)?.delete(tabId)
+    this.states.get(view)?.delete(tabId)
+    const missed = this.missed.get(view)
+    missed?.rows.delete(tabId)
+    missed?.consoles.delete(tabId)
   }
 
-  /** `view` did not get this frame. Lost console output cannot be sent again
-   *  from here: the view is told, and asks for the consoles it draws. */
-  miss(view: V, { channel, args }: { channel?: unknown; args?: unknown }): void {
-    if (channel === 'session:submission' && Array.isArray(args) && typeof args[0] === 'string') {
-      const receipt = args[1] as SubmissionUpdate | undefined
-      if (receipt?.id && spentReceipt(receipt)) this.waitsFor(view, args[0], receipt.id)
-    }
-    if (!Array.isArray(args) || (channel !== CONSOLE_OUTPUT && channel !== CONSOLE_MISSED)) return
-    const tabs: unknown[] = channel === CONSOLE_OUTPUT ? args.slice(0, 1) : args[0]
+  /** `view` did not get this frame. Lost console output and rows are not sent
+   *  again from here: the view is told, and asks for the chats it draws. */
+  miss(view: V, frame: { channel?: unknown; args?: unknown }): void {
+    const { channel, args } = frame
+    this.tells(view, frame)
+    if (channel === TOKEN_STATE) this.missState(view, TOKEN_STATE, { kind: 'event', channel, args } as HostFrame)
+    if (channel === DRAFT_STATE && Array.isArray(args) && typeof args[0] === 'string') this.missDraft(view, args[0], args[1])
+    if (!Array.isArray(args)) return
+    const rows = channel === ROWS_MISSED || ROWS.has(channel as string)
+    if (!rows && channel !== CONSOLE_OUTPUT && channel !== CONSOLE_MISSED) return
+    const tabs: unknown[] = channel === ROWS_MISSED || channel === CONSOLE_MISSED ? args[0] : args.slice(0, 1)
     let missed = this.missed.get(view)
-    if (!missed) this.missed.set(view, missed = new Set())
-    for (const tabId of tabs) if (typeof tabId === 'string') missed.add(tabId)
+    if (!missed) this.missed.set(view, missed = { consoles: new Set(), rows: new Set() })
+    for (const tabId of tabs) if (typeof tabId === 'string') missed[rows ? 'rows' : 'consoles'].add(tabId)
   }
 
-  /** The chats `views` missed console output of, once. */
-  takeMissed(views: readonly V[]): string[] {
-    const tabs = new Set<string>()
-    for (const view of views) {
-      for (const tabId of this.missed.get(view) ?? []) tabs.add(tabId)
-      this.missed.delete(view)
-    }
-    return [...tabs]
+  /** Only the text is kept: a page reads other attachments by their manifest. */
+  private missDraft(view: V, tabId: string, state: WorkspaceDraftWireState): void {
+    const { value: { text }, ...rest } = state
+    this.missState(view, tabId, { kind: 'event', channel: DRAFT_STATE, args: [tabId, { ...rest, value: { text } }] } as HostFrame)
+  }
+
+  private missState(view: V, key: string, frame: HostFrame): void {
+    const states = this.states.get(view)
+    if (states) states.set(key, frame)
+    else this.states.set(view, new Map([[key, frame]]))
+  }
+
+  /** The states that changed while `view` was hidden, once. Without the draft the
+   *  person goes on from an old text, and the two texts are in conflict. The page
+   *  also hears which chats it has old rows of, before it shows one of them as
+   *  whole; `due`: a catch-up follows and brings the chat it shows. */
+  takeStates(view: V, due = false): HostFrame[] {
+    const states = [...this.states.get(view)?.values() ?? []]
+    this.states.delete(view)
+    const rows = [...this.missed.get(view)?.rows ?? []]
+    if (rows.length) states.push({ kind: 'event', channel: ROWS_MISSED, args: [rows, due] } as HostFrame)
+    return states
+  }
+
+  /** The chats `views` missed something of, once. */
+  takeMissed(views: readonly V[]): Missed {
+    const missed = views.map(view => this.missed.get(view))
+    for (const view of views) this.missed.delete(view)
+    const all = (kind: keyof Missed) => [...new Set(missed.flatMap(of => [...of?.[kind] ?? []]))]
+    return { consoles: all('consoles'), rows: all('rows') }
   }
 
   /** What a frame says about its chat, before it goes to any view. */

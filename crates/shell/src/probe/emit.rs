@@ -2,6 +2,7 @@
 
 use crate::events::CzEvent;
 use crate::events::EdEvent;
+use crate::events::StyleEvent;
 use crate::events::TermEvent;
 use crate::events::TreeEvent;
 use serde_json::{Value, json};
@@ -38,11 +39,11 @@ pub(crate) fn emit(req: &Value) -> Value {
     let ev = match kind {
         // {"cmd":"emit","kind":"theme","name":"light"|"dark"|"system"} —
         // переключение темы для сверки светлых веток (иконки, тени)
-        "theme" => ShellEvent::SetThemeChoice(match name.as_str() {
+        "theme" => ShellEvent::Style(StyleEvent::Brightness(match name.as_str() {
             "light" => "light",
             "system" => "system",
             _ => "dark",
-        }),
+        })),
         // {"cmd":"emit","kind":"treeDnd","name":"<viewId>","dir":true} —
         // эмуляция `kamin:tree:dnd` (у вью появился DnD-контроллер)
         "treeDnd" => ShellEvent::Tree(TreeEvent::TreeDnd {

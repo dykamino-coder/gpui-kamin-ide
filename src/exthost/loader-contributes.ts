@@ -22,7 +22,7 @@ export function applyStaticContributions(registry: Registry, manifest: Record<st
   applyMenus(registry, contributes, out)
   applyKeybindings(registry, contributes, out)
   applySubmenus(registry, contributes, out)
-  applyIconThemes(registry, contributes, extPath, out)
+  applyIconThemes(registry, contributes, extPath, extensionName(manifest), out)
   applyLanguages(registry, contributes, out)
   applyGrammars(registry, contributes, extPath, out)
   const containers = contributes.viewsContainers as Record<string, { id: string; title: string; icon: string }[]> | undefined
@@ -38,13 +38,14 @@ export function applyStaticContributions(registry: Registry, manifest: Record<st
       }
     }
   }
-  const views = contributes.views as Record<string, { id: string; name: string; type?: string; icon?: string }[]> | undefined
+  const views = contributes.views as Record<string, { id: string; name: string; type?: string; icon?: string; kaminHead?: string }[]> | undefined
   if (views) {
     for (const [containerId, list] of Object.entries(views)) {
       for (const v of list) {
         const view: RegistryView = { id: v.id, name: v.name, containerId }
         if (v.type === "webview") view.type = "webview"
         if (typeof v.icon === "string") view.icon = v.icon
+        if (v.kaminHead === "page") view.head = "page"
         out.push(registry.registerView(view))
         // VS Code-parity: `<viewId>.focus` reveals + focuses the view.
         out.push(registerViewFocusCommand(registry, v.id, containerId))
@@ -61,7 +62,7 @@ export function applyStaticContributions(registry: Registry, manifest: Record<st
       // Preserve all four VS Code kinds so the picker can split light vs dark
       // correctly (a `hc-light` theme is LIGHT, not dark).
       const uiTheme = raw.uiTheme === "vs" || raw.uiTheme === "hc-black" || raw.uiTheme === "hc-light" ? raw.uiTheme : "vs-dark"
-      out.push(registry.registerTheme({ id, label: raw.label, uiTheme, path: abs }))
+      out.push(registry.registerTheme({ id, label: raw.label, from: extensionName(manifest), uiTheme, path: abs }))
     }
   }
   return out
@@ -69,7 +70,7 @@ export function applyStaticContributions(registry: Registry, manifest: Record<st
 
 /** `contributes.iconThemes` — `{ id, label, path }`; path resolved to absolute
  *  against the extension dir and guarded against escaping it. */
-function applyIconThemes(registry: Registry, contributes: Record<string, unknown>, extPath: string, out: Disposable[]): void {
+function applyIconThemes(registry: Registry, contributes: Record<string, unknown>, extPath: string, from: string, out: Disposable[]): void {
   const themes = contributes.iconThemes
   if (!Array.isArray(themes)) return
   for (const raw of themes as { id?: unknown; label?: unknown; path?: unknown }[]) {
@@ -77,8 +78,14 @@ function applyIconThemes(registry: Registry, contributes: Record<string, unknown
     const abs = resolve(extPath, raw.path)
     if (abs !== extPath && !abs.startsWith(extPath + sep)) continue // path traversal — skip
     const label = typeof raw.label === "string" ? raw.label : raw.id
-    out.push(registry.registerIconTheme({ id: raw.id, label, path: abs }))
+    out.push(registry.registerIconTheme({ id: raw.id, label, from, path: abs }))
   }
+}
+
+/** What the person knows the extension by; the choice of themes names it. A
+ *  `%key%` of its translations is no name. */
+function extensionName(manifest: Record<string, unknown>): string {
+  return [manifest.displayName, manifest.name].find((name): name is string => typeof name === "string" && /^[^%]/.test(name)) ?? ""
 }
 
 function asRecord(v: unknown): Record<string, unknown> | null {

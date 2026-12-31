@@ -59,6 +59,7 @@ export interface EngineDescriptor {
  *  from this registry instead of naming engines (session-ws-agent.ts). */
 export interface EngineChatTraits {
   readonly hasConsole: boolean
+  readonly consoleLogOnly?: boolean
   readonly supportsUserCommands?: boolean
   /** Font Awesome icon of the engine in the chat (`fa-…`). */
   readonly icon: string

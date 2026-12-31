@@ -15,7 +15,7 @@
   align-items: center;
   justify-content: center;
   margin-bottom: 18px;
-  color: var(--accent-coral);
+  color: var(--text-primary);
   font-size: 18px;
 }
 
@@ -28,52 +28,36 @@
 }
 
 .navItem {
-  width: 40px;
-  height: 40px;
+  width: 42px;
+  height: 42px;
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: var(--radius-md);
+  border-radius: 11px;
   color: var(--text-muted);
   cursor: pointer;
   position: relative;
-  transition: var(--transition-fast);
+  transition: color var(--transition-fast);
   border: none;
   background: transparent;
   font-size: 16px;
 }
 
-.navItem:hover {
+.navItem:is(:hover, [aria-current]) {
   color: var(--text-primary);
-  background: var(--bg-tertiary);
 }
-
-.navItemActive {
-  composes: navItem;
-  color: var(--accent-coral);
+.sidebar > .navItem:hover {
   background: var(--bg-tertiary);
-}
-
-.navItemActive::before {
-  content: '';
-  position: absolute;
-  left: -8px;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 3px;
-  height: 20px;
-  background: var(--accent-coral);
-  border-radius: 0 2px 2px 0;
 }
 
 .badge {
   position: absolute;
   top: 4px;
   right: 4px;
-  background: var(--accent-orange);
-  color: #fff;
-  font-size: 9px;
-  font-weight: 700;
+  background: var(--pill);
+  color: var(--pill-ink);
+  font-size: 11px;
+  font-weight: 560;
   min-width: 14px;
   height: 14px;
   border-radius: var(--radius-full);
@@ -92,17 +76,15 @@
   transform: translateY(-50%);
   background: var(--bg-tertiary);
   color: var(--text-primary);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
   padding: 4px 8px;
   border-radius: var(--radius-sm);
   white-space: nowrap;
   pointer-events: none;
-  border: 1px solid var(--border-primary);
   z-index: var(--z-dropdown);
 }
 
-.navItem:hover .tooltip,
-.navItemActive:hover .tooltip {
+.navItem:is(:hover, :focus-visible) .tooltip {
   display: block;
 }

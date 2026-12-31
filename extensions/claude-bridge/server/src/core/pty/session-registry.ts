@@ -1,6 +1,6 @@
 // The sessions this server runs, and the questions asked about all of them.
 import type { PtySession, TreeNode } from '../types/pty'
-import { sessionConversationIds } from './session-conversation-owner'
+import { pendingHandover, sessionConversationIds } from './session-conversation-owner'
 import { xbasename } from './session-resume-helpers'
 
 export const sessions = new Map<string, PtySession>()
@@ -28,6 +28,7 @@ export function countUserSessions(tokenId: string): number {
  * conversation — the reattach target for session:resume.
  */
 export function findSessionByConversation(tokenId: string, conversationId: string): PtySession | undefined {
+  if (pendingHandover(tokenId, [conversationId])) return
   for (const s of sessions.values()) {
     if (s.tokenId !== tokenId || s.state !== 'running') continue
     // By its earlier ids too: a compaction changes the file, and a client that

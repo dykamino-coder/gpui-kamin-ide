@@ -1,21 +1,29 @@
+import { batch } from '@preact/signals'
 // postMessage transport for the Bridge webview ↔ extension host. The core is
 // shared with @kaminide/bridge-browser-client (browser-client/src/transport.ts).
 // The port reads `vscodeApi` live: the browser entry installs its socket before
 // importing the renderer, and tests replace the module.
+import { stampEnter } from './native-send'
+import './page-ending' // its listener comes before the one that ends the transport
 import { vscodeApi } from './webview-api.js'
 import type { HostPort } from '@kamin/bridge-browser-client/socket'
 import { createBridgeTransport } from '@kamin/bridge-browser-client/transport'
 import { showToast } from '../signals/toasts'
 
 const port: HostPort = {
-  postMessage: (message) => vscodeApi.postMessage(message),
+  postMessage: (message) => vscodeApi.postMessage(stampEnter(message)),
   getState: () => vscodeApi.getState(),
   setState: (state) => vscodeApi.setState(state),
   get onHostMessage() {
     return vscodeApi.onHostMessage?.bind(vscodeApi)
   },
   get onDisconnect() {
-    return vscodeApi.onDisconnect?.bind(vscodeApi)
+    if (vscodeApi.onDisconnect) return vscodeApi.onDisconnect.bind(vscodeApi)
+    if (typeof window === 'undefined') return undefined
+    return (receive: () => void) => {
+      window.addEventListener('kamin-host-replaced', receive)
+      return () => window.removeEventListener('kamin-host-replaced', receive)
+    }
   },
 }
 // The person reads the reason, once: here, or where the caller shows it
@@ -25,7 +33,7 @@ function reportFailure(channel: string, reason: string, shown: boolean): void {
   if (!shown) showToast({ type: 'error', title: reason, duration: 0 })
 }
 const transport = createBridgeTransport(port, typeof window === 'undefined' ? undefined : window, reportFailure,
-  true, // paint consecutive history frames together
+  batch, // paint consecutive history frames together
 )
 
 // The native transport reports a dispatched frame whose outcome it gave up on;

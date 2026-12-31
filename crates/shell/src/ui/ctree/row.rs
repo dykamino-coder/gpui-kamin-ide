@@ -3,13 +3,12 @@
 use crate::colors::rgba;
 use crate::events::TreeEvent;
 use crate::host_link::ShellEvent;
-use crate::ui::ctree::lines::{LINE_H, TreeLine};
+use crate::ui::ctree::lines::TreeLine;
 use crate::ui::ctree::model::{DraggedTreeNode, TreeDragGhost};
-use crate::ui::ctree::nodes::{indent, muted_line};
 use crate::ui::ctree::types::{NONE, TreeNodeDto};
+use crate::ui::pane::tree::{self, note};
 use gpui::prelude::*;
-use gpui::{AnyElement, SharedString, div, px};
-use kamin_metrics as m;
+use gpui::{AnyElement, SharedString};
 use kamin_theme::Palette;
 use smol::channel::Sender;
 
@@ -27,76 +26,34 @@ pub(crate) fn row_id(view: &str, handle: &str) -> String {
     format!("ctrow:{view}:{handle}")
 }
 
-pub(crate) fn line(line: &TreeLine, look: &TreeLook, panel_w: f32) -> AnyElement {
+pub(crate) fn line(line: &TreeLine, look: &TreeLook) -> AnyElement {
     match line {
-        TreeLine::Note { text, depth } => muted_line(text, *depth as f32, look.p),
+        TreeLine::Note { text, depth } => note(text, *depth as f32, look.p).into_any_element(),
         TreeLine::Node {
             level,
             at,
             depth,
             expanded,
-        } => node_row(&level[*at], *depth as f32, *expanded, look, panel_w),
+        } => node_row(&level[*at], *depth as f32, *expanded, look),
     }
 }
 
-fn node_row(
-    node: &TreeNodeDto,
-    depth: f32,
-    expanded: bool,
-    look: &TreeLook,
-    panel_w: f32,
-) -> AnyElement {
+fn node_row(node: &TreeNodeDto, depth: f32, expanded: bool, look: &TreeLook) -> AnyElement {
     let (view, tx, p) = (look.view.as_str(), &look.tx, look.p);
     let expandable = node.collapsible != NONE;
     let selected = look.selected.as_deref() == Some(node.handle.as_str());
-    let hover_bg = {
-        let mut c = rgba(p.bg_surface);
-        c.a = 0.55;
-        c
-    };
-    let hover_fg = rgba(p.text_primary);
     let id = row_id(view, &node.handle);
-    let row_group = SharedString::from(id.clone());
-    let mut row = div()
-        .group(row_group.clone())
-        .id(SharedString::from(format!("tv:{view}:{}", node.handle)))
-        .flex()
-        .items_center()
-        .gap(px(6.0))
-        .w_full()
-        .pl(px(indent(depth)))
-        .pr(px(m::SPACE_2))
-        .h(px(LINE_H))
-        .overflow_hidden()
-        .whitespace_nowrap()
-        .border_1()
-        .border_color(gpui::transparent_black())
-        .rounded(px(m::RADIUS_XS))
-        .text_size(px(m::FS_SM))
-        .text_color(rgba(p.text_secondary))
-        .cursor_pointer()
-        .when(!selected, |r| {
-            r.hover(move |s| s.bg(hover_bg).text_color(hover_fg))
-        })
-        .tooltip(crate::ui::tooltip::tooltip(
-            node.tooltip.clone().unwrap_or_else(|| node.label.clone()),
-        ));
-    if selected {
-        let mut g1 = rgba(p.accent_primary);
-        g1.a = 0.26;
-        let mut g2 = rgba(p.accent_primary);
-        g2.a = 0.14;
-        let mut bc = rgba(p.accent_primary);
-        bc.a = 0.45;
-        row = row
-            .bg(gpui::linear_gradient(
-                90.,
-                gpui::linear_color_stop(g1, 0.),
-                gpui::linear_color_stop(g2, 1.),
-            ))
-            .border_color(bc)
-            .text_color(rgba(p.text_primary));
-    }
+    let key = SharedString::from(format!("tv:{view}:{}", node.handle));
+    let mut row = tree::line(
+        key.clone(),
+        tree::strip(view),
+        depth,
+        tree::Selected::of(selected, 1),
+        p,
+    )
+    .tooltip(crate::ui::tooltip::tooltip(
+        node.tooltip.clone().unwrap_or_else(|| node.label.clone()),
+    ));
     // Клик: тоггл раскрытия + выделение + команда узла (паритет VS Code)
     {
         let tx = tx.clone();
@@ -150,8 +107,8 @@ fn node_row(
         });
     }
     let row = crate::ui::ctree::row_body::row_body(
-        row, node, view, expandable, expanded, selected, row_group, panel_w, depth, tx, p,
+        row, node, view, expandable, expanded, selected, key, tx, p,
     );
-    crate::ui::focus_ring::focusable(row, &id, m::RADIUS_XS, rgba(p.accent_primary))
+    crate::ui::focus_ring::focusable(row, &id, tree::RADIUS, rgba(p.accent_primary))
         .into_any_element()
 }

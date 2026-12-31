@@ -13,7 +13,6 @@ pub(crate) fn add_pickers(
     r: &RootView,
     p: &'static kamin_theme::Palette,
     tx: &smol::channel::Sender<ShellEvent>,
-    vw: f32,
     vh: f32,
     window: &mut gpui::Window,
     cx: &gpui::App,
@@ -28,12 +27,8 @@ pub(crate) fn add_pickers(
             view,
             qp,
             r.qp_input.as_ref(),
-            r.qp_input.as_ref().is_some_and(|inp| {
-                gpui::Focusable::focus_handle(inp.read(cx), cx).is_focused(window)
-            }),
             &filter,
             &r.sov.reveal,
-            vw,
             vh,
             window.scale_factor(),
             tx,
@@ -44,16 +39,10 @@ pub(crate) fn add_pickers(
     if let Some((slot, x, y, up)) = r.tool_picker {
         layer = layer.child(crate::ui::tool_picker::tool_picker(
             slot,
-            crate::slot_toggle::slot_shown(&r.layout, slot),
-            x,
-            y,
-            up,
+            crate::slot_toggle::slot_shown(&r.layout_on_screen(), slot),
+            (x, y, up),
             &r.activity,
             tx,
-            vw,
-            vh,
-            window,
-            p,
         ));
     }
     if let Some((x, y)) = r.file_panel_menu {
@@ -62,9 +51,6 @@ pub(crate) fn add_pickers(
             x,
             y,
             tx,
-            vw,
-            vh,
-            p,
         ));
     }
     layer

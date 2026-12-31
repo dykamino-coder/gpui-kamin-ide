@@ -1,90 +1,54 @@
 //! Семплы: строка списка, поле ввода.
 
 use crate::colors::rgba;
-use crate::colors::tint;
 use gpui::prelude::*;
 use gpui::{AnyElement, div, px};
 use kamin_metrics as m;
 use kamin_theme::Palette;
 
-/// `.itemList`/`.listItem` — паттерн строки сайдбара:
-/// список gap 2 max-w 280; строка 8/12, r-sm, fs-md, text-secondary,
-/// hover bg-surface 50% + primary; active accent 14% + accent-primary
-/// (hover активной — 22%); disabled opacity .45.
-pub(crate) fn sample_list_item(light: bool, p: &Palette) -> AnyElement {
-    let rows: [(&'static str, &'static str, bool, bool); 4] = [
-        ("\u{ea83}", "Sessions", false, false),
-        ("\u{eb51}", "Settings (active)", true, false),
-        ("\u{eae6}", "Extensions", false, false),
-        ("\u{ead0}", "Disabled", false, true),
-    ];
-    let mut list = div()
-        .flex()
-        .flex_col()
-        .gap(px(2.0))
-        .w_full()
-        .max_w(px(280.0));
-    for (glyph, label, active, disabled) in rows {
-        let hover_bg = tint(rgba(p.bg_surface), 0.5);
-        let mut row = div()
-            .id(label)
-            .flex()
-            .items_center()
-            .gap(px(m::SPACE_2))
-            .w_full()
+use crate::events::CzEvent;
+use crate::host_link::ShellEvent;
+use crate::ui::design_samples::{DesignAction, DesignState};
+use crate::ui::ds::choices::Choices;
+use smol::channel::Sender;
+
+pub(crate) fn sample_list_item(
+    st: &DesignState,
+    tx: &Sender<ShellEvent>,
+    p: &Palette,
+) -> AnyElement {
+    let strip = Choices::list("design-list");
+    let mut items = div().flex().flex_col().gap(px(m::SPACE_1));
+    for (i, label) in ["Sessions", "Settings", "Extensions", "Disabled"]
+        .into_iter()
+        .enumerate()
+    {
+        let tx = tx.clone();
+        let id = format!("design-choice-{i}");
+        let content = div()
             .px(px(m::SPACE_3))
             .py(px(m::SPACE_2))
-            .rounded(px(m::RADIUS_SM))
-            .text_size(px(m::FS_MD))
-            .text_color(rgba(p.text_secondary))
-            // `.listItem { cursor: pointer }`, `.listItemDisabled { cursor:
-            // not-allowed }` — курсора у семпла не было вовсе
-            .cursor(if disabled {
-                gpui::CursorStyle::OperationNotAllowed
-            } else {
-                gpui::CursorStyle::PointingHand
-            })
-            .child(crate::ui::icon::codicon(glyph, 14.0))
-            .child(
-                // `.tabLabel { overflow: hidden; text-overflow: ellipsis;
-                // min-width: 0 }`
-                div()
-                    .min_w(px(0.))
-                    .overflow_hidden()
-                    .text_ellipsis()
-                    .whitespace_nowrap()
-                    .child(label),
-            );
-        if active && light {
-            // `[data-theme=light] .listItemActive` — сплошная заливка accent,
-            // текст accent-action-fg, weight 600; ховер её сохраняет
-            let fill = rgba(p.accent_primary);
-            // `[data-theme=light] .listItemActive:hover { background:
-            // var(--accent-action-hover) }` — ховер МЕНЯЕТ заливку, у нас
-            // она держалась прежней
-            let fill_hover = rgba(p.accent_action_hover);
-            row = row
-                .bg(fill)
-                .text_color(rgba(p.accent_action_fg))
-                .font_weight(gpui::FontWeight::SEMIBOLD)
-                .hover(move |s| s.bg(fill_hover));
-        } else if active {
-            row = row
-                .bg(tint(rgba(p.accent_primary), 0.14))
-                .text_color(rgba(p.accent_primary))
-                .hover(move |s| s.bg(tint(rgba(p.accent_primary), 0.22)));
-        } else if disabled {
-            row = row.opacity(0.45);
+            .text_size(px(m::FS_LINE))
+            .child(label);
+        items = items.child(if i == 3 {
+            strip.disabled(id, p).child(content).into_any_element()
         } else {
-            row = row.hover(move |s| s.bg(hover_bg).text_color(rgba(p.text_primary)));
-        }
-        list = list.child(row);
+            strip
+                .item(id, st.row == i, p, move || {
+                    let _ =
+                        tx.try_send(ShellEvent::Cz(CzEvent::DesignSample(DesignAction::Row(i))));
+                })
+                .child(content)
+                .into_any_element()
+        });
     }
-    list.into_any_element()
+    strip
+        .around(items)
+        .w_full()
+        .max_w(px(280.0))
+        .into_any_element()
 }
-/// `.input` — 8/12, border bg-surface, r-sm, bg-base, fs-md, max-w 360;
-/// `:focus` → рамка accent-primary. Это ЖИВОЙ `<input>` оригинала
-/// (`component-samples.tsx:88-94`), а не статичный div.
+
 pub(crate) fn sample_input(
     input: Option<&gpui::Entity<gpui_component::input::InputState>>,
     focused: bool,
@@ -95,14 +59,10 @@ pub(crate) fn sample_input(
         .max_w(px(360.0))
         .px(px(m::SPACE_3))
         .py(px(m::SPACE_2))
-        .rounded(px(m::RADIUS_SM))
-        .bg(rgba(p.bg_base))
+        .rounded(px(10.0))
+        .bg(rgba(p.raise))
         .border_1()
-        .border_color(rgba(if focused {
-            p.accent_primary
-        } else {
-            p.bg_surface
-        }))
+        .border_color(rgba(if focused { p.accent_primary } else { p.line }))
         .text_size(px(m::FS_MD))
         // `color: var(--text-primary)` — цвет НАБРАННОГО текста
         .text_color(rgba(p.text_primary));

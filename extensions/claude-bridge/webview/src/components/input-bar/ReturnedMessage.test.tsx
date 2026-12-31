@@ -12,9 +12,8 @@ import { receiveSubmission } from '../../signals/submissions'
 import { activeTabId } from '../../signals/tabs'
 import { KeptRefusalNotice } from './KeptRefusalNotice'
 
-// A message was refused while the person typed on. Where it waits depends on a
-// race: in this page when the host had not saved the typed text yet, in the
-// host when it had. The person sees one card with one pair of buttons.
+// A message was refused while the person typed on. The host holds it, whether the typed
+// text reached the host before the refusal or after it: the person sees one card.
 let tab = ''
 let tabs = 0
 const REASON = 'Not sent: a hook blocked it. Refused by the test hook.'
@@ -41,19 +40,21 @@ beforeEach(async () => {
   connectDrafts()
   unbind = bindOwnedDraft(tab, (value) => { input = value.text })
   act(() => render(<>
-    <DraftNotice problemsOnly />
+    <DraftNotice />
     <KeptRefusalNotice bridge={{ resolveKeptRefusal: settle } as never} tabId={tab} input={() => input} />
   </>, root))
   await settled()
 })
 afterEach(() => { unbind(); act(() => render(null, root)) })
 
-async function heldByThePage() {
+/** The host put it into the draft and told why; then this page's text reached it. */
+async function refusedWhileTyping() {
   state = { revision: 2, value: refused }
   act(() => writeDraft(draftOwner(tab), { text: 'typed after', attachments: [] }))
-  act(() => f.listeners.get('workspace:draft:state')!(tab, { ...state, returned: refused }))
+  act(() => f.listeners.get('workspace:draft:state')!(tab, { ...state, over: 1, returned: [{ revision: 2, value: refused }] }))
   act(() => f.listeners.get('workspace:draft:notice')!(tab, REASON))
   await settled()
+  act(() => f.listeners.get('workspace:draft:notice')!(tab, ''))
 }
 async function heldByTheHost() {
   act(() => receiveSubmission(tab, { id: 'm1', state: 'cancelled', rejected: true, warning: REASON,
@@ -66,32 +67,20 @@ const press = async (label: string) => {
   await settled()
 }
 
-it('is the same card with the same buttons wherever the message waits', async () => {
+it('says why the message came back, once, and that the typed text stays', async () => {
+  await refusedWhileTyping()
   await heldByTheHost()
   expect(cards()).toHaveLength(1)
-  const host = cards()[0]!.outerHTML
-  act(() => { keptRefusals.value = new Map() })
-  await heldByThePage()
-  expect(cards()).toHaveLength(1)
-  expect(cards()[0]!.outerHTML).toBe(host)
+  expect(input).toBe('typed after')
   expect(cards()[0]!.textContent).toBe(`${REASON}Your message was not sent: the refused message (1 attached file). ` +
     'What you typed after it stays in the input.Put it back in frontDiscard it')
 })
-
 it.each([['Put it back in front', 'restore'], ['Discard it', 'discard']])('%s settles a message the host holds', async (label, action) => {
   await heldByTheHost()
   await press(label)
   expect(settle).toHaveBeenCalledExactlyOnceWith(tab, 'm1', action)
   expect(cards()).toEqual([])
 })
-
-it.each([['Put it back in front', 'the refused\nmessage\ntyped after'], ['Discard it', 'typed after']])(
-  '%s settles a message this page holds', async (label, text) => {
-    await heldByThePage()
-    await press(label)
-    expect(input).toBe(text)
-    expect(cards()).toEqual([])
-  })
 
 it('a host that names no preview still gets the card', async () => {
   act(() => receiveSubmission(tab, { id: 'm1', state: 'cancelled', rejected: true, kept: { bytes: 19 } }))

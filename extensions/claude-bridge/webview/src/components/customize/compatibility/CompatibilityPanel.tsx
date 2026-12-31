@@ -10,7 +10,7 @@ import { PluginCompatibilityCard } from './PluginCompatibilityCard'
 import { useCompatibility } from './useCompatibility'
 
 const chip = 'padding:2px 8px;background:var(--bg-surface);border-radius:var(--radius-sm);font-size:var(--fs-xs);color:var(--text-secondary)'
-const note = 'padding:8px 12px;background:var(--bg-mantle);border:1px solid var(--bg-surface);border-radius:var(--radius-sm);color:var(--text-secondary);font-size:var(--fs-xs)'
+const note = 'padding:8px 12px;background:var(--bg-raised);border:1px solid var(--ring-soft);border-radius:var(--radius-md);color:var(--text-secondary);font-size:var(--fs-xs)'
 
 const folderName = (cwd: string) => cwd.split(/[\\/]/).filter(Boolean).slice(-2).join('/') || cwd
 

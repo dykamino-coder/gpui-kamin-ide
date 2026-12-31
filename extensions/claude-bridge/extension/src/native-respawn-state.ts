@@ -1,7 +1,7 @@
 import fs from 'fs'
 import { enqueueState, jsonChunks, replaceFile } from '@kamin/bridge-host/state-writer'
 import path from 'path'
-import { createHash } from 'crypto'
+import { createHash, randomUUID } from 'crypto'
 import type { KaminSession } from 'kaminide'
 import type { TabManager } from '@kamin/bridge-host/main/tab-manager'
 import { hostGeneration } from '@kamin/bridge-host/main/host-generation'
@@ -15,6 +15,7 @@ type RestoredTab = Pick<
   | 'createdAt'
   | 'cwd'
   | 'conversationId'
+  | 'chatKey'
   | 'sessionTitle'
   | 'engine'
   | 'model'
@@ -22,9 +23,11 @@ type RestoredTab = Pick<
   | 'workspacePermission'
   | 'permissionSelection'
   | 'dormant'
-> & { nativeId?: string }
+> & { nativeId?: string; off?: boolean }
 interface Snapshot {
   parent: number
+  run?: string | undefined
+  lineage?: string
   generation: number
   scope: string
   tabs: RestoredTab[]
@@ -32,10 +35,13 @@ interface Snapshot {
   activeNativeId?: string
 }
 
-/** A child-replacement journal, not cold-start session restoration. The parent
+/** A child-replacement journal, not cold-start session restoration. The shell
  * and credential scope must still match, and only a newer child can consume it.
  * Retained CEF pages therefore keep the same Bridge tab identities. */
 export class NativeRespawnState {
+  // Only a successful restore continues this family of page documents.
+  lineage: string = randomUUID()
+  private readonly run = process.env.KAMIN_SHELL_RUN
   private readonly file: string
   private readonly generation = hostGeneration()
   private lastSaved = ''
@@ -86,28 +92,29 @@ export class NativeRespawnState {
     if (
       !saved ||
       !Array.isArray(saved.tabs) ||
-      saved.parent !== process.ppid ||
+      (this.run ? saved.run !== this.run : saved.parent !== process.ppid) ||
       saved.generation >= this.generation ||
       saved.scope !== this.scope()
     )
       return false
+    if (saved.lineage) this.lineage = saved.lineage
     const nativeSessions = new Map(sessions.map((s) => [s.id, s]))
     const cfg = this.config()
     for (const tab of saved.tabs) {
       // A native disconnect/delete during the outage takes precedence.
       if (tab.nativeId && !nativeSessions.get(tab.nativeId)?.open) continue
       // The journal's engine and model replace the profile's even when unset.
-      // A dormant tab stays dormant across a child respawn: it attaches only
-      // when the user acts in it, not because the child was replaced.
+      // Nothing attaches because the child was replaced: a chat comes back when
+      // it is on the screen, one the person disconnected when they ask for it.
       openSessionRecord(
         this.tm,
         cfg,
         sessionRecordOf(tab, 'replace'),
         {
           background: true,
-          dormant: tab.dormant === true,
+          dormant: tab.dormant === true || (!tab.off && tab.id !== saved.activeTabId),
           toRead: tab.id !== saved.activeTabId,
-          restored: { id: tab.id, label: tab.label, createdAt: tab.createdAt },
+          restored: { id: tab.id, label: tab.label, createdAt: tab.createdAt, manuallyDisconnected: tab.off === true },
         },
       )
       if (tab.nativeId) {
@@ -130,6 +137,8 @@ export class NativeRespawnState {
     if (this.generation === 0) return // not the supervised native runtime
     const snapshot: Snapshot = {
       parent: process.ppid,
+      run: this.run,
+      lineage: this.lineage,
       generation: this.generation,
       scope: this.scope(),
       tabs: this.tm
@@ -141,6 +150,7 @@ export class NativeRespawnState {
             createdAt,
             cwd,
             conversationId,
+            chatKey,
             sessionTitle,
             engine,
             model,
@@ -148,6 +158,7 @@ export class NativeRespawnState {
             workspacePermission,
             permissionSelection,
             dormant,
+            manuallyDisconnected,
           }) => ({
             effort,
             id,
@@ -155,11 +166,13 @@ export class NativeRespawnState {
             createdAt,
             cwd,
             conversationId,
+            chatKey,
             sessionTitle,
             engine,
             workspacePermission,
             permissionSelection: permissionSelection && { ...permissionSelection },
             dormant,
+            off: manuallyDisconnected,
             model: model ?? this.tm.getTab(id)?.config.model,
             nativeId: this.tabToNative.get(id),
           }),

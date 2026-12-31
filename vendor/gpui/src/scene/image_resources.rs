@@ -119,6 +119,7 @@ mod tests {
             size(ScaledPixels(10.), ScaledPixels(10.)),
         );
         PolychromeSprite {
+            wash: Default::default(),
             pattern: crate::Size::default(),
             bounds,
             content_mask: ContentMask { bounds },

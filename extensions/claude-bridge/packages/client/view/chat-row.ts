@@ -44,7 +44,7 @@ export interface ChatRowMessage {
 }
 
 /** `| undefined`: a view makes its copy of a row without the field. */
-export interface ChatRow extends Pick<JsonlEntry, 'sentAsFile' | 'attachmentKinds'> {
+export interface ChatRow extends Pick<JsonlEntry, 'sentAsFile' | 'attachmentKinds' | 'bridgeMaintenance'> {
   navigation?: NavigationPanel | undefined
   /** Engine supplied by the transcript normalizer or local reply; legacy Claude entries omit it. */
   engine?: string | undefined
@@ -81,6 +81,7 @@ export interface ChatRow extends Pick<JsonlEntry, 'sentAsFile' | 'attachmentKind
   level?: string
   /** A turn cut by a server restart: what Retry sends again. */
   retry?: TurnRetry
+  interruptedPreview?: { id: string; text: string; question: string; engine?: string }
   /** For assistant entries */
   model?: string
   usage?: MessageUsage

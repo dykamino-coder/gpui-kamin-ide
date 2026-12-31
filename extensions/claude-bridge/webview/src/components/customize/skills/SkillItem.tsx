@@ -1,5 +1,7 @@
+import { Choice } from '../../ui/Choices'
 import type { JSX } from 'preact'
 import type { SkillItem as SkillItemType } from '../../../signals/customize'
+import { CatalogIcon } from '../shared/CatalogIcon'
 import styles from './SkillItem.module.css'
 
 interface Props {
@@ -9,25 +11,14 @@ interface Props {
 }
 
 export function SkillItem({ skill, isActive, onClick }: Props): JSX.Element {
-  // Distinct icons so skills (magic wand) don't visually collide with plugin
-  // commands (terminal). `project` = bundled skill, `user` = personal skill,
-  // plugin-sourced skills fall through to the wand too.
-  const icon = skill.source === 'project'
-    ? 'fa-wand-magic-sparkles'
-    : skill.source === 'user'
-      ? 'fa-bolt'
-      : 'fa-wand-magic-sparkles'
-
   return (
-    <div
-      class={`${styles.item} ${isActive ? styles.active : ''}`}
-      onClick={onClick}
-    >
-      <div class={styles.icon}><i class={`fas ${icon}`} /></div>
-      <div class={styles.info}>
-        <div class={styles.name}>/{skill.name}</div>
-        <div class={styles.desc}>{skill.description}</div>
-      </div>
-    </div>
+    <Choice class={styles.item} chosen={isActive} onClick={onClick}>
+      <CatalogIcon name={skill.name} iconKey={skill.iconKey}
+        pluginIconKey={skill.pluginIconKey} pluginName={skill.source.replace(/^plugin:/, '')} />
+      <span class={styles.info}>
+        <span class={styles.name}>/{skill.name}</span>
+        <span class={styles.desc}>{skill.description}</span>
+      </span>
+    </Choice>
   )
 }

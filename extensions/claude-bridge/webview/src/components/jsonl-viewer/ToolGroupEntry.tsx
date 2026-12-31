@@ -32,7 +32,7 @@ export function ToolGroupEntry({ entry, toolResults }: ToolGroupEntryProps): JSX
   // Match the active session's assistant-accent color so the burst block
   // visually belongs to the same "agent lane" as the bubbles above and below it.
   const tab = tabs.value.find(t => t.id === activeTabId.value)
-  const accent = getAgentColor(tab?.sessionTitle) || 'var(--accent-green)'
+  const accent = getAgentColor(tab?.sessionTitle) || 'var(--text-secondary)'
 
   // Count tool calls by name across all assistant entries in the group.
   const counts = new Map<string, number>()
@@ -68,7 +68,6 @@ export function ToolGroupEntry({ entry, toolResults }: ToolGroupEntryProps): JSX
         expanded={expanded}
         onToggle={() => { setExpanded(!expanded) }}
         timestamp={lastTs}
-        accent={accent}
       />
       {expanded && (
         <div class="tool-group-body">

@@ -9,7 +9,7 @@ import { registeredTimers } from '../utils/registered-timers'
 import type { PrepareSubmission } from './cli-submission-state'
 import type { MaintenanceJob } from './input-maintenance'
 import { sessionInputAllowed, type SessionInputContext, type SubmitKey } from './session-input-guard'
-import { waitForPaste, waitUntilShown, type WhenShown } from './session-paste'
+import { ownsPaste, waitForPaste, waitUntilShown, type WhenShown } from './session-paste'
 import type { InputSurface } from './terminal-input-screen'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.pty.input-transaction')
@@ -113,8 +113,7 @@ export class InputTransaction implements SessionInputContext {
     this.written = submission.written
     const surface = host.surface()
     this.boundary = surface && { ...surface }
-    if (capabilitiesOf(session.engine)?.guardPickerFocus && surface && !TERMINAL_COMMAND.test(submission.text))
-      this.observe = () => host.surface()
+    if (capabilitiesOf(session.engine)?.guardPickerFocus && surface) this.observe = () => host.surface()
   }
 
   start(): void {
@@ -172,11 +171,12 @@ export class InputTransaction implements SessionInputContext {
 
   private paste(): void {
     const body = this.submission.text.replace(/\r\n?/g, '\n')
+    const echo = TERMINAL_COMMAND.test(body) ? undefined : this.observe
     const { whenShown, notShown, unseen, filled } = this.submission
     try {
       this.cancelPaste = whenShown
         ? waitUntilShown(whenShown, this.pasted, notShown)
-        : waitForPaste(this.session, this.observe, body, INPUT_HARD_MAX_MS, this.pasted, unseen)
+        : waitForPaste(this.session, echo, body, INPUT_HARD_MAX_MS, this.pasted, unseen)
     } catch {
       return this.finish(false)
     }
@@ -187,7 +187,7 @@ export class InputTransaction implements SessionInputContext {
     if (this.over || this.entered) return
     if (!shown) return this.finish(false)
     this.stopWaiting()
-    this.whenAllowed(() => this.enter())
+    this.whenAllowed(() => this.enter(), true)
   }
 
   private enter(): void {
@@ -203,22 +203,22 @@ export class InputTransaction implements SessionInputContext {
     this.timer = setTimeout(() => this.finish(true), POST_ENTER_SETTLE_MS)
   }
 
-  private allowed(): boolean {
+  private allowed(enter = false): boolean {
     if (!sessionInputAllowed(this.session, this)) return false
-    if (this.observe && this.observe()?.panel !== this.boundary?.panel) return false
+    if (this.observe && !ownsPaste(this.boundary, this.observe(), enter && this.submission.text)) return false
     return this.submission.guard?.() !== false
   }
 
   /** A redraw can withhold the prompt for a moment after Ctrl+U or the paste.
    *  The text waits for it instead of being pasted again; a lasting block still
    *  refuses the write. */
-  private whenAllowed(write: () => void): void {
+  private whenAllowed(write: () => void, enter = false): void {
     const deadline = Date.now() + INPUT_HARD_MAX_MS
     const check = () => {
       this.timer = null
       if (this.over) return
       if (this.session.state !== 'running') this.finish(false)
-      else if (this.allowed()) write()
+      else if (this.allowed(enter)) write()
       else if (Date.now() >= deadline) this.finish(false)
       else this.timer = setTimeout(check, INPUT_SETTLE_MS)
     }

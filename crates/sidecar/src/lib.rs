@@ -13,6 +13,7 @@ mod stop;
 
 pub use ready::HostEndpoint;
 pub use spawn::{HostConfig, HostMode};
+pub use stop::{Leaving, Stopped};
 
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
@@ -42,6 +43,8 @@ pub enum HostPhase {
 /// (ре)спавн: порт эфемерный, токен свежий.
 #[derive(Default, Clone)]
 pub struct HostState {
+    #[cfg(windows)]
+    profile: Option<&'static std::fs::File>,
     endpoint: Arc<Mutex<Option<HostEndpoint>>>,
     phase: Arc<Mutex<HostPhase>>,
     stdin: Arc<Mutex<stop::HostStdin>>,
@@ -49,6 +52,12 @@ pub struct HostState {
 }
 
 impl HostState {
+    /// Keep the shell's writer handle alive until the host itself has exited.
+    #[cfg(windows)]
+    pub fn hold_profile(&mut self, file: &'static std::fs::File) {
+        self.profile = Some(file);
+    }
+
     pub fn set(&self, endpoint: HostEndpoint) {
         *self.endpoint.lock().unwrap() = Some(endpoint);
     }
@@ -89,7 +98,7 @@ pub fn start(
             while !state.stopping() {
                 state.set_phase(HostPhase::Starting);
                 let outcome = spawn::run_once(&config, &state, on_endpoint.as_ref());
-                state.host_ended();
+                state.host_ended(outcome.clean);
                 eprintln!("{}", outcome.reason);
                 if state.stopping() {
                     break;

@@ -26,6 +26,9 @@ const EXIT_DRAIN: Duration = Duration::from_secs(1);
 pub struct Outcome {
     /// Time from the first READY to the end; None if READY never came.
     pub ready_for: Option<Duration>,
+    /// It left by itself and reported success. A host that had to give up a
+    /// save reports a failure.
+    pub clean: bool,
     pub reason: String,
 }
 
@@ -103,12 +106,15 @@ pub fn supervise(
             // READY may still be in the pipe of a host that is already gone.
             Ok(Some(status)) => match ready_rx.recv_timeout(EXIT_DRAIN) {
                 Ok(endpoint) => break endpoint,
-                Err(_) => return ended(None, format!("kamin-host exited: {status}")),
+                Err(_) => {
+                    let reason = format!("kamin-host exited: {status}");
+                    return ended(None, status.success(), reason);
+                }
             },
             Ok(None) => {}
             Err(err) => {
                 let _ = child.kill();
-                return ended(None, format!("kamin-host wait failed: {err}"));
+                return ended(None, false, format!("kamin-host wait failed: {err}"));
             }
         }
         if started.elapsed() >= handshake {
@@ -116,6 +122,7 @@ pub fn supervise(
             let _ = child.wait();
             return ended(
                 None,
+                false,
                 format!("kamin-host did not report READY within {handshake:?}; stopped it"),
             );
         }
@@ -124,18 +131,22 @@ pub fn supervise(
     on_ready(ready);
     // The host reports READY once. From here only its end matters, and the
     // system tells of that: a window at rest has nothing to wake up for.
-    let reason = match child.wait() {
-        Ok(status) => format!("kamin-host exited: {status}"),
+    let (clean, reason) = match child.wait() {
+        Ok(status) => (status.success(), format!("kamin-host exited: {status}")),
         Err(err) => {
             let _ = child.kill();
-            format!("kamin-host wait failed: {err}")
+            (false, format!("kamin-host wait failed: {err}"))
         }
     };
-    ended(Some(ready_at.elapsed()), reason)
+    ended(Some(ready_at.elapsed()), clean, reason)
 }
 
-fn ended(ready_for: Option<Duration>, reason: String) -> Outcome {
-    Outcome { ready_for, reason }
+fn ended(ready_for: Option<Duration>, clean: bool, reason: String) -> Outcome {
+    Outcome {
+        ready_for,
+        clean,
+        reason,
+    }
 }
 
 #[cfg(test)]

@@ -6,6 +6,7 @@ mod focus;
 mod mirror;
 mod outbox;
 mod protocol;
+mod shown;
 mod view;
 use super::{editor_tab::EditorTab, model::RootView};
 use crate::host_link;
@@ -15,6 +16,7 @@ use gpui::Context;
 pub(crate) use mirror::{Mirrors, owner};
 pub(crate) use outbox::Outbox;
 pub(crate) use protocol::Action;
+pub(crate) use shown::Shown;
 pub(crate) use view::Painted;
 
 pub(super) enum Reply {

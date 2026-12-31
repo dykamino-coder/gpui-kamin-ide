@@ -24,6 +24,7 @@ export interface ExtendedConnectionState<F = string> {
   nextRetryAt?: number | undefined
   retryAttempt?: number | undefined
   refusal?: ConnectionRefusal | undefined
+  engineRefusal?: import('../session/engine-description.js').EngineRefusalKind | undefined
   transportFailure?: F | undefined
   closeCode?: number | undefined
   /** The server's input budget for this chat (session:created), kept across
@@ -43,11 +44,13 @@ export interface RendererConnectionState<F = string> {
   resumeNotFound?: boolean | undefined
   nextRetryAt?: number | undefined
   retryAttempt?: number | undefined
+  engineRefusal?: import('../session/engine-description.js').EngineRefusalKind | undefined
   transportFailure?: F | undefined
   refusal?: ConnectionRefusal | undefined
   closeCode?: number | undefined
   inputBytes?: number | undefined
   workspaceSyncFailed?: boolean | undefined
+  workspaceSyncWait?: string | undefined
 }
 
 /** The state a tab publishes: a held identity shows as not found, a refusal
@@ -71,6 +74,7 @@ export function peerClosedState<F>(code: number, reason: string, prev: ExtendedC
     status: 'disconnected',
     error: reason ? `Connection closed (code ${code})` : undefined,
     closeCode: code,
+    engineRefusal: prev.engineRefusal,
     transportFailure: code === 1006 ? prev.transportFailure : undefined,
   }
 }
@@ -83,6 +87,7 @@ export function retryingState<F>({ delay, attempt, at }: RetryPlan, prev: Extend
     nextRetryAt: at,
     retryAttempt: attempt,
     transportFailure: prev.transportFailure,
+    closeCode: prev.closeCode,
   }
 }
 /** Single mapper for live events and list snapshots. Keeping it pure prevents
@@ -94,6 +99,7 @@ export function toRendererConnectionState<F>(
   authoritySequence: number,
   revision: number,
   workspaceSyncFailed = false,
+  workspaceSyncWait?: string,
 ): RendererConnectionState<F> {
   return {
     status: state.status === 'authenticated' ? 'connected'
@@ -109,6 +115,7 @@ export function toRendererConnectionState<F>(
     nextRetryAt: state.nextRetryAt,
     retryAttempt: state.retryAttempt,
     refusal: state.refusal,
+    engineRefusal: state.engineRefusal,
     transportFailure: state.transportFailure,
     // Diagnostics classify a disconnect by this number when the server closed
     // without a reason text — dropping it here turned every such close into an
@@ -116,6 +123,7 @@ export function toRendererConnectionState<F>(
     closeCode: state.closeCode,
     inputBytes: state.inputBytes,
     ...(workspaceSyncFailed ? { workspaceSyncFailed } : {}),
+    ...(workspaceSyncWait ? { workspaceSyncWait } : {}),
   }
 }
 

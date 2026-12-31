@@ -9,7 +9,7 @@ import { OAuthFields } from './OAuthFields'
 import { PresetButtonRow } from './PresetButtonRow'
 import { GITHUB_INSTALL, PRESETS } from './add-server-presets'
 import type { PresetDefinition, PresetContext, ServerType } from './add-server-presets'
-import { Field } from '../../ui/Field'
+import { Field, TextInput, Select } from '../../ui/Field'
 import { Button } from '../../ui/Button'
 import styles from './AddServerForm.module.css'
 import { errorText, ownErrors } from '../../../lib/own-errors'
@@ -140,7 +140,7 @@ export function AddServerForm({ onCancel, onSaved, initial }: Props): JSX.Elemen
       // Unimplemented host channel resolves null — don't report a fake success
       // (clear the form + onSaved) when nothing was actually saved.
       if (!saved) {
-        setError('External MCP management is not available in KaminIDE yet')
+        setError('External MCP management is not available in KaminADE yet')
         return
       }
       // Only kick off the OAuth browser flow when ADDING a server. On edit the
@@ -174,8 +174,7 @@ export function AddServerForm({ onCancel, onSaved, initial }: Props): JSX.Elemen
       <div class={styles.section}>
         {!isEdit && <PresetButtonRow presets={availablePresets} onApply={applyPreset} />}
         <Field label="Name" required>
-          <input
-            class={styles.input}
+          <TextInput
             type="text"
             placeholder="e.g. GitHub MCP"
             value={name}
@@ -187,11 +186,11 @@ export function AddServerForm({ onCancel, onSaved, initial }: Props): JSX.Elemen
           <Field label="GitHub tool access" hint={managed
             ? 'Save downloads and verifies the Windows server on this PC. To skip the download, replace Command with the full path to a trusted github-mcp-server.exe.'
             : 'This PC will run the file you specify. Kamin will not download or verify it.'}>
-            <select class={styles.input} aria-label="GitHub tool access" value={args}
+            <Select aria-label="GitHub tool access" value={args}
               onChange={event => setArgs(event.currentTarget.value)}>
               <option value="stdio,--read-only">Read only</option>
               <option value="stdio">Read and write</option>
-            </select>
+            </Select>
           </Field>
         )}
         {isHttp

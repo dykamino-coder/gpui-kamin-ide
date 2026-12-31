@@ -95,7 +95,7 @@ test('compact history isolates the first archive from live pages sharing the sam
     message: { role: 'user', content: 'history-' + uuid } })
   const reply = (toTs, uuid, cursor = {}) => send({ type: 'jsonl:segment-response', fromTs: '', toTs,
     records: [row(uuid)], nextPos: 0, ...cursor })
-  const text = id => page.getByText('history-' + id, { exact: true })
+  const text = id => page.locator('.chat-panel').getByText('history-' + id, { exact: true })
   await evidence.prove('index', async () => {
     send({ type: 'jsonl:status', status: 'watching', replayComplete: true, segmentIndex: index })
     send({ type: 'jsonl:entries', entries: [row('live')] })
@@ -188,7 +188,7 @@ test('five compactions remain navigable after resize and reconnect', { timeout: 
     message: { role: 'user', content: 'conversation-' + n } })
   const strip = page.locator('.conv-seg-strip')
   const pills = strip.locator('[data-seg-key]')
-  const text = n => page.getByText('conversation-' + n, { exact: true })
+  const text = n => page.locator('.chat-panel').getByText('conversation-' + n, { exact: true })
   const boundaries = []
   for (let i = 1; i <= 5; i++) {
     boundaries.push({ ts: stamp(2 * i) })
@@ -216,11 +216,11 @@ test('five compactions remain navigable after resize and reconnect', { timeout: 
     assert.equal(req.fromTs, fromTs)
     send({ type: 'jsonl:segment-response', fromTs, toTs, records: [row(n)], nextPos: 0 })
     await text(n).waitFor()
-    assert.equal(await page.getByText(/^conversation-\d$/).count(), 1)
+    assert.equal(await page.locator('.chat-panel').getByText(/^conversation-\d$/).count(), 1)
   }
   await pills.last().click()
   await text(5).waitFor()
-  assert.equal(await page.getByText(/^conversation-\d$/).count(), 1)
+  assert.equal(await page.locator('.chat-panel').getByText(/^conversation-\d$/).count(), 1)
 })
 
 test('virtual scroll crosses compact boundaries, keeps its anchor and returns to live', { timeout: 30000 }, async t => {

@@ -1,24 +1,24 @@
 // Copy-on-click monospace path chip. Used for the "Sync base" + "Token dir" rows.
 
+import { Button } from '../../ui/Button'
 import type { JSX } from 'preact'
 import { copyWithFeedback } from '../../../lib/clipboard'
 
-export function SyncPathRow({ label, value }: { label: string; value: string }): JSX.Element {
+export function SyncPathRow({ label, value }: { label: string; value: string | undefined }): JSX.Element {
   async function copy(): Promise<void> {
-    await copyWithFeedback(value, 'Path copied')
+    if (value) await copyWithFeedback(value, 'Path copied')
   }
   return (
-    <div style="display:flex;align-items:center;gap:8px;padding:4px 10px;background:var(--bg-primary);border:1px solid var(--bg-surface);border-radius:var(--radius-sm);margin-bottom:6px;font-family:ui-monospace,Consolas,monospace;font-size:var(--fs-code)">
+    <div style="display:flex;align-items:center;gap:8px;padding:4px 10px;background:var(--bg-raised);border:1px solid var(--ring-soft);border-radius:var(--radius-md);margin-bottom:6px;font-family:var(--font-mono);font-size:var(--fs-code)">
       <span style="color:var(--text-muted)">{label}:</span>
       <span style="color:var(--text-primary);flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title={value}>{value}</span>
-      <button
-        type="button"
+      <Button
         onClick={copy}
+        disabled={!value}
         data-tooltip="Copy"
-        style="background:var(--bg-surface);border:1px solid var(--control-border);color:var(--text-primary);padding:2px 8px;border-radius:var(--radius-xs);font-size:var(--fs-xs);cursor:pointer"
       >
         <i class="fas fa-copy" />
-      </button>
+      </Button>
     </div>
   )
 }

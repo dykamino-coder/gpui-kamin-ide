@@ -1,8 +1,8 @@
 .card {
   container-type: inline-size;
   padding: 10px 14px;
-  background: var(--bg-mantle);
-  border: 1px solid var(--bg-surface);
+  background: var(--bg-raised);
+  border: 1px solid var(--ring-soft);
   border-radius: var(--radius-sm);
 }
 .title { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
@@ -27,19 +27,6 @@
 }
 .awaiting > i { color: var(--accent-orange); }
 .awaiting > span { flex: 1 1 220px; min-width: 0; }
-.approve {
-  padding: 3px 12px;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: var(--accent-action);
-  color: var(--accent-action-fg);
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  cursor: pointer;
-  white-space: nowrap;
-}
-.approve:hover { filter: brightness(1.08); }
-.approve:focus-visible { outline: 2px solid var(--accent-action); outline-offset: 2px; }
 .waitingState { color: var(--accent-orange); font-size: var(--fs-xs); }
 .skills { color: var(--text-secondary); font-size: var(--fs-xs); }
 /* One grid for every section, so the engine columns line up across Hooks, MCP and Agents. */
@@ -48,7 +35,7 @@
   grid-template-columns: minmax(180px, 1.3fr) repeat(var(--engines), minmax(0, 1fr));
   gap: 4px 12px;
   padding: 6px 8px;
-  border-top: 1px solid var(--bg-surface);
+  border-top: 1px solid var(--line);
   align-items: start;
 }
 .head { composes: row; border-top: none; padding-top: 2px; padding-bottom: 2px; }

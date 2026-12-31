@@ -1,3 +1,5 @@
+import { switchButton } from '@kamin/bridge-ui/switch'
+import { action } from '../shared/controls'
 import { useEffect, useRef, useState } from 'preact/compat'
 import type { DashboardEngine } from '@kamin/bridge-contracts/dashboard-engines'
 import { saveEngineEnabled, requestedTerminalCommand } from '../../signals/engines'
@@ -53,11 +55,11 @@ export function EngineCard({
       setRefreshing(false)
     }
   }
-  const toggle = async () => {
+  const toggle = async (enabled: boolean) => {
     setSaving(true)
     setError(null)
     try {
-      await setEnabled(engine.id, !engine.enabled)
+      await setEnabled(engine.id, enabled)
       await refresh()
     } catch (err) {
       setError((err as Error).message)
@@ -109,16 +111,12 @@ export function EngineCard({
         ]}
         titleExtra={
           <button
-            type="button"
-            role="switch"
-            aria-checked={engine.enabled}
+            {...switchButton(engine.enabled, saving ? 'saving' : false, toggle)}
             aria-label={`Enable ${engine.displayName}`}
             title={engine.enabled ? 'Enabled' : 'Disabled'}
-            class={styles.switch}
-            disabled={saving}
-            onClick={() => void toggle()}
+            class="ade-switch"
           >
-            <span />
+            <span class="ade-track" aria-hidden="true" />
           </button>
         }
         action={{
@@ -132,7 +130,7 @@ export function EngineCard({
           {/* One account slot of one size on every card: sign in, or sign out once signed in. */}
           {signedIn ? (
             <button
-              class={styles.signIn}
+              class={action.secondary}
               data-engine-sign-out
               data-primary={false}
               type="button"
@@ -149,7 +147,7 @@ export function EngineCard({
             </p>
           ) : (
             <button
-              class={styles.signIn}
+              class={action.primary}
               data-engine-sign-in
               data-primary={true}
               type="button"

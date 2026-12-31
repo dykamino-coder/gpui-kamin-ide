@@ -29,24 +29,30 @@ export function tabCoreHost<S extends TabSocket>(tab: TabSession<S>): CoreHost<S
     sessionId: () => connection.state.sessionId,
     authenticated: () => connection.authenticated,
     connecting: () => tab.setState({ status: 'connecting', transportFailure: connection.state.transportFailure }),
-    socketError: (error) => tab.setState(socketError(error)),
+    // Its close, or the retry itself, follows: the views see a chat that reconnects.
+    socketError: (error) => tab.setState({ ...socketError(error), status: 'connecting' }),
     opened: (sock) => (tab.ports.opened?.(sock, tabId), tab.socketOpened(sock)),
     start: (sock) => void tab.start.begin(sock),
     dispatch: (msg) => tab.dispatchMessage(msg),
-    socketClosed: () => (tab.turn.dropped(), history.download.dispose()),
+    socketClosed: () => (tab.start.hooks.cancel(!tab.link.intentional), tab.turn.dropped(), history.download.dispose()),
     disconnected: () => tab.setState({ status: 'disconnected' }),
     peerClosed: (code, reason) => {
       if (code === SESSION_TAKEN_CLOSE_CODE) {
         tab.elicitations.taken()
         tab.tools.mcp.taken()
       }
-      tab.setState(peerClosedState(code, reason, connection.state))
+      // The retry, or what holds it, is said right after. A «disconnected» in
+      // between refused a message that only has to wait (INC-2026-0378).
+      tab.enterState(peerClosedState(code, reason, connection.state))
     },
     retrying: (plan) => tab.setState(retryingState(plan, connection.state)),
     mayRedial: () => !!tab.config.token,
     terminal: terminalClose,
     tick: () => tab.tools.mcp.announce(),
-    showHeld: (error) => tab.setState({ status: 'error', error }),
+    showHeld: (error, code) => tab.setState({
+      status: 'error', error, closeCode: code ?? connection.state.closeCode,
+      engineRefusal: code === undefined ? connection.state.engineRefusal : undefined,
+    }),
     showParked: (identityHeld) =>
       tab.setState({ status: 'error', resumeNotFound: identityHeld, error: 'Resume keeps failing — choose Retry or Start new conversation' }),
     showNotFound: () => tab.setState({ status: 'error', resumeNotFound: true, error: RESUME_NOT_FOUND }),
@@ -95,7 +101,7 @@ export function tabCoreHost<S extends TabSocket>(tab: TabSession<S>): CoreHost<S
         ),
       resubmit: (text, id, original) => void tab.submitText(text, id, original),
       closed: () => tab.disposed,
-      ready: () => connection.authenticated && tab.ws?.readyState === SOCKET_OPEN,
+      ready: () => connection.authenticated && tab.ws?.readyState === SOCKET_OPEN && !tab.start.hooks.pending,
     },
   }
 }

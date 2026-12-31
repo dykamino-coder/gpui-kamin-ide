@@ -15,6 +15,7 @@ import type { SessionOpening, SessionPlacement } from './session-core'
 import type { SessionConfig } from '../types/pty'
 import type { ResumeSettings } from './engine-driver'
 import { registeredTimers } from '../utils/registered-timers'
+import { publishOpeningWindow } from './sleep-window'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.pty.session-ws-opening')
 
@@ -109,12 +110,14 @@ const PREVIEW_WAIT_MS = 5_000
 
 export function configPendingOpening(options: {
   ws: WS
+  tokenId: string
   /** The config createSession gets; the upload result and the history the
    *  session's watcher continues from are written into it before the start. */
   config: SessionConfig
   requestedId: string
   /** The chat stays asleep after this: its settings and its segment index are sent here, not by a session. */
   asleep?: ResumeSettings
+  stillAsleep?: () => boolean
   /** Asked at the start; absent: the config already has the upload's result. */
   configReady?: () => Promise<ConfigResult | undefined>
   onPlaced?(placement: SessionPlacement): void
@@ -149,6 +152,12 @@ export function configPendingOpening(options: {
         ...options.asleep,
         resumeNotFound: placement.resumeNotFound || undefined,
       })
+      publishOpeningWindow(ws, {
+        tokenId: options.tokenId,
+        sessionId: placement.sessionId,
+        names: [placement.conversationId, config.resumeConversationId, options.requestedId],
+        asleep: !!options.asleep,
+      })
       if (!placement.transcript) {
         // Nothing to show: say so now, as a fresh session's watcher does.
         sendToClient(ws, { type: 'jsonl:status', status: 'searching', replayComplete: true })
@@ -170,6 +179,7 @@ export function configPendingOpening(options: {
         settingsDir: placement.settingsDir,
         history: clientHistory,
         index: () => resting,
+        stillAsleep: options.stillAsleep,
       })
     },
     async ready() {

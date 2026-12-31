@@ -6,9 +6,11 @@ import { lifecycleLog } from '../logging/lifecycle'
 import { registeredTimers } from '../utils/registered-timers'
 import { replayConsole } from './console-replay'
 import { holdForPerson } from './mcp-call-report'
+import { watchAbsence } from './session-absence'
 import { notifySessionAttachmentChanged } from './session-input-coordinator'
 import { endAbandonedSession, replayReattachedSession } from './session-reattach-replay'
 import { sessions } from './session-registry'
+import { showConsole } from './session-use'
 import { destroySession } from './session-teardown'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.pty.session-attach')
@@ -22,10 +24,11 @@ export function detachGraceMs(): number {
 
 /**
  * Client WS dropped without an explicit session:end — keep the CLI alive for
- * a grace window awaiting reattach (network blip, app restart). The reaper
+ * a grace window awaiting reattach (network blip, app restart). A chat that works
+ * with nobody there ends sooner, after `allowed` (session-absence.ts). The reaper
  * still covers long-abandoned sessions.
  */
-export function detachSession(sessionId: string): void {
+export function detachSession(sessionId: string, allowed?: number): void {
   const session = sessions.get(sessionId)
   if (!session) return
   if (session.state !== 'running') {
@@ -38,6 +41,8 @@ export function detachSession(sessionId: string): void {
   lifecycleLog('session_detach', { sessionId, graceMs })
   session.outputDebounce?.reset()
   session.detachedAt = new Date()
+  showConsole(session, false)
+  watchAbsence(session, allowed)
   notifySessionAttachmentChanged(session)
   holdForPerson(session)
   session.detachGraceTimer = setTimeout(() => {
@@ -59,6 +64,7 @@ export function reattachSession(session: PtySession, ws: WS): void {
   }
   session.outputDebounce?.reset()
   session.detachedAt = null
+  if (session.ws !== ws) showConsole(session, false)
   session.ws = ws
   replayReattachedSession(session)
 

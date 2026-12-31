@@ -1,5 +1,6 @@
 // Recover a failed, self-installing Node launcher only inside a managed
 // plugin cache. Never run a package manager on behalf of project servers.
+import { relativeWithin } from '../utils/within-root'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -22,8 +23,7 @@ export async function incompleteInstall(state: McpServerState): Promise<string |
   const failure = state.permanentFailure?.replaceAll('\\', '/')
   const missing = failure?.match(/Cannot find module ['"]([^'"]+)['"]/)?.[1]
   if (!missing || !path.isAbsolute(missing)) return
-  const relative = path.relative(modules, missing)
-  if (!relative || relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) return
+  if (!relativeWithin(modules, missing)) return
   const regular = async (file: string) => (await fs.lstat(path.join(root, file)).catch(() => null))?.isFile()
   if (!(await regular('boot.cjs')) || !(await regular('package-lock.json')) ||
       !(await regular('package.json')) || !(await regular('boot-logic.cjs'))) return

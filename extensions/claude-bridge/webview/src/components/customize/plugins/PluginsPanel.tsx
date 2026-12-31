@@ -13,9 +13,11 @@ import { PluginCard } from './PluginCard'
 import { OfficialCatalog } from './OfficialCatalog'
 import { showToast } from '../../../signals/toasts'
 import { Button } from '../../ui/Button'
-import { readPluginsCache, writePluginsCache } from './plugins-cache'
+import { invalidatePlugins, readPluginsCache, writePluginsCache } from './plugins-cache'
 import { installedInOrder, pluginMatchesSearch } from './plugin-search'
+import light from '../../ui/WaitingLight.module.css'
 import styles from './PluginsPanel.module.css'
+import { QUIET_MS } from '../../../lib/wait-clock'
 import { PanelError } from '../../ui/PanelError'
 import { errorText, ownErrors } from '../../../lib/own-errors'
 
@@ -31,8 +33,7 @@ export function PluginsPanel(): JSX.Element {
   const [installedPlugins, setInstalledPlugins] = useState<InstalledPluginInfo[]>([])
   const [loading, setLoading] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
-  // Background revalidation in progress (cache already painted) — drives the
-  // thin non-blocking progress bar instead of the full-surface spinner.
+  // Read again behind the cards that are shown already: the bar, not the spinner.
   const [bgRefreshing, setBgRefreshing] = useState(false)
   const [loadProgress, setLoadProgress] = useState<{ done: number; total: number; current: string | null } | null>(null)
   const [showCloneForm, setShowCloneForm] = useState(false)
@@ -120,6 +121,8 @@ export function PluginsPanel(): JSX.Element {
     const cached = force ? null : readPluginsCache<InstalledPluginInfo[]>('installed')
     if (cached) {
       setInstalledPlugins(cached); setLoading(false); setBgRefreshing(true)
+    } else if (force && installedPlugins.length) {
+      setBgRefreshing(true)
     } else {
       setLoading(true)
     }
@@ -137,9 +140,7 @@ export function PluginsPanel(): JSX.Element {
     setLoading(false); setBgRefreshing(false); setLoadProgress(null)
   }
 
-  // Cache-first: paint the last-known list INSTANTLY from persisted state, then
-  // revalidate in the BACKGROUND (thin progress bar, panel stays interactive).
-  // `force` (the refresh button) bypasses the cache for a full reload.
+  // При обновлении карточки остаются на месте вместе с результатом действия.
   async function loadMarketplacePlugins(name: string, force = false, generation?: number): Promise<void> {
     if (disposed.current || currentTab.current === 'installed' || (currentMarketplace.current && currentMarketplace.current !== name)) return
     generation ??= ++loadGeneration.current
@@ -148,6 +149,8 @@ export function PluginsPanel(): JSX.Element {
     const cached = force ? null : readPluginsCache<MarketplacePlugin[]>(cacheKey)
     if (cached) {
       setPlugins(cached); setLoading(false); setBgRefreshing(true)
+    } else if (force && plugins.some(p => p.marketplace === name)) {
+      setBgRefreshing(true)
     } else {
       setLoading(true)
     }
@@ -181,6 +184,13 @@ export function PluginsPanel(): JSX.Element {
     currentMarketplace.current = name
     setSelectedMarketplace(name)
     await loadMarketplacePlugins(name)
+  }
+
+  async function refreshCards() {
+    // Переключатель общий для всех вкладок, даже если действие завершилось после ухода.
+    invalidatePlugins()
+    if (disposed.current) return
+    await loadMarketplaces(currentTab.current, true)
   }
 
   async function handleRefresh(): Promise<void> {
@@ -250,20 +260,8 @@ export function PluginsPanel(): JSX.Element {
         <>
           {failure && <div style="grid-column:1/-1">{failure}</div>}
           {filtered.map((p) => (
-            <PluginCard
-              key={`${p.marketplace}/${p.name}`}
-              name={p.name}
-              version={p.version}
-              description={p.description}
-              marketplace={p.marketplace} marketplaceAddress={p.marketplaceAddress}
-              isCached={p.isCached}
-              isInstalled={true}
-              enabled={p.enabled !== false}
-              installPath={p.installPath}
-              counts={p.counts}
-              dependencies={p.dependencies}
-              onRefresh={loadInstalled}
-              onOpenAsMarketplace={openMarketplace}
+            <PluginCard {...p} key={p.marketplace + '/' + p.name}
+              isInstalled onRefresh={refreshCards} onOpenAsMarketplace={openMarketplace}
             />
           ))}
         </>
@@ -288,23 +286,9 @@ export function PluginsPanel(): JSX.Element {
       content = (
         <>
           {filtered.map((p) => (
-            <PluginCard
-              key={`${p.marketplace}/${p.name}`}
-              name={p.name}
-              version={p.version}
-              description={p.description}
-              marketplace={p.marketplace} marketplaceAddress={marketplaces.find((m) => m.name === p.marketplace)?.address}
-              author={p.author}
-              isCached={p.isCached}
-              isInstalled={p.isInstalled}
-              installPath={p.installPath}
-              pluginPath={p.pluginPath}
-              counts={p.counts}
-              isDownloaded={p.isDownloaded}
-              cloneFailed={p.cloneFailed}
-              cloneError={p.cloneError}
-              declaredSourcePath={p.declaredSourcePath}
-              onRefresh={() => loadMarketplacePlugins(selectedMarketplace!)}
+            <PluginCard {...p} key={p.marketplace + '/' + p.name}
+              marketplaceAddress={marketplaces.find(m => m.name === p.marketplace)?.address}
+              onRefresh={refreshCards}
             />
           ))}
         </>
@@ -343,12 +327,13 @@ export function PluginsPanel(): JSX.Element {
           />
         )}
 
+        <PluginsGrid>{content}</PluginsGrid>
+
         {bgRefreshing && (
-          <div class={styles.bgBar} role="status" aria-live="polite">
+          <div class={styles.bgBar} style={`--quiet:${QUIET_MS}ms`} role="status" aria-live="polite">
             <div
-              class={styles.bgBarFill}
+              class={loadProgress ? styles.bgBarFill : `${styles.bgBarWait} ${light.refresh}`}
               style={{ width: loadProgress && loadProgress.total > 0 ? `${Math.round((loadProgress.done / loadProgress.total) * 100)}%` : '100%' }}
-              data-indeterminate={loadProgress ? undefined : 'true'}
             />
             <span class={styles.bgBarLabel}>
               <i class="fas fa-rotate fa-spin" /> Refreshing{loadProgress ? ` ${loadProgress.done + 1}/${loadProgress.total}` : '…'}
@@ -356,8 +341,6 @@ export function PluginsPanel(): JSX.Element {
             </span>
           </div>
         )}
-
-        <PluginsGrid>{content}</PluginsGrid>
       </PluginFeedback>
     </div>
   )

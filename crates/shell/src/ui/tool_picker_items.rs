@@ -8,9 +8,7 @@ use kamin_theme::Palette;
 
 pub(crate) const PICKER_W: f32 = 220.0;
 /// The box of the icon of a row, whichever font or drawing it comes from.
-pub(crate) const ICON_BOX: f32 = 18.0;
-pub(crate) const CHECK: &str = "\u{eab2}"; // codicon-check
-pub(crate) const SINGLE: &str = "\u{ea75}"; // codicon-lock — метка тула-одиночки
+pub(crate) const ICON_BOX: f32 = 16.0;
 /// Подпись слота — та же, что в меню «Move to» (`overlay.rs`).
 pub(crate) fn slot_label(slot: PanelSlot) -> &'static str {
     match slot {

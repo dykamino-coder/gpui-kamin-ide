@@ -15,6 +15,7 @@ import {
 import type { PtySession } from '../types/pty'
 import type { Tagged } from './jsonl-replay'
 import { receiptReader, saveRowReceipt } from './attachment-storage'
+import { maintenanceReceipt } from './maintenance-rows'
 import { displayUploads } from '../conversation/upload-manifest'
 import { restoreHistoryMessage } from './message-file'
 
@@ -100,10 +101,15 @@ export function promptProjection(root?: string) {
   return (entry: JsonlEntry): JsonlEntry => {
     const row = displayUploads(root ? restoreHistoryMessage(entry, root) : entry)
     if (!root || !row.uuid) return row
+    const maintenance = maintenanceReceipt(row)
+    if (maintenance) {
+      lookup ??= receiptReader(root)
+      if (lookup(maintenance) === 'maintenance') return { ...row, bridgeMaintenance: true }
+    }
     const prompt = mainPromptText(row)
     if (!prompt || !/[\\/]/.test(prompt)) return row
     lookup ??= receiptReader(root)
     const kinds = lookup(name(row.uuid, prompt))
-    return kinds ? { ...row, attachmentKinds: kinds } : row
+    return Array.isArray(kinds) ? { ...row, attachmentKinds: kinds } : row
   }
 }

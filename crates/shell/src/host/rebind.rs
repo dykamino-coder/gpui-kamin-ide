@@ -27,10 +27,8 @@ pub(crate) fn adopt_endpoint(endpoint: &HostEndpoint, tx: &Sender<ShellEvent>) {
 
 fn host_replaced(tx: &Sender<ShellEvent>) {
     view_resolution().lock().unwrap().reset();
-    // Живые страницы держат состояние расширения умершего хоста: id вкладок,
-    // ожидающие ответа invoke, номера переключений. Новый хост восстанавливает
-    // вкладки заново, как на холодном старте, поэтому и страница обязана
-    // начать с нуля, даже если HTML тот же.
+    // The chat alone can continue with its restored tab journal and a new
+    // transport address. All other pages start from the new host's HTML.
     crate::host::webview_documents::reload_on_next_html();
     // У нового ребёнка пустые зеркала документов — тот же посев, что после
     // перезапуска ребёнка (`state/events/connection.rs`).

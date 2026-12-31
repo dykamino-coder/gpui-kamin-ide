@@ -1,21 +1,25 @@
 // What is written and sent in every chat, filed on this host: the drafts, and
 // the delivery state of each message. The two settle against each other, since a
 // message is a draft that was sent, and one refused becomes a draft again.
+import * as vscode from 'vscode'
 import { ipcMain } from '@kaminide/host-compat'
 import type { QueueEntry } from '@kamin/bridge-submissions'
-import { isAgentEngine } from './shared/types'
+import { CHAT_CLOSED } from './delivery-returns'
+import { recoveryPlace } from './recovery-place'
+import { isAgentEngine, type ConnectionConfig } from './shared/types'
 import { bridgeStatePath } from './main/bridge-state'
 import type { ConfigStore } from './main/config/store'
 import { registerDraftsIPC, type NativeDrafts } from './main/ipc/drafts'
 import { NativeSubmissions } from './main/native-submissions'
 import { chatReaders } from './main/tabs/tab'
-import { bindSentDrafts } from './main/sent-draft'
+import { bindSentDrafts, nativeAdmission } from './main/sent-draft'
 import type { TabManager } from './main/tab-manager'
 import { submissionAddress } from './submission-address'
 import type { SubmissionStorage } from './submission-state'
 
-/** How much of a chat's mirror a restored receipt is settled against. */
-const RESTORE_SETTLE_RECORDS = 200
+/** Opens a chat of its own for the draft of a closed one, in the background. The
+ *  draft comes next; what the person has to know of it stays with it. */
+export type RecoverChat = (config: ConnectionConfig, closed: string, id?: string) => Promise<string>
 
 export function messageLedgers({ config, history, tabs, broadcast, root, submissions: storage }: {
   config: () => ReturnType<ConfigStore['get']>
@@ -24,14 +28,18 @@ export function messageLedgers({ config, history, tabs, broadcast, root, submiss
   broadcast: (channel: string, ...args: unknown[]) => void
   root?: string
   submissions?: SubmissionStorage
-}): { drafts: NativeDrafts; submissions: NativeSubmissions } {
+}): { drafts: NativeDrafts; submissions: NativeSubmissions; recover: RecoverChat } {
   const storageDir = () => bridgeStatePath()
   const wake = (id: string) => {
     const tab = tabs.getTab(id)
     if (tab && !tab.waits && tab.connection.getState().status === 'disconnected') tab.connection.connect()
     else tabs.attachDormant(id)
   }
-  const notice = (tabId: string, text: string, selection?: object) => broadcast('workspace:draft:notice', tabId, text, selection)
+  // A recovered draft names its chat's choice too: the page says when that model is not there.
+  const notice = (tabId: string, text: string, recovered?: boolean) => {
+    const { engine, model } = recovered && tabs.listTabs().find(tab => tab.id === tabId) || {}
+    broadcast('workspace:draft:notice', tabId, text, engine && { engine, model: model ?? '' })
+  }
   const drafts = registerDraftsIPC({
     storageDir, config, root,
     published: (id, state) => broadcast('workspace:draft:state', id, state),
@@ -43,39 +51,47 @@ export function messageLedgers({ config, history, tabs, broadcast, root, submiss
     keepRestore: (tabId, id, draft) => tabs.acts.keepRestore(tabId, id, draft),
     keptNotice: (tabId, update) => broadcast('session:submission', tabId, update),
   })
+  const recover: RecoverChat = async (config, closed, id) => {
+    const place = await recoveryPlace(config.cwd ?? '', vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? '', closed)
+    const tab = tabs.createTab({ ...config, cwd: place.cwd }, { ...(id && { id }), dormant: true, background: true })
+    drafts.recovering(tab, place.notice)
+    return tab
+  }
   const submissions: NativeSubmissions = new NativeSubmissions({
     storageDir, config, root, storage, history,
     publish: broadcast,
     entries: (tabId) => tabs.getConnection(tabId)?.getChatEntries() ?? [],
     chat: (tabId) => drafts.chat(tabId), returned: drafts.returned,
-    transcriptOnDisk: async (tabId) =>
-      ((await tabs.getConnection(tabId)?.readMirrorTail(RESTORE_SETTLE_RECORDS)) ?? []) as QueueEntry[],
+    transcriptOnDisk: async (tabId, since) =>
+      ((await tabs.getConnection(tabId)?.readMessagesSince(since)) ?? []) as QueueEntry[],
     attach: wake,
     delivery: {
       target: id => {
         const tab = tabs.getTab(id)
         if (!tab) return
         const c = tab.connection, engine = c.getEngine(), next = c.goesTo()
+        const receiptSession = !next && !c.isIdentityHeld() ? c.receiptSession() : undefined
         return { chatKey: tab.restoredKey, continuedFrom: tab.predecessor ? [tab.predecessor] : undefined, model: tab.model, effort: tab.effort,
           conversation: tab.conversationId ?? c.getConversationId() ?? '', engine, cwd: tab.config.cwd ?? '',
           ...(next && { leaving: engine, engine: next.engine, model: next.model ?? undefined, effort: undefined }),
           // The engine it leaves is given nothing written for the next one: no answer is owed for it there.
-          session: !next && c.canSubmit() && !c.isIdentityHeld() ? c.getSessionId() : undefined }
+          receiptSession, session: c.canSubmit() ? receiptSession : undefined }
       },
       wake, notice, draftOwner: drafts.chat,
       send: (tab, text, id, source) => tabs.getConnection(tab)?.submitText(text, id, source, true) ?? false,
       steer: (tab, id) => tabs.acts.submissionAction(tab, id, 'steer'),
-      restore: (tab, items, ids) => {
+      restore: (tab, ...returned) => {
         drafts.forgetSent(tab)
-        return drafts.returnQueue(tab, items, ids)
+        return drafts.returnQueue(tab, ...returned)
       },
-      rescue: ({ cwd, engine, model, effort }) => tabs.createTab({
+      rescue: ({ cwd, engine, model, effort }) => recover({
         ...config(), cwd, ...(isAgentEngine(engine) ? { engine, model, effort } : {}),
-      }, { dormant: true, background: true }),
+      }, CHAT_CLOSED),
     },
   })
   chatReaders.set(tabs.hooks, id => submissions.record(id))
   tabs.hooks.messageWaits = tab => submissions.delivery?.waits(tab) ?? false
+  tabs.hooks.withheldRows = (tab, rows) => submissions.withheldRows(tab, rows as readonly QueueEntry[])
   tabs.hooks.enginePicked = tab => submissions.delivery?.picked(tab)
   tabs.hooks.engineSettled = tab => submissions.delivery?.attached(tab)
   tabs.hooks.closingQueue = (tab, session) => submissions.delivery?.closingQueue(tab, session)
@@ -87,13 +103,15 @@ export function messageLedgers({ config, history, tabs, broadcast, root, submiss
   })
   // A page holds only a preview of a long message: the whole when the user
   // edits it or takes it back.
-  ipcMain.handle('submission:draft', (_event: unknown, tabId: unknown, id: unknown, mode?: unknown, route?: unknown) => {
+  ipcMain.handle('submission:draft', (_event: unknown, tabId: unknown, id: unknown, mode?: unknown, route?: unknown, origin?: unknown) => {
     if (typeof tabId !== 'string' || typeof id !== 'string') return null
+    if (mode === 'native-admission')
+      return nativeAdmission(submissions, tab => tabs.getConnection(tab)?.getState().authority, tabId, id, route, origin)
     if (mode === 'admission') {
       const address = route ? submissionAddress({ conversation: '', engine: '', cwd: '' }, route) : undefined
       return submissions.admission(tabId, id, address)
     }
     return submissions.submissionDraft(tabId, id) ?? null
   })
-  return { drafts, submissions }
+  return { drafts, submissions, recover }
 }

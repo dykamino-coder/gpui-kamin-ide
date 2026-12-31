@@ -84,7 +84,8 @@ function splitStructuredContent(
   return { text: textParts.join('\n'), images, attachments, toolRefs }
 }
 
-export function ToolResultBlock({ block }: { block: ContentBlock }): JSX.Element {
+/** `opened`: the caller already unfolded a result, so its text shows at once. */
+export function ToolResultBlock({ block, opened = false }: { block: ContentBlock; opened?: boolean }): JSX.Element {
   // Derive text/images/attachments once per content value — parsing reads the
   // full string (a multi-MB JSON tool result), and this component re-runs on
   // every JsonlViewer render (scroll/stream ticks) for up to renderCap blocks.
@@ -126,9 +127,9 @@ export function ToolResultBlock({ block }: { block: ContentBlock }): JSX.Element
           {toolRefs.map((name, i) => (
             <span
               key={i}
-              style="padding:2px 8px;border-radius:var(--radius-xs);background:var(--tint-purple-medium);color:var(--accent-purple);font-size:var(--fs-xs);font-weight:600"
+              style="padding:2px 8px;border-radius:6px;background:var(--bg-surface);color:var(--text-secondary);font-size:12px"
             >
-              <i class="fas fa-plug" style="font-size:9px;margin-right:4px" />
+              <i class="fas fa-plug" style="font-size:12px;margin-right:4px" />
               {name}
             </span>
           ))}
@@ -140,9 +141,9 @@ export function ToolResultBlock({ block }: { block: ContentBlock }): JSX.Element
             <span
               key={i}
               class="attachment-chip"
-              style="display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:var(--radius-xs);background:var(--bg-mantle);border:1px solid var(--bg-surface);color:var(--text-secondary);font-size:var(--fs-code);font-family:ui-monospace,Consolas,monospace"
+              style="display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:var(--radius-xs);background:var(--bg-raised);border:1px solid var(--ring-soft);color:var(--text-secondary);font-size:var(--fs-code);font-family:var(--font-mono)"
             >
-              <i class="fas fa-paperclip" style="font-size:10px;color:var(--accent-primary)" />
+              <i class="fas fa-paperclip" style="font-size:13px;color:var(--text-secondary)" />
               <span>{att.label}</span>
               {att.detail && <span style="color:var(--text-muted)">· {att.detail}</span>}
             </span>
@@ -154,6 +155,7 @@ export function ToolResultBlock({ block }: { block: ContentBlock }): JSX.Element
       ))}
       {text && (hasCliXmlTags(text)
         ? <CliXmlContent text={text} />
+        : opened ? <div>{text}</div>
         : <JsonlToolResult content={text} isError={block.is_error} fullLen={block._fullLen} />)}
     </>
   )

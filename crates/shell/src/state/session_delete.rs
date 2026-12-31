@@ -39,7 +39,7 @@ pub(crate) fn delete_session(
 ) {
     let Some(client) = host_link::client() else {
         let _ = tx.try_send(ShellEvent::Toast(failure(
-            "KaminIDE host is not connected; the conversation was not deleted.".into(),
+            "KaminADE host is not connected; the conversation was not deleted.".into(),
         )));
         return;
     };

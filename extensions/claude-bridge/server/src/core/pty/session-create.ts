@@ -15,9 +15,9 @@ import { followCompactLinks, loadCompactLinks, recordCompactLink } from './compa
 import { assertNotBeingDeleted, holdOpening } from './conversation-gate'
 import { preparationWorkspaceAttachments, withWorkspaceAttachments } from './conversation-media'
 import { engineDriver } from './engine-drivers'
-import { EngineResumeUnsupportedError } from './engine-driver'
+import { EngineConfigurationError, EngineResumeUnsupportedError } from './engine-driver'
 import { SessionAdmission } from './session-admission'
-import { assertConversationAvailable, withConversationOwner } from './session-conversation-owner'
+import { assertConversationAvailable, waitForHandover, withConversationOwner } from './session-conversation-owner'
 import { isDisposableUnattached } from './session-disposable'
 import { makeRoomForOneMore } from './session-hibernation'
 import type { SessionOpening } from './session-opening'
@@ -73,12 +73,6 @@ export async function createSession(
   let registered: PtySession | undefined
   // The opening mark is held from here: a refused admission takes it back too.
   try {
-    assertConversationAvailable(
-      sessions.values(),
-      tokenId,
-      [config.resumeConversationId, config.conversation?.id].filter((id): id is string => !!id),
-      replacing ? predecessor : undefined,
-    )
     signal?.throwIfAborted()
     return await withSessionStartup(signal, (scoped) =>
       createAdmittedSession(
@@ -120,6 +114,9 @@ async function createAdmittedSession(
 ): Promise<PtySession> {
   await startupStep(signal, 'Loading conversation links', loadCompactLinks)
   signal?.throwIfAborted()
+  const names = [config.resumeConversationId, config.conversation?.id].filter((id): id is string => !!id)
+  if (names.length) await waitForHandover(tokenId, names, signal, config)
+  assertConversationAvailable(sessions.values(), tokenId, names, config.replaces)
   const sessionId = randomUUID()
   // The joining engine's start set waits with the chat's held summary.
   if (config.replaces) continueHookNotices(sessionId, config.replaces.id)
@@ -136,7 +133,7 @@ async function createAdmittedSession(
       current?.nativeId ?? undefined,
       config.conversation?.id,
     ],
-    config.replaces,
+    config,
     signal,
     async () => {
       admit()
@@ -192,10 +189,12 @@ async function createAdmittedSession(
         )
       // The id the chain led to may be one a deletion is removing.
       if (config.resumeConversationId) assertNotBeingDeleted(tokenId, config.resumeConversationId)
-      // A Codex/Antigravity CLI reads its hooks at start: they are on the server
-      // only once the client's upload finished.
+      // A legacy host may still report a failed upload. No driver may start
+      // with stale hooks. A live attachment has its own gate for the next turn.
       if (opening) await startupStep(signal, 'Waiting for client configuration', () => opening.ready())
       signal?.throwIfAborted()
+      if (config.hookSyncFailed)
+        throw new EngineConfigurationError('Configuration snapshot synchronization failed. Retry workspace sync.')
 
       return startupStep(signal, 'Starting session engine', () =>
         launchWithPlugins(driver, {

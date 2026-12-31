@@ -1,0 +1,70 @@
+/* What a call was given or gave back: one card, the same for a change, a new
+   file, a command and its output. */
+
+.card {
+  overflow: hidden;
+  border: 1px solid var(--ring-soft);
+  border-radius: var(--radius-md);
+  background: var(--bg-raised);
+}
+/* An open call is a card already: its parts lie in it edge to edge. */
+:global(.block-tool-use) .card { border: 0; border-radius: 0; background: transparent; }
+:global(.block-tool-use) .actions { padding: 0 8px 6px; }
+:global(.block-tool-use) .note { padding: 10px 14px 0; }
+:global(.tool-result-inline) .result { border-top: 1px solid var(--line); }
+
+.text {
+  margin: 0;
+  padding: 10px 14px;
+  overflow: auto;
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 12.4px;
+  line-height: 21px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.folded { max-height: 480px; }
+.failed, .stderr { color: var(--accent-red); }
+.prompt { margin-right: 8px; color: var(--text-muted); user-select: none; }
+
+/* A change: number, sign, line. */
+.edit { padding: 8px 0; }
+.edit + .edit { border-top: 1px solid var(--line); }
+.line {
+  display: flex;
+  padding-right: 14px;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 12.4px;
+  line-height: 21px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.number {
+  flex: none;
+  width: 44px;
+  padding-right: 12px;
+  color: var(--text-muted);
+  text-align: right;
+  user-select: none;
+  font-variant-numeric: tabular-nums;
+}
+.sign { flex: none; width: 16px; user-select: none; }
+.code { flex: 1; min-width: 0; }
+.removed { background: var(--tint-red-soft-2); color: var(--text-primary); }
+.removed .sign { color: var(--accent-red); }
+.added { background: var(--tint-green-soft); color: var(--text-primary); }
+.added .sign { color: var(--accent-green); }
+
+.note { padding: 0 0 6px; color: var(--text-muted); font-size: 12.3px; }
+.foot { padding: 0 14px 6px; color: var(--text-muted); font-size: 12.3px; }
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  padding-top: 4px;
+}
+.actions .side { margin-left: auto; padding: 0 8px; color: var(--text-muted); font-size: 12.3px; }

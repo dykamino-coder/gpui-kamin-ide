@@ -9,16 +9,41 @@ use gpui::{Context, Window, px};
 pub(crate) fn own_keys(root: &gpui::FocusHandle, window: &mut Window, cx: &mut gpui::App) {
     window.focus(root, cx);
     window.set_focus_fallback(root);
+    crate::web::own_keys(root, cx);
 }
 
 impl RootView {
     pub(crate) fn frame_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.return_session_keys();
         if let Some(view) = self.pending_keyboard_view.take() {
             #[cfg(windows)]
-            crate::web::focus_mounted_view(&view, window, cx);
+            let taken = crate::web::focus_mounted_view(&view, window, cx);
             #[cfg(not(windows))]
-            let _ = view;
+            let taken = true;
+            let asked = self
+                .session_select
+                .asked
+                .take()
+                .filter(|(of, _)| *of == view);
+            // The person may have gone on to a field of the window meanwhile.
+            let at = window.focused(cx);
+            let stays = asked.as_ref().is_none_or(|(_, was)| *was == at);
+            let comes = matches!(self.chat_cover, Some((_, None))) && stays;
+            let starts = crate::web::held::hears() && self.focus_handle.is_focused(window);
+            if taken {
+                crate::web::held::has_keyboard(&view);
+            } else if comes || starts {
+                // Behind Customize the page comes on the screen with this frame:
+                // one more look at once. A page that comes later brings a frame
+                // of its own, and one that never comes asks for none.
+                if asked.is_none() {
+                    window.request_animation_frame();
+                }
+                self.session_select.asked = Some((view.clone(), at));
+                self.pending_keyboard_view = Some(view);
+            }
         }
+        self.open_chat_takes_keys(window, cx);
         // Апдейт готов к установке: закрываем окно ШТАТНО — main() после
         // цикла сделает web::shutdown(), CEF-кэш останется чистым.
         if self.allow_removal(cx) {

@@ -28,8 +28,7 @@ async function notices() {
 }
 
 /** Shown once per client, before the first upload; never blocks the upload. */
-export function explainHomeSyncOnce(base: string): void {
-  const settings = homeSyncSettings()
+export function explainHomeSyncOnce(base: string, settings = homeSyncSettings()): void {
   if (settings.noticeShown || !bound) return
   saveHomeSyncSettings({ ...settings, noticeShown: true })
   const categories = HOME_SYNC_CATEGORIES.map(category => category.label).join(', ')
@@ -42,12 +41,16 @@ export function explainHomeSyncOnce(base: string): void {
 }
 
 export function reportSyncFailure(base: string, error: string): void {
+  reportSyncWarning(`Bridge could not upload your settings to ${serverHost(base)}: ${error}`)
+}
+
+export function reportSyncWarning(error: string): void {
   if (!bound) return
   const now = Date.now()
   for (const [text, at] of reported) if (now - at >= REPEAT_MS) reported.delete(text)
   if (reported.has(error)) return
   reported.set(error, now)
   void notices()
-    .then(window => window.showWarningMessage(`Bridge could not upload your settings to ${serverHost(base)}: ${error}`))
+    .then(window => window.showWarningMessage(error))
     .catch(() => { /* no notice host: the console line below stays */ })
 }

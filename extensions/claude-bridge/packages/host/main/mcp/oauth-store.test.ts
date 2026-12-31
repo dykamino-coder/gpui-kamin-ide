@@ -3,7 +3,7 @@ import path from 'node:path'
 import { afterAll, beforeEach, expect, it, vi } from 'vitest'
 
 const home = vi.hoisted(() => {
-  const root = (process.env.TEMP ?? process.env.TMPDIR ?? '/tmp').replace(/[\\/]$/, '')
+  const root = process.getBuiltinModule('os').tmpdir()
   return `${root}/oauth-store-${process.pid}-${Date.now()}`
 })
 vi.mock('vscode', () => ({}))

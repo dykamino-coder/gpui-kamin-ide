@@ -140,6 +140,7 @@ export function createBridgeClient(options: BridgeClientOptions = {}): BridgeCli
     dismissQueued: (...args) => invoke('workspace:queue-dismiss', ...args),
     getWorkspaceDraft: (...args) => invoke('workspace:draft:get', ...args),
     updateWorkspaceDraft: (...args) => invoke('workspace:draft:update', ...args),
+    dismissDraftNotice: (...args) => invoke('workspace:draft:dismiss', ...args),
     interrupt(tab) {
       live().snd('session:interrupt', tab)
     },

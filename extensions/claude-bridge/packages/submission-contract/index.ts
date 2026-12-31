@@ -1,4 +1,5 @@
 export { withoutBridgeContext, withoutBridgeContextWhileStreaming, hasBridgeContext } from './bridge-context.js'
+export { skillReloadPart } from './skill-reload.js'
 export {
   withoutPasteWrapper,
   draftAttachmentKinds,
@@ -43,6 +44,7 @@ export {
 } from './submission-queue.js'
 export {
   isFinal,
+  delivered,
   endSubmission,
   obsoleteSubmission,
   reconcileReturn,

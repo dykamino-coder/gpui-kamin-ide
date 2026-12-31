@@ -122,7 +122,25 @@ test('local marketplace installs dependencies and refreshes without replacing an
   await page.getByRole('button', { name: 'Customize', exact: true }).click()
   await page.locator('#sidebar-plugins-item').click()
   await page.getByRole('button', { name: 'Personal', exact: true }).click()
+  // A paint-contained card used to cover the menu despite its opaque fill.
+  await page.getByRole('button', { name: 'fixture', exact: true }).click()
+  await page.locator('[data-plugin-slot]').first().waitFor()
+  const actions = page.getByRole('button', { name: 'Actions for fixture', exact: true })
   const question = page.getByRole('dialog', { name: 'Remove marketplace?' })
+  for (const keyboard of [false, true]) {
+    if (keyboard) {
+      await actions.press('Enter')
+      await page.keyboard.press('End')
+      await page.keyboard.press('Enter')
+    } else {
+      await actions.click()
+      await page.getByRole('menuitem', { name: 'Remove', exact: true }).click()
+    }
+    await question.getByText('Remove the marketplace "fixture"').waitFor()
+    await question.getByRole('button', { name: 'Cancel' }).click()
+    await question.waitFor({ state: 'detached' })
+    assert.equal(await actions.getAttribute('aria-expanded'), 'false')
+  }
   const remove = async () => {
     await page.getByRole('button', { name: 'Actions for another', exact: true }).click()
     await page.getByRole('menuitem', { name: 'Remove', exact: true }).click()

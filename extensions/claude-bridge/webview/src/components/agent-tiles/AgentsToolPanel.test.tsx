@@ -201,7 +201,9 @@ it('tracks a resized agent transcript with the same rows and stops observing on 
   vi.stubGlobal('ResizeObserver', class {
     constructor(private changed: () => void) {}
     observe(el: Element) { callbacks.set(el, this.changed) }
-    disconnect() { callbacks.clear() }
+    disconnect() {
+      for (const [el, changed] of callbacks) if (changed === this.changed) callbacks.delete(el)
+    }
   })
   main(spawn)
   draw()
@@ -227,6 +229,9 @@ it('tracks a resized agent transcript with the same rows and stops observing on 
   callbacks.get(reader)!()
   expect(reader.scrollTop).toBeGreaterThanOrEqual(712)
   click('Agents')
+  // Список снова наблюдает за вкладками, но не за закрытым просмотром.
+  expect([...callbacks.keys()]).toEqual([root.querySelector('[role="tablist"]')])
+  act(() => render(null, root))
   expect(callbacks.size).toBe(0)
 })
 

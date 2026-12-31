@@ -115,6 +115,15 @@ it('uses the protocol flag regardless of wording and clears the warning on the f
   expect(rows.map((row) => row.content ?? row.type)).toEqual(['Other warning', 'assistant'])
 })
 
+it('journals the visible text when the turn is interrupted without a final item', () => {
+  const { notify, rows } = fixture()
+  notify('item/agentMessage/delta', { turnId: 'a', itemId: 'm', delta: 'Partial' })
+  notify('turn/completed', { turn: { ...turn, status: 'interrupted' } })
+  expect(rows.filter((row) => row.type === 'assistant')).toMatchObject([
+    { message: { content: [{ text: 'Partial' }] } },
+  ])
+})
+
 it('keeps a partial reply once before the final error across a retry', () => {
   const { notify, rows, error } = fixture()
   notify('item/agentMessage/delta', { turnId: 'a', itemId: 'm', delta: 'Partial' })

@@ -1,7 +1,6 @@
 import { render } from 'preact'
 import '@xterm/xterm/css/xterm.css'
 import '../theme/icons'
-import '../theme/brand-icons'
 import '../theme/global.css'
 import '../theme/dark-theme.css'
 import '../theme/light-theme.css'
@@ -15,7 +14,6 @@ import { WorkspaceShell } from './WorkspaceShell'
 import { effect } from '@preact/signals'
 import { applyInitialTheme, themeChoice } from '../theme/apply-theme'
 import { savedTheme, saveTheme } from './page-theme'
-import { installHljsThemeSwapper } from '../theme/highlight-theme'
 import { notifyHostReady } from '../lib/host-ready'
 import { installExternalLinkHandler } from '../lib/external-links'
 import { installCommandApi } from '../lib/command-api'
@@ -27,7 +25,6 @@ export function mount(root: HTMLElement, signOut: () => void): void {
   themeChoice.value = savedTheme() ?? themeChoice.peek()
   applyInitialTheme()
   effect(() => saveTheme(themeChoice.value))
-  installHljsThemeSwapper()
   installExternalLinkHandler()
   installCommandApi(window.kaminBridge)
   root.style.cssText = 'display:flex;height:100%;width:100%;overflow:hidden'

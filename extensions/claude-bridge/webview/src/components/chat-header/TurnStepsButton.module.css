@@ -9,6 +9,6 @@
   color: var(--accent-primary);
 }
 
-:global(.header-btn-group .header-btn).active:hover {
+:global(.header-btn-group .header-btn).active:enabled:hover {
   background: color-mix(in srgb, var(--accent-primary) 20%, transparent);
 }

@@ -1,0 +1,187 @@
+/* Written by build.py from sources.json. */
+@font-face {
+  font-family: 'KBridge Icons';
+  src: url('./icons.woff2') format('woff2');
+}
+.fas, .far, .fab, .fa-solid, .fa-regular, .fa-brands {
+  display: inline-block;
+  min-width: 1.2em;
+  font-family: 'KBridge Icons';
+  font-style: normal;
+  font-weight: 400;
+  font-variant: normal;
+  line-height: 1;
+  text-align: center;
+  text-transform: none;
+  letter-spacing: 0;
+  text-rendering: auto;
+  -webkit-font-smoothing: antialiased;
+}
+.fa-spin { animation: fa-spin var(--motion-pulse) var(--fa-animation-timing, linear) infinite; }
+@keyframes fa-spin { to { transform: rotate(360deg); } }
+.fa-anchor::before { content: "\e000"; content: "\e000" / ""; }
+.fa-angles-down::before { content: "\e017"; content: "\e017" / ""; }
+.fa-arrow-down::before { content: "\e002"; content: "\e002" / ""; }
+.fa-arrow-left::before { content: "\e003"; content: "\e003" / ""; }
+.fa-arrow-right::before { content: "\e004"; content: "\e004" / ""; }
+.fa-arrow-up::before { content: "\e005"; content: "\e005" / ""; }
+.fa-arrow-up-right-from-square::before { content: "\e02e"; content: "\e02e" / ""; }
+.fa-arrows-rotate::before { content: "\e064"; content: "\e064" / ""; }
+.fa-ban::before { content: "\e006"; content: "\e006" / ""; }
+.fa-bolt::before { content: "\e08d"; content: "\e08d" / ""; }
+.fa-book::before { content: "\e008"; content: "\e008" / ""; }
+.fa-book-open::before { content: "\e009"; content: "\e009" / ""; }
+.fa-border-all::before { content: "\e044"; content: "\e044" / ""; }
+.fa-box-archive::before { content: "\e001"; content: "\e001" / ""; }
+.fa-brain::before { content: "\e00b"; content: "\e00b" / ""; }
+.fa-bridge::before { content: "\e069"; content: "\e069" / ""; }
+.fa-calendar::before { content: "\e00c"; content: "\e00c" / ""; }
+.fa-caret-down::before { content: "\e013"; content: "\e013" / ""; }
+.fa-caret-right::before { content: "\e015"; content: "\e015" / ""; }
+.fa-chart-column::before { content: "\e00d"; content: "\e00d" / ""; }
+.fa-chart-line::before { content: "\e00e"; content: "\e00e" / ""; }
+.fa-chart-pie::before { content: "\e010"; content: "\e010" / ""; }
+.fa-chart-simple::before { content: "\e00f"; content: "\e00f" / ""; }
+.fa-check::before { content: "\e011"; content: "\e011" / ""; }
+.fa-check-circle::before { content: "\e01b"; content: "\e01b" / ""; }
+.fa-check-double::before { content: "\e012"; content: "\e012" / ""; }
+.fa-chevron-down::before { content: "\e013"; content: "\e013" / ""; }
+.fa-chevron-left::before { content: "\e014"; content: "\e014" / ""; }
+.fa-chevron-right::before { content: "\e015"; content: "\e015" / ""; }
+.fa-chevron-up::before { content: "\e016"; content: "\e016" / ""; }
+.fa-chrome::before { content: "\e018"; content: "\e018" / ""; }
+.fa-circle::before { content: "\e019"; content: "\e019" / ""; }
+.fa-circle-check::before { content: "\e01b"; content: "\e01b" / ""; }
+.fa-circle-exclamation::before { content: "\e01a"; content: "\e01a" / ""; }
+.fa-circle-half-stroke::before { content: "\e029"; content: "\e029" / ""; }
+.fa-circle-info::before { content: "\e04a"; content: "\e04a" / ""; }
+.fa-circle-notch::before { content: "\e052"; content: "\e052" / ""; }
+.fa-circle-question::before { content: "\e01d"; content: "\e01d" / ""; }
+.fa-circle-xmark::before { content: "\e01e"; content: "\e01e" / ""; }
+.fa-clipboard-check::before { content: "\e01f"; content: "\e01f" / ""; }
+.fa-clipboard-list::before { content: "\e020"; content: "\e020" / ""; }
+.fa-clock::before { content: "\e022"; content: "\e022" / ""; }
+.fa-clock-rotate-left::before { content: "\e047"; content: "\e047" / ""; }
+.fa-cloud::before { content: "\e023"; content: "\e023" / ""; }
+.fa-cloud-arrow-down::before { content: "\e024"; content: "\e024" / ""; }
+.fa-cloud-arrow-up::before { content: "\e025"; content: "\e025" / ""; }
+.fa-code::before { content: "\e026"; content: "\e026" / ""; }
+.fa-cog::before { content: "\e06f"; content: "\e06f" / ""; }
+.fa-coins::before { content: "\e027"; content: "\e027" / ""; }
+.fa-comment::before { content: "\e057"; content: "\e057" / ""; }
+.fa-compress::before { content: "\e059"; content: "\e059" / ""; }
+.fa-copy::before { content: "\e02a"; content: "\e02a" / ""; }
+.fa-download::before { content: "\e02c"; content: "\e02c" / ""; }
+.fa-ellipsis::before { content: "\e02d"; content: "\e02d" / ""; }
+.fa-ellipsis-h::before { content: "\e02d"; content: "\e02d" / ""; }
+.fa-exclamation-circle::before { content: "\e01a"; content: "\e01a" / ""; }
+.fa-exclamation-triangle::before { content: "\e083"; content: "\e083" / ""; }
+.fa-external-link-alt::before { content: "\e02e"; content: "\e02e" / ""; }
+.fa-feather::before { content: "\e030"; content: "\e030" / ""; }
+.fa-figma::before { content: "\e031"; content: "\e031" / ""; }
+.fa-file::before { content: "\e032"; content: "\e032" / ""; }
+.fa-file-code::before { content: "\e034"; content: "\e034" / ""; }
+.fa-file-csv::before { content: "\e035"; content: "\e035" / ""; }
+.fa-file-excel::before { content: "\e035"; content: "\e035" / ""; }
+.fa-file-lines::before { content: "\e036"; content: "\e036" / ""; }
+.fa-file-pdf::before { content: "\e036"; content: "\e036" / ""; }
+.fa-file-word::before { content: "\e036"; content: "\e036" / ""; }
+.fa-file-zipper::before { content: "\e033"; content: "\e033" / ""; }
+.fa-filter::before { content: "\e03d"; content: "\e03d" / ""; }
+.fa-fire::before { content: "\e037"; content: "\e037" / ""; }
+.fa-flask::before { content: "\e038"; content: "\e038" / ""; }
+.fa-floppy-disk::before { content: "\e06b"; content: "\e06b" / ""; }
+.fa-folder::before { content: "\e039"; content: "\e039" / ""; }
+.fa-folder-open::before { content: "\e03a"; content: "\e03a" / ""; }
+.fa-folder-plus::before { content: "\e03b"; content: "\e03b" / ""; }
+.fa-folder-tree::before { content: "\e03c"; content: "\e03c" / ""; }
+.fa-forward::before { content: "\e02f"; content: "\e02f" / ""; }
+.fa-gauge::before { content: "\e03e"; content: "\e03e" / ""; }
+.fa-gear::before { content: "\e06f"; content: "\e06f" / ""; }
+.fa-gem::before { content: "\e03f"; content: "\e03f" / ""; }
+.fa-ghost::before { content: "\e040"; content: "\e040" / ""; }
+.fa-github::before { content: "\e041"; content: "\e041" / ""; }
+.fa-globe::before { content: "\e042"; content: "\e042" / ""; }
+.fa-graduation-cap::before { content: "\e043"; content: "\e043" / ""; }
+.fa-hourglass-half::before { content: "\e048"; content: "\e048" / ""; }
+.fa-id-badge::before { content: "\e049"; content: "\e049" / ""; }
+.fa-info-circle::before { content: "\e04a"; content: "\e04a" / ""; }
+.fa-key::before { content: "\e04b"; content: "\e04b" / ""; }
+.fa-keyboard::before { content: "\e04c"; content: "\e04c" / ""; }
+.fa-layer-group::before { content: "\e04d"; content: "\e04d" / ""; }
+.fa-lightbulb::before { content: "\e04e"; content: "\e04e" / ""; }
+.fa-link::before { content: "\e04f"; content: "\e04f" / ""; }
+.fa-link-slash::before { content: "\e084"; content: "\e084" / ""; }
+.fa-list::before { content: "\e050"; content: "\e050" / ""; }
+.fa-list-check::before { content: "\e051"; content: "\e051" / ""; }
+.fa-list-ul::before { content: "\e050"; content: "\e050" / ""; }
+.fa-location-crosshairs::before { content: "\e053"; content: "\e053" / ""; }
+.fa-lock::before { content: "\e054"; content: "\e054" / ""; }
+.fa-magic::before { content: "\e08a"; content: "\e08a" / ""; }
+.fa-magnifying-glass::before { content: "\e06c"; content: "\e06c" / ""; }
+.fa-microchip::before { content: "\e02b"; content: "\e02b" / ""; }
+.fa-microphone::before { content: "\e058"; content: "\e058" / ""; }
+.fa-minus::before { content: "\e05a"; content: "\e05a" / ""; }
+.fa-moon::before { content: "\e05b"; content: "\e05b" / ""; }
+.fa-network-wired::before { content: "\e05c"; content: "\e05c" / ""; }
+.fa-paper-plane::before { content: "\e06d"; content: "\e06d" / ""; }
+.fa-paperclip::before { content: "\e05d"; content: "\e05d" / ""; }
+.fa-paste::before { content: "\e021"; content: "\e021" / ""; }
+.fa-pen::before { content: "\e05e"; content: "\e05e" / ""; }
+.fa-pen-to-square::before { content: "\e078"; content: "\e078" / ""; }
+.fa-play::before { content: "\e060"; content: "\e060" / ""; }
+.fa-plug::before { content: "\e061"; content: "\e061" / ""; }
+.fa-plus::before { content: "\e062"; content: "\e062" / ""; }
+.fa-puzzle-piece::before { content: "\e063"; content: "\e063" / ""; }
+.fa-repeat::before { content: "\e065"; content: "\e065" / ""; }
+.fa-right-from-bracket::before { content: "\e056"; content: "\e056" / ""; }
+.fa-right-to-bracket::before { content: "\e055"; content: "\e055" / ""; }
+.fa-robot::before { content: "\e00a"; content: "\e00a" / ""; }
+.fa-rocket::before { content: "\e066"; content: "\e066" / ""; }
+.fa-rotate::before { content: "\e064"; content: "\e064" / ""; }
+.fa-rotate-left::before { content: "\e067"; content: "\e067" / ""; }
+.fa-rotate-right::before { content: "\e068"; content: "\e068" / ""; }
+.fa-sack-dollar::before { content: "\e046"; content: "\e046" / ""; }
+.fa-satellite-dish::before { content: "\e06a"; content: "\e06a" / ""; }
+.fa-screwdriver-wrench::before { content: "\e08b"; content: "\e08b" / ""; }
+.fa-search::before { content: "\e06c"; content: "\e06c" / ""; }
+.fa-server::before { content: "\e06e"; content: "\e06e" / ""; }
+.fa-share-nodes::before { content: "\e070"; content: "\e070" / ""; }
+.fa-shield::before { content: "\e071"; content: "\e071" / ""; }
+.fa-shield-halved::before { content: "\e072"; content: "\e072" / ""; }
+.fa-shuffle::before { content: "\e073"; content: "\e073" / ""; }
+.fa-sliders::before { content: "\e074"; content: "\e074" / ""; }
+.fa-spinner::before { content: "\e052"; content: "\e052" / ""; }
+.fa-square::before { content: "\e075"; content: "\e075" / ""; }
+.fa-square-binary::before { content: "\e007"; content: "\e007" / ""; }
+.fa-square-check::before { content: "\e076"; content: "\e076" / ""; }
+.fa-star::before { content: "\e079"; content: "\e079" / ""; }
+.fa-stethoscope::before { content: "\e07b"; content: "\e07b" / ""; }
+.fa-stop::before { content: "\e077"; content: "\e077" / ""; }
+.fa-store::before { content: "\e07c"; content: "\e07c" / ""; }
+.fa-sun::before { content: "\e07d"; content: "\e07d" / ""; }
+.fa-sync-alt::before { content: "\e064"; content: "\e064" / ""; }
+.fa-table-cells::before { content: "\e07e"; content: "\e07e" / ""; }
+.fa-table-columns::before { content: "\e028"; content: "\e028" / ""; }
+.fa-terminal::before { content: "\e07f"; content: "\e07f" / ""; }
+.fa-thumbtack::before { content: "\e05f"; content: "\e05f" / ""; }
+.fa-times::before { content: "\e08c"; content: "\e08c" / ""; }
+.fa-toggle-off::before { content: "\e080"; content: "\e080" / ""; }
+.fa-toggle-on::before { content: "\e081"; content: "\e081" / ""; }
+.fa-toolbox::before { content: "\e045"; content: "\e045" / ""; }
+.fa-trash::before { content: "\e082"; content: "\e082" / ""; }
+.fa-trash-can::before { content: "\e082"; content: "\e082" / ""; }
+.fa-triangle-exclamation::before { content: "\e083"; content: "\e083" / ""; }
+.fa-upload::before { content: "\e085"; content: "\e085" / ""; }
+.fa-user::before { content: "\e087"; content: "\e087" / ""; }
+.fa-user-astronaut::before { content: "\e087"; content: "\e087" / ""; }
+.fa-user-clock::before { content: "\e086"; content: "\e086" / ""; }
+.fa-user-xmark::before { content: "\e088"; content: "\e088" / ""; }
+.fa-users::before { content: "\e089"; content: "\e089" / ""; }
+.fa-wand-magic-sparkles::before { content: "\e08a"; content: "\e08a" / ""; }
+.fa-wrench::before { content: "\e08b"; content: "\e08b" / ""; }
+.fa-xmark::before { content: "\e08c"; content: "\e08c" / ""; }
+.fa-solid.fa-circle::before { content: "\e01c"; content: "\e01c" / ""; }
+.fas.fa-circle::before { content: "\e01c"; content: "\e01c" / ""; }
+.fas.fa-square::before { content: "\e077"; content: "\e077" / ""; }
+.fas.fa-star::before { content: "\e07a"; content: "\e07a" / ""; }

@@ -873,6 +873,18 @@ describe('stale pending receipts settle from the transcript', () => {
     expect(pending()).toEqual(['kept'])
   })
 
+  it('does not call a message lost by a list that passed it on its way to the host', () => {
+    const id = optimisticSubmission('tab', 'just sent')
+    receiveSubmission('tab', { id: '', known: [] })
+    expect(submissions.value.get('tab')![0]).toMatchObject({ state: 'queued', cancelable: true })
+    expect(submissions.value.get('tab')![0].warning).toBeUndefined()
+    // The host has it from here on: the lists it sends count.
+    receiveSubmission('tab', { id, text: 'just sent', state: 'queued', cancelable: true })
+    receiveSubmission('tab', { id: '', known: [id] })
+    expect(submissions.value.get('tab')![0].state).toBe('queued')
+    receiveSubmission('tab', { id: '', known: [] })
+    expect(submissions.value.get('tab')![0].state).toBe('uncertain')
+  })
   it('never lets an older identical prompt confirm a new receipt', () => {
     jsonlEntriesByTab.value = new Map([
       [

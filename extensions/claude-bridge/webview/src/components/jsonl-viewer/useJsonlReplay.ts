@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect } from 'preact/hooks'
+import { askHost } from '../../lib/page-shown'
 import type { useBridge } from '../../hooks/useBridge'
 import { activeTabId } from '../../signals/tabs'
 import { boundTabId } from '../../signals/session-binding'
@@ -6,7 +7,7 @@ import { clearRefillDebt, getJsonlEntries, tabNeedsRefill } from '../../signals/
 import { setReplayProgress } from '../../signals/replay-progress'
 import { markOpen } from '../../signals/open-timeline'
 import { isClosedTab } from '../../signals/tab-connection-reconcile'
-import { completedReplays, clearTabLoad, failTabLoad, OFFLINE_HISTORY_REASON, tabLoadFailures, UNKNOWN_TAB_REASON } from '../../signals/tab-load'
+import { completedReplays, earlierPrompts, clearTabLoad, failTabLoad, OFFLINE_HISTORY_REASON, openingTab, openingTabs, setUsageStart, tabLoadFailures, UNKNOWN_TAB_REASON } from '../../signals/tab-load'
 import { takeStartReplay } from '../../lib/start-state'
 import { firstScreenShown } from '../../lib/first-screen'
 
@@ -23,6 +24,13 @@ export function useJsonlReplay(
     () =>
       bridge.onJsonlStatus((tabId, status) => {
         if (isClosedTab(tabId)) return
+        if (status?.replayComplete !== undefined || status?.compacted || status?.historyOffline || status?.status === 'error') {
+          if (status.replayComplete && status.earlierPrompts) earlierPrompts.set(tabId, status.earlierPrompts)
+          else earlierPrompts.delete(tabId)
+          setUsageStart(tabId, status.replayComplete ? status.noUsageBefore : undefined)
+          const pending = status.replayComplete === false && !status.compacted && !status.historyOffline
+          openingTab(tabId, pending && (openingTabs.peek().has(tabId) || (!!status.opening && !getJsonlEntries(tabId).length)))
+        }
         if (status?.compacted || status?.replayComplete === false || status?.historyOffline) completedReplays.delete(tabId)
         markOpen(tabId, 'replay-status')
         const p = status?.replayProgress
@@ -61,6 +69,11 @@ export function useJsonlReplay(
         completedReplays.add(tabId)
         clearRefillDebt(tabId)
         if (tabId !== activeTabId.value) return
+        // A nonempty replay still needs Markdown and a laid out feed.
+        if (getJsonlEntries(tabId).length) {
+          if (boundTabId.peek() === tabId) window.__scrollChatToBottom?.({ onlyIfPinned: true })
+          return
+        }
         boundTabId.value = tabId
         markOpen(tabId, 'bound')
         // An empty chat has no rows to draw: its screen is up now.
@@ -91,7 +104,10 @@ export function useJsonlReplay(
   useEffect(() => {
     if (!currentTabId || (getJsonlEntries(currentTabId).length && !tabNeedsRefill(currentTabId))) return
     // The host already sends it, right behind the page's start reply.
-    if (!takeStartReplay(currentTabId)) bridge.requestJsonlReplay(currentTabId)
+    if (!takeStartReplay(currentTabId)) askHost(() => {
+      if (getJsonlEntries(currentTabId).length || tabNeedsRefill(currentTabId)) bridge.requestJsonlReplay(currentTabId)
+      else bridge.requestJsonlReplay(currentTabId, 'open')
+    })
   }, [currentTabId])
   return completedReplays
 }

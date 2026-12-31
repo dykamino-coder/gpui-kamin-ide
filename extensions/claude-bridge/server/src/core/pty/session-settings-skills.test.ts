@@ -26,7 +26,7 @@ import { applySyncData, writeSessionClaudeMd, writeSessionSettings } from './ses
 const tempDirs: string[] = []
 
 function tempDir(): string {
-  const base = process.env.TMPDIR || '/tmp'
+  const base = process.getBuiltinModule('os').tmpdir()
   const dir = fs.mkdtempSync(path.join(base, 'bridge-session-settings-'))
   tempDirs.push(dir)
   return dir

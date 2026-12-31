@@ -1,6 +1,26 @@
 use super::*;
 
 #[test]
+fn a_frame_opened_across_a_restart_cannot_publish_to_the_replacement() {
+    let id = "replaced-during-frame";
+    let request = || {
+        RUNTIME
+            .lock()
+            .unwrap()
+            .request(id, id, None, false, Instant::now())
+            .unwrap()
+    };
+    let first = request();
+    close(id);
+    let second = request();
+    let mut published = Vec::new();
+    publish(id, first, || published.push(first));
+    publish(id, second, || published.push(second));
+    RUNTIME.lock().unwrap().dispose(id);
+    assert_eq!(published, [second]);
+}
+
+#[test]
 fn host_audit_h19_close_cancels_pending_creation() {
     let id = "host-audit-pending-creation";
     RUNTIME
@@ -71,7 +91,7 @@ fn host_audit_external_main_load_and_frame_are_sufficient_without_injected_trans
         .unwrap();
     // A loading renderer is enough here: the real callback supplies the proof.
     navigating(id, token, "https://example.org/");
-    proof(id, token, false, true);
+    painted(id, token, false);
     let mut frame: cef::Frame = (&mut *raw as *mut cef::sys::_cef_frame_t).wrap_result();
     let load = super::super::browser_load::ViewLoad::new(id.into(), token);
     load.on_load_end(None, Some(&mut frame), 200);

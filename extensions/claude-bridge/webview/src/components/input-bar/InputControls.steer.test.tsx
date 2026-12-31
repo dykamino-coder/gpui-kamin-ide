@@ -1,3 +1,4 @@
+import { Button } from '../ui/Button'
 import { expect, it, vi } from 'vitest'
 import { InputControls } from './InputControls'
 import { SendButton, sendHint } from './SendButton'
@@ -5,7 +6,7 @@ import { SendButton, sendHint } from './SendButton'
 type Node = { type?: unknown; props?: { children?: unknown; [key: string]: unknown } }
 const kids = (node: Node): Node[] => ([] as unknown[]).concat(node.props?.children ?? []).filter(Boolean) as Node[]
 const steerButton = (root: Node): Node | undefined =>
-  kids(root).flatMap(child => child.type === 'span' ? kids(child) : []).find(child => child.type === 'button')
+  kids(root).flatMap(child => child.type === 'span' ? kids(child) : []).find(child => child.type === Button)
 
 it('offers the clarification inside the permanent controls row, never as an extra row', () => {
   const idle = InputControls({}) as Node

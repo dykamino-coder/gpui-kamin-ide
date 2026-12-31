@@ -34,6 +34,14 @@ impl Deadline {
     }
 }
 
+// A single wake for the earliest visible panel still waiting for HTML.
+// The next draw considers only panels that are still on screen.
+static PANELS: Deadline = Deadline::new();
+
+pub(crate) fn panel_at(when: Instant) {
+    PANELS.at(when);
+}
+
 pub(super) static VIEWS: Deadline = Deadline::new();
 pub(super) static REAP: Deadline = Deadline::new();
 pub(super) static RECOVERY: Deadline = Deadline::new();
@@ -42,6 +50,9 @@ pub(super) static HANDOFF: Deadline = Deadline::new();
 
 pub(crate) fn tick() {
     let now = Instant::now();
+    if PANELS.take(now) {
+        super::repaint_requested();
+    }
     if VIEWS.take(now) {
         super::visibility::sleep_hidden();
         REAP.changed();

@@ -91,10 +91,9 @@ function Prose({ children }: { children: ComponentChildren }): JSX.Element {
 }
 
 function SpeakerBlock({ who, text }: { who: 'user' | 'assistant'; text: string }): JSX.Element {
-  const color = who === 'user' ? 'var(--accent-primary)' : 'var(--accent-green)'
   return (
-    <div style="margin:6px 0;padding:8px 10px;background:var(--bg-sidebar);border-radius:var(--radius-xs)">
-      <div style={`font-size:var(--fs-xs);font-weight:700;text-transform:uppercase;letter-spacing:0.6px;color:${color};margin-bottom:4px`}>{who}</div>
+    <div style="margin:6px 0;padding:8px 10px;background:var(--bg-raised);border-radius:var(--radius-xs)">
+      <div style={`font-size:var(--fs-xs);font-weight:600;color:var(--text-secondary);margin-bottom:4px`}>{who}</div>
       <div style="color:var(--text-primary);font-size:var(--fs-sm);line-height:1.5;white-space:pre-wrap;word-break:break-word">{text}</div>
     </div>
   )
@@ -102,8 +101,8 @@ function SpeakerBlock({ who, text }: { who: 'user' | 'assistant'; text: string }
 
 function Commentary({ text }: { text: string }): JSX.Element {
   return (
-    <div style="margin:6px 0;padding:8px 10px;border:1px solid var(--bg-overlay);border-radius:var(--radius-xs);background:var(--bg-tint-primary)">
-      <div style="font-size:var(--fs-xs);font-weight:700;text-transform:uppercase;letter-spacing:0.6px;color:var(--accent-yellow);margin-bottom:4px">Commentary</div>
+    <div style="margin:6px 0;padding:8px 10px;border:1px solid var(--ring);border-radius:var(--radius-xs);background:var(--bg-raised)">
+      <div style="font-size:var(--fs-xs);font-weight:600;color:var(--text-secondary);margin-bottom:4px">Commentary</div>
       <div style="color:var(--text-subtext);font-size:var(--fs-sm);line-height:1.5;font-style:italic;white-space:pre-wrap;word-break:break-word">{text}</div>
     </div>
   )
@@ -112,8 +111,8 @@ function Commentary({ text }: { text: string }): JSX.Element {
 function ExampleBlock({ text }: { text: string }): JSX.Element {
   const parts = splitExample(text)
   return (
-    <div style="margin:8px 0;padding:10px 12px;border:1px solid var(--bg-surface);border-radius:var(--radius-sm);background:var(--bg-mantle)">
-      <div style="font-size:var(--fs-xs);font-weight:700;text-transform:uppercase;letter-spacing:0.6px;color:var(--accent-purple);margin-bottom:6px">Example</div>
+    <div style="margin:8px 0;padding:10px 12px;border:1px solid var(--ring-soft);border-radius:var(--radius-sm);background:var(--bg-raised)">
+      <div style="font-size:var(--fs-xs);font-weight:600;color:var(--text-primary);margin-bottom:6px">Example</div>
       {parts.map((p, i) => {
         if (p.kind === 'commentary') return <Commentary key={i} text={p.text} />
         if (p.kind === 'user' || p.kind === 'assistant') return <SpeakerBlock key={i} who={p.kind} text={p.text} />

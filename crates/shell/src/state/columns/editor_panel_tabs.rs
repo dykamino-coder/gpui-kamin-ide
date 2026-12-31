@@ -1,7 +1,19 @@
 //! Вкладки панелей используют оформление, прокрутку и меню файловых вкладок.
 use crate::state::{editor_panels::Selection, model::RootView};
 use crate::ui::editor::{tab_chrome, tab_overflow_chrome};
+use crate::ui::pane;
+use crate::ui::popover::menu::Menu;
 use gpui::{AnyElement, Context, SharedString, Window, div, prelude::*, px};
+
+/// The icon of the files, which come first, and of a page.
+fn sign(index: usize, side: f32, selected: bool, p: &kamin_theme::Palette) -> gpui::Svg {
+    let name = if index == 0 { "folder-open" } else { "globe" };
+    crate::ui::icon::ui_icon(name, side).text_color(crate::colors::rgba(if selected {
+        p.text_primary
+    } else {
+        p.text_muted
+    }))
+}
 
 impl RootView {
     pub(super) fn editor_panel_tabs(
@@ -32,21 +44,21 @@ impl RootView {
         }
         let total: f32 = entries
             .iter()
-            .map(|(_, title)| crate::ui::editor_tabs::tab_width(title, false, false, window) + 4.)
+            .map(|(_, title)| {
+                crate::ui::editor_tabs::tab_width(title, false, false, window) + pane::TAB_GAP
+            })
             .sum();
         let overflow = total > f32::from(self.ed.panels.tabs_scroll.bounds().size.width);
+        let grounds = pane::tab_strip("editor-panels");
         let mut strip = tab_chrome::strip("editor-panel-tabs", &self.ed.panels.tabs_scroll);
         for (i, (selection, title)) in entries.iter().enumerate() {
             let group: SharedString = format!("editor-panel-tab-{i}").into();
             let selected = Some(selection) == active.as_ref();
             let target = selection.clone();
-            let mut tab = tab_chrome::tab(group.clone(), selected, p)
+            let mut tab = pane::tab(group.clone(), grounds, selected, p)
                 .tooltip(crate::ui::tooltip::tooltip(title.clone()))
-                .child(
-                    crate::ui::icon::codicon(if i == 0 { "\u{ea83}" } else { "\u{eb2f}" }, 14.0)
-                        .flex_shrink_0(),
-                )
-                .child(tab_chrome::label(title.clone(), group.clone(), selected, p))
+                .child(sign(i, 16.0, selected, p))
+                .child(pane::label(title.clone(), group.clone(), selected, p))
                 .on_mouse_down(
                     gpui::MouseButton::Left,
                     cx.listener(move |this, _, _, cx| {
@@ -57,20 +69,26 @@ impl RootView {
             if let Selection::Panel(id) = selection {
                 let close = id.clone();
                 tab = tab.child(
-                    tab_chrome::close(format!("editor-panel-close-{i}").into(), group, selected, p)
-                        .tooltip(crate::ui::tooltip::tooltip("Close"))
-                        .on_mouse_down(
-                            gpui::MouseButton::Left,
-                            cx.listener(move |this, _, _, cx| {
-                                cx.stop_propagation();
-                                crate::host::webview_editor::close(&close);
-                                this.ed.panels.remove(&close);
-                                if let Some(c) = crate::host_link::client() {
-                                    c.send("kamin:webview:closed", vec![serde_json::json!(close)]);
-                                }
-                                cx.notify();
-                            }),
-                        ),
+                    pane::close(
+                        format!("editor-panel-close-{i}").into(),
+                        group,
+                        selected,
+                        false,
+                        p,
+                    )
+                    .tooltip(crate::ui::tooltip::tooltip("Close"))
+                    .on_mouse_down(
+                        gpui::MouseButton::Left,
+                        cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            crate::host::webview_editor::close(&close);
+                            this.ed.panels.remove(&close);
+                            if let Some(c) = crate::host_link::client() {
+                                c.send("kamin:webview:closed", vec![serde_json::json!(close)]);
+                            }
+                            cx.notify();
+                        }),
+                    ),
                 );
             }
             strip = strip.child(tab);
@@ -78,9 +96,13 @@ impl RootView {
         let mut bar = div()
             .flex()
             .items_center()
-            .flex_shrink_0()
+            .gap(px(4.0))
+            .flex_1()
             .min_w(px(0.))
-            .child(strip);
+            .child(
+                pane::tabs(grounds, strip)
+                    .children(tab_chrome::fades(&self.ed.panels.tabs_scroll, p)),
+            );
         if overflow {
             let mut button = tab_overflow_chrome::button("editor-panels-overflow".into(), p)
                 .tooltip(crate::ui::tooltip::tooltip("More open panels"))
@@ -93,47 +115,23 @@ impl RootView {
                     }),
                 );
             if self.ed.panels.tabs_overflow_open {
-                let mut menu = tab_overflow_chrome::menu(
-                    "editor-panels-menu".into(),
-                    "editor-panels-overflow",
-                    [
-                        f32::from(window.viewport_size().width),
-                        f32::from(window.viewport_size().height),
-                    ],
-                    p,
-                );
-                for (i, (target, title)) in entries.into_iter().enumerate() {
+                let list = Menu::new("editor-panels-menu");
+                let view = cx.entity();
+                let rows = entries.into_iter().enumerate().map(|(i, (target, title))| {
                     let selected = Some(&target) == active.as_ref();
-                    menu = menu.child(
-                        tab_overflow_chrome::item(
-                            format!("editor-panel-menu-{i}").into(),
-                            selected,
-                            p,
-                        )
-                        .on_mouse_down(
-                            gpui::MouseButton::Left,
-                            cx.listener(move |this, _, _, cx| {
-                                cx.stop_propagation();
+                    let id = format!("editor-panel-menu-{i}").into();
+                    let view = view.clone();
+                    tab_overflow_chrome::item(list, id, &title, selected)
+                        .face(sign(i, 16.0, selected, list.p))
+                        .press(move |_, cx| {
+                            view.update(cx, |this, cx| {
                                 this.select_panel_tab(&target);
                                 this.ed.panels.tabs_overflow_open = false;
                                 cx.notify();
-                            }),
-                        )
-                        .child(crate::ui::icon::codicon(
-                            if i == 0 { "\u{ea83}" } else { "\u{eb2f}" },
-                            14.0,
-                        ))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w(px(0.))
-                                .overflow_hidden()
-                                .text_ellipsis()
-                                .whitespace_nowrap()
-                                .child(title),
-                        ),
-                    );
-                }
+                            });
+                        })
+                });
+                let menu = tab_overflow_chrome::menu(list, "editor-panels-overflow", rows);
                 button = button.child(crate::ui::overlay_cover::window_overlay(menu, 60));
             }
             bar = bar.child(button);

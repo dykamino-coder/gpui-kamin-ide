@@ -28,7 +28,7 @@ const projectServers = () =>
   Object.keys(JSON.parse(fs.readFileSync(path.join(settingsDir, '.mcp.json'), 'utf8')).mcpServers)
 
 beforeEach(() => {
-  root = fs.mkdtempSync(path.join(process.env.TMPDIR || '/tmp', 'bridge-tools-approval-'))
+  root = fs.mkdtempSync(path.join(process.getBuiltinModule('os').tmpdir(), 'bridge-tools-approval-'))
   roots.home = path.join(root, 'home')
   roots.sync = path.join(root, 'sync')
   settingsDir = path.join(root, 'session')

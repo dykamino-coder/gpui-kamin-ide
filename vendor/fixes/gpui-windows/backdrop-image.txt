@@ -1,0 +1,1 @@
+Backdrop image: the sprite shader enlarges by a cubic B-spline of four linear reads, mixes in the wash colour and spreads the levels by a pattern of the device pixels; premultiplied sprites are divided by their alpha before the blend of straight colours.

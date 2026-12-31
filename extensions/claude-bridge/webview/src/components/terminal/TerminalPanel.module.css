@@ -1,13 +1,10 @@
 .panel {
-  width: 500px;
-  min-width: 200px;
-  max-width: 60vw;
   display: none;
+  flex: 1;
+  width: 100%;
+  min-width: 200px;
   flex-direction: column;
-  margin: 6px;
-  border-radius: var(--radius-md);
   overflow: hidden;
-  background: var(--bg-sidebar);
   position: relative;
 }
 
@@ -41,27 +38,24 @@
   padding: 16px;
   text-align: center;
   background: var(--term-bg);
-  color: var(--text-muted, #838aa0);
-  font-size: var(--fs-sm, 12px);
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
   pointer-events: none;
   z-index: 2;
 }
 
-.resizeHandle {
-  width: 4px;
-  background: var(--bg-surface);
-  cursor: col-resize;
-  flex-shrink: 0;
-  transition: background 0.15s;
-  align-self: stretch;
+.screen {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
   position: relative;
-  /* Above the right-panel column's left-edge invisible drag handle so a
-     user grabbing the chat/terminal split is never intercepted by the
-     plan-files column when both are visible. */
-  z-index: 10;
 }
-
-.resizeHandle:hover,
-.resizeHandleDragging {
-  background: var(--accent-primary);
+.prompt {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 14px 10px;
+  background: var(--term-bg);
 }
+.prompt textarea { flex: 1; min-width: 0; resize: vertical; max-height: 35vh; }

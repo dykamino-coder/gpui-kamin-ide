@@ -1,3 +1,4 @@
+import { isInside } from './utils/within-root'
 import { LspFrameDecoder, type JsonRpcMessage } from './plugin-lsp-frames'
 import { LspRequests } from './plugin-lsp-requests'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
@@ -7,7 +8,7 @@ import { pathToFileURL } from 'node:url'
 import { LspDocuments } from './plugin-lsp-documents'
 import { stopPeer } from './lib/stop-peer'
 import { lspCommandExists } from './plugin-lsp-command'
-import { isInside, type PluginLspConfig } from './plugin-lsp-config'
+import type { PluginLspConfig } from './plugin-lsp-config'
 import { pluginDataDir } from './plugins/plugin-id'
 
 export function fileUri(filePath: string): string {

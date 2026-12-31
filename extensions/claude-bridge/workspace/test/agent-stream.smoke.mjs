@@ -41,7 +41,7 @@ test('a child-agent stream survives tab switches, a late client and a link cut',
   const working = isWorking => send({ type: 'session:activity', sessionId: tab.conversationId, hookDriven: true,
     isWorking, promptReady: !isWorking })
 
-  const panel = page => page.getByRole('region', { name: 'AGENTS', exact: true })
+  const panel = page => page.getByRole('region', { name: 'Agents', exact: true })
   // The panel layout is the workspace's: a late client may already show it.
   // Narrow, as agents.smoke.mjs opens it: the panel then has the page's width.
   async function showAgents(page) {

@@ -1,4 +1,9 @@
+import { pauseStreamingForTab } from '../../signals/jsonl-streaming'
+import { ConsoleContext } from './console-context'
+import { tabs } from '../../signals/tabs'
+import { engineInfo } from '../../signals/agent'
 import { tabPromptReady, lastSendAt } from '../../signals/connection'
+import { askHost } from '../../lib/page-shown'
 import {
   terminalRegistry,
   resetConsoleForReconnect,
@@ -29,7 +34,7 @@ const RESET = '\x1bc'
 export function listenToTerminal({ bridge, promptDebounceTimers }: ListenerPage, { cancelPrompt, forgetActivitySource }: Activity): () => void {
   // The server holds a chat's CLI until its console output is drawn: this
   // view reports what its consoles parsed, and stops counting while hidden.
-  setTerminalDrawnReporter((tabId, mark) => bridge.reportTerminalDrawn?.(tabId, mark))
+  setTerminalDrawnReporter((tabId, mark) => askHost(() => bridge.reportTerminalDrawn?.(tabId, mark)))
 
   const page = typeof document === 'undefined' ? undefined : document
 
@@ -41,13 +46,23 @@ export function listenToTerminal({ bridge, promptDebounceTimers }: ListenerPage,
 
   // A console mounted here asks for what its chat printed before: this page may
   // have started after it, or missed some of it.
-  setConsoleAsker(tabId => bridge.attachConsole?.(tabId))
+  setConsoleAsker(tabId => askHost(() => bridge.attachConsole?.(tabId)))
   const unsubMissed = bridge.onOutputMissed?.(consolesMissed)
 
   // Batch PTY writes while ensuring hidden documents also advance the parser.
+  const contexts = new Map<string, ConsoleContext>()
   const unsubOutput = bridge.onOutput((tabId: string, data: string, mark?: number, screen?: boolean) => {
     if (isClosedTab(tabId)) return
     const entry = terminalRegistry.get(tabId)
+    if (screen || entry?.needsClear) contexts.delete(tabId)
+    if (contexts.has(tabId) || data.includes('<')) {
+      const filter = contexts.get(tabId) ?? new ConsoleContext()
+      const log = engineInfo(tabs.peek().find(t => t.id === tabId)?.engine).consoleLogOnly
+      // NUL is ignored by xterm but its parser still acknowledges the mark.
+      data = filter.read(data, !!log) || '\x00'
+      if (filter.incomplete) contexts.set(tabId, filter)
+      else contexts.delete(tabId)
+    }
     if (screen) {
       // The whole console: what this view holds of it is in there.
       terminalSnapshots.reset(tabId)
@@ -91,6 +106,8 @@ export function listenToTerminal({ bridge, promptDebounceTimers }: ListenerPage,
   // PTY exit
   const unsubExit = bridge.onExit((tabId: string, code: number) => {
     if (isClosedTab(tabId)) return
+    contexts.delete(tabId)
+    pauseStreamingForTab(tabId)
     forgetActivitySource(tabId)
     const entry = terminalRegistry.get(tabId)
     if (entry) {
@@ -114,6 +131,7 @@ export function listenToTerminal({ bridge, promptDebounceTimers }: ListenerPage,
   // in-webview call would never reach it (see resetConsoleForReconnect).
   const unsubConsoleReset = bridge.onConsoleReset((tabId: string) => {
     if (isClosedTab(tabId)) return
+    contexts.delete(tabId)
     resetConsoleForReconnect(tabId)
   })
 

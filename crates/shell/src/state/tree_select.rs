@@ -95,6 +95,16 @@ impl RootView {
                     crate::state::session_delete::delete_session(&id, bridge, &tx);
                 });
             }
+            ModalAction::CloseUnpinned => {
+                let close = ShellEvent::HostRpc("kamin:sessions:closeUnpinned", vec![], None);
+                let _ = tx.try_send(close);
+            }
+            ModalAction::RenameSession(id) => {
+                if let Some(name) = typed(input) {
+                    let args = vec![serde_json::json!(id), serde_json::json!(name)];
+                    crate::host::rpc::fire("kamin:sessions:rename", args);
+                }
+            }
             ModalAction::DeleteProject(id) => {
                 if !self.guard_removal(&id, true, cx) {
                     return;

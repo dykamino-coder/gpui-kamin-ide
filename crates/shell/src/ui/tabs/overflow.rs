@@ -1,10 +1,12 @@
 //! Переполнение стрипа: спрятанные чипы, меню и кнопка.
 
-use crate::colors::{parse_hex, rgba};
+use crate::colors::rgba;
 use crate::host_link::ShellEvent;
 use crate::ui::activate::{Activate, centre};
-use crate::ui::popover::placement::{Side, fit};
+use crate::ui::popover::menu::Menu;
+use crate::ui::popover::place::Place;
 use crate::ui::session_tabs::Tx;
+use crate::ui::sessions::choose::choose;
 use crate::ui::sessions::status_dot::waits_for_person;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
@@ -24,168 +26,97 @@ fn waiting_first(items: &[Session]) -> Vec<&Session> {
     let (waiting, rest): (Vec<_>, Vec<_>) = items.iter().partition(|s| waits_for_person(s));
     waiting.into_iter().chain(rest).collect()
 }
-/// Оверфлоу-меню (в OVERLAY-окне): список скрытых сессий, клик = активация.
-/// Строка повторяет чип таба (владелец, 2026-10-13): слева пин (по ховеру,
-/// у закреплённых — всегда), справа disconnect у открытых сессий.
-pub fn tabs_overflow_menu(
+/// The list of the tabs that did not fit. A row is a tab lying down: its mark
+/// with the pin, the name and the button that puts the chat to sleep.
+pub(crate) fn tabs_overflow_menu(
     items: &[Session],
+    names: &crate::ui::session_tabs::TabNames<'_>,
     x: f32,
     y: f32,
-    viewport_w: f32,
-    viewport_h: f32,
     tx: &Tx,
-    p: &Palette,
 ) -> gpui::AnyElement {
-    let frame = fit(
-        [x - 90.0, y + 14.0, 0.0, 0.0],
-        // The window is the only limit: a list that fits needs no scrolling.
-        [240.0, items.len() as f32 * 36.0 + 10.0],
-        [viewport_w, viewport_h],
-        Side::Below,
-        0.0,
-    );
-    let mut menu = div()
-        .id("tabs-overflow-menu")
-        .occlude()
-        .map(|d| frame.apply(d, [0.0; 2]))
-        .rounded(px(m::RADIUS_MD))
-        .bg(rgba(p.bg_surface))
-        .border_1()
-        .border_color({
-            let mut c = rgba(p.text_primary);
-            c.a = 0.06;
-            c
-        })
-        .p(px(m::SPACE_1))
-        .flex()
-        .flex_col()
-        .gap(px(1.0));
-    for s in waiting_first(items) {
-        let (id, name) = (&s.id, &s.name);
-        let tab_color = parse_hex(s.color.as_deref().unwrap_or("#89b4fa"), rgba(p.accent_blue));
-        let group: SharedString = format!("ovm-g-{id}").into();
-        let sid = id.clone();
-        let item_hover = {
-            let mut c = rgba(p.text_primary);
-            c.a = 0.10;
-            c
-        };
-        let mut row = div()
-            .id(SharedString::from(format!("ovm-{id}")))
-            .flex_shrink_0()
-            .group(group.clone())
-            .flex()
-            .items_center()
-            .gap(px(m::SPACE_2))
-            .px(px(m::SPACE_3))
-            .py(px(m::SPACE_2))
-            .rounded(px(m::RADIUS_SM))
-            .text_size(px(m::FS_SM))
-            .text_color(rgba(p.text_primary))
-            .cursor_pointer()
-            .hover(move |st| st.bg(item_hover))
-            .on_mouse_down(gpui::MouseButton::Left, {
-                let tx = tx.clone();
-                move |_, _, cx| {
-                    cx.stop_propagation();
-                    let _ = tx.try_send(ShellEvent::ActivateSession(sid.clone()));
-                    let _ = tx.try_send(ShellEvent::ToggleTabsOverflow(0.0, 0.0));
-                }
-            })
-            // RMB → то же контекст-меню, что у чипа и строки сайдбара;
-            // список закрываем, чтобы меню не легло под него
-            .on_mouse_down(gpui::MouseButton::Right, {
-                let tx = tx.clone();
-                let data = crate::ui::sessions_list::menu_data(s);
-                move |e: &gpui::MouseDownEvent, _, cx| {
-                    cx.stop_propagation();
-                    let _ = tx.try_send(ShellEvent::ToggleTabsOverflow(0.0, 0.0));
-                    let _ = tx.try_send(ShellEvent::OpenSessionMenu(
-                        data.clone(),
-                        f32::from(e.position.x),
-                        f32::from(e.position.y),
-                    ));
-                }
-            })
-            .child(
+    let list = Menu::new("tabs-overflow-menu");
+    let rows = waiting_first(items).into_iter().map(|s| {
+        let title = names.title(s);
+        let mut row = list.item(format!("ovm-{}", s.id), title.name.to_owned());
+        if let Some(folder) = title.folder {
+            row = row.tail(
                 div()
-                    .w(px(16.0))
-                    .h(px(16.0))
                     .flex_shrink_0()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(crate::ui::tabs::chip_leading::leading(
-                        s,
-                        p,
-                        tab_color,
-                        rgba(p.text_muted),
-                        false,
-                        &group,
-                        tx,
-                    )),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w(px(0.))
-                    .overflow_hidden()
-                    .child(div().w_full().truncate().child(name.clone())),
+                    .max_w(gpui::relative(0.35))
+                    .truncate()
+                    .text_size(px(m::FS_XS))
+                    .text_color(rgba(list.p.glass.ink_3))
+                    .child(folder.to_owned()),
             );
-        // Спящая (pinned+closed) — призрак, как у чипа
-        if s.pinned && !s.open {
-            row = row.opacity(0.55).text_color(rgba(p.text_muted));
         }
+        let group = row.group();
+        let ink = rgba(list.p.glass.ink_2);
+        let sign = super::chip_leading::leading(s, list.p, ink, false, &group, tx);
+        let mut row = row
+            .face(div().size_full().child(sign))
+            .asleep(s.pinned && !s.open);
         if s.open {
-            let id = id.clone();
-            let tx = tx.clone();
-            row = row.child(crate::ui::tabs::chip_action::chip_action(
-                format!("ovmdc-{id}"),
-                crate::ui::tabs::chip_action::DISCONNECT_GLYPH,
-                "Disconnect (free from memory)",
-                group,
-                p,
-                move || {
-                    let _ = tx.try_send(ShellEvent::LocalSessionClosed(id.clone()));
-                    let id = id.clone();
-                    let _ = tx.try_send(ShellEvent::HostRpc(
-                        "kamin:sessions:deactivate",
-                        vec![serde_json::json!(id)],
-                        None,
-                    ));
-                },
-                false,
-            ));
+            row = row.tail(sleep_button(s, group, tx, list.p));
         }
-        menu = menu.child(row);
-    }
-    menu.into_any_element()
+        let (open, id) = (tx.clone(), s.id.clone());
+        let (menu, data) = (tx.clone(), crate::ui::sessions_list::menu_data(s));
+        row.press_with(
+            move |window, cx| {
+                let chosen = ShellEvent::ActivateSession(id.clone());
+                choose(&open, &id, chosen, window, cx);
+                let _ = open.try_send(ShellEvent::ToggleTabsOverflow(0.0, 0.0));
+            },
+            // The menu of the chat takes the place of the list.
+            |row| {
+                row.on_mouse_down(gpui::MouseButton::Right, move |e, _, cx| {
+                    cx.stop_propagation();
+                    let (x, y) = (e.position.x.into(), e.position.y.into());
+                    let _ = menu.try_send(ShellEvent::ToggleTabsOverflow(0.0, 0.0));
+                    let _ = menu.try_send(ShellEvent::OpenSessionMenu(data.clone(), x, y));
+                })
+            },
+        )
+    });
+    let place = Place::below("tabs-overflow", [x, y, 0.0, 14.0]);
+    list.sheet(place, 260.0, rows).into_any_element()
 }
-/// «N ⌄» + поповер со скрытыми сессиями (стиль дропдауна: bg-surface,
-/// divider-soft, hover text-primary 10% — feedback_popover_surface).
+
+fn sleep_button(s: &Session, group: SharedString, tx: &Tx, p: &Palette) -> AnyElement {
+    super::chip_action::disconnect(&s.id, group, tx, p, "ovmdc", true)
+}
+
+/// "N ⌄": how many tabs did not fit; it opens their list.
 pub fn overflow_button(
     hidden: &[&Session],
     open: bool,
     on_toggle: impl Fn(f32, f32) + 'static,
     p: &Palette,
 ) -> AnyElement {
-    let hover_bg = rgba(p.bg_surface);
-    let mut btn = div()
-        .id("tabs-overflow")
+    let hover_bg = rgba(p.raise);
+    use crate::ui::motion::glide::Ground;
+    let ground = if open {
+        Ground::Own
+    } else {
+        Ground::Hover(hover_bg)
+    };
+    let mut btn = super::chip_style::TABS
+        .cell(div().id("tabs-overflow"), "tabs-overflow", ground)
         .occlude()
         .relative()
         .flex_shrink_0()
         .flex()
         .items_center()
         .gap(px(2.0))
-        .h(px(28.0))
-        .px(px(6.0))
-        .ml(px(2.0))
-        .rounded(px(m::RADIUS_MD))
+        .h(px(m::ICON_BUTTON_TITLEBAR))
+        .min_w(px(m::ICON_BUTTON_TITLEBAR))
+        .justify_center()
+        .px(px(m::SPACE_2))
+        .rounded(px(m::RADIUS_ITEM))
         .text_size(px(m::FS_SECONDARY))
         .text_color(rgba(p.text_secondary))
         .cursor_pointer()
-        .hover(move |s| s.bg(hover_bg).text_color(rgba(p.text_primary)))
+        .hover(move |s| s.text_color(rgba(p.text_primary)))
         .on_press(move |_, _| {
             let (x, y) = centre("tabs-overflow");
             on_toggle(x, y)
@@ -207,16 +138,11 @@ pub fn overflow_button(
             ))
         })
         .child(format!("{}", hidden.len()))
-        .child(
-            div()
-                .font_family("codicon")
-                .text_size(px(12.0))
-                .child(crate::ui::icon::CHEVRON_DOWN),
-        );
+        .child(crate::ui::icon::ui_icon("chevron-down", 13.0).text_color(rgba(p.text_secondary)));
     if open {
-        btn = btn.bg(rgba(p.bg_surface)).text_color(rgba(p.text_primary));
+        btn = btn.bg(rgba(p.raise)).text_color(rgba(p.text_primary));
     }
-    crate::ui::focus_ring::focusable(btn, "tabs-overflow", m::RADIUS_SM, rgba(p.accent_primary))
+    crate::ui::focus_ring::focusable(btn, "tabs-overflow", m::RADIUS_ITEM, rgba(p.accent_primary))
         .into_any_element()
 }
 

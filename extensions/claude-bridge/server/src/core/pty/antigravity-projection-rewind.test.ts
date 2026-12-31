@@ -50,6 +50,37 @@ describe('Antigravity transcript projection', () => {
     expect(rows(output)).toHaveLength(1)
   })
 
+  it.each([false, true])('pairs 36 tools after reopening midway through a turn (rewrite=%s)', (rewrite) => {
+    const input = path.join(root, 'transcript.jsonl')
+    const output = path.join(root, 'projected.jsonl')
+    const drain = () => new AntigravityTranscript(input, output, 'native', () => {}).drain()
+    const files = Array.from({ length: 36 }, (_, i) => String(i))
+    const calls = stepLine('PLANNER_RESPONSE', {
+      step_index: 1,
+      tool_calls: files.map((file) => ({ name: 'view_file', args: { file } })),
+    })
+    const results = files.map((file, i) => stepLine('VIEW_FILE', { step_index: i + 2, content: file })).reverse()
+    const prefix =
+      stepLine('USER_INPUT', { step_index: 0, content: 'Read files' }) + calls + results.slice(0, 15).join('')
+    // A file rewritten while a tool is running can keep the completed steps
+    // unchanged. No user rewind, no replacement of the planner's calls.
+    const running = stepLine('VIEW_FILE', { step_index: 22, status: 'GENERATING' })
+    fs.writeFileSync(input, prefix + (rewrite ? running : ''))
+    drain()
+    fs.writeFileSync(
+      input,
+      prefix + results.slice(15).join('') + stepLine('PLANNER_RESPONSE', { step_index: 38, content: 'Done' }),
+    )
+    drain()
+    drain()
+    const blocks = chat(output).flatMap((row) => row.message.content)
+    const uses = blocks.filter((b) => b.type === 'tool_use')
+    const answers = blocks.filter((b) => b.type === 'tool_result')
+    expect(uses).toHaveLength(files.length)
+    expect(answers).toHaveLength(files.length)
+    expect(answers.map((b) => [b.tool_use_id, b.content]).reverse()).toEqual(uses.map((b, i) => [b.id, files[i]]))
+  })
+
   it('reads a rewritten transcript again and projects only the steps after the rewind point', () => {
     const input = path.join(root, 'transcript.jsonl'),
       output = path.join(root, 'projected.jsonl')

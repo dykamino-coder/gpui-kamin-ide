@@ -1,19 +1,19 @@
 # @kaminide/bridge-browser-client
 
 Framework-agnostic browser client of a Kamin Bridge workspace host
-([`@kaminide/bridge-workspace-host`](../../workspace/HEADLESS.md) or the bundled
-workspace container). It is the transport the KaminIDE browser UI itself uses:
+([`@kaminide/bridge-workspace-host`](https://github.com/dykamino-coder/gpui-kamin-ide/blob/main/extensions/claude-bridge/workspace/HEADLESS.md) or the bundled
+workspace container). It is the transport the KaminADE browser UI itself uses:
 the same `/bridge` socket, the same `invoke` / `send` / `event` frames and the
 same Module Federation preview renderer. No UI framework, no runtime
 dependencies; React and the federation runtime are injected only for preview
 rendering.
 
 The original request and its mapping to this package:
-[STUDIO-CLIENT-SPEC.md](STUDIO-CLIENT-SPEC.md).
+[STUDIO-CLIENT-SPEC.md](https://github.com/dykamino-coder/gpui-kamin-ide/blob/main/extensions/claude-bridge/packages/browser-client/STUDIO-CLIENT-SPEC.md).
 
 ## Install
 
-Each KaminIDE GitHub Release `kaminide-v<app version>` carries
+Each KaminADE GitHub Release `kaminide-v<app version>` carries
 `kaminide-bridge-browser-client-<version>.tgz`, where `<version>` is the Bridge
 server version of that release and equals the version of the matching
 `kaminide-bridge-workspace-host-<version>.tgz`. Use the same version on both
@@ -21,16 +21,22 @@ sides.
 
 ## Client
 
+Subscribe before connecting. During `sync()`, the host sends the active chat's
+existing messages and submission updates through the same listeners as live
+updates. This example uses the browser console on HTTPS or localhost.
+
 ```ts
 import { createBridgeClient } from '@kaminide/bridge-browser-client'
 
-const client = createBridgeClient()          // same origin; or { origin: 'https://studio.example' }
-await client.connect()                        // cookie session must already exist
+const client = createBridgeClient() // same origin
+client.onJsonlEntries((tabId, entries) => console.log(tabId, entries))
+client.onStreaming((tabId, entry) => console.log(tabId, entry))
+client.onSubmission((tabId, update) => console.log(tabId, update.id, update.state))
+
+await client.connect() // the cookie session must already exist
 const { active } = await client.sync()
 const tab = active ?? await client.createTab()
-client.onStreaming((tabId, entry) => { /* render the streaming message */ })
-client.onJsonlEntries((tabId, entries) => { /* append transcript entries */ })
-client.submitPrompt(tab, 'Build a landing page with a form')
+client.submitPrompt(tab, 'Build a landing page with a form', crypto.randomUUID())
 ```
 
 | Member | Frame |
@@ -47,7 +53,7 @@ client.submitPrompt(tab, 'Build a landing page with a form')
 | `escapeSession(tab, ids?, 'restore')` | send `session:escape` |
 | `submissionDraft(tab, id)`, `dismissQueued(tab, ids)` | invoke `submission:draft`, `workspace:queue-dismiss` |
 | `claimRefusalRestores(tab, ids?)`, `resolveKeptRefusal(tab, id, action)` | invoke `submission:claim-restores`, `submission:resolve-kept` |
-| `getWorkspaceDraft(tab)`, `updateWorkspaceDraft(tab, revision, value)` | invoke `workspace:draft:get`, `workspace:draft:update` |
+| `getWorkspaceDraft(tab)`, `updateWorkspaceDraft(tab, revision, value, over?)`, `dismissDraftNotice(tab)` | invoke `workspace:draft:get`, `workspace:draft:update`, `workspace:draft:dismiss` |
 | `interrupt(tab)` | send `session:interrupt` |
 | `onJsonlEntries`, `onStreaming`, `onStatus` | events `jsonl-entries`, `streaming-entry`, `jsonl-status` |
 | `onMessageDisplay` | event `jsonl-display` (tab ID, journal UUID, replacement text for the current view only) |
@@ -76,11 +82,11 @@ client.submitPrompt(tab, 'Build a landing page with a form')
 | `plugins.onMarketplaceUpdated()`, `plugins.onBrowseProgress()`, `plugins.onHooksAwaitingApproval()` | events `marketplace-updated`, `plugins:browse-progress`, `plugin-hooks-pending-approval` |
 | `hooks.list()`, `hooks.listAll(cwd?)`, `hooks.save(draft)`, `hooks.remove(event, matcherIdx, handlerIdx)`, `hooks.test(draft)` | invoke `hooks:list`, `hooks:list-all`, `hooks:save`, `hooks:delete`, `hooks:test` |
 | `hooks.library()`, `hooks.installTemplate(id)` | invoke `hooks:library`, `hooks:install-template` |
-| `hooks.pendingPluginApprovals()`, `hooks.pluginApproval(id)`, `hooks.setPluginApproval(review, hashes)`, `hooks.pluginApprovalUpload(id)` | invoke `hooks:list-pending-plugin-approvals`, `hooks:get-plugin-approval`, `hooks:set-plugin-approval`, `hooks:plugin-approval-upload` |
-| `sources.found()`, `sources.list(source)`, `sources.take(source, keys)`, `sources.leave(source, keys)`, `sources.onProgress()` | invoke `sources:found`, `sources:list`, `sources:take`, `sources:leave`; event `sources:progress` |
+| `hooks.pendingPluginApprovals()`, `hooks.pluginApproval(id)`, `hooks.setPluginApproval(review, hashes)`, `hooks.pluginApprovalUpload(id)`, `hooks.putOffReview(review)` | invoke `hooks:list-pending-plugin-approvals`, `hooks:get-plugin-approval`, `hooks:set-plugin-approval`, `hooks:plugin-approval-upload`, `hooks:put-off-review` |
+| `sources.found()`, `sources.list(source)`, `sources.take(source, keys, selection)`, `sources.leave(source, keys)`, `sources.onProgress()` | invoke `sources:found`, `sources:list`, `sources:take`, `sources:leave`; event `sources:progress`. For each transfer, pass a unique `selection.operation` and the selected keys’ `revisions` from the list the person reviewed. Older callers must refresh and ask for a selection again. |
 | `extensions.list({ cwd? })`, `extensions.check({ id?, cwd? })`, `extensions.onChanged()` | invoke `extensions:list`, `extensions:check`; event `extensions:changed` |
 | `extensions.install(source, { replace?, onProgress? })`, `extensions.update(id, { onProgress? })`, `extensions.enable(id)`, `extensions.disable(id)`, `extensions.remove(id)` → `{ item, server, version }` | invoke `extensions:install`, `extensions:folder`, `extensions:update`, `extensions:enable`, `extensions:disable`, `extensions:remove` |
-| `invoke(channel, ...args)`, `send(...)`, `on(...)` | any channel of the KaminIDE bridge API |
+| `invoke(channel, ...args)`, `send(...)`, `on(...)` | any channel of the KaminADE bridge API |
 | `preview.state()`, `preview.onState()` | event `workspace:preview-state` |
 | `preview.fetchState()`, `preview.unmount()` | `GET /preview/state`, `POST /preview/unmount` |
 
@@ -98,7 +104,7 @@ They close the prompt without running the tool. The host ignores ambiguous
 IDs, late replies, preparation reads and tasks owned by a durable executor.
 After approval, the local executor owns the result through acknowledgement.
 
-Connection semantics are those of the KaminIDE browser UI:
+Connection semantics are those of the KaminADE browser UI:
 
 - `connect()` relies on the workspace session cookie. Sign-in is done by the
   embedding site through the host's `POST /auth/login`; the client never sees
@@ -150,7 +156,7 @@ server with the packaged client:
   current state before retrying any change.
 - Attachments are files in the workspace: save the bytes with `saveImage` or
   `saveAttachment` and append each returned path on its own line after the
-  prompt text, as the KaminIDE input bar does.
+  prompt text, as the KaminADE input bar does.
 - `AskUserQuestion` waits for the card. `answerQuestion(id, text, tab)` completes
   the original tool call in the chat that asked.
 - Pass the tab from the prompt callback as the last argument to each response.
@@ -323,7 +329,7 @@ Not included, with the reason:
 
 | Channel | Reason |
 | --- | --- |
-| `skills:open`, `skills:show-in-folder` | Open the file in the KaminIDE editor or the OS file manager; a workspace host without a window has neither. Use `skills.read`. |
+| `skills:open`, `skills:show-in-folder` | Open the file in the KaminADE editor or the OS file manager; a workspace host without a window has neither. Use `skills.read`. |
 | `plugins:install-local` | Starts with a folder dialog of the host window. Add the directory as a marketplace instead. |
 | `mcp:oauth-connect` | Opens the sign-in page in a browser on the host and waits for the redirect on a loopback port of the host, which an embedded page cannot reach. `oauthStatus` and `oauthDisconnect` work. |
 | events `mcp:loading`, `mcp:ready` | Declared but never sent by the host; use `mcp.ready()`. |
@@ -360,7 +366,7 @@ unmounts and stops following.
 Requirements for preview rendering: React 19 with `react-refresh/runtime`
 injected into the global hook before `react-dom` loads (remotes share this
 exact React singleton), and `@module-federation/enhanced` runtime. These are
-optional peer dependencies; the bundled KaminIDE UI is tested with the versions
+optional peer dependencies; the bundled KaminADE UI is tested with the versions
 listed in the package's `peerDependencies`. Remotes are trusted same-origin
 code.
 
@@ -436,13 +442,15 @@ are exactly as before.
 
 ## Build from source
 
+Run these commands from the root of the [KaminADE repository](https://github.com/dykamino-coder/gpui-kamin-ide).
+
 ```sh
-npm --prefix extensions/claude-bridge/browser-client ci
-npm --prefix extensions/claude-bridge/browser-client test
-npm --prefix extensions/claude-bridge/browser-client run build      # dist/*.js and generated dist/*.d.ts
-npm --prefix extensions/claude-bridge/browser-client run pack:client
+npm --prefix extensions/claude-bridge/packages/browser-client ci
+npm --prefix extensions/claude-bridge/packages/browser-client test
+npm --prefix extensions/claude-bridge/packages/browser-client run build
+npm --prefix extensions/claude-bridge/packages/browser-client run pack:client
 ```
 
 ## Footprint
 
-Packed size, cold import time and the size of earlier releases: [client README, Footprint](../client/README.md#footprint).
+See [Footprint](https://github.com/dykamino-coder/gpui-kamin-ide/blob/main/extensions/claude-bridge/packages/client/README.md#footprint) for packed size, cold import time and the size of earlier releases.

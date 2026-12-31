@@ -1,3 +1,4 @@
+import type { EarlierPrompts } from '@kamin/bridge-client/transcript'
 // Why a tab's history could not be loaded, keyed by tab id.
 //
 // Switching to a tab ends in one of three visible states: loading, content, or
@@ -10,6 +11,33 @@ import { signal } from '@preact/signals'
 /** An empty background replay can finish before activation. The confirmation
  * belongs to that transcript only, and ends on eviction or tab close. */
 export const completedReplays = new Set<string>()
+
+// Only read on the first ArrowUp. Same lifetime as this replay's rows.
+export const earlierPrompts = new Map<string, EarlierPrompts>()
+
+/** The host has a finished history in hand. Its partial frames belong in
+ * the normal store, but are not yet a screen the reader can use. */
+export const openingTabs = signal<ReadonlySet<string>>(new Set())
+
+export function openingTab(tab: string, waiting: boolean): void {
+  if (openingTabs.peek().has(tab) === waiting) return
+  const next = new Set(openingTabs.peek())
+  if (waiting) next.add(tab)
+  else next.delete(tab)
+  openingTabs.value = next
+}
+
+/** Old-server fallback. A checked prefix can be skipped in the usage
+ * calculation until a replay, eviction, or the loss of another page. */
+export const noUsageBefore = signal<ReadonlyMap<string, number>>(new Map())
+
+export function setUsageStart(tab: string, pos?: number): void {
+  if (noUsageBefore.peek().get(tab) === pos) return
+  const next = new Map(noUsageBefore.peek())
+  if (pos === undefined) next.delete(tab)
+  else next.set(tab, pos)
+  noUsageBefore.value = next
+}
 
 export const tabLoadFailures = signal<ReadonlyMap<string, string>>(new Map())
 
@@ -27,7 +55,7 @@ export function clearTabLoad(tabId: string): void {
   tabLoadFailures.value = next
 }
 
-export const UNKNOWN_TAB_REASON = 'KaminIDE no longer holds this chat, so its history cannot be loaded.'
+export const UNKNOWN_TAB_REASON = 'KaminADE no longer holds this chat, so its history cannot be loaded.'
 export const STALLED_REASON = 'The history of this chat did not load.'
 /** Not a failure: the history is on the Bridge server and this chat is
  *  offline until it connects. The action connects it. */

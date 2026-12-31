@@ -10,6 +10,7 @@ import { olderPageRequest, type OlderPage } from './older-page-request'
 import { HistoryPageStatus } from './HistoryPageStatus'
 import styles from './JsonlViewer.module.css'
 import type { JsonlEntryData } from '../../types/jsonl'
+import { useArchiveRows } from './archive-rows'
 import { ArchiveContent } from './ArchiveContent'
 import { closeSeams } from './page-seams'
 
@@ -25,7 +26,7 @@ type Page = {
   /** All rows are drawn, so the page takes their height. */
   ready?: boolean
 }
-type Props = { tab: string; before: number; range?: HistoryRange }
+type Props = { resident?: JsonlEntryData; tab: string; before: number; range?: HistoryRange }
 
 /** The first read reserves the status row via CSS. Evicted pages use their measured height. */
 const UNREAD_PX = 1
@@ -46,7 +47,7 @@ function isAbove(page: Element | null, host: HTMLElement): boolean {
 // Once the signal store reaches its memory ceiling, continue walking disk
 // cursors. Retain measured space and cursors only for distant pages. The live
 // store stays intact, so returning to the running turn needs no replay.
-export function ArchivePages({ tab, before, range }: Props) {
+export function ArchivePages({ tab, before, range, resident }: Props) {
   const bridge = useBridge()
   const [pages, setPages] = useState<Page[]>(() => [{ before, height: UNREAD_PX }])
   const left = segmentIndexByTab.value.get(tab)?.left
@@ -72,6 +73,7 @@ export function ArchivePages({ tab, before, range }: Props) {
     previousResults.current = map
     return map.size ? map : undefined
   }, [pages, left])
+  const slices = useArchiveRows(pages, tab, left, results, resident)
   const shown = useRef(pages)
   shown.current = pages
   const arrival = useRef<{ cursor: number; top: number; height: number } | null>(null)
@@ -211,7 +213,7 @@ export function ArchivePages({ tab, before, range }: Props) {
   }, [pages])
   return (
     <div ref={root}>
-      {pages.map((page) => (
+      {pages.map((page, i) => (
         <div
           key={page.before}
           data-cursor={page.before}
@@ -222,7 +224,7 @@ export function ArchivePages({ tab, before, range }: Props) {
           style={page.ready || (!page.entries && page.height === UNREAD_PX) ? undefined : reserved(page)}
         >
           {page.entries ? (
-            <ArchiveContent results={results} entries={page.entries} tab={tab} cursor={page.before} ready={!!page.ready} above={!!page.above} onDrawn={drawn} />
+            <ArchiveContent {...slices[i]!} cursor={page.before} ready={!!page.ready} above={!!page.above} onDrawn={drawn} />
           ) : page.height === UNREAD_PX || page.notice ? (
             <HistoryPageStatus tab={tab} older failed={page.notice === 'failed'} retry={() => retry.current(page.before)} />
           ) : null}

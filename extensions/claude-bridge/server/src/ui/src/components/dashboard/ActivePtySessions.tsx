@@ -1,3 +1,4 @@
+import { action, field } from '../shared/controls'
 import { compactNumber } from '@kamin/bridge-contracts/number-format'
 import { Fragment } from 'preact'
 import { useState } from 'preact/compat'
@@ -82,9 +83,10 @@ export function ActivePtySessions({ sessions, known, failed, retry }: Props) {
           icon="fa-solid fa-terminal"
           subtitle={known ? `${sessions.length} active · ${groups.length} users` : undefined}
         />
-        <label>
+        <label class={field.label}>
           Sort{' '}
           <select
+            class={`${field.input} ${field.compact}`}
             aria-label="Sort session groups"
             value={prefs.sort}
             onChange={(e) => save({ ...prefs, sort: e.currentTarget.value as SessionSort })}
@@ -131,7 +133,7 @@ export function ActivePtySessions({ sessions, known, failed, retry }: Props) {
                     <td colSpan={3}>
                       <button
                         type="button"
-                        class={styles.toggle}
+                        class={action.quiet}
                         aria-expanded={prefs.expanded.includes(g.key)}
                         onClick={() => toggle(g.key)}
                       >
@@ -202,7 +204,7 @@ export function ActivePtySessions({ sessions, known, failed, retry }: Props) {
                         <td>
                           <button
                             type="button"
-                            class={styles.kill}
+                            class={action.danger}
                             onClick={() => void kill(s)}
                             aria-label={`Kill session ${s.sessionTitle || s.id}`}
                           >

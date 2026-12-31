@@ -1,3 +1,5 @@
+import { Strip } from '../shared/Strip'
+import { action } from '../shared/controls'
 import { currentRoute, navigate } from '../../router'
 import type { Route } from '../../router'
 import { terminalSessions } from '../../signals/server'
@@ -27,11 +29,13 @@ export function Sidebar() {
         <BridgeLogo />
       </div>
 
-      <nav class={styles.nav}>
+      <nav class={`${action.group} ${styles.nav}`}>
+        <Strip items="button,a" />
         {navItems.map((item) => (
           <button
             key={item.route}
-            class={active === item.route ? styles.navItemActive : styles.navItem}
+            class={`${action.bare} ${styles.navItem}${active === item.route ? ' selected' : ''}`}
+            aria-current={active === item.route ? 'page' : undefined}
             onClick={() => navigate(item.route)}
             title={item.label}
           >
@@ -49,7 +53,12 @@ export function Sidebar() {
       </nav>
 
       {isAuthenticated.value && (
-        <button class={styles.navItem} onClick={logout} title="Sign Out" style={{ marginTop: 'auto', flexShrink: 0 }}>
+        <button
+          class={`${action.bare} ${styles.navItem}`}
+          onClick={logout}
+          title="Sign Out"
+          style={{ marginTop: 'auto', flexShrink: 0 }}
+        >
           <i class="fa-solid fa-right-from-bracket" style={{ transform: 'scaleX(-1)' }} />
           <span class={styles.tooltip}>Sign Out</span>
         </button>

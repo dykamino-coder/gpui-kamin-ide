@@ -21,8 +21,7 @@ import { LOST_RUN_REASON } from './mcp-task-lost'
 import { holdTasksForPerson } from './mcp-task-person'
 import { mcpTasks } from './mcp-tasks'
 import { foregroundCallsAnswered } from './mcp-foreground-calls'
-import { INTERACTIVE_TOOLS } from './interactive-tools'
-import { noteAsked, personWaitReported } from './person-waits'
+import { asksPerson, noteAsked, personWaitReported } from './person-waits'
 
 /** The client process behind each socket, as its command report names it. */
 const instances = new WeakMap<object, string>()
@@ -95,7 +94,7 @@ function redeliver(session: PtySession, requestId: string): void {
 /** The client process that ran the call is gone: its result can never come. */
 function lostWithClient(session: PtySession, requestId: string): void {
   const pending = pendingMcpCalls.get(requestId)!
-  const unanswered = pending.asked || INTERACTIVE_TOOLS.has(pending.toolName)
+  const unanswered = asksPerson(pending, 'pending')
   const rerun = unanswered || (!pending.rerunLost && sessionToolAccess(session, pending.toolName) === 'read')
   warnLog('MCP call lost with its client process', {
     sessionId: session.id,

@@ -29,19 +29,7 @@
   border-radius: var(--radius-xs);
   font-size: var(--fs-xs);
   background: var(--bg-surface);
-  color: var(--accent-primary);
-}
-
-.badgeConfig {
-  color: var(--accent-yellow);
-}
-
-.badgePlugin {
-  color: var(--accent-green);
-}
-
-.badgeAuto {
-  color: var(--text-muted);
+  color: var(--text-secondary);
 }
 
 .description {
@@ -68,7 +56,6 @@
 
 .section h3 {
   font-size: var(--fs-xs);
-  text-transform: uppercase;
   letter-spacing: 0.5px;
   color: var(--text-muted);
   margin-bottom: 8px;
@@ -79,10 +66,4 @@
   grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
   gap: var(--space-3);
   align-items: stretch;
-}
-
-.nativeNote {
-  margin-top: 12px;
-  font-size: var(--fs-xs);
-  color: var(--text-disabled);
 }

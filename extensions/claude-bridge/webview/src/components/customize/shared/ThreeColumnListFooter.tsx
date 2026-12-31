@@ -1,5 +1,5 @@
+import { Button } from '../../ui/Button'
 import type { JSX } from 'preact'
-import styles from './ThreeColumnListFooter.module.css'
 
 interface Props {
   label: string
@@ -9,9 +9,9 @@ interface Props {
 
 export function ThreeColumnListFooter({ label, onClick, icon = 'fas fa-plus' }: Props): JSX.Element {
   return (
-    <button class={styles.btn} onClick={onClick}>
+    <Button variant="ghost" style="width:100%;justify-content:flex-start" onClick={onClick}>
       <i class={icon} />
       {label}
-    </button>
+    </Button>
   )
 }

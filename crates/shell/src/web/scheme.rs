@@ -60,10 +60,9 @@ fn html_reply(
     incarnation: u64,
     resource_type: ResourceType,
 ) -> Option<ResourceHandler> {
-    let html = super::browsers::with_owner(view_id, owner, |current| {
-        (current == incarnation).then(|| document_html(view_id, resource_type))
-    })
-    .flatten()?
+    let html = super::browsers::serve(view_id, owner, incarnation, || {
+        document_html(view_id, resource_type)
+    })?
     .unwrap_or_else(|| {
         println!("[cef] HTML вью {view_id} ещё не готов");
         String::new()
@@ -72,11 +71,14 @@ fn html_reply(
         kamin_theme::current_palette(),
         kamin_theme::current_is_light(),
     );
+    let head = super::page_head::block(view_id);
     let motion = super::gpu_mode::reduced_motion_block();
     reply(
         "text/html",
-        format!("<script>window.__kaminIncarnation={incarnation};</script>{theme}{motion}{html}")
-            .into_bytes(),
+        format!(
+            "<script>window.__kaminIncarnation={incarnation};</script>{theme}{head}{motion}{html}"
+        )
+        .into_bytes(),
     )
 }
 

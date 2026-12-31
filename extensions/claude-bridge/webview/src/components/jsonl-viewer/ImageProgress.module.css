@@ -23,12 +23,13 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .glint {
-    animation: glimmer 2.6s ease-in-out infinite;
+    /* Each interval between keyframes has its own steps. */
+    animation: glimmer var(--motion-glimmer) steps(12) infinite;
   }
 }
 
 @keyframes glimmer {
-  0% { transform: translateX(-22px); opacity: 0; }
-  32% { opacity: .2; }
-  68%, 100% { transform: translateX(118px); opacity: 0; }
+  0% { transform: translateX(10px); opacity: 0; }
+  32% { transform: translateX(46px); opacity: .14; }
+  68%, 100% { transform: translateX(86px); opacity: 0; }
 }

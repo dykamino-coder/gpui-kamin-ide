@@ -27,7 +27,7 @@ Server listens only on `127.0.0.1:3456`; stop with Ctrl+C. Do not expose this se
 Account/health probes report `fixture@example.invalid`, synthetic plan and
 `fake-cli` auth method. The fake TUI is visibly labelled FAKE.
 
-Connect the **exact Windows KaminIDE candidate** to `http://127.0.0.1:3456` using
+Connect the **exact Windows KaminADE candidate** to `http://127.0.0.1:3456` using
 the ordinary Bridge connection UI. Create a new local Bridge token in first-run
 setup; this authenticates the local Bridge only and needs no Claude account.
 Use a disposable client profile: start the candidate with HOME, USERPROFILE,
@@ -88,7 +88,7 @@ socket is dropped after a third of its blocks, then `session:resume` and
 first block after submit (`ttft`), gaps between blocks, emit-to-arrival
 delivery, open/reattach/cold-resume times, lost and duplicated blocks and idle
 traffic as JSON, plus the whole-run wire bytes per chat (`traffic`). By default
-(`--history paged`) it speaks the KaminIDE client protocol: paged history on
+(`--history paged`) it speaks the KaminADE client protocol: paged history on
 create and resume, and a reattach that carries the mirror cursor built from
 `_pos`/`_posEnd` and the watcher's `fileHead`. `--history legacy` is the
 pre-paged client (full replay on attach plus `jsonl:sync-request`); duplicates
@@ -117,7 +117,7 @@ Start the transparent loopback proxy in another PowerShell:
 node "$repo/extensions/claude-bridge/server/test-support/transport-proxy.mjs" "$capture/control" 3456
 ```
 
-Connect KaminIDE to `http://127.0.0.1:3457`. The proxy forwards HTTP/WS, does not
+Connect KaminADE to `http://127.0.0.1:3457`. The proxy forwards HTTP/WS, does not
 log messages/auth, and consumes one-shot control files. `/fake-mcp` asks the real
 client host to run `tool-barrier.mjs` through Bash. Wait for
 `$capture/home/tool-started`, then choose a boundary:
@@ -184,7 +184,7 @@ at a missing local remote. All Git origins are local paths; no remote account or
 network is used. Existing plugin registries are never overwritten. The fixture
 uses Git identity only for its own commits and does not alter global config.
 
-Launch KaminIDE with USERPROFILE/HOME equal to this client home and APPDATA/
+Launch KaminADE with USERPROFILE/HOME equal to this client home and APPDATA/
 LOCALAPPDATA under the capture. Open Active before the delayed startup sweep;
 compare source manifest, sub-clone, installed_plugins.json, cache bytes and visible
 version after completion without pointer movement. Compare opening Active afterward,

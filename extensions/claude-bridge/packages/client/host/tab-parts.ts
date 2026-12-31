@@ -21,7 +21,8 @@ export function tabConnection<S extends TabSocket>(tab: TabSession<S>): TabConne
   return new TabConnection(tab.ports.generation, {
     id: tab.tabId,
     view: tab.window,
-    uploadFailed: () => tab.start.hooks.failed,
+    uploadFailed: () => !!tab.start.hooks.notice && tab.start.hooks.failed,
+    uploadNotice: () => tab.start.hooks.notice,
     status: (status) => tab.tabHooks.onStatus?.(tab.tabId, status),
   })
 }

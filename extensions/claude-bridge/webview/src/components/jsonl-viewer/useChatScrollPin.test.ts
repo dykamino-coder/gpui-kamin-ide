@@ -23,6 +23,21 @@ function listen(name: string, callback: (e?: any) => void): void {
   if (name === 'scroll') harness.scroll = callback
 }
 
+it.each([false, true])('measures only visible rows before the first frame (pending receipt: %s)', (pending) => {
+  vi.stubGlobal('window', WINDOW)
+  vi.stubGlobal('requestAnimationFrame', () => 1)
+  const height = vi.fn(() => 900)
+  const host = {
+    scrollTop: 0, get scrollHeight() { return height() }, clientHeight: 500,
+    addEventListener: listen, removeEventListener() {},
+  }
+  const hook = useChatScrollPin('tab', [])
+  hook.containerRef.current = { closest: () => host, querySelectorAll: () => pending ? [{}] : [] } as unknown as HTMLDivElement
+  for (const effect of harness.effects) effect()
+  expect(height.mock.calls.length > 0).toBe(pending)
+  expect(host.scrollTop).toBe(pending ? 400 : 0)
+})
+
 it('asks for an older page when a late fold leaves no scroll range', () => {
   const frames: Array<() => void> = []
   vi.stubGlobal('requestAnimationFrame', (cb: () => void) => frames.push(cb))

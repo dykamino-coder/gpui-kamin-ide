@@ -14,12 +14,21 @@
 export type DisplayedTabListener = (displayedTabId: string) => void
 
 let displayed: string | null = null
+/** The last switch the page had applied when it said so. */
+let after: { seq: number; generation: number } | undefined
 const listeners = new Set<DisplayedTabListener>()
 
-export function reportDisplayedTab(tabId: string): void {
-  if (displayed === tabId) return // repeat report — nothing changed
+export function reportDisplayedTab(tabId: string, seq?: number, generation = 0): void {
+  if (displayed === tabId && after?.seq === seq && (!after || after.generation === generation)) return // repeat report — nothing changed
   displayed = tabId
+  after = typeof seq === 'number' ? { seq, generation } : undefined
   for (const fn of listeners) fn(tabId)
+}
+
+/** Whether the page shows the tab of this switch and has no switch before it
+ *  still on the way. Until then what it showed last says nothing. */
+export function showsSwitch(last: { tabId: string | null; seq: number; generation: number }): boolean {
+  return displayed !== null && displayed === last.tabId && after?.seq === last.seq && after.generation === last.generation
 }
 
 export function getDisplayedTab(): string | null {

@@ -3,10 +3,13 @@ import { ipcMain, type BrowserWindow, type IpcMainEvent, type IpcMainInvokeEvent
 import type { TabManager } from '../tab-manager'
 import { requestedTabId } from '../tab-id'
 import type { ConfigStore } from '../config/store'
+import type { NativeDrafts } from './drafts'
 import { savedOpening } from '../config/saved-chat'
 import { deleteConversationWithTabs } from '../conversation-delete'
 import { activateSessionForTab } from '../../session-activation'
-import { reportDisplayedTab, forgetDisplayedTab } from '../../displayed-tab'
+import { CHAT_CLOSED_UNCONFIRMED } from '../../delivery-returns'
+import type { RecoverChat } from '../../message-ledgers'
+import { clearDisplayedTab, forgetDisplayedTab, reportDisplayedTab } from '../../displayed-tab'
 import { isAgentEngine, type ConnectionConfig, type ConnectionState, type PersistedTabState, type StartState } from '../../shared/types'
 import { loadTabsState } from '../tabs-state-store'
 import { registerConsoleIpc } from './console'
@@ -21,7 +24,10 @@ export interface SessionsIpcContext {
   getMainWindow: () => BrowserWindow | null
   getUserCwd: () => string | null
   afterOpening?: () => Promise<void>
+  /** `tab:create` for the draft of a closed chat. */
+  recover: RecoverChat
   claimedRestore?: (tabId: string, id: string) => void
+  getDrafts?: () => NativeDrafts | undefined
   forgetDeliverySessions?: () => void
 }
 
@@ -76,10 +82,8 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
     if (problem) throw new Error(`tab:create: ${problem}`)
     const { tabId: requested, backgroundDraft, ...tabConfig } = config
     const id = requestedTabId(requested)
-    const created = requireTabs().createTab(prepareNew(tabConfig), {
-      ...(id && { id }), ...(backgroundDraft === true && { background: true, dormant: true }),
-    })
-    return opened(created)
+    if (backgroundDraft === true) return ctx.recover(prepareNew(tabConfig), CHAT_CLOSED_UNCONFIRMED, id ?? undefined).then(opened)
+    return opened(requireTabs().createTab(prepareNew(tabConfig), { ...(id && { id }) }))
   })
 
   ipcMain.on('tab:close', (_event: IpcMainEvent, tabId: string) => {
@@ -104,8 +108,9 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
 
   // The chat reporting what it has on screen. See displayed-tab.ts — a fact,
   // not a handshake: nothing waits on it.
-  ipcMain.on('chat:bound', (_event: IpcMainEvent, tabId: string) => {
-    if (typeof tabId === 'string' && tabId) reportDisplayedTab(tabId)
+  ipcMain.on('chat:bound', (_event: IpcMainEvent, tabId: string, seq?: number, generation?: number) => {
+    if (tabId === '') clearDisplayedTab() // a page that has just begun shows nothing
+    else if (typeof tabId === 'string') reportDisplayedTab(tabId, seq, generation)
   })
 
   ipcMain.handle('tab:list', () => {
@@ -159,7 +164,9 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
     tm()?.getConnection(tabId)?.chooseNewConversation()
   })
   ipcMain.on('session:retry-stored', (_event: IpcMainEvent, tabId: string) => {
-    tm()?.getConnection(tabId)?.retryStoredConversation()
+    const tabs = tm()
+    if (tabs?.getTab(tabId)?.waits === 'manual') tabs.reconnectTab(tabId)
+    else tabs?.getConnection(tabId)?.retryStoredConversation()
   })
 
   ipcMain.on('tab:reconnect', (_event: IpcMainEvent, tabId: string) => {

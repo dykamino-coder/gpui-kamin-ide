@@ -29,6 +29,20 @@ function listen() {
 }
 const tab = (id: string): TabInfo => ({ id, label: id, cwd: '/project', folderName: 'project', createdAt: '2026-12-09', status: 'connected' } as TabInfo)
 
+it('a waiting mark refreshes the list without turning a busy prompt into a ready one', () => {
+  const emit = listen()
+  const live = { ...tab('busy'), sessionId: 'one' }
+  emit('onTabListChanged', [live])
+  expect(tabPromptReady.value.get(live.id)).toBe(true)
+  emit('onSessionActivity', live.id, { hookDriven: true, isWorking: true, promptReady: false })
+  emit('onTabListChanged', [{ ...live, label: 'New title' }])
+  expect(tabPromptReady.value.get(live.id)).toBe(false)
+  emit('onConnectionStateChange', live.id, { status: 'connected', sessionId: 'one' })
+  expect(tabPromptReady.value.get(live.id)).toBe(false)
+  emit('onTabListChanged', [{ ...live, sessionId: 'two' }])
+  expect(tabPromptReady.value.get(live.id)).toBe(true)
+})
+
 it('a switch without a sequence does not block every later sequenced switch', () => {
   const emit = listen()
   emit('onTabSwitched', 'first')

@@ -7,17 +7,22 @@
   transition: all var(--transition-fast);
 }
 
-.noPadding { padding: 0; }
-
-.hoverable:hover {
-  border-color: var(--border-tertiary);
-  box-shadow: var(--shadow-md);
+.noPadding {
+  padding: 0;
 }
 
-.clickable { cursor: pointer; }
-.clickable:active { transform: scale(0.99); }
+.hoverable:hover {
+  background: var(--bg-hover);
+}
+
+.clickable {
+  cursor: pointer;
+}
+.clickable:active {
+  transform: scale(0.99);
+}
 
 .selected {
   border-color: var(--accent-blue);
-  background: rgba(59, 130, 246, 0.03);
+  background: var(--accent-blue-bg);
 }

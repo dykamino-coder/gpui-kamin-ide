@@ -4,17 +4,26 @@ import { explain } from './failure'
 import type { Taken } from './ledger'
 import type { SourcePaths } from './moved-paths'
 
+/** Changes that survive a failed item, and non-fatal housekeeping notes. */
+export interface CopyReport {
+  step(part: number): void
+  kept: Set<string>
+  warn(message: string): void
+}
+
 /** One thing of another program, with the fingerprints of it there and here. */
 export interface Found extends Omit<SourceItem, 'key' | 'state' | 'error'> {
   /** Its name in the source, unique among its kind. */
   id: string
+  /** Additional selection evidence, never sent with the list. */
+  proof?: string
   theirs: string
   /** Missing: Bridge has none. */
   ours?: string
   /** The id it was brought under before, when the source gave it another. */
   was?: string
-  /** Brings it, in place of Bridge's own. Returns the fingerprint of what is here now. */
-  take(): string | Promise<string>
+  /** Returns the fingerprint of the published copy. */
+  take(report: CopyReport): string | Promise<string>
 }
 
 export interface Context {
@@ -53,3 +62,11 @@ export const put = (target: Json, name: string, value: unknown): void => {
   Object.defineProperty(target, name, { value, enumerable: true, configurable: true, writable: true })
 }
 export const field = (source: Json, name: string): unknown => Object.hasOwn(source, name) ? source[name] : undefined
+
+/** A local edit after the directory scan must survive the final write too. */
+export class ChangedCopy extends Error {
+  constructor() { super('The source or local copy changed. Review it and select it again.') }
+}
+export function assertCopy(mark: Context['mark'], before: unknown, now: unknown): void {
+  if ((before === undefined) !== (now === undefined) || mark([before]) !== mark([now])) throw new ChangedCopy()
+}

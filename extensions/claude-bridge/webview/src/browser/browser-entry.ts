@@ -1,3 +1,6 @@
+import '../lib/page-ending' // its listener comes before the one that closes the connection
+import { h, render } from 'preact'
+import { Mark } from '../components/common/Mark'
 import { workspaceOnline } from '../signals/connection'
 import { installBrowserApi } from '../lib/webview-api'
 import { createBrowserSocket, type ConnectionState } from './browser-socket'
@@ -5,12 +8,14 @@ import { sessionStorageIdentity } from '@kamin/bridge-browser-client/file-view'
 import { hostAddresses } from '@kamin/bridge-browser-client/address'
 import { watchReturn, type ReturnWatch } from '@kamin/bridge-browser-client/return-watch'
 import './browser.css'
+import field from '@kamin/bridge-ui/Field.module.css'
 import { showSavedTheme } from './page-theme'
 import { installBrowserEffects } from './browser-effects'
 import { installPreviewPanel } from './preview-panel'
 import { BridgeServerSilent, workspaceHttp, type WorkspaceLogin } from '@kamin/bridge-browser-client/workspace-http'
 
 showSavedTheme()
+render(h(Mark, { size: 40, id: 'gate-mark' }), document.getElementById('workspace-mark')!)
 const workspace = workspaceHttp()
 const RETRY_MS = 5000
 const NOT_SIGNED_IN: Record<Exclude<WorkspaceLogin, 'signed-in'>, string> = {
@@ -27,6 +32,8 @@ const message = document.getElementById('workspace-status')!
 const form = document.getElementById('workspace-login') as HTMLFormElement
 const token = document.getElementById('workspace-token') as HTMLInputElement
 const submit = form.querySelector('button')!
+token.classList.add(field.input)
+form.querySelector('label')?.classList.add(field.label)
 let transport: ReturnType<typeof createBrowserSocket> | undefined
 let returning: ReturnWatch | undefined
 let mounting = false

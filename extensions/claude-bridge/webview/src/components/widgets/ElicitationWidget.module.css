@@ -1,9 +1,9 @@
 .card {
-  background: var(--bg-primary);
-  border: 1px solid var(--bg-surface);
-  border-radius: var(--radius-sm);
+  background: var(--bg-raised);
+  border: 1px solid var(--ring-soft);
+  border-radius: var(--radius-lg);
   overflow: hidden;
-  animation: widget-slide-in 0.2s ease-out;
+  animation: widget-slide-in var(--motion-normal) ease-out;
   display: flex;
   flex-direction: column;
 }

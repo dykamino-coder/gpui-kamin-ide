@@ -31,6 +31,7 @@ pub(super) struct Owners {
     pub sender: super::extension_documents::Outbox,
     /// Outer `None`: this connection was told nothing yet.
     pub focus: Option<Option<super::extension_documents::Focus>>,
+    pub shown: super::extension_documents::Shown,
     pub painted: super::extension_documents::Painted,
     pub layouts: HashMap<String, LayoutSnapshot>,
     pub loaded: HashSet<String>,
@@ -210,12 +211,8 @@ impl RootView {
     pub(super) fn restore_owned(&mut self, id: &str) {
         // A launch request can arrive before the first snapshot. Restore the
         // draft first, then merge the click without replacing it with disk text.
-        let early: Vec<_> = self
-            .ed
-            .owners
-            .pending
-            .extract_if(.., |r| r.owner.is_empty())
-            .collect();
+        let pending = &mut self.ed.owners.pending;
+        let early: Vec<_> = pending.extract_if(.., |r| r.owner.is_empty()).collect();
         self.restore_once(id);
         for request in early {
             self.enqueue_open(id.into(), request.entry, request.target, false, true);

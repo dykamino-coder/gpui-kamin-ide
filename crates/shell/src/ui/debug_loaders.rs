@@ -16,8 +16,8 @@ pub(crate) fn preview(p: &'static Palette) -> AnyElement {
                 .relative()
                 .flex_1()
                 .min_h(px(200.0))
-                .child(super::chat_switch_skeleton::brand_loader(p, "Loading…")),
+                .child(super::chat_switch_skeleton::waiting_sign("", p)),
         )
-        .child(super::icon::spinner("acceptance-spinner", 24.0, color))
+        .child(super::waiting::waiting("acceptance-spinner", 24.0, color))
         .into_any_element()
 }

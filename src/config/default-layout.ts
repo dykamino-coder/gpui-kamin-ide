@@ -22,14 +22,14 @@ import type { LayoutSnapshot } from "../api/types.js"
 
 export const DEFAULT_LAYOUT_SNAPSHOT: LayoutSnapshot = {
   sidebarVisible: true,
-  sidebarWidthPx: 241,
+  sidebarWidthPx: 290,
   filePanelVisible: true,
   filePanelMode: "files",
-  filePanelWidthRatio: 0.478,
+  filePanelWidthRatio: 0.438,
   filePanelBottomVisible: true,
-  filePanelBottomHeightRatio: 0.449,
+  filePanelBottomHeightRatio: 0.332,
   rightPanelVisible: true,
-  rightPanelWidthPx: 415,
+  rightPanelWidthPx: 308,
   rightPanelBottomVisible: true,
   mainVisible: true,
   mainBottomVisible: false,

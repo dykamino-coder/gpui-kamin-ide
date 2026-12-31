@@ -23,12 +23,12 @@
   content: '';
   flex: 1 0 0;
   height: 1px;
-  background: linear-gradient(to right, transparent, var(--bg-overlay) 30%, var(--bg-overlay) 70%, transparent);
+  background: var(--line);
 }
 .system-divider > svg { flex: none; }
 .system-divider-model {
   color: var(--text-secondary);
-  font-weight: 600;
+  font-weight: 500;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;

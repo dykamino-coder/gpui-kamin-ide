@@ -7,8 +7,8 @@ import path from 'node:path'
 // text readable: WCAG AA, 4.5:1 against the row's background in that state.
 // The colours are resolved from the stylesheets as shipped, over the theme
 // variables each host injects — the IDE's from its palette (crates/theme) by
-// its mapping (crates/shell/src/ui/webview_theme.rs), the browser client's
-// from browser-theme.css — so a change in any of them is checked here.
+// its mapping (crates/shell/src/ui/webview_theme.rs); the browser client has
+// the pages' own colours — so a change in any of them is checked here.
 
 const SRC = path.resolve(__dirname, '..')
 const REPO = path.resolve(SRC, '../../../..')
@@ -152,10 +152,6 @@ function ideVars(light: boolean): Map<string, string> {
   return vars
 }
 
-function browserVars(light: boolean): Map<string, string> {
-  return declsOf(parse(read('browser/shell/browser-theme.css')), `[data-theme="${light ? 'light' : 'dark'}"]`)
-}
-
 /** The root variables of a webview in a theme, in the order the roots import them. */
 function rootVars(light: boolean, host: Map<string, string>): Map<string, string> {
   const theme = light ? 'light' : 'dark'
@@ -173,8 +169,8 @@ function rootVars(light: boolean, host: Map<string, string>): Map<string, string
 const THEMES = [
   { name: 'KaminIDE dark', light: false, host: () => ideVars(false) },
   { name: 'KaminIDE light', light: true, host: () => ideVars(true) },
-  { name: 'browser dark', light: false, host: () => browserVars(false) },
-  { name: 'browser light', light: true, host: () => browserVars(true) },
+  { name: 'browser dark', light: false, host: () => new Map<string, string>() },
+  { name: 'browser light', light: true, host: () => new Map<string, string>() },
 ]
 
 // ── Menus: their rows, row states and secondary text ────────────────────

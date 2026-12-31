@@ -6,6 +6,7 @@ import { tokenHash } from '@kamin/bridge-host/sync-namespace'
 import { afterEach, expect, it, vi } from 'vitest'
 import { endTestSessions } from './end-sessions'
 import { getSession } from '../src/core/pty/session-core'
+import { getSessionPluginDirs } from '../src/core/pty/session-plugin-args'
 import { pluginsPending } from '../src/core/pty/session-plugin-change'
 import { sessionPolicyChanged } from '../src/core/pty/session-use'
 import { initBridgeState } from '@kamin/bridge-host/main/bridge-state'
@@ -83,10 +84,19 @@ it('keeps a chat through real reinstalls and reloads one-byte changes to launch 
   expect(getSession(id)).toBe(session)
   expect(client.frames.some((f) => f.hibernation)).toBe(false)
   const from = client.frames.length
-  await install('B')
+  const changed = await install('B')
   session.pendingElicitations.clear()
   sessionPolicyChanged(id)
-  await client.next((f) => f.hibernation === 'asleep', 3000, from)
-  await knows(client, 'claude', id, 'apple')
+  const awake = await client.next((f) => f.hibernation === 'awake', 30_000, from)
+  const replacement = getSession(awake.sessionId)!
+  expect(replacement).not.toBe(session)
+  const roots = getSessionPluginDirs(replacement.settingsDir)
+  expect(roots).toHaveLength(1)
+  const skill = fs.readFileSync(path.join(roots[0]!, 'skills/read/SKILL.md'), 'utf8')
+  expect(skill.split('\n')[0]).toBe(`Read ${changed.cacheDir} B`)
+  await knows(client, 'claude', awake.sessionId, 'apple')
+  const frames = client.frames.slice(from)
+  expect(frames.filter((f) => f.type === 'session:restarted')).toHaveLength(1)
+  expect(frames.some((f) => f.hibernation === 'asleep' || f.hibernation === 'waking')).toBe(false)
   client.close()
 }, 60_000)

@@ -6,7 +6,8 @@ import { mergeConsecutiveCliEntries } from './cli-command-merge.js'
 import { groupConsecutiveToolCalls, mergeAssistantEntriesByMessageId, surfaceNarrationThinking } from './group-rows.js'
 import { isInvisibleAssistantEntry, isToolResultEntry, RENDERABLE_ENTRY_TYPES } from './row-kinds.js'
 import type { ChatRow, ChatBlock } from './chat-row.js'
-import { conversationRecordKind } from '../session/conversation-records.js'
+import { feedKind, hiddenContext } from './services/index.js'
+import { abortedTurn } from './services/codex.js'
 import { systemEntryDraws } from './entry-draws.js'
 
 export interface CompactSegmentRange {
@@ -72,6 +73,7 @@ export function entryIsVisible(e: ChatRow, ctx: VisibilityCtx): boolean {
     }
     return false
   }
+  if (hiddenContext(e)) return false
   if (e.type === 'attachment') return true
   if (e.type === 'system') return systemEntryDraws(e)
   if (e.type === 'assistant' && isInvisibleAssistantEntry(e)) return false
@@ -112,6 +114,7 @@ function textOfUserEntry(e: ChatRow): string {
 }
 
 export function isInterruptUserEntry(e: ChatRow): boolean {
+  if (e.submissionId) return false
   const t = textOfUserEntry(e)
   return t === '[Request interrupted by user]' || t === '[Request interrupted by user for tool use]'
 }
@@ -124,9 +127,31 @@ export function isSkippedUserEntry(e: ChatRow): boolean {
   return textOfUserEntry(e) === '[Skipped by user]'
 }
 
+/** A CLI can report a generic stop while closing. The Bridge notice follows
+ * the turn's last record, sometimes after bookkeeping or a final tool result.
+ * Keep the stop for timing, but let the known cause speak for it in the feed. */
+export function replacedStops(rows: ChatRow[]): Set<ChatRow> {
+  const replaced = new Set<ChatRow>()
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const notice = rows[i]!
+    if (notice.type !== 'system' || notice.subtype !== 'turn_interrupted') continue
+    for (let j = i - 1; j >= 0; j--) {
+      const row = rows[j]!
+      if (row.type === 'system' && row.subtype === 'turn_interrupted') break
+      if (isInterruptUserEntry(row) || (row.type === 'system' && row.content === 'Interrupted by user') ||
+          (!row.submissionId && abortedTurn(textOfUserEntry(row)))) {
+        replaced.add(row)
+        continue
+      }
+      if (row.type === 'assistant' || feedKind(row) === 'human') break
+    }
+  }
+  return replaced
+}
+
 /** Tag the user-prompt entry that immediately precedes an
  *  [interrupt]/[skipped] marker so the renderer can show a badge on it. */
-export function buildInterruptSkipFlags(merged: ChatRow[]): {
+export function buildInterruptSkipFlags(merged: ChatRow[], replaced?: ReadonlySet<ChatRow>): {
   interruptFlags: Set<ChatRow>
   skippedFlags: Set<ChatRow>
 } {
@@ -136,10 +161,10 @@ export function buildInterruptSkipFlags(merged: ChatRow[]): {
   // prompt from the marker back instead of classifying every row of the chat.
   for (const [i, e] of merged.entries()) {
     const flags = isInterruptUserEntry(e) ? interruptFlags : isSkippedUserEntry(e) ? skippedFlags : undefined
-    if (!flags) continue
+    if (!flags || replaced?.has(e)) continue
     for (let j = i - 1; j >= 0; j--) {
       const row = merged[j]!
-      if (row.type !== 'user' || isInterruptUserEntry(row) || isSkippedUserEntry(row) || conversationRecordKind(row) !== 'human') continue
+      if (row.type !== 'user' || isInterruptUserEntry(row) || isSkippedUserEntry(row) || feedKind(row) !== 'human') continue
       flags.add(row)
       break
     }

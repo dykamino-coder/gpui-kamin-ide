@@ -93,6 +93,20 @@ describe('ViewFrames', () => {
     }
   })
 
+  it('a hidden page forgets closed consoles and their state before the next reveal', () => {
+    const frames = new ViewFrames<object>()
+    const view = {}
+    for (const id of ['old', 'open']) {
+      frames.admit(view, 'session:activity', [id, idle])
+      frames.miss(view, { channel: 'pty-output', args: [id, 'text'] })
+      frames.miss(view, { channel: 'jsonl-entries', args: [id, []] })
+    }
+    frames.forgetChat(view, 'old')
+    expect(frames.takeMissed([view])).toEqual({ consoles: ['open'], rows: ['open'] })
+    expect(frames.admit(view, 'session:activity', ['old', idle])).toBe(true)
+    expect(frames.admit(view, 'session:activity', ['open', idle])).toBe(false)
+  })
+
   it('a chat needs its console output on every page until its hooks report, and again after its CLI ends', () => {
     const frames = new ViewFrames<object>()
     expect(frames.outputNeeded('tab')).toBe(true)

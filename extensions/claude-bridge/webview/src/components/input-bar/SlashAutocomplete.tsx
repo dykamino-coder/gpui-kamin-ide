@@ -1,6 +1,7 @@
 import type { JSX } from 'preact'
-import { useEffect, useRef } from 'preact/hooks'
+import { useLayoutEffect, useRef } from 'preact/hooks'
 import type { SlashCommand } from '../chat-header/slash-commands'
+import { useChatPopup } from '../../hooks/useChatPopup'
 import { SlashItem } from './SlashItem'
 
 interface SlashAutocompleteProps {
@@ -15,20 +16,22 @@ interface SlashAutocompleteProps {
 export function SlashAutocomplete({ visible, matches, selectedIndex, onSelect, onHover }: SlashAutocompleteProps): JSX.Element {
   const containerRef = useRef<HTMLDivElement>(null)
 
-  // Keep the highlighted row inside the visible window when the user
-  // arrow-navigates past the overflow edge. `block: 'nearest'` snaps the
-  // selection just into view without yanking the whole list on every step.
-  useEffect(() => {
-    if (!visible || selectedIndex < 0) return
+  useChatPopup(visible, containerRef, 'composer')
+
+  useLayoutEffect(() => {
     const container = containerRef.current
-    if (!container) return
+    if (!visible || !container) return
+    if (selectedIndex <= 0) {
+      container.scrollTop = 0
+      return
+    }
     const target = container.children[selectedIndex] as HTMLElement | undefined
     if (!target) return
     const top = target.offsetTop
     const bottom = top + target.offsetHeight
     const viewTop = container.scrollTop
     const viewBottom = viewTop + container.clientHeight
-    if (top < viewTop) container.scrollTop = top
+    if (top < viewTop || target.offsetHeight >= container.clientHeight) container.scrollTop = top
     else if (bottom > viewBottom) container.scrollTop = bottom - container.clientHeight
   }, [selectedIndex, visible, matches.length])
 

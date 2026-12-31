@@ -9,6 +9,17 @@ pub fn tint(mut c: Rgba, a: f32) -> Rgba {
     c
 }
 
+/// The part `share` of `a` and the rest of `b`, both opaque.
+pub fn mix(a: Rgba, b: Rgba, share: f32) -> Rgba {
+    let of = |a: f32, b: f32| a * share + b * (1.0 - share);
+    Rgba {
+        r: of(a.r, b.r),
+        g: of(a.g, b.g),
+        b: of(a.b, b.b),
+        a: 1.0,
+    }
+}
+
 pub fn rgba(c: Color) -> Rgba {
     Rgba {
         r: c.r,

@@ -1,8 +1,9 @@
 //! Keep exact recovery copies. Never include parser diagnostics or file contents in notices.
 import { createHash, randomUUID } from "node:crypto"
 import { copyFileSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync, constants } from "node:fs"
+import { copyFile, link, rm } from "node:fs/promises"
 import { basename, dirname, join } from "node:path"
-import { renameWithRetrySync } from "./rename.js"
+import { renameWithRetry, renameWithRetrySync } from "./rename.js"
 
 export type Fields = Record<string, unknown>
 export type Repair = (fields: Fields, invalid: () => void) => void
@@ -23,7 +24,7 @@ const CONTENTS: Record<string, string> = {
 export function notice(path: string, state: string, message: string, sticky = false): void {
   console.warn(`JsonStore: ${path} — ${state}. ${message}`)
   publish?.("kamin:notification:show", {
-    id: `storage:${path}`, title: `${CONTENTS[basename(path, ".json")] ?? "KaminIDE data"}: ${state}`,
+    id: `storage:${path}`, title: `${CONTENTS[basename(path, ".json")] ?? "KaminADE data"}: ${state}`,
     severity: "warning", message, sticky,
   })
 }
@@ -74,8 +75,8 @@ export function recover(path: string, previous: string | undefined, repair?: Rep
   const [state, source] = restored
     ? ["restored", "The file was damaged. The previous save is in use, so the latest changes can be missing."]
     : current ? ["partly restored", "The file was damaged. Everything that could be read is in use."]
-      : ["could not be read", "The file was damaged and has no earlier save. KaminIDE starts without this data."]
-  notice(path, state, `${source}\n${backup ? `Damaged file: ${backup}` : "Changes are not saved now, because the damaged file could not be copied. Check access to the disk and restart KaminIDE."}`, true)
+      : ["could not be read", "The file was damaged and has no earlier save. KaminADE starts without this data."]
+  notice(path, state, `${source}\n${backup ? `Damaged file: ${backup}` : "Changes are not saved now, because the damaged file could not be copied. Check access to the disk and restart KaminADE."}`, true)
   return { fields: current?.parsed ?? restored ?? {}, good: false, memoryOnly: !backup }
 }
 
@@ -90,6 +91,18 @@ export function retainPrevious(path: string, previous: string, mode: "live" | "e
   }
   try { renameWithRetrySync(temp, previous, mode) }
   finally { rmSync(temp, { force: true }) }
+}
+
+export async function retainPreviousAsync(path: string, previous: string): Promise<void> {
+  const temp = `${previous}.${randomUUID()}`
+  try { await link(path, temp) }
+  catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "EEXIST") throw err
+    await copyFile(path, temp, constants.COPYFILE_EXCL)
+  }
+  // On POSIX rename can succeed without consuming a second link to the same inode.
+  try { await renameWithRetry(temp, previous) }
+  finally { await rm(temp, { force: true }) }
 }
 
 const HOUR_MS = 3_600_000

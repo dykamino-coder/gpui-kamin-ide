@@ -1,0 +1,52 @@
+/* Highlighted code in the colours of the theme (`--code-*`): a change of theme
+   needs no other stylesheet. */
+.hljs-comment,
+.hljs-quote,
+.hljs-meta {
+  color: var(--code-comment);
+}
+.hljs-keyword,
+.hljs-literal,
+.hljs-selector-tag,
+.hljs-doctag,
+.hljs-formula {
+  color: var(--code-keyword);
+}
+.hljs-string,
+.hljs-regexp,
+.hljs-addition,
+.hljs-attribute,
+.hljs-meta .hljs-string {
+  color: var(--code-string);
+}
+.hljs-title,
+.hljs-section,
+.hljs-link,
+.hljs-symbol,
+.hljs-bullet,
+.hljs-selector-id,
+.hljs-name {
+  color: var(--code-name);
+}
+.hljs-type,
+.hljs-built_in,
+.hljs-selector-class,
+.hljs-selector-attr,
+.hljs-selector-pseudo,
+.hljs-template-variable {
+  color: var(--code-type);
+}
+.hljs-number,
+.hljs-attr,
+.hljs-variable {
+  color: var(--code-number);
+}
+.hljs-deletion {
+  color: var(--accent-red);
+}
+.hljs-emphasis {
+  font-style: italic;
+}
+.hljs-strong {
+  font-weight: 600;
+}

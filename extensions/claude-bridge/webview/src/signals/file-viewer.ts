@@ -17,34 +17,35 @@ export function setActiveSelection(tabId: string, info: SelectionInfo | null): v
   activeSelectionByTab.value = next
 }
 
-/** KaminIDE publishes Monaco's current selection through the extension host. */
-export const hostEditorSelection = signal<SelectionInfo | null>(null)
-
-// The host's selection events and the initial read share one sequence: a read
-// answers only for the moment it was asked, so an event after it wins.
+type HostSelection = { tabId: string; selection: SelectionInfo | null }
+export const hostEditorSelection = signal<HostSelection | null>(null)
 let editorSelectionSeq = 0
 
-/** A selection event from the host editor. */
-export function applyEditorSelection(selection: SelectionInfo | null): void {
+export function applyEditorSelection(tabId: string, selection: SelectionInfo | null): void {
+  if (!tabId || tabId !== activeTabId.peek()) return
   editorSelectionSeq++
-  hostEditorSelection.value = selection
+  hostEditorSelection.value = { tabId, selection }
 }
 
-/** Read the host editor's current selection; kept only if no event came meanwhile. */
-export async function seedEditorSelection(read: () => Promise<SelectionInfo | null>): Promise<void> {
+// Ответ старого хоста без id и запоздавший ответ после смены чата не подходят.
+export async function seedEditorSelection(tabId: string | null, read: (id: string) => Promise<HostSelection | null>): Promise<void> {
   const asked = ++editorSelectionSeq
+  if (hostEditorSelection.peek()?.tabId !== tabId) hostEditorSelection.value = null
+  if (!tabId) return
   try {
-    const selection = await read()
-    if (editorSelectionSeq === asked) hostEditorSelection.value = selection
-  } catch { /* no editor answer: the next event sets it */ }
+    const result = await read(tabId)
+    if (editorSelectionSeq === asked && activeTabId.peek() === tabId)
+      hostEditorSelection.value = result?.tabId === tabId ? result : null
+  } catch { /* следующее событие редактора обновит снимок */ }
 }
 
-export const activeSelection = computed<SelectionInfo | null>(() => {
-  if (hostEditorSelection.value) return hostEditorSelection.value
-  // Browser workspaces retain a per-chat selection across page reloads.
-  const id = activeTabId.value
-  return (id ? activeSelectionByTab.value.get(id) : null) ?? null
-})
+// Полоса и отправка читают один снимок. В браузере редактор принадлежит странице.
+export function selectionFor(tabId: string): SelectionInfo | null {
+  const host = hostEditorSelection.value
+  return host?.tabId === tabId ? host.selection : activeSelectionByTab.value.get(tabId) ?? null
+}
+
+export const activeSelection = computed(() => activeTabId.value ? selectionFor(activeTabId.value) : null)
 
 /** User toggle — when ON, every chat message
  *  automatically appends the active file's path + selected lines (or

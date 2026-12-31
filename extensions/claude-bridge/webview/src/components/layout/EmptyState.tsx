@@ -4,7 +4,9 @@
 // restoring cue while init is in flight and a plain quiet surface otherwise.
 
 import type { JSX } from 'preact'
-import { LoadingCue } from '../common/LoadingCue'
+import { useLoading } from '../../lib/chat-stands'
+import { QUIET_MS } from '../../lib/wait-clock'
+import { WaitingCue } from '../common/WaitingCue'
 import { Button } from '../ui/Button'
 
 /** Start-up did not finish: the sessions were not loaded, which is not the same
@@ -21,17 +23,22 @@ export function StartupFailure({ stage, reason, onRetry }: { stage: string; reas
     </div>
   )
 }
-/** Shown in the main panel while `useInit` is still restoring persisted tabs —
- *  a returning user whose session is still loading sees "Restoring…" instead of
- *  an empty pane, so they don't think the chat is gone. */
-export function RestoringContent(): JSX.Element {
+/** Once it began to appear it stays for a moment: how long the next screen waits. */
+export function waitingTextLeft(now = performance.now()): number {
+  return now > QUIET_MS && now < 2 * QUIET_MS ? 2 * QUIET_MS - now : 0
+}
+
+/** Shown while `useInit` is still restoring the open chats. It is the first part
+ *  of the wait for the conversation: the sign stands where that one stands,
+ *  between the head and the input that are still to come. */
+export function RestoringContent({ console }: { console?: boolean }): JSX.Element {
+  useLoading()
   return (
-    <div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;color:var(--text-disabled);">
-      <LoadingCue title="Restoring your session…" />
+    <div style={`flex:1;display:flex;flex-direction:column;box-sizing:border-box;${console ? '' : 'padding-bottom:113px'}`}>
+      <WaitingCue compact={console} since={0} title={console ? 'Connecting to session…' : 'Loading conversation…'} />
     </div>
   )
 }
-
 /** No bound tab and init finished: a quiet empty surface. No branding, no
  *  buttons — the host sidebar owns session creation. */
 export function NoSessionEmptyContent(): JSX.Element {

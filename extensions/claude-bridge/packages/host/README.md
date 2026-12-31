@@ -2,7 +2,7 @@
 
 The host side of a Bridge application: it keeps the chats, runs the tools the
 model asks for on this machine, stores drafts and settings, and feeds the pages
-that show all of it. KaminIDE's Bridge extension and the browser workspace are
+that show all of it. KaminADE's Bridge extension and the browser workspace are
 the two applications built on it. It runs in Node only.
 
 Use it when you build an application with its own windows and its own machine
@@ -52,7 +52,7 @@ browser gets both from `packages/browser-client`. `readme-example.test.ts` runs
 exactly this code in CI.
 
 Handlers and registries are process-wide: create one `BridgeHost` per process.
-Full embedders to read: `extension/src/index.ts` (KaminIDE) and
+Full embedders to read: `extension/src/index.ts` (KaminADE) and
 `workspace/src/runtime.ts` (browser workspace, with its `vscode` environment in
 `workspace/src/environment.ts`).
 

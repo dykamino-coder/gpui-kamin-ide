@@ -26,8 +26,8 @@ const blocking = (file: string): string | undefined => {
 
 const REASONS: Record<string, (file: string) => string> = {
   ENOENT: file => `${file} is no longer there.`,
-  EACCES: file => `Bridge has no access to ${file}.`,
-  EPERM: file => `Bridge has no access to ${file}.`,
+  EACCES: file => `KBridge has no access to ${file}.`,
+  EPERM: file => `KBridge has no access to ${file}.`,
   EROFS: file => `${file} is on a disk that takes no changes.`,
   EBUSY: file => `${file} is in use by another program.`,
   EISDIR: file => `${file} is a folder, a file is needed.`,

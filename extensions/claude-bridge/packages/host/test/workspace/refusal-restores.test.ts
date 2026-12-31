@@ -58,8 +58,10 @@ test('returning text or a duplicate file does not broadcast the current preview 
   const first = await f.drafts.update('tab', 0, { text: 'later', attachments: [image] })
   await f.restores.observe(f.refusal('one', { text: 'first' }))
   assert.ok(await f.restores.returnQueue('tab', [{ text: 'second', attachments: [file('mine.png')] }], ['two']))
+  const returned = [{ revision: 2, value: { text: 'first', attachments: [] }, asked: true },
+    { revision: 3, value: { text: 'second', attachments: [file('mine.png')] }, asked: true }]
   assert.deepEqual(f.broadcasts, ['first\nlater', 'first\nsecond\nlater'].map((text, i) =>
-    ['workspace:draft:state', 'tab', { revision: i + 2, manifest: first.state.manifest, value: { text } }]))
+    ['workspace:draft:state', 'tab', { revision: i + 2, manifest: first.state.manifest, value: { text }, over: 1, returned: returned.slice(0, i + 1) }]))
   assert.deepEqual(f.drafts.get('tab').value.attachments, [image])
 })
 

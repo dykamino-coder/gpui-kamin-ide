@@ -1,3 +1,6 @@
+import { Choices, Choice } from '../../ui/Choices'
+import { TextInput } from '../../ui/Field'
+import { Button } from '../../ui/Button'
 import type { JSX } from 'preact'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
@@ -94,23 +97,25 @@ export function LogsPanel(): JSX.Element {
   return (
     <div class={styles.panel}>
       <div class={styles.toolbar}>
-        <FilterChip label={`All (${entries.length})`} active={filter === 'all'} onClick={() => setFilter('all')} />
-        <FilterChip label={`Errors (${counts.error})`} active={filter === 'error'} color="var(--accent-red)" onClick={() => setFilter('error')} />
-        <FilterChip label={`Warnings (${counts.warn})`} active={filter === 'warn'} color="var(--accent-yellow)" onClick={() => setFilter('warn')} />
-        <FilterChip label={`Info (${counts.info})`} active={filter === 'info'} color="var(--accent-primary)" onClick={() => setFilter('info')} />
-        <input
+        <Choices label="Log level" class={styles.filters}>
+          <FilterChip label={`All (${entries.length})`} active={filter === 'all'} onClick={() => setFilter('all')} />
+          <FilterChip label={`Errors (${counts.error})`} active={filter === 'error'} color="var(--accent-red)" onClick={() => setFilter('error')} />
+          <FilterChip label={`Warnings (${counts.warn})`} active={filter === 'warn'} color="var(--accent-yellow)" onClick={() => setFilter('warn')} />
+          <FilterChip label={`Info (${counts.info})`} active={filter === 'info'} onClick={() => setFilter('info')} />
+        </Choices>
+        <TextInput compact aria-label="Filter log"
           class={styles.search}
           type="text"
           placeholder="Filter by text or source…"
           value={search}
           onInput={(e) => setSearch((e.target as HTMLInputElement).value)}
         />
-        <button class={styles.btn} onClick={handleCopy} title="Copy filtered log to clipboard">
+        <Button onClick={handleCopy} title="Copy filtered log to clipboard">
           <i class="fas fa-copy" /> Copy
-        </button>
-        <button class={styles.btn} onClick={handleClear} title="Clear log buffer">
+        </Button>
+        <Button variant="danger" onClick={handleClear} title="Clear log buffer">
           <i class="fas fa-trash" /> Clear
-        </button>
+        </Button>
       </div>
       {loadError && <PanelError message={loadError} kept={entries.length > 0} onRetry={() => { setLoadError(''); setAttempt(attempt + 1) }} />}
       <div class={styles.list} ref={listRef} onScroll={onScroll}>
@@ -130,23 +135,19 @@ export function LogsPanel(): JSX.Element {
 
 function FilterChip({ label, active, color, onClick }: { label: string; active: boolean; color?: string; onClick: () => void }): JSX.Element {
   return (
-    <button
-      class={`${styles.chip} ${active ? styles.chipActive : ''}`}
-      style={active && color ? `border-color:${color};color:${color}` : undefined}
-      onClick={onClick}
-    >
-      {label}
-    </button>
+    <Choice chosen={active} class={styles.chip} onClick={onClick}>
+      <span style={active && color ? { color } : undefined}>{label}</span>
+    </Choice>
   )
 }
 
 function LogRow({ entry, expanded, onToggle }: { entry: LogEntry; expanded: boolean; onToggle: () => void }): JSX.Element {
-  const levelColor = entry.level === 'error' ? 'var(--accent-red)' : entry.level === 'warn' ? 'var(--accent-yellow)' : 'var(--accent-primary)'
+  const levelColor = entry.level === 'error' ? 'var(--accent-red)' : entry.level === 'warn' ? 'var(--accent-yellow)' : 'var(--text-secondary)'
   const hasDetail = Boolean(entry.stack)
   return (
     <div class={`${styles.row} ${expanded ? styles.rowExpanded : ''}`} onClick={hasDetail ? onToggle : undefined}>
       <span class={styles.time}>{fmtTime(entry.ts)}</span>
-      <span class={styles.level} style={`color:${levelColor}`}>{entry.level.toUpperCase()}</span>
+      <span class={styles.level} style={`color:${levelColor}`}>{entry.level}</span>
       <span class={styles.source}>{entry.source}</span>
       <span class={styles.msg}>{entry.message}</span>
       {hasDetail && <i class={`fas ${expanded ? 'fa-chevron-down' : 'fa-chevron-right'} ${styles.arrow}`} />}

@@ -1,4 +1,4 @@
-//! Рейка правой колонки: плитки тулов.
+//! One slot's part of the strip at the right edge of the window.
 
 use crate::activity::{PanelSlot, PanelState};
 use crate::host_link::ShellEvent;
@@ -8,7 +8,9 @@ use kamin_metrics as m;
 use kamin_theme::Palette;
 use smol::channel::Sender;
 
-/// Вертикальный rail карты: 48px, тайлы 32×32 из pinned-модели слота.
+/// The pinned tools of the slot and its menu; those of the bottom slot stand at
+/// the lower end, the menu above them. `shown`: the panel is on the screen, so
+/// its tool is marked as the open one.
 pub(crate) fn rail(
     slot: PanelSlot,
     state: &PanelState,
@@ -16,21 +18,20 @@ pub(crate) fn rail(
     drop_index: Option<usize>,
     dragging: Option<&str>,
     p: &Palette,
-    bottom: bool,
+    shown: bool,
     tx: &Sender<ShellEvent>,
 ) -> AnyElement {
-    // Оригинал (ActivityBar.module.css): `.bar` gap 8 — только между
-    // группами (list ↔ picker), а `.list` внутри = gap 2px между плитками.
+    let bottom = slot == PanelSlot::RightBottom;
     let mut r = div()
         .flex_shrink_0()
-        .w(px(m::ACTIVITY_BAR_WIDTH))
+        .w(px(m::RIGHT_RAIL_WIDTH))
         .h_full()
         .flex()
         .flex_col()
         .items_center()
-        .gap(px(m::SPACE_2))
-        .py(px(m::SPACE_3))
-        // Рейл — такая же дроп-зона слота, как карта (`data-activity-slot`)
+        .gap(px(6.0))
+        .py(px(9.0))
+        // The strip takes a dropped tool as its panel does
         .relative()
         .children(crate::ui::drop_hint::card_drop_r(
             drop_index.is_some(),
@@ -50,7 +51,7 @@ pub(crate) fn rail(
     let list = crate::ui::activity::tile::tool_tiles(
         slot,
         state,
-        state.active.as_deref(),
+        state.active.as_deref().filter(|_| shown),
         drop_index,
         dragging,
         p,
@@ -59,7 +60,6 @@ pub(crate) fn rail(
 
     let picker = crate::ui::slot_tabs::dots(slot, bottom, tx, p);
 
-    // Порядок как в оригинале: top = {list, picker}; bottom (justify_end) = {picker, list}
     if bottom {
         r = r.child(picker).child(list);
     } else {

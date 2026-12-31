@@ -6,6 +6,7 @@
 // The host (BridgeHost) turns these back into ipcMain.handle/.on calls and
 // pushes `{kind:'event'}` frames for every webContents.send.
 import type { HostPort } from './host-port'
+import { NotSentError } from './not-sent'
 import { InvokeDeadline, INVOKE_DEADLINE_MS, MAX_PENDING_INVOKES } from '@kamin/bridge-contracts/invoke-policy'
 
 export type Dispose = () => void
@@ -25,7 +26,7 @@ export interface BridgeTransport {
   undelivered(frame: unknown): void
 }
 import { joinParts } from '@kamin/bridge-contracts/message-parts'
-import { historyDelivery } from './history-delivery'
+import { historyDelivery, type HistoryBatch } from './history-delivery'
 import type { EventFrame, ReplyFrame, WaitFrame } from './transport-frames'
 type Listener = Pick<Window, 'addEventListener'> & Partial<Pick<Window, 'removeEventListener'>>
 /** `window` receives window-message frames when the port has no private
@@ -35,7 +36,7 @@ export function createBridgeTransport(
   port: HostPort,
   window?: Listener,
   reportFailure: (channel: string, reason: string, shown: boolean) => void = () => {},
-  batchHistory = false,
+  batchHistory?: HistoryBatch,
 ): BridgeTransport {
   let seq = 0
   const generation: string = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`
@@ -140,7 +141,8 @@ export function createBridgeTransport(
   }
 
   function request(channel: string, args: unknown[], shown: boolean): Promise<unknown> {
-    if (retired) return Promise.reject(failure(channel, new Error('The page was closed; the request was not sent'), shown))
+    // Nobody is there to read a notice, and a notice is a send too.
+    if (retired) return Promise.reject(new NotSentError('page-closed'))
     if (pending.size >= MAX_PENDING_INVOKES)
       return Promise.reject(failure(channel, new Error('Too many requests wait for an answer; this one was not sent'), shown))
     const id = ++seq
@@ -209,7 +211,7 @@ export function createBridgeTransport(
         if (!p) return
         pending.delete(f.id)
         p.deadline.dispose()
-        p.reject(failure(p.channel, new Error('KaminIDE did not confirm delivery; the outcome is unknown'), p.shown))
+        p.reject(failure(p.channel, new Error('KaminADE did not confirm delivery; the outcome is unknown'), p.shown))
       } else if (f.kind === 'send' && typeof f.channel === 'string') {
         const args = Array.isArray(f.args) ? f.args : []
         publish('transport:undelivered', [f.channel, args])
@@ -218,7 +220,7 @@ export function createBridgeTransport(
     inv: (channel, ...args) => request(channel, args, false),
     invShown: (channel, ...args) => request(channel, args, true),
     snd(channel, ...args) {
-      if (retired) throw failure(channel, new Error('The page was closed; the request was not sent'))
+      if (retired) throw new NotSentError('page-closed')
       port.postMessage({ kind: 'send', channel, args })
     },
     sub(channel, cb) {

@@ -5,8 +5,8 @@ import { Dropdown } from "./Dropdown";
 import { DropdownTrigger } from "./DropdownTrigger";
 import { DropdownOption } from "./DropdownOption";
 import { MenuKeys } from "./MenuKeys";
-import { submenuInline } from "./SubmenuPanel";
-import { PermissionGroupRow } from "./PermissionGroupRow";
+import { SubmenuRow } from "./SubmenuRow";
+import { openConsole } from "../../lib/open-console";
 import { useBridge } from "../../hooks/useBridge";
 import { activeTabId, tabs } from "../../signals/tabs";
 import { engineInfo } from "../../signals/agent";
@@ -47,7 +47,6 @@ export function PermissionsDropdown(): JSX.Element {
     toolsPolicy,
     pendingPolicy,
   );
-  const inline = submenuInline();
 
   const close = (): void => {
     setOpenedFor(null);
@@ -67,9 +66,7 @@ export function PermissionsDropdown(): JSX.Element {
       onToggle={toggle}
       align="left"
       trigger={
-        <DropdownTrigger icon={triggerIcon} label={triggerLabel} open={open}
-          compactPrefix={!pendingPolicy && consolePolicy === toolsPolicy ? permissionShortName(consolePolicy) : undefined}
-        />
+        <DropdownTrigger icon={triggerIcon} label={triggerLabel} open={open} />
       }
     >
       <MenuKeys
@@ -78,13 +75,12 @@ export function PermissionsDropdown(): JSX.Element {
         onExpand={(key) => setExpanded(key as PermissionGroup | null)}
       >
         <div class={styles.groupLabel}>Permissions</div>
-        <PermissionGroupRow
+        <SubmenuRow
           id="console"
-          icon="fa-terminal"
+          icon={<i class="fas fa-terminal" />}
           name="Console (CLI)"
           current={permissionShortName(consolePolicy)}
           expanded={expanded === "console"}
-          inline={inline}
           onExpand={() => setExpanded("console")}
           onToggle={() => toggleRow("console")}
         >
@@ -155,19 +151,18 @@ export function PermissionsDropdown(): JSX.Element {
               disabled={!tab || tab.status !== "connected"}
               onClick={() => {
                 close();
-                if (tab) bridge.openPermissionConsole(tab.id);
+                if (tab) openConsole(bridge, tab.id);
               }}
             />
           )}
-        </PermissionGroupRow>
+        </SubmenuRow>
 
-        <PermissionGroupRow
+        <SubmenuRow
           id="bridge-tools"
-          icon="fa-shield-halved"
+          icon={<i class="fas fa-shield-halved" />}
           name="Bridge tools"
           current={permissionShortName(toolsPolicy)}
           expanded={expanded === "bridge-tools"}
-          inline={inline}
           onExpand={() => setExpanded("bridge-tools")}
           onToggle={() => toggleRow("bridge-tools")}
         >
@@ -195,7 +190,7 @@ export function PermissionsDropdown(): JSX.Element {
               }}
             />
           ))}
-        </PermissionGroupRow>
+        </SubmenuRow>
       </MenuKeys>
     </Dropdown>
   );

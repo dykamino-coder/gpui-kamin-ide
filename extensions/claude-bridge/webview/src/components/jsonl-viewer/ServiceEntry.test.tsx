@@ -22,10 +22,10 @@ it.each([
 
 it('shows a record without readable text as one named line and its data on demand', () => {
   const root = document.createElement('div')
-  const entry = { type: 'attachment', uuid: 'a1', attachment: { type: 'deferred_tools_delta', names: ['Alpha'] } } as unknown as JsonlEntryData
+  const entry = { type: 'attachment', uuid: 'a1', attachment: { type: 'workspace_refresh', names: ['Alpha'] } } as unknown as JsonlEntryData
   act(() => render(<ServiceEntry entry={entry} />, root))
   const toggle = root.querySelector<HTMLButtonElement>('.service-data-toggle')!
-  expect(root.textContent).toBe('Deferred tools delta')
+  expect(root.textContent).toContain('Workspace refresh')
   expect(toggle.getAttribute('aria-expanded')).toBe('false')
   act(() => toggle.click())
   expect(toggle.getAttribute('aria-expanded')).toBe('true')

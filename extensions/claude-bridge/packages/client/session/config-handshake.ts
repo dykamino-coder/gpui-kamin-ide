@@ -1,8 +1,6 @@
+// A session may show history or a running turn before local hooks arrive.
+// A new turn must wait. The same upload guards create, resume and live attach.
 import type { ClientMessage } from './client-frames.js'
-// The hook-configuration handshake of a session start. A reopened chat does
-// not wait for the client's hook upload: the server shows its history at once
-// and holds the CLI until `session:config-ready`. A cold start holds the CLI;
-// a live attach asks for the same upload by id (`session:config-request`).
 import type { SessionSocket } from '../transport/socket.js'
 
 export interface ConfigResult {
@@ -10,72 +8,136 @@ export interface ConfigResult {
   codexHookProtocol: 1
 }
 
+export type PrepareSnapshot = (explain?: (advice: string) => void) => Promise<boolean>
+
 export interface ConfigHost<S extends SessionSocket> {
-  /** Upload this client's hook snapshot; true when it succeeded. */
-  prepare(): Promise<boolean>
-  /** The upload state the status shows changed. */
+  prepare: PrepareSnapshot
   changed(): void
-  /** The link's current socket. */
   socket(): S | null
-  /** Whether `socket` is the current, open socket. */
   current(socket: S): boolean
   send(frame: ClientMessage): void
 }
 
+interface Attempt<S> {
+  sock: S
+  ready?: boolean
+  held?: boolean
+  shown?: boolean
+  attachId?: string | undefined
+  cancel?: () => void
+}
+
 export class ConfigHandshake<S extends SessionSocket> {
-  /** The last upload failed: the status shows it until a later one (the server retries) succeeds. */
   failed = false
-  private wait: { sock: S; held?: boolean; attachId?: string | undefined; result?: ConfigResult } | null = null
+  notice: string | undefined
+  private wait: Attempt<S> | null = null
 
   constructor(private readonly host: ConfigHost<S>) {}
 
-  /** The fields a session start carries about the upload. */
+  get pending(): boolean {
+    return !!this.wait && !this.wait.ready
+  }
+
   fields(): ConfigResult {
     return { codexHookProtocol: 1, hookSyncFailed: this.failed }
   }
 
-  /** Upload now and answer the server when both the upload and its request are in. */
-  await(sock: S): void {
-    const wait: NonNullable<ConfigHandshake<S>['wait']> = { sock }
-    this.wait = wait
-    void this.host
-      .prepare()
-      .catch(() => false)
-      .then((ready) => {
-        if (this.wait !== wait) return
-        this.synced(ready)
-        wait.result = { hookSyncFailed: !ready, codexHookProtocol: 1 }
-        this.answer()
-      })
-  }
-
-  /** An upload finished; sending never waits for it. */
+  /** A host that uploads before starting its own transport can record the result. */
   synced(ready: boolean): void {
     if (this.failed === !ready) return
     this.failed = !ready
     this.host.changed()
   }
 
-  /** `session:config-request` or `session:created`: true when the frame was the handshake's alone. */
+  /** Retire this attempt. Return true if an earlier failure stays visible through a retry. */
+  cancel(retrying = false): boolean {
+    this.wait?.cancel?.()
+    this.wait = null
+    if (retrying && this.failed && this.notice) return true
+    this.notice = undefined
+    this.failed = false
+    return false
+  }
+
+  /** A create starts its CLI immediately. A resume asks for history in parallel. */
+  async prepare(sock: S, resume = false): Promise<boolean> {
+    let visible = this.cancel(true)
+    const wait: Attempt<S> = { sock }
+    this.wait = wait
+    const current = () => this.wait === wait && this.host.current(sock)
+    let advice = this.notice ?? ''
+    const show = () => {
+      if (!current()) return
+      visible = true
+      const next = advice || 'Syncing workspace hooks.'
+      if (this.notice === next) return
+      this.notice = next
+      this.host.changed()
+    }
+    const reveal = setTimeout(show, 400)
+    wait.cancel = () => clearTimeout(reveal)
+    let retry = 1000
+    try {
+      while (current()) {
+        let hint = ''
+        let ok = false
+        try {
+          ok = await this.host.prepare((message) => { hint = message })
+        } catch { /* A provider can fail before it returns its promise. */ }
+        if (!current()) return false
+        if (ok) {
+          wait.ready = true
+          this.failed = false
+          this.notice = undefined
+          if (resume) this.answer()
+          else this.wait = null
+          // A queued submission may need releasing even before the notice showed.
+          if (visible || wait.shown || wait.held) this.host.changed()
+          return true
+        }
+        this.failed = true
+        advice = (hint || 'Workspace sync failed.') + ' Retrying automatically.'
+        if (visible) show()
+        // The host joins the latest user and project publications, including
+        // a successful retry from another chat. Only the failed scope uploads.
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(resolve, retry)
+          ;(timer as { unref?: () => void }).unref?.()
+          wait.cancel = () => { clearTimeout(reveal); clearTimeout(timer); resolve() }
+        })
+        retry = Math.min(retry * 2, 5000)
+      }
+      return false
+    } finally {
+      clearTimeout(reveal)
+    }
+  }
+
+  await(sock: S): void {
+    void this.prepare(sock, true)
+  }
+
+  /** Only the current attach ticket may release a turn. */
   receive(msg: { type: string; attachId?: string; cliPending?: boolean; reattached?: boolean }): boolean {
     if (msg.type !== 'session:config-request' && msg.type !== 'session:created') return false
     const socket = this.host.socket()
     const request = msg.type === 'session:config-request'
     if (request && socket && (!this.wait || (this.wait.attachId && this.wait.attachId !== msg.attachId))) this.await(socket)
     const wait = this.wait
+    if (wait && wait.sock === socket && !request) wait.shown = true
     if (wait && wait.sock === socket && (request || msg.cliPending)) {
       wait.held = true
       if (request) wait.attachId = msg.attachId
       this.answer()
-    } else if (!request && !msg.reattached) this.wait = null
+    } else if (!request && !msg.reattached && wait?.ready) this.wait = null
     return request
   }
 
   private answer(): void {
     const wait = this.wait
-    if (!wait?.held || !wait.result) return
+    if (!wait?.held || !wait.ready) return
     this.wait = null
     if (!this.host.current(wait.sock)) return
-    this.host.send({ type: 'session:config-ready', ...(wait.attachId ? { attachId: wait.attachId } : {}), ...wait.result })
+    this.host.send({ type: 'session:config-ready', ...(wait.attachId ? { attachId: wait.attachId } : {}), ...this.fields() })
   }
 }

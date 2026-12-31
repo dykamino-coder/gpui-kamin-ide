@@ -7,6 +7,7 @@ import { Button } from '../../ui/Button'
 import { SettingsSection } from './SettingsSection'
 import { SettingsInput } from './SettingsInput'
 import { useMicTest } from './useMicTest'
+import light from '../../ui/WaitingLight.module.css'
 import styles from './WhisperSettings.module.css'
 import { errorText, ownErrors } from '../../../lib/own-errors'
 
@@ -89,8 +90,8 @@ export function WhisperSettings({ url, model, token, onUrlChange, onModelChange,
         </Button>
       </div>
       {mic.recording && (
-        <div style="margin-top:6px;padding:8px 10px;background:var(--bg-mantle);border:1px solid var(--bg-surface);border-radius:var(--radius-sm);display:flex;align-items:center;gap:10px">
-          <div style="width:8px;height:8px;border-radius:50%;background:var(--accent-red);animation:pulse-dot 1s infinite;flex-shrink:0" />
+        <div style="margin-top:6px;padding:8px 10px;background:var(--bg-raised);border:1px solid var(--ring-soft);border-radius:var(--radius-md);display:flex;align-items:center;gap:10px">
+          <span class={`${light.dot} ${light.activeDot}`} style="background:var(--accent-red)" aria-hidden="true" />
           <div style="flex:1;display:flex;align-items:center;gap:1px;height:20px">
             {(mic.bars.length > 0 ? mic.bars : Array(32).fill(3)).map((h, i) => (
               <div key={i} style={`width:3px;border-radius:999px;background:var(--accent-red);min-height:3px;height:${h}px`} />
@@ -100,13 +101,13 @@ export function WhisperSettings({ url, model, token, onUrlChange, onModelChange,
         </div>
       )}
       {transcribing && (
-        <div style="margin-top:6px;padding:8px 10px;background:var(--bg-mantle);border:1px solid var(--bg-surface);border-radius:var(--radius-sm);display:flex;align-items:center;gap:8px">
-          <i class="fas fa-spinner fa-spin" style="color:var(--accent-yellow);font-size:12px" />
+        <div style="margin-top:6px;padding:8px 10px;background:var(--bg-raised);border:1px solid var(--ring-soft);border-radius:var(--radius-md);display:flex;align-items:center;gap:8px">
+          <i class="fas fa-spinner fa-spin" style="color:var(--accent-yellow);font-size:14px" />
           <span style="font-size:var(--fs-sm);color:var(--accent-yellow)">Transcribing...</span>
         </div>
       )}
       {audioDataUri && !mic.recording && !transcribing && (
-        <div style="margin-top:6px;padding:6px 10px;background:var(--bg-mantle);border:1px solid var(--bg-surface);border-radius:var(--radius-sm)">
+        <div style="margin-top:6px;padding:6px 10px;background:var(--bg-raised);border:1px solid var(--ring-soft);border-radius:var(--radius-md)">
           <div style="font-size:var(--fs-xs);color:var(--text-muted);margin-bottom:4px">Recorded audio:</div>
           <audio controls src={audioDataUri} style="width:100%;height:32px" />
           {transcription && (

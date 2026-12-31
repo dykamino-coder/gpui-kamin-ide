@@ -3,7 +3,7 @@
 use crate::colors::{rgba, tint};
 use crate::host_link::ShellEvent;
 use crate::output_log::SysEntry;
-use crate::ui::icon::codicon;
+use crate::ui::icon::ui_icon;
 use crate::ui::logs::parts::matches;
 use gpui::prelude::*;
 use gpui::{AnyElement, Entity, SharedString, div, px};
@@ -54,7 +54,7 @@ pub fn system_panel(
                 .gap(px(m::SPACE_2))
                 .p(px(m::SPACE_4))
                 .text_color(rgba(p.text_muted))
-                .child(crate::ui::icon::fa("\u{f01c}", 24.0).opacity(0.5))
+                .child(ui_icon("text-search", 22.0).text_color(rgba(p.text_muted)))
                 // Тексты дословно (`SystemLogPanel.tsx:57`) — были свои
                 // короткие формулировки
                 // `entries.length === 0` — «нет логов вообще»; иначе это
@@ -81,9 +81,9 @@ pub fn system_panel(
 
     for (i, e) in shown.iter().rev().enumerate() {
         let (glyph, color) = match e.level {
-            "error" => ("\u{ea87}", rgba(p.accent_red)),
-            "warning" => ("\u{ea6c}", rgba(p.accent_yellow)),
-            _ => ("\u{ea74}", rgba(p.accent_blue)),
+            "error" => ("circle-x", rgba(p.accent_red)),
+            "warning" => ("triangle-alert", rgba(p.accent_yellow)),
+            _ => ("info", rgba(p.text_muted)),
         };
         // `.row` — 16px / max-content / 1fr / max-content, baseline, gap 8,
         // padding 3px 8, border-bottom divider-soft 50%, hover 5%
@@ -95,7 +95,7 @@ pub fn system_panel(
                 .items_baseline()
                 .gap(px(m::SPACE_2))
                 .px(px(m::SPACE_2))
-                .py(px(3.0))
+                .py(px(5.0))
                 .border_b_1()
                 .border_color(tint(rgba(p.text_primary), 0.03))
                 // `.row:hover { background: color-mix(text-primary 5%) }` —
@@ -115,9 +115,7 @@ pub fn system_panel(
                             d.style().align_self = Some(gpui::AlignSelf::Center);
                             d
                         })
-                        // `.icon { font-size: 13px }` (0,1,0) проигрывает базе
-                        // `.codicon[class*=codicon-]` (0,2,0) → фактически 16
-                        .child(codicon(glyph, 16.0).text_color(color)),
+                        .child(ui_icon(glyph, 14.0).text_color(color)),
                 )
                 .child(
                     div()

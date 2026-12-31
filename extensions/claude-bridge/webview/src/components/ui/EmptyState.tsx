@@ -10,7 +10,7 @@ interface Props {
 export function EmptyState({ icon, title, hint }: Props): JSX.Element {
   if (!icon && !hint) {
     return (
-      <div style="display:flex;align-items:center;justify-content:center;flex:1;color:var(--text-disabled);font-size:var(--fs-xs);text-align:center;padding:24px">
+      <div style="display:flex;align-items:center;justify-content:center;flex:1;color:var(--text-muted);font-size:13px;text-align:center;padding:24px">
         {title}
       </div>
     )

@@ -1,0 +1,54 @@
+/* First-run form. The token hint and the editable field share one line of layout. */
+.page {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  container-type: size;
+  overflow: auto;
+  background: var(--page-ground);
+  color: var(--text-primary);
+}
+.form {
+  box-sizing: border-box;
+  width: min(100%, 424px);
+  padding: var(--space-5);
+  margin: auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  --panel-tab-margin: 0;
+  --panel-tab-height: 36px;
+}
+.form h1 { font-size: var(--fs-xl); line-height: 1.25; margin: 0 0 var(--space-2); }
+.form p { margin: 0; font-size: var(--fs-sm); line-height: 1.45; color: var(--text-secondary); }
+@container (max-width: 370px) { .form header p { min-height: 2.9em; } }
+/* In a split chat the available height can be smaller than the window.
+   Keep the submit target and the shared slot intact in both modes. */
+@container (max-height: 30rem) {
+  .form { padding-block: var(--space-3); gap: var(--space-2); }
+}
+.form code { border: none; background: transparent; padding: 0; font-family: var(--font-mono); overflow-wrap: anywhere; font-size: var(--fs-tab); }
+/* Its line is there without a text: the fields under it do not move. */
+.address { display: block; min-height: 1lh; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.slot { grid-template-columns: minmax(0, 1fr); height: calc(var(--button-submit-height) + var(--space-7)); display: grid; align-items: center; }
+.slot code { display: block; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.footer { display: grid; grid-template-columns: minmax(0, 1fr); }
+.error {
+  color: var(--accent-red);
+  font-size: var(--fs-tab);
+  max-height: 4.2em;
+  transition: max-height var(--transition-normal), margin-bottom var(--transition-normal);
+  margin-bottom: var(--space-2);
+  line-height: 1.4;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.error:empty { max-height: 0; margin-bottom: 0; }
+
+.waiting { margin: auto; padding: var(--space-5); text-align: center; overflow-wrap: anywhere; }
+.waiting p { margin: var(--space-1) 0 0; font-size: var(--fs-sm); color: var(--text-secondary); }
+
+/* The plate can be transparent. Keep other chat controls out of view and
+   out of the tab order while setup owns the page. */
+:has(> .page) > :not(.page) { visibility: hidden; }

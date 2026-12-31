@@ -4,6 +4,14 @@
   max-width: 100%;
   overflow-wrap: anywhere;
 }
+/* Inline results remount when a streamed tool becomes a folded step.
+   Reserve the same slot before observation, through decode and after eviction. */
+.inline-thumbnail {
+  display: inline-grid;
+  place-items: center;
+  width: 140px;
+  height: 108px;
+}
 .chat-image-thumb, .chat-image-zoom {
   display: inline-block;
   vertical-align: middle;
@@ -35,36 +43,37 @@
   gap: 8px;
   padding: 4px 0 8px;
 }
+/* The native header sits above even a top-layer dialog. Reserve its height
+   and scroll only the picture, keeping the close action within reach. */
 .chat-image-dialog {
   position: fixed;
-  inset: 0;
-  margin: auto;
+  inset: var(--kamin-head, 0px) 0 0;
+  margin: 0;
   padding: 0;
-  width: 100vw;
-  height: 100vh;
+  width: 100%;
+  height: calc(100dvh - var(--kamin-head, 0px));
   max-width: none;
   max-height: none;
   border: 0;
-  background: transparent;
+  background: var(--page-ground);
+  overflow: hidden;
+}
+.chat-image-dialog[open] { display: flex; flex-direction: column; }
+.chat-image-dialog::backdrop { background: transparent; }
+.chat-image-close { align-self: flex-end; margin: var(--space-3); }
+.chat-image-viewport {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  container-type: size;
+  overflow: auto;
   overscroll-behavior: contain;
 }
-.chat-image-dialog[open] { display: flex; overflow: auto; }
-.chat-image-dialog::backdrop { background: rgb(0 0 0 / 82%); }
 .chat-image-zoom { margin: auto; flex: none; }
-.chat-image-zoom img { display: block; max-width: 94vw; max-height: 90vh; }
+.chat-image-zoom img {
+  display: block;
+  max-width: calc(100cqw - 2 * var(--space-3));
+  max-height: calc(100cqh - var(--space-3));
+}
 .chat-image-zoom[aria-pressed=true] { cursor: zoom-out; }
 .chat-image-zoom[aria-pressed=true] img { max-width: none; max-height: none; }
-.chat-image-close {
-  position: fixed;
-  top: 12px;
-  right: 12px;
-  z-index: 1;
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  border: 1px solid rgb(255 255 255 / 22%);
-  color: white;
-  background: rgb(24 24 28 / 85%);
-  cursor: pointer;
-}
-.chat-image-close:hover { background: #45454e; }

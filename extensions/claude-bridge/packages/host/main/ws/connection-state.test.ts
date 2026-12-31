@@ -53,7 +53,7 @@ describe('renderer connection state', () => {
     )
 
     expect(terminateSessionWithError).toHaveBeenCalledOnce()
-    expect(terminateSessionWithError).toHaveBeenCalledWith('Session not found', false)
+    expect(terminateSessionWithError).toHaveBeenCalledWith('Session not found', false, undefined)
   })
 
   it('shows a recoverable configuration rejection without closing the session', () => {
@@ -97,6 +97,11 @@ describe('INC-2026-0027: код закрытия доходит до диагн�
     // `disconnect()` ставит состояние без кода: приписывать ему сетевой сбой
     // нельзя, иначе журнал наполнится ложными обрывами.
     expect(classifyThroughMapper({ status: 'disconnected' })).toBe('unknown')
+  })
+
+  it('переподключение после обрыва называет его причину, обычное подключение — нет', () => {
+    expect(classifyThroughMapper({ status: 'connecting', nextRetryAt: 1, closeCode: 1006 })).toBe('network')
+    expect(classifyThroughMapper({ status: 'connecting' })).toBe('none')
   })
 
   it('код не подменяет собой причину живого соединения', () => {

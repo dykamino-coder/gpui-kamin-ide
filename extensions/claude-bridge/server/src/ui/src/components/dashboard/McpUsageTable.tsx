@@ -1,3 +1,4 @@
+import { action } from '../shared/controls'
 import { Fragment } from 'preact'
 import { useState } from 'preact/hooks'
 import type {
@@ -98,7 +99,7 @@ export function McpUsageTable({
                     <td>
                       <button
                         type="button"
-                        class={styles.expand}
+                        class={`${action.bare} ${styles.expand}`}
                         aria-expanded={open}
                         onClick={() =>
                           setExpanded((previous) => {
@@ -130,7 +131,7 @@ export function McpUsageTable({
         </table>
       </div>
       {rows.length > 20 && (
-        <button type="button" class={`${styles.button} ${styles.showAll}`} onClick={() => setShowAll(!showAll)}>
+        <button type="button" class={`${action.compact} ${styles.showAll}`} onClick={() => setShowAll(!showAll)}>
           {showAll ? 'Show top 20' : `Show all ${rows.length}`}
         </button>
       )}

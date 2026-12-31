@@ -18,6 +18,7 @@ import { ConfigMailbox } from './session-ws-opening'
 import { SocketSleep } from './session-ws-sleep'
 import { WaitingLine } from './session-ws-waiting'
 import { leaveToken, sessionSockets, tokenSockets } from './session-ws-sockets'
+import { endSleepWindow } from './sleep-window'
 import type { TranscriptSource } from './transcript-reader'
 
 /** Source bytes one segment response may carry. The reply is a single frame by
@@ -119,6 +120,7 @@ export class ChatSocket implements SocketContext {
     this.sleep.join(live)
   }
   leaveSleep(): void {
+    if (this.sleep.asleep) endSleepWindow(this.sleep.asleep.session)
     this.sleep.moved()
   }
   showAsleep(): void {
@@ -183,20 +185,20 @@ export class ChatSocket implements SocketContext {
     this.authenticatedTokenId = null
   }
 
-  readonly sendError: typeof sendSessionError = (socket, error, code, reason, retry) => {
+  readonly sendError: typeof sendSessionError = (socket, ...args) => {
     const id = this.authenticatedSessionId
     const session = id && sessionSockets.get(id) === socket ? getSession(id) : undefined
-    if (!session) return sendSessionError(socket, error, code, reason, retry)
+    if (!session) return sendSessionError(socket, ...args)
     const { done } = sessionClosing(session)
     this.retireBinding('explicit_end')
-    void done.then(() => sendSessionError(socket, error, code, reason, retry))
+    void done.then(() => sendSessionError(socket, ...args))
   }
 
   /** Teardown for close and error. A bare WS drop DETACHES the session (grace
    *  window awaiting reattach) instead of killing the CLI: an instant
    *  destroySession here was the root cause of JSONL corruption (mid-write
    *  kill + instant-reconnect double writer). */
-  gone(): void {
+  gone(allowed?: number): void {
     this.socketGone = true
     this.cancelStartup('disconnected')
     this.dropTokenIndex()
@@ -209,7 +211,7 @@ export class ChatSocket implements SocketContext {
       sessionSockets.delete(id)
       const session = getSession(id)
       if (session) leaveToken(session.tokenId, this.ws)
-      detachSession(id)
+      detachSession(id, allowed)
     }
     this.authenticatedSessionId = null
   }

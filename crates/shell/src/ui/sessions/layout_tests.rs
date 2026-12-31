@@ -20,10 +20,10 @@ impl Render for Projects {
             Some(&self.snapshot),
             &std::collections::HashSet::from(["fixture".into()]),
             None,
-            None,
             crate::ui::sessions_list::ListView {
                 message: None,
                 scroll: &self.scroll,
+                width: self.width,
                 height: 280.,
             },
             &self.tx,
@@ -99,6 +99,21 @@ fn check_columns(cx: &mut VisualTestContext, width: f32, hover_row: bool) {
         "label must not overlap time"
     );
     let project_label = bounds(cx, "project-label:fixture");
+    for id in [
+        "session-label:plain",
+        "session-label:selected",
+        "session-label:pinned",
+    ] {
+        let chat = bounds(cx, id);
+        assert!(
+            chat.left() >= project_label.left() + px(kamin_metrics::SPACE_2),
+            "a child must read as a child: {project_label:?} {chat:?}"
+        );
+        assert!(
+            chat.size.width >= px(kamin_metrics::SIDEBAR_FONT_SIZE * 2.0),
+            "a name needs room even beside a pin: {chat:?} at {width}"
+        );
+    }
     assert!(
         project_label.right() + px(4.) <= count.left(),
         "project label must not overlap count: {project_label:?} {count:?}"
@@ -109,7 +124,7 @@ fn check_columns(cx: &mut VisualTestContext, width: f32, hover_row: bool) {
 fn projects_share_a_stable_trailing_column_with_or_without_scrollbar(cx: &mut TestAppContext) {
     let _scope = crate::ui::focus_ring::test_scope::isolate(cx);
     cx.update(crate::startup::configure);
-    for width in [240., 320., 440.] {
+    for width in [kamin_metrics::SIDEBAR_MIN_WIDTH, 240., 320., 440.] {
         for overflow in [false, true] {
             let (tx, _rx) = smol::channel::unbounded();
             let (_, cx) = cx.add_window_view(|_, _| Projects {

@@ -79,38 +79,36 @@ export function QueueWidget(): JSX.Element | null {
         <span class="widget-title">Message Queue</span>
         <span class="widget-type-badge">{queue.length} pending</span>
         {working && (
-          <button
-            style="margin-left:auto;background:none;border:1px solid var(--bg-overlay);color:var(--text-secondary);cursor:pointer;font-size:var(--fs-xs);padding:2px 8px;border-radius:var(--radius-xs);display:inline-flex;align-items:center;gap:5px"
+          <Button size="compact" style="margin-left:auto"
             data-tooltip="Stop the current turn and send the queued messages right away"
             onClick={pushThrough}
           >
-            <i class="fas fa-forward" style="font-size:10px" />
+            <i class="fas fa-forward" style="font-size:13px" />
             Send now
-          </button>
+          </Button>
         )}
       </div>
       <div style="padding:8px 14px;display:flex;flex-direction:column;gap:6px">
         {queue.map((item, i) => (
           <div
             key={item.id}
-            style="display:flex;align-items:flex-start;gap:8px;padding:6px 10px;background:var(--bg-primary);border:1px solid var(--bg-surface);border-radius:var(--radius-sm)"
+            style="display:flex;align-items:flex-start;gap:8px;padding:6px 10px;background:var(--bg-raised);border:1px solid var(--ring-soft);border-radius:var(--radius-md)"
           >
             <span style="color:var(--text-disabled);font-size:var(--fs-xs);flex-shrink:0;margin-top:2px">#{i + 1}</span>
             <span style="flex:1;display:flex;flex-direction:column;gap:4px;min-width:0">
               <span style="font-size:var(--fs-sm);color:var(--text-primary);white-space:pre-wrap;word-break:break-word;max-height:60px;overflow:hidden">
-                {hasPromptAttachment(item.content) && <i class="fas fa-paperclip" style="color:var(--text-disabled);margin-right:4px;font-size:10px" />}
+                {hasPromptAttachment(item.content) && <i class="fas fa-paperclip" style="color:var(--text-disabled);margin-right:4px;font-size:13px" />}
                 {rowText(item.content)}
               </span>
               {item.hostOwned && tabId && <HostReceipt tabId={tabId} id={item.id} />}
             </span>
-            <button
-              style="background:none;border:none;color:var(--text-disabled);cursor:pointer;font-size:var(--fs-xs);flex-shrink:0;padding:2px 4px"
+            <Button size="icon" variant="danger"
               data-tooltip="Remove from queue"
               aria-label="Remove from queue"
               onClick={() => removeItem(item.id)}
             >
               <i class="fas fa-xmark" />
-            </button>
+            </Button>
           </div>
         ))}
         <span style="align-self:flex-end;font-size:var(--fs-xs);color:var(--text-disabled)">Cleared once the CLI picks up the message</span>

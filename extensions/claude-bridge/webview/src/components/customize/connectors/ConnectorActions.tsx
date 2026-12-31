@@ -1,3 +1,5 @@
+import { Button } from '../../ui/Button'
+import { Switch } from '../../ui/Switch'
 import type { JSX } from 'preact'
 import type { Status } from './ConnectorStatusDot'
 import { useState } from 'preact/hooks'
@@ -81,26 +83,19 @@ export function ConnectorActions({ serverId, serverName, enabled, autoDiscovered
 
   return (
     <div class={styles.actions}>
-      <label class={styles.toggle} title={enabled ? 'Disable' : 'Enable'}>
-        <input
-          type="checkbox"
-          class={styles.toggleInput}
-          checked={enabled}
-          onChange={(e) => bridge.toggleMcpServer(serverId, (e.target as HTMLInputElement).checked)}
-        />
-        <span class={styles.toggleSlider} />
-      </label>
-      <button onClick={handleTest} disabled={testDisabled}>{testLabel}</button>
+      <Switch inline checked={enabled} label="Enabled" tooltip={enabled ? 'Disable' : 'Enable'}
+        onChange={value => bridge.toggleMcpServer(serverId, value)} />
+      <Button onClick={handleTest} disabled={testDisabled}>{testLabel}</Button>
       {sourceType !== 'plugin' && sourceType !== 'project' && (
-        <button onClick={onEdit} data-tooltip="Edit this connector's configuration">Edit</button>
+        <Button onClick={onEdit} data-tooltip="Edit this connector's configuration">Edit</Button>
       )}
       {hasOAuth && (
-        <button onClick={handleOAuthConnect} disabled={authDisabled} data-tooltip="Run OAuth authorization (Dynamic Client Registration where supported)">
+        <Button onClick={handleOAuthConnect} disabled={authDisabled} data-tooltip="Run OAuth authorization (Dynamic Client Registration where supported)">
           {authLabel}
-        </button>
+        </Button>
       )}
       {(!autoDiscovered || sourceType === 'user') && (
-        <button class={styles.danger} onClick={handleRemove}>Remove</button>
+        <Button variant="danger" onClick={handleRemove}>Remove</Button>
       )}
     </div>
   )

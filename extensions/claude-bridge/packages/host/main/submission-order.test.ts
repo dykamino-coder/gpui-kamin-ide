@@ -17,7 +17,7 @@ const independent = new Set([
   'get-connection-state', 'get-cwd', 'get-editor-selection', 'get-machine-id', 'home-sync:get',
   'home-sync:set', 'hooks:active', 'hooks:clear-log', 'hooks:delete', 'hooks:get-library',
   'hooks:get-plugin-approval', 'hooks:install-template', 'hooks:list', 'hooks:list-all',
-  'hooks:list-pending-plugin-approvals', 'hooks:plugin-approval-upload', 'hooks:save',
+  'hooks:list-pending-plugin-approvals', 'hooks:plugin-approval-upload', 'hooks:put-off-review', 'hooks:save',
   'hooks:set-plugin-approval', 'hooks:test', 'jsonl:download-all', 'layout:get', 'layout:set', 'logs:clear',
   'logs:list', 'lsp:list', 'lsp:restart', 'mcp-deny', 'mcp-respond', 'mcp:add-server', 'mcp:clear-test-log',
   'mcp:get-prompt', 'mcp:get-prompts', 'mcp:get-resources', 'mcp:get-servers', 'mcp:get-test-log',
@@ -25,7 +25,7 @@ const independent = new Set([
   'mcp:remove-server', 'mcp:status', 'mcp:test-server', 'mcp:toggle-server', 'mcp:update-server',
   'monitors:get-log', 'monitors:list', 'notifications:get', 'notifications:set', 'open-external',
   'open-file-dialog', 'open-folder', 'open-image-dialog', 'output-styles:list', 'plugins:add-marketplace',
-  'plugins:browse-marketplace', 'plugins:browse-nested-marketplace', 'plugins:compatibility',
+  'plugins:browse-marketplace', 'plugins:browse-nested-marketplace', 'plugins:catalog-icon', 'plugins:compatibility',
   'plugins:get-contents', 'plugins:get-options-schema', 'plugins:get-source-path', 'plugins:install',
   'plugins:install-local', 'plugins:list-installed', 'plugins:list-marketplaces',
   'plugins:refresh-all-marketplaces', 'plugins:remove-marketplace', 'plugins:retry-plugin-source',
@@ -36,7 +36,7 @@ const independent = new Set([
   'show-notification', 'skills:create', 'skills:delete', 'skills:open', 'skills:read',
   'skills:show-in-folder', 'sources:found', 'sources:leave', 'sources:list', 'sources:offer',
   'sources:put-off', 'sources:take', 'sync:force', 'tab:create', 'tab:get-active', 'tab:list',
-  'tab:list-snapshot', 'tabs:restore-state', 'tabs:save-state', 'theme:set', 'toolusage:open', 'view:start',
+  'tab:list-snapshot', 'tabs:restore-state', 'tabs:save-state', 'theme:set', 'tools:available', 'toolusage:open', 'view:start',
   'vscode:is-available', 'vscode:open', 'whisper:transcribe', 'write-clipboard',
 ])
 

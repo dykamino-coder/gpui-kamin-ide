@@ -14,7 +14,6 @@ import type {
 } from '@kamin/bridge-contracts/types'
 import { RETURNED_BY_ESCAPE, type SubmissionAction } from '../session/desk.js'
 import type { HistoryCursor } from '../session/history.js'
-import { CLOSED_WARNING } from '../session/outbox.js'
 import type { SentRecord } from '../session/sent-record.js'
 import type { TabEngine } from '../session/tab-engine.js'
 import type { PermissionSelection, TabPermissions } from '../session/tab-permissions.js'
@@ -25,7 +24,7 @@ import { DELETION_TIMEOUT_MS, type DeletionResult } from './deletion.js'
 import type { RefusalRestore } from './refusal-restores.js'
 import type { SessionTabPorts, TabSocket, TabView } from './session-tab-ports.js'
 import type { ExtendedConnectionState } from './tab-connection.js'
-import type { DisconnectOptions } from './tab-end.js'
+import { disposeTab, type DisconnectOptions } from './tab-end.js'
 import { TabHooks } from './tab-hooks.js'
 import { TabSession } from './tab-session.js'
 import type { DownloadResult } from './transcript-download.js'
@@ -53,7 +52,11 @@ export class SessionTab<S extends TabSocket = TabSocket> {
 
   getTabId(): string { return this.session.tabId }
   getSessionId(): string | undefined { return this.session.connection.state.sessionId }
-  canSubmit(): boolean { return this.session.connection.authenticated && this.session.core.link.open }
+  /** An attached chat can already confirm receipts while its hooks are still uploading. */
+  receiptSession(): string | undefined {
+    return this.session.connection.authenticated && this.session.core.link.open ? this.getSessionId() : undefined
+  }
+  canSubmit(): boolean { return !!this.receiptSession() && !this.session.start.hooks.pending }
   getSettingsDir(): string | null { return this.session.settingsDir }
   /** The CLI conversation id, also the name of the transcript on the server. */
   getConversationId(): string | null { return this.session.identity.conversationId }
@@ -64,8 +67,8 @@ export class SessionTab<S extends TabSocket = TabSocket> {
   // ── Connection ──────────────────────────────────────────
 
   /** Uploads this machine's hooks for a session start; unset: nothing to upload. */
-  get prepareHookSnapshot(): (() => Promise<boolean>) | undefined { return this.session.start.upload }
-  set prepareHookSnapshot(upload: (() => Promise<boolean>) | undefined) { this.session.start.upload = upload }
+  get prepareHookSnapshot() { return this.session.start.upload }
+  set prepareHookSnapshot(upload: import('../session/config-handshake.js').PrepareSnapshot | undefined) { this.session.start.upload = upload }
 
   /** The next start only shows the chat (startAsleep); the user's act or a started session ends it. */
   get openToRead(): boolean { return this.session.start.toRead }
@@ -85,18 +88,9 @@ export class SessionTab<S extends TabSocket = TabSocket> {
 
   disconnect(opts: DisconnectOptions = {}): void { this.session.disconnect(opts) }
 
-  /** Final teardown. Only an explicit tab close ends the server CLI. */
-  dispose(opts: { endSession?: boolean } = {}): void {
-    const { session } = this
-    const { core } = session
-    if (session.disposed) return
-    session.disposed = true
-    core.desk.returnHeld(CLOSED_WARNING)
-    if (core.handoffWait) core.handoff.end([], false)
-    session.commands.dispose()
-    session.disconnect(opts)
-    core.handoffWait = undefined
-    session.history.clearJsonlCache()
+  /** Final teardown. Only a tab the person closes, alone or with the app, ends the server CLI. */
+  dispose(opts: Pick<DisconnectOptions, 'endSession' | 'leaving'> = {}): void {
+    disposeTab(this.session, opts)
   }
 
   /** The connection state as the views get it. */
@@ -234,14 +228,15 @@ export class SessionTab<S extends TabSocket = TabSocket> {
   // ── History ─────────────────────────────────────────────
 
   replayFromMirror(maxRecords?: number, to?: (channel: string, ...args: unknown[]) => void): Promise<number> { return this.session.history.replayFromMirror(maxRecords, to) }
-  replayJsonlToRenderer(opts: { mirrorPainted?: boolean; to?: (channel: string, ...args: unknown[]) => void } = {}): void { this.session.history.replayJsonlToRenderer(opts) }
+  get wasShown(): boolean { return this.session.wasShown }
+  replayJsonlToRenderer(opts: { opening?: boolean; mirrorPainted?: boolean; to?: (channel: string, ...args: unknown[]) => void } = {}): void { this.session.history.replayJsonlToRenderer(opts) }
   getChatEntries(maxRecords = 200): SentRecord[] { return this.session.history.getChatEntries(maxRecords) }
   getViewSnapshot(maxRecords = 200): ViewSnapshot { return this.session.history.getViewSnapshot(maxRecords) }
   toolUsageEntries(toolName: string, max = 60): unknown[] { return this.session.history.toolUsageEntries(toolName, max) }
   toolUsageHistory(toolName: string, max = 60): Promise<unknown[]> { return this.session.history.toolUsageHistory(toolName, max) }
   resendUsage(to?: (channel: string, ...args: unknown[]) => void): void { this.session.history.resendUsage(to) }
   getMirrorCursor(): Promise<HistoryCursor | null> { return this.session.history.getMirrorCursor() }
-  readMirrorTail(maxRecords: number): Promise<unknown[]> { return this.session.history.readMirrorTail(maxRecords) }
+  readMessagesSince(since: number): Promise<unknown[]> { return this.session.history.readMessagesSince(since) }
   loadOlderPage(beforePos: number, count: number, range?: HistoryRange): Promise<void> { return this.session.history.loadOlderPage(beforePos, count, range) }
   loadBoundaries(): void { this.session.history.loadBoundaries() }
   loadSegment(fromTs: string, toTs: string): void { this.session.history.loadSegment(fromTs, toTs) }

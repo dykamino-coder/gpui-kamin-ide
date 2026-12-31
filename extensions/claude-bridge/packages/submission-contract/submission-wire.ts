@@ -45,6 +45,8 @@ export interface SubmissionReceiptFields {
   known?: string[]
   /** Changes whenever the server loses any id from this session's inventory. */
   receiptWindow?: string
+  /** With `known`: the chat's last turn was cut while its client was away. What waits there must not start by itself. */
+  turnInterrupted?: boolean
   navigation?: NavigationPanel
   actionRejected?: boolean
   localResponse?: string
@@ -54,6 +56,8 @@ export interface SubmissionReceiptFields {
   receiptMissing?: boolean
   dialogEpoch?: string
   rejected?: boolean
+  /** Rejected because the person took it back (Escape, Cancel): it joins what they typed since. */
+  takenBack?: boolean
   restore?: SubmissionDraft
   snapshot?: boolean
   committed?: boolean

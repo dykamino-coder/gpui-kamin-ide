@@ -1,6 +1,5 @@
 import { boundedCount, MAX_COUNTER, safeScroll } from './incident-counters'
 import { createHmac, randomBytes } from "node:crypto"
-import { mkdirSync } from "node:fs"
 import { join } from "node:path"
 
 import type { IdentityAction, IdentityReason } from '@kamin/bridge-client/host'
@@ -92,7 +91,8 @@ function safeRole(value: unknown): RendererRole {
 }
 
 function classifyCause(value: unknown, status: ConnectionStatus, closeCode: unknown): ConnectionCause {
-  if (status !== "error" && status !== "disconnected") return "none"
+  // A reconnection keeps the code of the close that caused it.
+  if (status === "connected" || (status === "connecting" && typeof closeCode !== "number")) return "none"
   if (closeCode === 1006 || closeCode === 1012 || closeCode === 1013 || closeCode === 1014) return "network"
   if (typeof closeCode === "number") return "remote-close"
   if (typeof value !== "string" || value.length === 0) return "unknown"
@@ -240,6 +240,8 @@ export function recordRendererSample(raw: unknown, now = Date.now()): void {
   emit(record)
 }
 
+export async function drainIncidentLog(): Promise<void> { await incidentLog?.drain() }
+
 export function installIncidentDiagnostics(
   logDir: string,
   subscribe: (listener: (sample: unknown) => void) => void,
@@ -248,7 +250,6 @@ export function installIncidentDiagnostics(
   installed = true
   dropMarked = false
   try {
-    mkdirSync(logDir, { recursive: true })
     incidentLog = new RollingLogWriter(join(logDir, "incident.log"), {
       maxBytes: INCIDENT_LOG_MAX_BYTES,
       backups: INCIDENT_LOG_BACKUPS,

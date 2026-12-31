@@ -1,10 +1,13 @@
+import { Button } from '../ui/Button'
 import { compactNumber } from '@kamin/bridge-contracts/number-format'
 import type { JSX } from 'preact'
+import { costKey, recentCost } from '../../lib/recent-cost'
 import { useComputed } from '@preact/signals'
 import { getJsonlEntries, getJsonlStructureVersion } from '../../signals/jsonl'
 import { activeTabId, tabs } from '../../signals/tabs'
 import { compactSegments, activeSegmentIdx } from '../../signals/compact-segments'
 import { replayProgressByTab } from '../../signals/replay-progress'
+import { noUsageBefore } from '../../signals/tab-load'
 import { costByTab, usageByTab, usageForEngine } from '../../signals/session-usage'
 import { useBridge } from '../../hooks/useBridge'
 import { computeContextStats } from '../../utils/session-cost'
@@ -41,9 +44,14 @@ const HANDOFF_COMPACT_INSTRUCTIONS =
  *  cumulative session cost. Wedged into the chat header so it's always
  *  visible without pulling focus. Click the "Compact" button to pipe a
  *  `/compact` slash command straight to the PTY when context is high. */
-export function SessionStats({ variant = 'strip', meters = true }: { variant?: 'strip' | 'pills'; meters?: boolean } = {}): JSX.Element | null {
+export function SessionStats({ variant = 'strip' }: { variant?: 'strip' | 'pills' } = {}): JSX.Element | null {
   const bridge = useBridge()
 
+  const restoredKey = useComputed(() => {
+    const id = activeTabId.value
+    if (id && !costByTab.value.has(id)) return costKey(tabs.value.find(t => t.id === id))
+  })
+  const saved = useComputed(() => recentCost(restoredKey.value))
   const stats = useComputed(() => {
     const id = activeTabId.value
     if (!id) return null
@@ -63,7 +71,7 @@ export function SessionStats({ variant = 'strip', meters = true }: { variant?: '
     const tables = engines.value.map(info => `${info.id}:${info.pricing ?? ''}`).join(',')
     // The conversation's cost as the server folds its whole journal; the page
     // sums its loaded records only for a server that does not publish it.
-    const serverCost = costByTab.value.get(id)
+    const serverCost = costByTab.value.get(id) ?? saved.value
     const key = `${JSON.stringify(serverCost ?? null)}|${id}|${getJsonlStructureVersion(id)}|${segIdxNow}|${replayingNow}|${model ?? ''}|${session?.autoCompactAt ?? ''}|${session?.contextWindowSize ?? ''}|${session?.contextTokens}|${session?.engine ?? ''}|${session?.observedAt ?? ''}|${tables}`
     if (statsCache.key === key) return statsCache.value
     // While the transcript is still replaying, the segment set and every
@@ -92,7 +100,8 @@ export function SessionStats({ variant = 'strip', meters = true }: { variant?: '
   // Reverse replay loads newer reports before the usage they cover. A page
   // summing its own records shows a placeholder until history has settled.
   const replayingId = activeTabId.value
-  const costSettling = replayingId ? replayProgressByTab.value.get(replayingId) != null && !costByTab.value.has(replayingId) : false
+  const costSettling = replayingId && !costByTab.value.has(replayingId) && !saved.value &&
+    (replayProgressByTab.value.get(replayingId) != null || (getJsonlEntries(replayingId)[0]?._pos ?? 0) > (noUsageBefore.value.get(replayingId) ?? 0))
 
   const pressure = s.pct === null ? null : s.pct * 100 / (s.autoCompactPercent || 100)
   const band = pressure !== null && pressure >= DANGER_PCT ? 'danger' : pressure !== null && pressure >= WARN_PCT ? 'warn' : 'ok'
@@ -106,6 +115,7 @@ export function SessionStats({ variant = 'strip', meters = true }: { variant?: '
       : 'var(--text-muted)'
   const pctColor = band === 'ok' ? 'var(--text-secondary)' : barColor
   const cost = costDisplay(s)
+  if (saved.value) cost.tooltip = 'Last total from the Bridge server. ' + cost.tooltip
 
   function sendCompact(): void {
     const id = activeTabId.value
@@ -132,47 +142,44 @@ export function SessionStats({ variant = 'strip', meters = true }: { variant?: '
       ? `Post-compact context ≈ ${compactNumber(s.used)} / ${compactNumber(s.limit)}; waiting for the next model usage.`
       : `Context: ${compactNumber(s.used)} / ${compactNumber(s.limit)}${limitNote}`
 
+  const compact = band !== 'ok' && (
+    <Button size="compact" icon="fa-compress" onClick={sendCompact}
+      title="Compact now with a hand-off summary (steers /compact so a fresh agent can continue) — before auto-compact kicks in">
+      Compact
+    </Button>
+  )
+
   if (variant === 'pills') {
     // Pills for the row under the chat input (UsageLimitsRow): context meter +
     // tokens, cost, and Compact once the context is in the warn band. The row
-    // drops the meters (`meters=false`) when the pills do not fit on one line.
-    const meterColor = band === 'ok' ? 'var(--accent-green)' : barColor
+    // hides the meters when the pills do not fit on one line.
+    const meterColor = band === 'ok' ? 'var(--accent-primary)' : barColor
     const costText = costSettling ? '…' : cost.text
     return (
       <>
-        <span data-tooltip={contextTooltip} title={contextTooltip} style={CHIP_STYLE}>
-          <span style={CHIP_LABEL_STYLE}>ctx</span>
-          {meters && (s.pct !== null || switching) && (
-            <span aria-hidden="true" style={METER_TRACK_STYLE}>
+        <span class="usage-context" data-tooltip={contextTooltip} title={contextTooltip} style={CHIP_STYLE}>
+          <span style={CHIP_LABEL_STYLE}>Context</span>
+          {(s.pct !== null || switching) && (
+            <span class="usage-meter" aria-hidden="true" style={METER_TRACK_STYLE}>
               <span style={meterFillStyle(s.pct ?? 0, meterColor)} />
             </span>
           )}
-          {switching && <span aria-hidden="true" style="visibility:hidden;font-weight:600">0%</span>}
+          {switching && <span aria-hidden="true" style="visibility:hidden;font-weight:500">0%</span>}
           {s.pct !== null && (
-            <span style={`color:${meters ? pctColor : meterColor};font-weight:600`}>{approximate ? '≈' : ''}{s.pct}%</span>
+            <span style={`color:${pctColor};font-weight:500`}>{approximate ? '≈' : ''}{s.pct}%</span>
           )}
-          <span style="color:var(--text-disabled)">{contextText}</span>
+          <span>{contextText}</span>
         </span>
         <span
           data-tooltip={costSettling ? 'Session cost finalises once history finishes loading' : cost.tooltip}
           title={costSettling ? 'Session cost finalises once history finishes loading' : cost.tooltip}
-          style={`${CHIP_STYLE}max-width:100%;height:auto;min-height:18px;padding-top:3px;padding-bottom:3px`}
+          style={CHIP_STYLE}
         >
           {costSettling
-            ? <span style="color:var(--text-disabled);font-weight:600">{costText}</span>
+            ? <span>{costText}</span>
             : <CostAmounts parts={cost.parts} agents={cost.agents} />}
         </span>
-        {band !== 'ok' && (
-          <button
-            onClick={sendCompact}
-            type="button"
-            title="Compact now with a hand-off summary (steers /compact so a fresh agent can continue) — before auto-compact kicks in"
-            style={`${CHIP_STYLE}cursor:pointer;font:inherit;font-size:var(--fs-xs);font-weight:700;letter-spacing:0.04em;text-transform:uppercase;color:${barColor};border-color:color-mix(in srgb, ${barColor} 60%, transparent);background:color-mix(in srgb, ${barColor} 12%, transparent)`}
-          >
-            <i class="fas fa-compress" style="font-size:9px" />
-            Compact
-          </button>
-        )}
+        {compact}
       </>
     )
   }
@@ -185,7 +192,7 @@ export function SessionStats({ variant = 'strip', meters = true }: { variant?: '
     >
       {(s.pct !== null || switching) && <div style="width:60px;height:4px;background:var(--bg-surface);border-radius:var(--radius-xs);overflow:hidden;flex-shrink:0">
         <div
-          style={`width:${s.pct ?? 0}%;height:100%;background:${barColor};transition:width 0.3s;border-radius:var(--radius-xs)`}
+          style={`width:${s.pct ?? 0}%;height:100%;background:${barColor};transition:width var(--transition-slow);border-radius:var(--radius-xs)`}
         />
       </div>}
       {s.pct !== null && <span style={`color:${pctColor};font-weight:600`}>{approximate ? '≈' : ''}{s.pct}%</span>}
@@ -195,17 +202,7 @@ export function SessionStats({ variant = 'strip', meters = true }: { variant?: '
       {costSettling
         ? <span style="color:var(--text-disabled)" title="Session cost finalises once history finishes loading">…</span>
         : <span title={cost.tooltip}><CostAmounts parts={cost.parts} agents={cost.agents} /></span>}
-      {band !== 'ok' && (
-        <button
-          onClick={sendCompact}
-          type="button"
-          title="Compact now with a hand-off summary (steers /compact so a fresh agent can continue) — before auto-compact kicks in"
-          style={`background:transparent;border:1px solid ${barColor};color:${barColor};padding:2px 8px;border-radius:var(--radius-xs);font-size:var(--fs-xs);cursor:pointer;font-weight:600;letter-spacing:0.02em;text-transform:uppercase`}
-        >
-          <i class="fas fa-compress" style="margin-right:4px;font-size:10px" />
-          Compact
-        </button>
-      )}
+      {compact}
     </div>
   )
 }
@@ -214,14 +211,14 @@ export function SessionStats({ variant = 'strip', meters = true }: { variant?: '
  *  Tabular digits and a minimum width per amount keep the chip from
  *  shifting while a sum grows. */
 export function CostAmounts({ parts, agents }: { parts: CostPart[]; agents?: string }): JSX.Element {
-  if (!parts.length) return <span data-cost-empty style="color:var(--text-disabled);font-weight:600">{NO_COST_DATA}</span>
+  if (!parts.length) return <span data-cost-empty>{NO_COST_DATA}</span>
   return (
-    <span style="display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px;font-variant-numeric:tabular-nums;min-width:0">
+    <span style="display:inline-flex;align-items:center;gap:4px;font-variant-numeric:tabular-nums;min-width:0">
       {parts.map((p, i) => (
         <span key={`${p.engine}-${i}`} data-cost-engine={p.engine} style="display:inline-flex;align-items:center;gap:3px">
           {i > 0 && <span style="color:var(--text-disabled)">·</span>}
-          <EngineIcon engine={p.engine} size={9} />
-          <span style="min-width:4ch;color:var(--text-secondary);font-weight:600">{p.text}</span>
+          <EngineIcon engine={p.engine} size={12} />
+          <span style="min-width:4ch;color:var(--text-secondary);font-weight:500">{p.text}</span>
         </span>
       ))}
       {agents && <span data-cost-agents style="color:var(--text-muted);white-space:nowrap">agents {agents}</span>}

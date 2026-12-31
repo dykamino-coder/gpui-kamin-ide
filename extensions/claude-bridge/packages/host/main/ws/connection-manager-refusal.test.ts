@@ -69,6 +69,30 @@ it('keeps the WebSocket close code without publishing the peer message to the UI
   expect(JSON.stringify(publish.mock.calls)).not.toContain('private upstream diagnostic')
 })
 
+const states = (internal: any): any[] => internal.session.window.webContents.send.mock.calls
+  .filter((call: unknown[]) => call[0] === 'connection-state-changed').map((call: unknown[]) => call[2])
+
+it.each([
+  ['a dropped link', (core: any) => core.linkHost().closed(1006, '', false)],
+  ['a failed attempt', (core: any) => { core.linkHost().failed(Object.assign(new Error('x'), { code: 'ECONNREFUSED' })); core.linkHost().closed(1006, '', false) }],
+])('INC-2026-0378: %s goes straight to the reconnection, with the reason of the close', (_what, drop) => {
+  const { manager, internal } = fixture()
+  internal.session.dispatchMessage({ type: 'session:created', sessionId: 'pty-1' })
+  const before = states(internal).length
+  drop(internal.session.core)
+  expect([...new Set(states(internal).slice(before).map(state => state.status))]).toEqual(['connecting'])
+  expect(manager.getState()).toMatchObject({ status: 'connecting', retryAttempt: 1, closeCode: 1006 })
+})
+
+it('INC-2026-0378: a disconnect on purpose and a close that is not retried are shown at once', () => {
+  const { manager, internal } = fixture()
+  internal.session.dispatchMessage({ type: 'session:created', sessionId: 'pty-1' })
+  internal.session.core.linkHost().closed(SESSION_TAKEN_CLOSE_CODE, '', false)
+  expect(states(internal).at(-1)).toMatchObject({ status: 'error', error: SESSION_TAKEN_NOTICE })
+  manager.disconnect()
+  expect(states(internal).at(-1)).toMatchObject({ status: 'disconnected' })
+})
+
 it('names no refusal for other closes', () => {
   const { manager, internal } = fixture()
   internal.session.setState({ status: 'disconnected', closeCode: 1006 })

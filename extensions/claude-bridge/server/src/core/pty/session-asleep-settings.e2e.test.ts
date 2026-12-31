@@ -39,7 +39,7 @@ it.each(ENGINES)(
     // The person changed the level while the chat ran, and closed it again.
     const again = await connect()
     again.send({ type: 'session:resume', ...common, engine, conversationId, noSpawnOnNotFound: true })
-    await again.next((f) => f.type === 'session:created')
+    expect(await again.next((f) => f.type === 'session:created')).toMatchObject({ engine })
     const from = again.frames.length
     again.send({ type: 'session:change-effort', effort: 'high' })
     await again.next(
@@ -48,6 +48,31 @@ it.each(ENGINES)(
       from,
     )
     expect(await reopened(engine, conversationId)).toMatchObject({ engine, effort: 'high' })
+  },
+  90_000,
+)
+
+// The turn was stopped, so no answer names the model.
+const UNANSWERED: Record<Engine, string> = { claude: '/fake-unanswered', codex: '/fake-slow', antigravity: 'slow' }
+
+it.each(ENGINES)(
+  'a new %s chat without an answer goes on with the model and the effort it was created with',
+  async (engine) => {
+    const client = await connect()
+    client.send({ type: 'session:create', ...common, engine, ...START[engine] })
+    await client.next((f) => f.type === 'session:created')
+    client.send({ type: 'session:submitText', data: UNANSWERED[engine], submissionId: 'first' })
+    const { conversationId } = await client.next((f) => f.type === 'session:conversation-id', 20_000)
+    await client.entry((e) => e.type === 'user', 20_000)
+    expect(await reopened(engine, conversationId)).toMatchObject({ engine, model: START[engine].model, effort: 'low' })
+    await endTestSessions()
+    const again = await connect()
+    again.send({ type: 'session:resume', ...common, engine, conversationId, noSpawnOnNotFound: true })
+    expect(await again.next((f) => f.type === 'session:created', 20_000)).toMatchObject({
+      engine,
+      model: START[engine].model,
+      effort: 'low',
+    })
   },
   90_000,
 )

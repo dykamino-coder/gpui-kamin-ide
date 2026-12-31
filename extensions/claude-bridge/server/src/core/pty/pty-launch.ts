@@ -1,7 +1,7 @@
 // What all interactive CLIs share at a start; the settings and the source of the stream belong to the driver.
 import { startupStep } from './session-startup'
 import type { IPty } from 'node-pty'
-import type { EngineLaunch } from './engine-driver'
+import type { EngineLaunch, EngineSessionHost } from './engine-driver'
 import type { PtySession } from '../types/pty'
 import { eventBus } from '../events/bus'
 import { lifecycleLog } from '../logging/lifecycle'
@@ -81,15 +81,25 @@ export function interactiveSession(
   }
 }
 
-export function wireInteractiveLifecycle(launch: EngineLaunch, session: PtySession): void {
+// The driver decides when its session is ready. Subscribe before publishing it.
+// A virtual terminal owns a binding even when a replacement takes over the chat.
+// Native terminals release their resources on their own exit listeners.
+export function wireInteractiveLifecycle(
+  session: PtySession,
+  host: Pick<EngineSessionHost, 'finalizeExit'>,
+  virtualBinding?: { dispose(): void },
+): void {
   session.pty.onExit(({ exitCode }) => {
+    // Replacement suppresses the chat's finalizer, never the process exit.
     lifecycleLog('pty_exit', { sessionId: session.id, exitCode, suppressed: session.isRestarting })
-    if (session.isRestarting) return
     session.state = 'exited'
-    launch.host.finalizeExit(session.id, exitCode)
+    virtualBinding?.dispose()
+    if (!session.isRestarting) host.finalizeExit(session.id, exitCode)
   })
   eventBus.emit('session:created', {
     sessionId: session.id,
+    // Keep the dashboard's existing payload for each terminal type.
+    ...(virtualBinding ? { engine: session.engine } : {}),
     tokenId: session.tokenId,
     userName: session.userName,
     cwd: session.cwd,

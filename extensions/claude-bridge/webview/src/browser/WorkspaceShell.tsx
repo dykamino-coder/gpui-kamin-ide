@@ -1,7 +1,13 @@
+import { ShellDivider } from './shell/ShellDivider'
+import { Button } from '../components/ui/Button'
+import { Strip } from '../components/ui/Strip'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { ActionItem } from '../components/dropdown/ActionMenu'
+import { WorkspaceMenu } from './shell/WorkspaceMenu'
 import type { Panel } from '@kamin/bridge-contracts/workspace-shell'
-import kaminoid from '../assets/kaminoid.svg'
+import { Mark } from '../components/common/Mark'
 import { ChatRoot } from '../roots/ChatRoot'
+import { WorkspaceWelcome } from './shell/WorkspaceWelcome'
 import { WorkspaceConsole, useSettingsPanels } from './shell/DeferredPanels'
 import { AgentsPanel, type AgentSection } from './shell/AgentsPanel'
 import { CommandPalette, type WorkspaceCommand } from './shell/CommandPalette'
@@ -18,15 +24,15 @@ import { PanelDock, panelCovered } from './shell/PanelDock'
 import { useChatInView } from './shell/useChatInView'
 import { connectShell, shellError, shellState, updateShell } from './shell/state'
 import { onBrowserConsoleRequest } from '../lib/webview-api'
-import { DraftNotice } from './drafts'
-import './shell/browser-theme.css'
+import { DraftNotice, draftProgress } from './drafts'
 import './shell/workspace-shell.css'
+import './shell/workspace-dock.css'
 
 /** Browser frame around the current tool roots; workspace host owns layout. */
 export function WorkspaceShell({ signOut }: { signOut: () => void }) {
   useEffect(connectShell, [])
-  const frame = useRef<HTMLDivElement>(null)
   const [more, setMore] = useState(false)
+  const moreButton = useRef<HTMLButtonElement>(null)
   const settings = sidebarMode.value === 'customize'
   const state = shellState.value
   // Compact navigation belongs to this view. Never rewrite the shared desktop layout on resize.
@@ -74,7 +80,7 @@ export function WorkspaceShell({ signOut }: { signOut: () => void }) {
     { id: 'theme.toggle', title: 'Toggle theme', run: toggleTheme },
     { id: 'sign-out', title: 'Sign out', run: signOut },
     ...(['chat', 'console', 'agents'] as const).map(panel => ({ id: 'panel.' + panel,
-      title: 'Show ' + ({ chat: 'KBridge', console: 'KBridge Console', agents: 'Agents' })[panel], category: 'Panels', run: () => showPanel(panel) })),
+      title: 'Show ' + ({ chat: 'KBridge Chat', console: 'KBridge Console', agents: 'Agents' })[panel], category: 'Panels', run: () => showPanel(panel) })),
     { id: 'panel.plan', title: 'Show Plan', category: 'Panels', run: () => showPanel('agents', 'plan') },
     { id: 'panel.todos', title: 'Show Todos', category: 'Panels', run: () => showPanel('agents', 'todos') },
     ...tabs.value.map(tab => ({ id: 'session.switch.' + tab.id, title: tab.sessionTitle || tab.label || tab.folderName || 'Session', category: 'Switch session', run: () => activateSession(tab.id) })),
@@ -84,49 +90,51 @@ export function WorkspaceShell({ signOut }: { signOut: () => void }) {
       { id: 'session.close', title: 'Close session', category: 'Sessions', run: () => closeSession(activeTabId.value!) },
     ] : []),
   ]
-  function resizeSidebar(e: PointerEvent) {
-    const el = e.currentTarget as HTMLElement
-    el.setPointerCapture(e.pointerId)
-    let width = state.sidebarWidth
-    const left = frame.current!.getBoundingClientRect().left + 48
-    const move = (event: PointerEvent) => { width = Math.max(200, Math.min(600, event.clientX - left)); frame.current?.style.setProperty('--ws-sidebar-width', `${width}px`) }
-    const end = () => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', end); el.removeEventListener('pointercancel', end); updateShell({ type: 'resize', sidebarWidth: width }) }
-    el.addEventListener('pointermove', move); el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end)
-  }
-  return <div id="app-wrapper" class={compact ? 'ws-shell ws-compact' : 'ws-shell'} ref={frame} style={{ '--ws-sidebar-width': `${state.sidebarWidth}px` }}>
-    <div class="ws-notices" aria-live="polite">{toasts.value.map(notice => <div role="status" key={notice.id}>{notice.engine && <><EngineIcon engine={notice.engine} />{' '}</>}<strong>{notice.title}</strong><p>{notice.message}</p><button aria-label="Dismiss notification" onClick={() => dismissToast(notice.id)}>×</button></div>)}</div>
+  return <div id="app-wrapper" class={compact ? 'ws-shell ws-compact' : 'ws-shell'} style={{ '--ws-sidebar-width': `${state.sidebarWidth}px` }}>
+    <div class="ws-notices" aria-live="polite">{toasts.value.map(notice => <div role="status" key={notice.id}>{notice.engine && <><EngineIcon engine={notice.engine} />{' '}</>}<strong>{notice.title}</strong><p>{notice.message}</p><Button size="icon" variant="ghost" aria-label="Dismiss notification" onClick={() => dismissToast(notice.id)}><i class="fas fa-xmark" /></Button></div>)}</div>
     <header class="ws-topbar">
-      <div class="ws-logo" title="KaminIDE"><img src={kaminoid} alt="KaminIDE" width={26} height={26} /></div>
-      <button class="ws-icon" aria-label="Toggle sessions sidebar" onClick={toggleSidebar}><i class="fas fa-table-columns" /></button>
-      <SessionTabs onOpen={closeDrawer} />
-      <button class="ws-command-search" onClick={() => window.dispatchEvent(new CustomEvent('workspace:command-palette'))}><i class="fas fa-magnifying-glass" />Type a command…<kbd>Ctrl Shift P</kbd></button>
-      {!compact && <button class="ws-icon" title="Restore panel layout" aria-label="Restore panel layout" onClick={restoreLayout}><i class="fas fa-border-all" /></button>}
-      <button class="ws-icon" title="Toggle theme" aria-label="Toggle theme" onClick={toggleTheme}><i class={'fas ' + (resolvedTheme.value === 'dark' ? 'fa-moon' : 'fa-sun')} /></button>
+      <div class="ws-logo" title="KBridge"><Mark size={32} /></div>
+      <div class="ws-chat-strip">
+        <Strip items=".ws-session-tab,.ws-chat-strip > .ws-icon" />
+        <Button size="bare" class="ws-icon" aria-label="Toggle sessions sidebar" onClick={toggleSidebar}><i class="fas fa-table-columns" /></Button>
+        <SessionTabs onOpen={closeDrawer} />
+      </div>
+      <Button size="bare" class="ws-command-search" onClick={() => window.dispatchEvent(new CustomEvent('workspace:command-palette'))}><i class="fas fa-magnifying-glass" />Type a command<kbd>Ctrl Shift P</kbd></Button>
+      <div class="ws-window-actions">
+        <Strip items=".ws-window-actions > button" />
+        {!compact && <Button size="bare" class="ws-icon" title="Restore panel layout" aria-label="Restore panel layout" onClick={restoreLayout}><i class="fas fa-border-all" /></Button>}
+        <Button size="bare" class="ws-icon" title="Toggle theme" aria-label="Toggle theme" onClick={toggleTheme}><i class={'fas ' + (resolvedTheme.value === 'dark' ? 'fa-moon' : 'fa-sun')} /></Button>
+      </div>
     </header>
     <CommandPalette commands={commands} />
     <div class="ws-body">
       <nav class="ws-rail" aria-label="Workspace navigation">
-        <button class={'ws-icon' + (settings ? ' selected' : '')} aria-label="Customize" title="Settings" onClick={showSettings}><i class="fas fa-gear" /></button>
-        <button class={'ws-icon' + (!settings && (!compact || drawer) ? ' selected' : '')} aria-label="Sessions and projects" title="Sessions and projects" onClick={() => { sidebarMode.value = 'sessions'; activeCustomizePanel.value = null; if (compact) setDrawer(!drawer || settings); else if (!state.sidebarVisible) updateShell({ type: 'sidebar', visible: true }) }}><i class="fas fa-layer-group" /></button>
-        <button class="ws-icon" aria-label="More workspace actions" onClick={() => setMore(!more)}><i class="fas fa-ellipsis" /></button>
-        {more && <div class="ws-more-menu"><button onClick={() => { window.dispatchEvent(new CustomEvent('workspace:command-palette')); setMore(false) }}>Commands</button><button onClick={() => { showSettings(); setMore(false) }}>Settings</button><button onClick={signOut}>Sign out</button></div>}
+        <Strip items=".ws-rail > button" />
+        <Button size="bare" class={'ws-icon' + (settings ? ' selected' : '')} aria-label="Customize" title="Settings" onClick={showSettings}><i class="fas fa-sliders" /></Button>
+        <Button size="bare" class={'ws-icon' + (!settings && (!compact || drawer) ? ' selected' : '')} aria-label="Sessions and projects" title="Sessions and projects" onClick={() => { sidebarMode.value = 'sessions'; activeCustomizePanel.value = null; if (compact) setDrawer(!drawer || settings); else if (!state.sidebarVisible) updateShell({ type: 'sidebar', visible: true }) }}><i class="fas fa-layer-group" /></Button>
+        <Button size="bare" class="ws-icon" aria-label="More workspace actions" buttonRef={moreButton} aria-haspopup="menu" aria-expanded={more} onClick={() => setMore(!more)}><i class="fas fa-ellipsis" /></Button>
+        {more && <WorkspaceMenu class="ws-more-menu" label="More workspace actions" opener={moreButton.current} close={() => setMore(false)}>
+          <ActionItem icon="fas fa-terminal" onPick={() => { window.dispatchEvent(new CustomEvent('workspace:command-palette')); setMore(false) }}>Commands</ActionItem>
+          <ActionItem icon="fas fa-sliders" onPick={() => { showSettings(); setMore(false) }}>Settings</ActionItem>
+          <ActionItem icon="fas fa-right-from-bracket" onPick={signOut}>Sign out</ActionItem>
+        </WorkspaceMenu>}
       </nav>
       {(compact ? drawer : state.sidebarVisible) && <div class="ws-sidebar-frame">
         <div hidden={settings}><SessionSidebar onOpen={closeDrawer} /></div>
         {settings && settingsPanels.navigation}
-        <div class="ws-sidebar-resize" role="separator" aria-label="Resize sessions sidebar" aria-orientation="vertical" tabIndex={0} onPointerDown={resizeSidebar}
-          onKeyDown={e => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); updateShell({ type: 'resize', sidebarWidth: Math.max(200, Math.min(600, state.sidebarWidth + (e.key === 'ArrowRight' ? 20 : -20))) }) } }} />
+        <ShellDivider size="sidebarWidth" />
       </div>}
-      <main class="ws-main" hidden={compact && drawer}>
+      <main class="ws-main" data-workspace-draft={draftProgress} hidden={compact && drawer}>
         <DraftNotice />
         {shellError.value && <div class="ws-layout-error" role="status">{shellError.value}</div>}
-        <div class="ws-work-area" hidden={settings}><PanelDock single={compact ? panel : undefined}>{{ chat: <ChatRoot />, console: <WorkspaceConsole requested={compact ? panel === 'console' : Object.values(state.active).includes('console')} />, agents: <AgentsPanel section={section} select={setSection} /> }}</PanelDock></div>
+        <div class="ws-work-area" hidden={settings}><PanelDock single={compact ? panel : undefined}>{{ chat: <ChatRoot Empty={WorkspaceWelcome} />, console: <WorkspaceConsole requested={!settings && !(compact && drawer) && !panelCovered(state, 'console', compact ? panel : undefined)} />, agents: <AgentsPanel section={section} select={setSection} /> }}</PanelDock></div>
         {settings && <div class="ws-settings-content">{settingsPanels.content}</div>}
       </main>
       <nav class="ws-right-rail" aria-label="Panels">
-        <button class={panelClass('chat')} title="KBridge" aria-label="Show KBridge" onClick={() => showPanel('chat')}><i class="far fa-comment" /></button>
-        <button class={panelClass('console')} title="KBridge Console" aria-label="Show KBridge Console" onClick={() => showPanel('console')}><i class="fas fa-terminal" /></button>
-        <button class={panelClass('agents')} title="Agents" aria-label="Show Agents" onClick={() => showPanel('agents')}><i class="fas fa-users" /></button>
+        <Strip items=".ws-right-rail > button" fixed />
+        <Button size="bare" class={panelClass('chat')} title="KBridge Chat" aria-label="Show KBridge Chat" onClick={() => showPanel('chat')}><i class="far fa-comment" /></Button>
+        <Button size="bare" class={panelClass('console')} title="KBridge Console" aria-label="Show KBridge Console" onClick={() => showPanel('console')}><i class="fas fa-terminal" /></Button>
+        <Button size="bare" class={panelClass('agents')} title="Agents" aria-label="Show Agents" onClick={() => showPanel('agents')}><i class="fas fa-users" /></Button>
       </nav>
     </div>
   </div>

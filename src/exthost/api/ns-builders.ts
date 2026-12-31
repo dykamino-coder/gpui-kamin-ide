@@ -142,17 +142,23 @@ export function buildCommands(h: NsHooks, extId: string) {
 }
 
 /** `"window"` when the extension's own manifest declares the view
- *  `"kaminScope": "window"`: its page belongs to the window, not to the folder. */
+ *  `"kaminScope": "window"`: its page belongs to the window, not to the folder.
+ *  `<declared view>.<name>` is one more page of the declared view and has its
+ *  scope; of several such views the nearest one counts. The scope goes to the
+ *  shell with the registration (`webview_owner`): it is decided here only. */
 function viewScope(h: NsHooks, extId: string, viewId: string): "window" | undefined {
   const views = (h.listExtensions().find((e) => e.id === extId)?.packageJSON.contributes as { views?: unknown } | undefined)?.views
   if (!views || typeof views !== "object") return undefined
+  let near: { id: string; kaminScope?: unknown } | undefined
   for (const container of Object.values(views as Record<string, unknown>)) {
     if (!Array.isArray(container)) continue
     for (const view of container as ({ id?: unknown; kaminScope?: unknown } | null)[]) {
-      if (view?.id === viewId) return view.kaminScope === "window" ? "window" : undefined
+      const id = view?.id
+      if (typeof id !== "string" || (id !== viewId && !viewId.startsWith(`${id}.`))) continue
+      if (!near || id.length > near.id.length) near = { ...view, id }
     }
   }
-  return undefined
+  return near?.kaminScope === "window" ? "window" : undefined
 }
 
 export function buildWindow(h: NsHooks, extId: string, editors: EditorsApi) {
@@ -259,10 +265,10 @@ export function buildWindow(h: NsHooks, extId: string, editors: EditorsApi) {
       h.treeViews.register(viewId, provider, null),
     // B7b/B7c stubs — correct signatures so the args aren't silently dropped at
     // the call site; the provider/serializer callbacks aren't invoked yet.
-    registerWebviewViewProvider: (viewId: string, provider: { resolveWebviewView: (view: unknown, ctx: { state: unknown }, token: unknown) => void | Promise<void> }, _options?: unknown) => {
+    registerWebviewViewProvider: (viewId: string, provider: { resolveWebviewView: (view: unknown, ctx: { state: unknown }, token: unknown) => void | Promise<void> }, options?: { webviewOptions?: { retainContextWhenHidden?: boolean } }) => {
       const manifest = h.listExtensions().find((e) => e.id === extId)?.packageJSON as { kaminWebviewReplay?: unknown } | undefined
       h.webviews.setReplay(extId, manifest?.kaminWebviewReplay === true)
-      const reg = h.webviews.registerWebviewViewProvider(viewId, provider, extensionRoot(), extId, viewScope(h, extId, viewId))
+      const reg = h.webviews.registerWebviewViewProvider(viewId, provider, extensionRoot(), extId, viewScope(h, extId, viewId), options?.webviewOptions?.retainContextWhenHidden === true)
       return new Disposable(() => { reg.dispose() })
     },
     registerWebviewPanelSerializer: (viewType: string, serializer: { deserializeWebviewPanel: (panel: unknown, state: unknown) => void | Promise<void> }) => {

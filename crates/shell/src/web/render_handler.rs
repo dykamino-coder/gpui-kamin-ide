@@ -98,8 +98,8 @@ cef::wrap_render_handler! {
         ) -> ::std::os::raw::c_int {
             if super::browsers::token(&self.id) != Some(self.incarnation) { return 0; }
             let Some(info) = screen_info else { return 0 };
-            let (w, h) = super::browsers::wanted_size(&self.id).unwrap_or((1, 1));
-            info.device_scale_factor = super::browsers::scale_of(&self.id);
+            let (w, h, scale) = super::browser_size::told(&self.id);
+            info.device_scale_factor = scale;
             let rect = Rect { x: 0, y: 0, width: w, height: h };
             info.rect = rect.clone();
             info.available_rect = rect;
@@ -114,23 +114,18 @@ cef::wrap_render_handler! {
             dirty_rects: Option<&[Rect]>,
             info: Option<&AcceleratedPaintInfo>,
         ) {
-            let (mut painted, mut opens) = (false, true);
-            super::browsers::publish(&self.id, self.incarnation, || {
             let Some(info) = info else { return };
             if info.extra.coded_size.width <= 0 || info.extra.coded_size.height <= 0 || info.shared_texture_handle.is_null() { return; }
             super::diag_why::frame(&self.id, "accelerated/received");
-            // Браузер вью уже пересоздан в software (или закрыт): поздний
-            // accelerated-кадр старого перебил бы его кадры.
 
             if type_.as_ref() == &cef::sys::cef_paint_element_type_t::PET_POPUP {
                 // Дропдаун `<select>`: отдельная текстура поверх кадра.
                 super::popup::put(
-                    &self.id,
+                    &self.id, self.incarnation,
                     info.shared_texture_handle as isize,
                     info.extra.coded_size.width,
                     info.extra.coded_size.height,
                 );
-                super::repaint_requested();
                 return;
             }
             if type_.as_ref() != &cef::sys::cef_paint_element_type_t::PET_VIEW {
@@ -159,20 +154,18 @@ cef::wrap_render_handler! {
                 println!("[cef] текстура вью {}: {}×{}", self.id, content.2, content.3);
             }
             super::diag::frame();
-            opens = super::shared_texture::put(
-                &self.id,
+            match super::shared_texture::put(
+                &self.id, self.incarnation,
                 info.shared_texture_handle as isize,
                 w,
                 h,
                 content,
                 dirty_rects.and_then(super::shared_texture::bounding),
-            );
-            // A page frame wakes the pump without a window draw (`page_frame`).
-            super::page_frame::arrived(&self.id);
-            painted = true;
-            });
-            if !opens { return super::browsers::failed(&self.id, self.incarnation, super::browsers::Failure::ForeignFrame); }
-            if painted { super::browsers::proof(&self.id, self.incarnation, false, true); }
+            ) {
+                Some(true) => super::browsers::painted(&self.id, self.incarnation, false),
+                Some(false) => super::browsers::failed(&self.id, self.incarnation, super::browsers::Failure::ForeignFrame),
+                None => {}
+            }
         }
 
         /// Готовый кадр в оперативке — запасной путь: без GPU (виртуалка,
@@ -254,10 +247,9 @@ cef::wrap_render_handler! {
             if let Some(old) = dropped {
                 super::frames::retire(old);
             }
-            super::repaint_requested();
             painted = true;
             });
-            if painted { super::browsers::proof(&self.id, self.incarnation, false, true); }
+            if painted { super::browsers::painted(&self.id, self.incarnation, true); }
         }
     }
 }

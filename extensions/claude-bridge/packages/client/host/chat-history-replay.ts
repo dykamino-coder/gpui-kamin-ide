@@ -1,4 +1,6 @@
 import type { ChatHistoryStore } from './chat-history-store.js'
+import { indexedOpening } from './indexed-opening.js'
+import { openingHistory } from './opening-history.js'
 import { REPLAY_TAIL_MAX } from '../session/chat-replay-window.js'
 import type { SentRecord } from '../session/sent-record.js'
 import type { JsonlStatus } from '../session/transcript-model.js'
@@ -51,7 +53,7 @@ export function getViewSnapshot(this: ChatHistoryStore, maxRecords = 200): ViewS
   }
 }
 
-export function replayJsonlToRenderer(this: ChatHistoryStore, opts: { mirrorPainted?: boolean; to?: PageEventSender } = {}): void {
+export function replayJsonlToRenderer(this: ChatHistoryStore, opts: { opening?: boolean; mirrorPainted?: boolean; to?: PageEventSender } = {}): void {
   // `to`: one view catching up after it was hidden (BridgeHost.catchUp);
   // without it the replay goes to every view.
   const send = opts.to ?? pageEventSender(this.window.webContents)
@@ -80,10 +82,21 @@ export function replayJsonlToRenderer(this: ChatHistoryStore, opts: { mirrorPain
   // in the sidebar. The cached replayComplete is re-sent at the end, so
   // the renderer transitions back to live after all replay entries are
   // parsed.
+  const held = this.getChatEntries(REPLAY_TAIL_MAX)
+  const opening = opts.opening && opts.to && !opts.mirrorPainted && this.cachedJsonlStatus?.replayComplete
+  const index = this.lastSegmentIndex
+  const indexed = opening && this.lastCost && index ? indexedOpening(held, index) : undefined
+  const toReplay = indexed?.recent ?? (opening && !this.cachedSubagentEntries.size && !index?.boundaries.length
+    ? openingHistory(held) : held)
   send('jsonl-status', this.tabId, {
+    ...(opening ? { opening: true } : {}),
+    ...(indexed?.agents.length && { earlierAgents: indexed.agents }),
     status: 'watching',
     replayComplete: false,
   })
+
+  // Start resets the page's tool counts. Supply the index after that reset.
+  if (indexed && index) send('jsonl:boundaries-result', this.tabId, index)
 
   // Everything after the entries must run as the drain's CONTINUATION, not on
   // the next line: the transcript now leaves in bounded, yielding chunks, so a
@@ -104,7 +117,11 @@ export function replayJsonlToRenderer(this: ChatHistoryStore, opts: { mirrorPain
     // Replay actual cached status LAST so replayComplete transition happens
     // after all historical entries have been processed.
     if (this.cachedJsonlStatus) {
-      send('jsonl-status', this.tabId, { ...this.cachedJsonlStatus, historyId: this.historyId })
+      send('jsonl-status', this.tabId, {
+        ...this.cachedJsonlStatus, historyId: this.historyId,
+        ...(indexed && { earlierPrompts: indexed.prompts }),
+        ...(!indexed && toReplay !== held && { noUsageBefore: toReplay[0]!._pos }),
+      })
     } else if (this.state.status !== 'authenticated') {
       // The page was filled from the mirror and the server has sent no
       // replayComplete: there is no kept status, the live flag was reset above,
@@ -124,7 +141,6 @@ export function replayJsonlToRenderer(this: ChatHistoryStore, opts: { mirrorPain
   // Live views and fresh snapshots use the same file-ordered window.
   // Keep the 150-row frame cap here too. A single replay once sent
   // 46 MB through IPC and stalled the renderer during JSON parsing.
-  const toReplay = this.getChatEntries(REPLAY_TAIL_MAX)
   if (opts.to) {
     // The catch-up sink paces its own frames; the live batch is not involved.
     for (let at = 0; at < toReplay.length; at += REPLAY_FRAME_ENTRIES) send('jsonl-entries', this.tabId, toReplay.slice(at, at + REPLAY_FRAME_ENTRIES))

@@ -17,7 +17,11 @@ impl RootView {
         match event {
             ShellEvent::Cz(CzEvent::ToggleCustomize) => {
                 if self.cz.legacy_bridge.is_none() {
-                    self.cz.legacy_bridge = Some(crate::legacy_bridge::detect_electron_bridge());
+                    let tx = self.tx.clone();
+                    std::thread::spawn(move || {
+                        let found = crate::legacy_bridge::detect_electron_bridge();
+                        let _ = tx.try_send(ShellEvent::Cz(CzEvent::LegacyBridge(found)));
+                    });
                 }
                 self.cz.customize_open = !self.cz.customize_open;
                 // Оригинал размонтирует CustomizeMode при выходе, а раскрытие
@@ -39,6 +43,7 @@ impl RootView {
                     host_link::request_app_prefs(self.tx.clone());
                 }
             }
+            ShellEvent::Cz(CzEvent::LegacyBridge(found)) => self.cz.legacy_bridge = Some(found),
             ShellEvent::Cz(CzEvent::SetCustomizePanel(id)) => {
                 self.cz.customize_panel = id;
                 if id == "extensions" && self.cz.extensions.is_none() {
@@ -114,30 +119,21 @@ impl RootView {
                 self.apply_layout_flags(&[key], value);
             }
             ShellEvent::ToggleSlotPanel(slot) => {
-                let patch = crate::slot_toggle::toggle_slot(&mut self.layout, slot);
-                self.persist_layout_patch(patch);
+                self.toggle_slot_panel(slot);
             }
             ShellEvent::ToggleFileCard => {
                 let patch = crate::slot_toggle::toggle_file_card(&mut self.layout);
                 self.persist_layout_patch(patch);
             }
             ShellEvent::ApplyLayoutPreset(name) => {
-                let presets = crate::layout_store::load_presets();
-                if let Some(pr) = presets.iter().find(|p| p.name == name) {
-                    // Патч, НЕ полная замена файла: replace_layout стирал
-                    // все вне-схемные ключи (открытые файлы, тему, раскладку
-                    // тулов, порядок чипов) одним кликом (аудит персиста, P0).
-                    let mut patch = pr.snapshot.clone();
-                    // A preset saved before a top card had its own flag
-                    // shows that card, in the file as on screen.
-                    if let Some(obj) = patch.as_object_mut() {
-                        obj.entry("rightPanelTopVisible").or_insert(true.into());
-                        obj.entry("filePanelTopVisible").or_insert(true.into());
-                    }
-                    crate::layout_store::save_patch(patch.clone());
-                    if let Ok(snap) = serde_json::from_value::<kamin_model::LayoutSnapshot>(patch) {
-                        self.layout = snap;
-                    }
+                if let Some(pr) = crate::layout_store::load_presets()
+                    .into_iter()
+                    .find(|p| p.name == name)
+                    && let Some((layout, patch)) = crate::layout_store::preset_patch(pr.snapshot)
+                {
+                    self.layout = layout;
+                    self.file_w_live = None;
+                    crate::layout_store::save_patch(patch);
                 }
             }
             ShellEvent::DeleteLayoutPreset(name) => {

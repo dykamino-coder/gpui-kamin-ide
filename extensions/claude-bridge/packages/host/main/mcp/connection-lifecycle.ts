@@ -1,6 +1,7 @@
 // Ending a connection, and sending one JSON-RPC request over whichever transport
 // the server uses.
 
+import { revokeIcon } from '../catalog-icons/registry'
 import type { McpServerState, TransportContext } from './transports/context'
 import { wsJsonRpc } from './transports/ws'
 import { sseJsonRpcRequest } from './transports/sse-legacy'
@@ -18,6 +19,7 @@ import { McpRpcError } from './transports/rpc-error'
  *  "Server disconnected" error so callers don't hang forever. */
 export function teardownServer(state: McpServerState | undefined): void {
   if (!state) return
+  revokeIcon(state)
   endHttpSession(state)
 
   if (state.process) {

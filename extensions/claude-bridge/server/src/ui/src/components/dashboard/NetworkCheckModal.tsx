@@ -1,3 +1,5 @@
+import { action } from '../shared/controls'
+import modal from '@kamin/bridge-ui/Modal.module.css'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import {
   networkRowsByHost,
@@ -64,7 +66,7 @@ export function NetworkCheckModal({ onClose }: { onClose: () => void }) {
   return (
     <dialog
       ref={dialog}
-      class={styles.dialog}
+      class={`${modal.modal} ${styles.dialog}`}
       aria-labelledby="network-check-title"
       onKeyDown={(event) => {
         if (event.key !== 'Tab') return
@@ -86,17 +88,22 @@ export function NetworkCheckModal({ onClose }: { onClose: () => void }) {
         close()
       }}
     >
-      <div class={styles.heading}>
-        <h2 id="network-check-title">Network check</h2>
-        <button class={styles.close} onClick={close} aria-label="Close network check">
+      <div class={modal.header}>
+        <h2 class={modal.title} id="network-check-title">
+          Network check
+        </h2>
+        <button class={action.icon} onClick={close} aria-label="Close network check">
           <i class="fa-solid fa-xmark" />
         </button>
       </div>
-      <div class={styles.body}>
+      <div class={modal.body}>
         <div class={styles.proxy}>Proxy: {snapshot ? proxyLabel(snapshot) : 'Loading…'}</div>
         {error && (
           <p role="alert" class={styles.requestError}>
-            {error} <button onClick={() => void request(failedMethod.current)}>Retry</button>
+            {error}{' '}
+            <button class={action.compact} onClick={() => void request(failedMethod.current)}>
+              Retry
+            </button>
           </p>
         )}
         <NetworkCustomAddress />
@@ -136,7 +143,7 @@ export function NetworkCheckModal({ onClose }: { onClose: () => void }) {
             </section>
           ))}
       </div>
-      <div class={styles.footer}>
+      <div class={`${modal.footer} ${styles.footer}`}>
         <span role="status">
           {snapshot?.running
             ? `${count.filter((row) => row.state === 'done').length} of ${count.length} checked`
@@ -145,7 +152,7 @@ export function NetworkCheckModal({ onClose }: { onClose: () => void }) {
               : snapshot && 'Last run: Not checked'}
         </span>
         <button
-          class={styles.check}
+          class={action.primary}
           disabled={requesting || snapshot?.running || !snapshot}
           onClick={() => void request('POST')}
         >

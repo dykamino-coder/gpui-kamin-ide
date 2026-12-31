@@ -24,6 +24,7 @@ import { restoreHistoryMessage } from '../pty/message-file'
 import type { Handoff, HandoffSource } from './handoff-source'
 import { fromDigest } from './handoff-text'
 import { eachLine } from './log-lines'
+import { LongWork } from '../utils/long-work'
 import { TurnDigest } from './turn-digest'
 
 /** History budget in UTF-8 bytes (~12-20k tokens; Cyrillic or CJK text takes
@@ -46,6 +47,22 @@ export function buildHandoff(
   const d = new TurnDigest(budget)
   entries.forEach((e, line) => d.add(restoreHistoryMessage(e, source.messageFileRoots), line))
   return fromDigest(d.finish(), source, budget)
+}
+
+/** The merged journal includes model changes between native rows. Fold them
+ * in their merged order as they arrive, including any run of trailing changes. */
+export async function handoffFromRows(
+  rows: AsyncIterable<{ entry: JsonlEntry }>,
+  source: HandoffSource,
+): Promise<Handoff | null> {
+  const digest = new TurnDigest(HANDOFF_BUDGET_BYTES)
+  const work = new LongWork()
+  let line = 0
+  for await (const { entry } of rows) {
+    digest.add(restoreHistoryMessage(entry, source.messageFileRoots), line++)
+    if (work.over()) await work.pause()
+  }
+  return fromDigest(digest.finish(), source, HANDOFF_BUDGET_BYTES)
 }
 
 /**

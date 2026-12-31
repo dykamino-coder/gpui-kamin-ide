@@ -1,9 +1,9 @@
 .card {
-  background: var(--bg-primary);
-  border: 1px solid var(--bg-surface);
-  border-radius: var(--radius-sm);
+  background: var(--bg-raised);
+  border: 1px solid var(--ring-soft);
+  border-radius: var(--radius-lg);
   overflow: hidden;
-  animation: widget-slide-in 0.2s ease-out;
+  animation: widget-slide-in var(--motion-normal) ease-out;
   display: flex;
   flex-direction: column;
 }
@@ -16,40 +16,20 @@
 .input {
   margin-top: 6px;
   padding: 6px 8px;
-  background: var(--bg-mantle);
-  border-radius: var(--radius-sm);
+  background: var(--bg-raised);
+  border-radius: 9px;
   color: var(--text-secondary);
 }
 
 .input pre {
   margin: 0;
-  font: var(--fs-code)/1.45 monospace;
+  font: var(--fs-code)/1.6 var(--font-mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   max-height: 120px;
   overflow: auto;
 }
 
-.toggle {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  background: transparent;
-  border: none;
-  padding: 3px 0 6px;
-  color: var(--accent);
-  font: inherit;
-  cursor: pointer;
-}
-
-.toggle:hover {
-  text-decoration: underline;
-}
-
-.toggle[aria-expanded="true"] + pre {
+.input .full {
   max-height: min(34vh, 360px);
-}
-
-.allowAlways {
-  opacity: 0.8;
 }

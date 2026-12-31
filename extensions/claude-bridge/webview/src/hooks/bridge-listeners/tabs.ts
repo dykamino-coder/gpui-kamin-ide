@@ -1,4 +1,5 @@
 import { forgetSubmissions } from '../../signals/submissions'
+import { askHost } from '../../lib/page-shown'
 import { setGeneratingImage } from '../../signals/image-generation'
 import { forgetCompaction } from '../../signals/compaction'
 import { type TabInfo } from '@kamin/bridge-contracts/types'
@@ -13,6 +14,7 @@ import { clearAgentTabState } from '../../signals/agents'
 import { terminalSnapshots } from '../../signals/terminal-snapshots'
 import { dropColdOutput } from '../../signals/terminal-cold'
 import { forgetTabSignals } from '../../signals/tab-lifetime'
+import { pauseStreamingForTab } from '../../signals/jsonl-streaming'
 import { forgetJsonlTab } from '../../signals/jsonl'
 import { touchTab, sweepTabMemory, forgetTabRecency } from '../../signals/jsonl-eviction'
 import { restLeftTabs } from '../../signals/resting-tail'
@@ -35,18 +37,21 @@ import type { Replays } from './transcript'
 /** The tab list, its order of switches, and what a tab owns in this view. */
 export function listenToTabs({ bridge, panel }: ListenerPage, { cancelPrompt, forgetActivitySource }: Activity, { dropReplay }: Replays) {
   let hasTabSnapshot = false
+  // Tools and Customize follow the same events, sometimes before their start
+  // reply. Only the chat page owns the list of pins and its order.
+  const ownsPins = panel === 'chat'
 
   const unsubTabCreated = bridge.onTabCreated((tab: TabInfo) => {
     if (!tabs.value.find(t => t.id === tab.id)) {
       const returning = isClosedTab(tab.id)
       const decorated = { ...reconcileCreatedTab(tab), pinned: pinnedTabs.value.has(tab.id) }
       tabs.value = [...tabs.value, decorated]
-      if (returning && panel === 'toolsUsage') bridge.requestBoundaries?.(tab.id)
-      scheduleSaveTabsState()
+      if (returning && panel === 'toolsUsage') askHost(() => bridge.requestBoundaries?.(tab.id))
+      if (ownsPins) scheduleSaveTabsState()
     }
     // If this tab resumes a pinned conversation that had gone cold, reclaim
     // the ghost entry: carry pin + top-strip slot onto the new tab id.
-    reclaimGhostIfMatch(tab)
+    if (ownsPins) reclaimGhostIfMatch(tab)
     // NOT set here: createTab emits a sequenced `tab:switched` right after
     // `tab:created`, and that is the single authority for activeTabId. Setting
     // it here too — unsequenced — let a late `tab:created` for a session the
@@ -80,13 +85,13 @@ export function listenToTabs({ bridge, panel }: ListenerPage, { cancelPrompt, fo
     forgetCardWaits(tabId)
     // If a pinned tab was closed, keep the pin alive as a ghost so the chip
     // stays in the top strip and the user can click to resume the session.
-    if (closedTab && pinnedTabs.value.has(tabId)) {
+    if (ownsPins && closedTab && pinnedTabs.value.has(tabId)) {
       ghostifyClosedPinned(closedTab)
       const next = new Set(pinnedTabs.value)
       next.delete(tabId)
       pinnedTabs.value = next
     }
-    scheduleSaveTabsState()
+    if (ownsPins) scheduleSaveTabsState()
     hasTabSnapshot = true
     if (activeTabId.value === tabId) {
       if (remaining.length > 0) {
@@ -103,13 +108,17 @@ export function listenToTabs({ bridge, panel }: ListenerPage, { cancelPrompt, fo
     const returning = panel === 'toolsUsage' ? newTabs.filter(tab => isClosedTab(tab.id)) : []
     const pinSet = pinnedTabs.value
     const reconciled = reconcileTabSnapshot(newTabs)
+    const previous = tabs.peek()
     const held = new Set(reconciled.map(t => t.id))
     const dropped = tabs.value.filter(t => !held.has(t.id))
     tabs.value = reconciled.map(t => ({ ...t, pinned: pinSet.has(t.id) }))
+    for (const tab of reconciled) {
+      if (tab.status === 'disconnected' || tab.status === 'error') pauseStreamingForTab(tab.id)
+    }
     for (const gone of dropped) releaseTab(gone.id, gone, tabs.value)
     // A chat may return to the list with no new status or rows.
-    for (const tab of returning) bridge.requestBoundaries?.(tab.id)
-    tabPromptReady.value = reconcilePromptReadiness(tabPromptReady.value, reconciled)
+    for (const tab of returning) askHost(() => bridge.requestBoundaries?.(tab.id))
+    tabPromptReady.value = reconcilePromptReadiness(tabPromptReady.value, reconciled, previous)
   }
 
   const tabList = new TabListSync({
@@ -161,12 +170,15 @@ export function listenToTabs({ bridge, panel }: ListenerPage, { cancelPrompt, fo
     // `tabs` is written ONLY when something changed: a new array renders every
     // subscriber of this wide signal again (all bubbles of the chat) each time
     // a connection flickers.
-    const applied = applyConnectionEvent(tabs.value, tabId, state)
+    const previous = tabs.peek()
+    const applied = applyConnectionEvent(previous, tabId, state)
     tabs.value = applied.tabs
     // A replay ends with the connection sending it: the published tree stays,
     // the staged batches go, and the next connection replays again.
-    if (applied.accepted && (state.status === 'disconnected' || state.status === 'error')) {
+    // A scheduled retry says that too: the connection it follows is gone.
+    if (applied.accepted && (state.status === 'disconnected' || state.status === 'error' || state.nextRetryAt !== undefined)) {
       cancelPrompt(tabId)
+      pauseStreamingForTab(tabId)
       forgetCompaction(tabId)
       clearStreamRetry(tabId)
       dropReplay(tabId)
@@ -179,7 +191,9 @@ export function listenToTabs({ bridge, panel }: ListenerPage, { cancelPrompt, fo
     // default. Otherwise we sit in isBusy until the ❯ glyph is spotted or
     // an OSC-based idle signal arrives, which can take ~30s on cold-start
     // and leaves the Stop button stuck in place.
-    tabPromptReady.value = reconcilePromptReadiness(tabPromptReady.value, [{ id: tabId, status: state.status }])
+    tabPromptReady.value = reconcilePromptReadiness(tabPromptReady.value, [{
+      id: tabId, status: state.status, connectionAuthority: state.authority, sessionId: state.sessionId,
+    }], previous)
   })
 
   const unsubSessionTitle = bridge.onSessionTitle((tabId: string, title: string) => {

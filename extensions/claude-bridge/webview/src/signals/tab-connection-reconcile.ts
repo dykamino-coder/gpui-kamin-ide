@@ -53,9 +53,11 @@ function fromTab(tab: TabInfo): ConnectionState {
     nextRetryAt: tab.nextRetryAt,
     retryAttempt: tab.retryAttempt,
     refusal: tab.refusal,
+    engineRefusal: tab.engineRefusal,
     transportFailure: tab.transportFailure,
     inputBytes: tab.inputBytes,
     workspaceSyncFailed: tab.workspaceSyncFailed,
+    workspaceSyncWait: tab.workspaceSyncWait,
   }
 }
 
@@ -73,9 +75,11 @@ function withState(tab: TabInfo, state: ConnectionState): TabInfo {
     nextRetryAt: state.nextRetryAt,
     retryAttempt: state.retryAttempt,
     refusal: state.refusal,
+    engineRefusal: state.engineRefusal,
     transportFailure: state.transportFailure,
     inputBytes: state.inputBytes,
     workspaceSyncFailed: state.workspaceSyncFailed,
+    workspaceSyncWait: state.workspaceSyncWait,
   }
 }
 
@@ -91,9 +95,11 @@ function sameState(tab: TabInfo, state: ConnectionState): boolean {
     && tab.nextRetryAt === state.nextRetryAt
     && tab.retryAttempt === state.retryAttempt
     && tab.refusal === state.refusal
+    && tab.engineRefusal === state.engineRefusal
     && tab.transportFailure === state.transportFailure
     && tab.inputBytes === state.inputBytes
     && !tab.workspaceSyncFailed === !state.workspaceSyncFailed
+    && tab.workspaceSyncWait === state.workspaceSyncWait
 }
 
 function remember(tabId: string, candidate: ConnectionState): { state: ConnectionState; accepted: boolean } {
@@ -166,9 +172,11 @@ export function reconcileTabSnapshot(snapshot: TabInfo[]): TabInfo[] {
  * readiness signal until authentication succeeds or the socket terminates. */
 export function reconcilePromptReadiness(
   current: Map<string, boolean>,
-  connectionStates: ReadonlyArray<Pick<TabInfo, 'id' | 'status'>>,
+  connectionStates: ReadonlyArray<Pick<TabInfo, 'id' | 'status'> & Partial<Pick<TabInfo, 'connectionAuthority' | 'sessionId'>>>,
+  previous: readonly TabInfo[] = [],
 ): Map<string, boolean> {
   let next: Map<string, boolean> | undefined
+  let before: Map<string, TabInfo> | undefined
   for (const tab of connectionStates) {
     const ready = tab.status === 'connected'
       ? true
@@ -176,6 +184,13 @@ export function reconcilePromptReadiness(
         ? false
         : undefined
     if (ready === undefined || current.get(tab.id) === ready) continue
+    // A title, waiting mark or other list refresh can repeat "connected".
+    // Seed a new CLI only. A live one has already told us its prompt is busy.
+    if (ready && current.has(tab.id)) {
+      before ??= new Map(previous.map(item => [item.id, item]))
+      const old = before.get(tab.id)
+      if (old?.status === 'connected' && old.connectionAuthority === tab.connectionAuthority && old.sessionId === tab.sessionId) continue
+    }
     if (!next) next = new Map(current)
     next.set(tab.id, ready)
   }

@@ -75,8 +75,14 @@ describe('the one set of submission endings', () => {
   it('lets what is only unconfirmed still be settled: delivered, returned or withdrawn, never sent by itself', () => {
     const lost = endSubmission(open, ends[3]!)
     expect(isFinal(lost)).toBe(false)
+    // Delivered ends the doubt: no caption, warning or action of it stays (INC-2026-0381).
     expect(endSubmission(lost, { end: 'delivered' })).toMatchObject({
+      state: 'read',
       committed: true,
+      retryable: false,
+      cancelable: false,
+      actions: [],
+      warning: undefined,
     })
     expect(endSubmission(lost, ends[1]!)).toMatchObject({
       rejected: true,

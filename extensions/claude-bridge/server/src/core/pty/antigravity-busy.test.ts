@@ -75,6 +75,23 @@ it.each(['sync', 'rollback', 'repair', 'resume'])(
   },
 )
 
+it('lets another chat resume while a locked one is still waiting for a retry', async () => {
+  const other = await antigravityContinuation.seed!(target(), [item('other')], context)
+  if (other.kind !== 'seeded') throw new Error('second seed failed')
+  db.exec('BEGIN EXCLUSIVE')
+  const done = vi.fn()
+  const start = performance.now()
+  const waiting = hasAntigravityConversation(home, id).then(done)
+  const elapsed = performance.now() - start
+  expect(await hasAntigravityConversation(home, other.nativeId)).toBe(true)
+  expect(done).not.toHaveBeenCalled()
+  db.exec('ROLLBACK')
+  await vi.advanceTimersByTimeAsync(1000)
+  await waiting
+  expect(done).toHaveBeenCalledExactlyOnceWith(true)
+  expect(elapsed).toBeLessThan(50)
+})
+
 it('reports a persistent lock instead of resuming as an empty chat', async () => {
   db.exec('BEGIN EXCLUSIVE')
   const result = Promise.resolve()

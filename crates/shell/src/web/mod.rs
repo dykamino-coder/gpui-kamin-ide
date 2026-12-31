@@ -6,7 +6,7 @@
 
 #[cfg(debug_assertions)]
 mod acceptance;
-mod availability;
+pub(crate) mod availability;
 mod blank_probe;
 mod browser_actions;
 mod browser_client;
@@ -25,6 +25,7 @@ pub(crate) use {
     diag_sink::emit_line as startup_log, diag_sink::flush as flush_startup_log,
     diag_sink::trace_frames, gpu_mode::software_render,
 };
+mod commands;
 mod context_menu;
 mod copy_frame;
 mod cursors;
@@ -36,7 +37,9 @@ mod diag;
 mod diag_activity;
 mod diag_clock;
 pub(crate) mod diag_event_name;
+pub(crate) mod diag_held;
 mod diag_log;
+mod diag_machine;
 mod diag_outbox;
 mod diag_sink;
 pub(crate) mod diag_views;
@@ -58,6 +61,7 @@ pub(crate) mod ime;
 mod input;
 mod key_codes;
 mod keyboard;
+pub(crate) mod modal;
 #[cfg(feature = "probe")]
 pub(crate) use input::{
     click as probe_mouse_click, modifiers as probe_mouse_modifiers, mouse_move as probe_mouse_move,
@@ -73,8 +77,11 @@ mod motion_css;
 mod occlusion;
 mod open_shared;
 mod outbox;
+pub(crate) use outbox::confirm_resume;
 mod page_frame;
-mod pointer;
+pub(crate) mod page_ground;
+pub(crate) mod page_head;
+pub(crate) mod pointer;
 mod pointer_state;
 mod popup;
 mod process;
@@ -87,18 +94,21 @@ mod render_handler;
 #[cfg(feature = "probe")]
 pub(crate) mod resource_counts;
 mod resources;
-mod respawn;
+pub(crate) mod respawn;
 mod scheme;
 mod shared_texture;
+pub(crate) mod site_scheme;
 mod subprocess;
 mod typed;
 mod visibility;
 
 pub(crate) use availability::recovery;
 pub use availability::{Unavailable, unavailable};
+pub use commands::{execute_script, go_back, go_forward, navigate, open_devtools, reload};
 pub use diag::{ctx_took, draw_took, drawn, rows_built};
 pub use element::{ensure_focus_handles, focus_mounted_view, web_view};
-pub use process::{exit_if_child_process, init, shutdown};
+pub(crate) use process::{exit, shutdown};
+pub use process::{exit_if_child_process, init};
 pub use profile_gate::Outcome;
 pub(crate) use profile_gate::Recovery;
 pub(crate) use relaunch::spawn_successor;
@@ -107,6 +117,12 @@ pub use visibility::mark_visible;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex};
+
+/// A page of an extension: what it leaves free shows the panel under it. A
+/// site has a ground of its own.
+pub(crate) fn is_clear(id: &str) -> bool {
+    crate::host::webview_documents::has_html(id)
+}
 
 /// Пришёл новый кадр — окну пора перерисоваться.
 static DIRTY: AtomicBool = AtomicBool::new(false);
@@ -174,7 +190,7 @@ pub(crate) fn execute_menu_command(id: &str, cmd: i32) {
     context_menu::execute(id, cmd);
 }
 
-pub(crate) use focus::blur_if_outside;
+pub(crate) use focus::{blur_all, blur_if_outside, give_back_keys, held, own_keys, own_text};
 pub(crate) use occlusion::covered as covered_by_overlay;
 pub(crate) use occlusion::{begin_frame as begin_overlay_frame, cover as cover_overlay};
 
@@ -217,61 +233,17 @@ pub(crate) fn forget_messages(view_id: &str) {
     pull::came(view_id);
 }
 
-pub fn deliver(view_id: &str, owner: &str, document: &str, json: String) {
+pub fn deliver(view_id: &str, owner: &str, document: &str, json: String) -> bool {
     diag_why::post(view_id);
     let id = view_id;
     if !documents::enqueue(id, owner, document, json) {
-        return;
+        return false;
     }
     // Страница заберёт ВСЁ накопленное для себя: пачки идут быстрее, чем она
     // успевает приходить, и нумеровать их незачем.
     diag_outbox::marked(id);
     pull::request(id);
-}
-
-/// Шаг назад по истории вью.
-pub fn go_back(view_id: &str) {
-    with_view(view_id, browsers::go_back);
-}
-
-/// Шаг вперёд по истории вью.
-pub fn go_forward(view_id: &str) {
-    with_view(view_id, browsers::go_forward);
-}
-
-/// Перечитать страницу вью.
-pub fn reload(view_id: &str) {
-    with_view(view_id, browsers::reload);
-}
-
-/// Открыть инструменты разработчика для вью.
-pub fn open_devtools(view_id: &str) {
-    with_view(view_id, browsers::open_devtools);
-}
-
-/// Выполнить действие над вью, если он уже поднят.
-fn with_view(view_id: &str, action: fn(&str)) {
-    let id = view_id;
-    if browsers::exists(id) {
-        action(id);
-    }
-}
-
-/// Открыть в существующем вью другой адрес. Пусто, если вью ещё нет.
-pub fn navigate(view_id: &str, url: &str) {
-    let id = view_id;
-    if browsers::exists(id) {
-        browsers::navigate(id, url);
-    }
-}
-
-/// Выполнить JS в странице вью. Пусто, если вью нет — так расширение может
-/// слать сообщения, не зная, поднят ли уже браузер.
-pub fn execute_script(view_id: &str, js: &str) {
-    let id = view_id;
-    if browsers::exists(id) {
-        browsers::execute_script(id, js);
-    }
+    true
 }
 
 /// Все живые вью (для рассылок вроде смены темы `webview_theme::push_live`).
@@ -296,8 +268,7 @@ pub(crate) fn dispose(id: &str) {
     browsers::dispose(id);
 }
 
-#[cfg(test)]
-pub(crate) use visibility::notify_view_state;
+pub(crate) use visibility::{is_visible, notify_view_state};
 pub(crate) use {browsers::dispose_owner, handoff::dispose_then};
 
 /// Завершение обратного RPC относится только к тому же владельцу и документу.

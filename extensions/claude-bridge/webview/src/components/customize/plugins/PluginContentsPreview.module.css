@@ -1,43 +1,22 @@
 .wrap {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  margin-top: 4px;
+  gap: var(--preview-gap, 6px);
 }
 
-.toggle {
-  align-self: flex-start;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  background: transparent;
-  border: 1px solid var(--control-border);
-  color: var(--text-secondary);
-  padding: 4px 10px;
-  border-radius: var(--radius-xs);
-  cursor: pointer;
-  font-size: var(--fs-sm);
-  transition: background 0.12s, color 0.12s, border-color 0.12s;
-}
-
-.toggle:hover {
-  background: var(--bg-primary);
-  color: var(--text-primary);
-  border-color: var(--bg-overlay);
-}
-
-.toggle > i {
-  font-size: 9px;
-  width: 9px;
-}
+.toggle { align-self: flex-start; }
 
 .body {
   display: flex;
   flex-direction: column;
   gap: 10px;
   padding: 10px 12px;
-  background: var(--bg-sidebar);
-  border: 1px solid var(--bg-surface);
+  box-sizing: border-box;
+  height: var(--preview-size, min(320px, 42vh));
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  background: transparent;
+  border: 1px solid var(--ring-soft);
   border-radius: var(--radius-sm);
 }
 
@@ -64,13 +43,10 @@
   gap: 6px;
   font-size: var(--fs-xs);
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  color: var(--text-secondary);
 }
 
 .itemList {
-  max-height: 320px;
-  overflow-y: auto;
   list-style: none;
   padding: 0;
   margin: 0;
@@ -82,17 +58,12 @@
 .item {
   display: flex;
   flex-direction: column;
-  padding: 4px 8px;
-  border-radius: var(--radius-xs);
-  background: var(--tint-surface-soft);
+  padding: 7px 0;
   font-size: var(--fs-sm);
   line-height: 1.4;
 }
 
-.item:hover {
-  background: var(--tint-surface-soft);
-  background: var(--tint-surface-medium);
-}
+.item + .item { border-top: 1px solid var(--line); }
 
 .itemName {
   color: var(--text-primary);
@@ -117,7 +88,7 @@
   font-size: var(--fs-xs);
   padding: 2px 8px;
   border-radius: var(--radius-sm);
-  background: var(--tint-yellow-medium);
-  color: var(--accent-yellow);
+  background: var(--bg-surface);
+  color: var(--text-primary);
   font-family: var(--font-mono);
 }

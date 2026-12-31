@@ -3,7 +3,7 @@ import type { WorkspaceDraft } from '@kamin/bridge-contracts/workspace-draft'
 export interface InputDraftPort {
   watch(tabId: string, apply: (value: WorkspaceDraft) => void): () => void
   save(tabId: string, value: WorkspaceDraft): void
-  edit(tabId: string, change: (value: WorkspaceDraft) => WorkspaceDraft): void
+  edit(tabId: string, change: (value: WorkspaceDraft) => WorkspaceDraft): void | Promise<void>
   restore?(tabId: string, value: WorkspaceDraft): Promise<boolean>
   ready(tabId: string): boolean
 }

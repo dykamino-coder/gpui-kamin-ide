@@ -1,9 +1,12 @@
+import { Button } from '../ui/Button'
 import { expect, it, vi } from 'vitest'
 import { ConnectionErrorNotice } from './ConnectionErrorNotice'
 
+vi.mock('../../hooks/useBridge', () => ({ useBridge: () => ({}) }))
+
 const buttons = (node: any): any[] =>
   ([] as any[]).concat(node?.props?.children ?? []).flatMap((child) =>
-    child?.type === 'button' ? [child] : child?.props ? buttons(child) : [],
+    child?.type === Button ? [child] : child?.props ? buttons(child) : [],
   )
 
 it('shows a held refusal with the Retry the client waits for', () => {

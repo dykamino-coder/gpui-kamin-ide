@@ -42,6 +42,9 @@ impl Panels {
         }
         let Some(id) = v["id"].as_str() else { return };
         if channel == "kamin:webview:create" {
+            if v["kind"] == "modal" {
+                return;
+            }
             let Some(owner) = v["owner"].as_str() else {
                 return;
             };

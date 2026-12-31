@@ -1,8 +1,16 @@
 // Where a message goes: the chat and the engine it was written for.
-import type { Target } from './submission-journal.js'
 import type { Delivery } from './submission-state.js'
 
 export type Address = Pick<Delivery, 'chatKey' | 'conversation' | 'engine' | 'cwd'>
+
+export type Target = Address & Pick<Delivery, 'model' | 'effort'> & {
+  /** May transmit a new message. */
+  session: string | undefined
+  /** May confirm an old attempt even before the new session can send. */
+  receiptSession?: string | undefined
+  continuedFrom?: string[]
+  leaving?: string
+}
 
 /** Only routing fields can come from a page. Attempt and receipt state belong to the journal. */
 export function submissionAddress(target: Address, supplied?: unknown): Address {

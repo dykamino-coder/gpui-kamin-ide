@@ -7,7 +7,7 @@
   margin: 4px auto;
   padding: 8px 12px;
   box-sizing: border-box;
-  border: 1px solid var(--bg-overlay);
+  border: 1px solid var(--ring);
   border-radius: var(--radius-sm);
   color: var(--text-secondary);
   background: var(--bg-primary);
@@ -15,12 +15,4 @@
 }
 .notice span {
   flex: 1 1 240px;
-}
-.notice button {
-  color: var(--text-primary);
-  background: var(--bg-secondary);
-  border: 1px solid var(--bg-overlay);
-  border-radius: var(--radius-sm);
-  padding: 4px 8px;
-  cursor: pointer;
 }

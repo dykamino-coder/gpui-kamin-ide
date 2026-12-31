@@ -79,6 +79,26 @@ describe("window editor surface (B5b-2a)", () => {
     expect(selChar).toBe(1)
   })
 
+  it("keeps a backwards primary range first and reports movement of just the second caret", () => {
+    docMirror.syncDocOpen({ uri: PATH, languageId: "typescript", version: 1, content: "ab\nxyz" })
+    edMirror.setActiveEditor(PATH)
+    const editor = editors.activeTextEditor()
+    if (!editor) throw new Error("Expected active editor")
+    const events: number[][] = []
+    const sub = editors.onDidChangeTextEditorSelection(e => events.push(e.selections.map(s => s.active.character)))
+    for (const character of [0, 0, 2]) {
+      const caret = { line: 0, character }
+      edMirror.setEditorSelections(PATH, [
+        { anchor: { line: 1, character: 3 }, active: { line: 1, character: 1 } },
+        { anchor: caret, active: caret },
+      ])
+    }
+    sub.dispose()
+    expect(events).toEqual([[1, 0], [1, 2]])
+    expect(editor.selection.anchor.line).toBe(1)
+    expect(editor.selections).toEqual([new Selection(1, 3, 1, 1), new Selection(0, 2, 0, 2)])
+  })
+
   it("keeps a stable TextEditor identity across reads + events; selection stays live", () => {
     docMirror.syncDocOpen({ uri: PATH, languageId: "typescript", version: 1, content: "abcdef" })
     edMirror.setActiveEditor(PATH)
@@ -94,6 +114,22 @@ describe("window editor surface (B5b-2a)", () => {
   it("returns undefined when active is set before the document opens (race)", () => {
     edMirror.setActiveEditor(PATH) // no syncDocOpen yet
     expect(editors.activeTextEditor()).toBeUndefined()
+  })
+
+  it("gives a reopened path a new editor while a held editor keeps its last text", () => {
+    const open = (content: string) => {
+      docMirror.syncDocOpen({ uri: PATH, languageId: "typescript", version: 1, content })
+      edMirror.setActiveEditor(PATH)
+      return editors.activeTextEditor()
+    }
+    const old = open("before")
+    docMirror.syncDocClose(PATH)
+    const current = open("after")
+    expect(old?.document.isClosed).toBe(true)
+    expect(old?.document.getText()).toBe("before")
+    expect(current).not.toBe(old)
+    expect(current?.document.getText()).toBe("after")
+    expect(editors.activeTextEditor()).toBe(current)
   })
 
   it("clears active when the editor is dropped", () => {

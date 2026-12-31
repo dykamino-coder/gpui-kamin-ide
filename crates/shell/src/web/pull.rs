@@ -42,6 +42,10 @@ pub(super) fn came(id: &str) {
     TOLD.lock().unwrap().remove(id);
 }
 
+pub(super) fn watch_resume() {
+    super::respawn::PULL.at(Instant::now() + LOST);
+}
+
 /// Once a second: pages that were told and did not come, while messages wait.
 pub(super) fn retry() {
     let lost = {
@@ -54,6 +58,9 @@ pub(super) fn retry() {
         }
         lost(&told, now)
     };
+    for id in super::outbox::unconfirmed() {
+        request(&id);
+    }
     for id in lost {
         if super::outbox::waits(&id) {
             tell(&id);

@@ -7,28 +7,17 @@ use kamin_metrics as m;
 use kamin_theme::Palette;
 
 use crate::colors::rgba;
-use crate::root::{RootView, TERM_CELL_H, TERM_CELL_W};
+use crate::root::{RootView, TERM_CELL_H};
 
 impl RootView {
     /// Тело активного терминала слота (см. модульный комментарий).
     /// `None` — тула нет: ранний выход внутри тела так и остался ранним.
     pub(crate) fn terminal_tool_body(
         &mut self,
+        alone: bool,
         p: &'static Palette,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        // Ресайз по фактическим размерам грид-области (bounds прошлого
-        // кадра из probe_registry; шрифт моно 13px → ячейка 7.8×17)
-        if let (Some(term), Some([_, _, w, h])) = (
-            self.term.terminals.get_mut(self.term.term_active),
-            crate::probe::registry::bounds_of("terminal"),
-        ) {
-            let cols = (w / TERM_CELL_W).floor() as u16;
-            let rows = (h / TERM_CELL_H).floor() as u16;
-            if term.exit.is_none() {
-                term.resize(cols, rows);
-            }
-        }
         let height = crate::probe::registry::bounds_of("terminal").map_or(0.0, |[.., h]| h);
         // Локальный PTY-терминал (создаётся лениво при первом показе)
         let Some(t) = self.term.terminals.get(self.term.term_active) else {
@@ -36,6 +25,7 @@ impl RootView {
             // `.empty` — codicon-terminal 28 op .6 + подпись fs-sm —
             // лежит внутри `.body`, а не вместо всей панели
             let toolbar = crate::ui::term_toolbar::term_toolbar(
+                alone,
                 &self.term.terminals,
                 self.term.term_active,
                 self.term.term_menu_open,
@@ -45,8 +35,6 @@ impl RootView {
                 crate::probe::registry::bounds_of("terminal")
                     .map(|[_, _, w, _]| w)
                     .unwrap_or(280.0),
-                self.main_viewport.0,
-                self.main_viewport.1,
                 p,
                 &self.tx,
             );
@@ -61,26 +49,13 @@ impl RootView {
                             .size_full()
                             .min_h(px(0.))
                             .overflow_hidden()
-                            .bg(rgba(p.bg_mantle))
-                            .rounded(px(m::RADIUS_PANEL_BODY))
                             .child(toolbar)
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_h(px(0.))
-                                    .flex()
-                                    .flex_col()
-                                    .items_center()
-                                    .justify_center()
-                                    .gap(px(m::SPACE_2))
-                                    .bg(rgba(p.editor_bg))
-                                    .rounded(px(m::RADIUS_PANEL_BODY))
-                                    .text_color(rgba(p.text_muted))
-                                    .child(crate::ui::icon::codicon("\u{ea85}", 28.0).opacity(0.6))
-                                    .child(div().text_size(px(m::FS_SM)).child(
-                                        "No terminal yet — pick a shell from the “+” menu.",
-                                    )),
-                            ),
+                            .child(div().flex_1().min_h(px(0.)).child(crate::ui::pane::empty(
+                                "terminal",
+                                "No terminal yet",
+                                Some("Pick a shell from the “+” menu."),
+                                p,
+                            ))),
                     )
                     .into_any_element(),
             );
@@ -90,15 +65,17 @@ impl RootView {
             self.term.find.as_mut().map(|f| &mut f.find),
         );
         let grid_el = crate::state::term_grid::term_grid(self, t, screen.clone(), p, cx);
+        let under = if alone { m::PANEL_HEAD } else { m::PANEL_ROW };
         let find = self
             .term
             .find
             .as_ref()
-            .map(|f| crate::ui::term_find::term_find(&f.find, &f.input, p, cx));
+            .map(|f| crate::ui::term_find::term_find(&f.find, &f.input, under, p, cx));
         let panel_w = crate::probe::registry::bounds_of("terminal")
             .map(|[_, _, w, _]| w)
             .unwrap_or(280.0);
         let toolbar = crate::ui::term_toolbar::term_toolbar(
+            alone,
             &self.term.terminals,
             self.term.term_active,
             self.term.term_menu_open,
@@ -106,8 +83,6 @@ impl RootView {
             &self.term.term_tab_scroll,
             std::mem::take(&mut self.term.reveal_active),
             panel_w,
-            self.main_viewport.0,
-            self.main_viewport.1,
             p,
             &self.tx,
         );
@@ -171,37 +146,29 @@ impl RootView {
                         .size_full()
                         .min_h(px(0.))
                         .overflow_hidden()
-                        // .root оригинала: mantle-карта, margin 0 6 6, radius-md —
-                        // отступы даёт обёртка ниже (padding), иначе карта выезжает
-                        // за правый край панели
-                        .bg(rgba(p.bg_mantle))
-                        .rounded(px(m::RADIUS_PANEL_BODY))
-                        .font_family(crate::ui::term_canvas::FONT)
-                        .text_size(px(crate::ui::term_canvas::FONT_SIZE))
-                        .line_height(px(TERM_CELL_H))
-                        .text_color(rgba(p.editor_fg))
                         .child(toolbar)
                         .child(
-                            // .body: editor-bg поверхность (общая с активным
-                            // табом тулбара); .session инсеты 8/22/10/14
                             div()
                                 .flex_1()
                                 .min_h(px(0.))
                                 .relative()
-                                .bg(rgba(p.editor_bg))
-                                .rounded(px(m::RADIUS_PANEL_BODY))
+                                .font_family(crate::ui::term_canvas::FONT)
+                                .text_size(px(crate::ui::term_canvas::FONT_SIZE))
+                                .line_height(px(TERM_CELL_H))
+                                .text_color(rgba(p.editor_fg))
+                                .rounded_b(px(m::panel_body_radius()))
                                 .overflow_hidden()
-                                .pt(px(8.0))
+                                .pt(px(m::SPACE_3))
                                 .pr(px(22.0))
-                                .pb(px(10.0))
-                                .pl(px(14.0))
+                                .pb(px(m::SPACE_3))
+                                .pl(px(m::SPACE_4))
                                 .flex()
                                 .flex_col()
                                 .child(
                                     viewport::slot(
                                         grid_el,
                                         t.exit.map(|_| t.term.clone()),
-                                        viewport::updated(t.id, cx.weak_entity()),
+                                        viewport::updated(t.id, cx.weak_entity(), (t.cols, t.rows)),
                                     )
                                     .child(
                                         crate::ui::term_scrollbar::term_scrollbar(

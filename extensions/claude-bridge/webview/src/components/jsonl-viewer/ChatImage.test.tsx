@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import { entryIsVisible, groupChatSegment } from '@kamin/bridge-client/chat-view'
+import { HistoryImage } from './HistoryImage'
 import { AssistantEntry } from './AssistantEntry'
 import { UserEntry } from './UserEntry'
 import { splitUploads, UploadImage } from './UploadImage'
@@ -14,6 +15,26 @@ const file = 'C:\\Client\\bridge-upload-' + 'a'.repeat(64) + '\\payload\\my imag
 afterEach(() => {
   act(() => render(null, root))
   vi.unstubAllGlobals()
+})
+
+it('reserves the inline thumbnail from the first render through decode and eviction', () => {
+  let visible!: (near: boolean) => void
+  vi.stubGlobal('IntersectionObserver', class {
+    constructor(private notify: (entries: unknown[]) => void) {}
+    observe(target: Element) {
+      visible = isIntersecting => this.notify([{ target, isIntersecting, boundingClientRect: { width: 98, height: 42 } }])
+    }
+    unobserve() {}
+    disconnect() {}
+  })
+  act(() => render(<HistoryImage src={src} alt="Chat image" />, root))
+  const slot = root.querySelector('.inline-thumbnail')!
+  expect(slot.textContent).toBe('')
+  act(() => visible(true))
+  expect(slot.querySelector('img')?.src).toBe(src)
+  act(() => visible(false))
+  expect(slot.querySelector('img')).toBeNull()
+  expect(slot.getAttribute('style')).toBeFalsy()
 })
 
 it('restores a thumbnail from a sent upload when reopening history, never an arbitrary path', async () => {
@@ -131,12 +152,18 @@ it.each(['assistant', 'user', 'composer'])('opens %s images, zooms and consumes 
     const dialog = document.querySelector('dialog[open]')!
     expect(dialog.querySelector('img')?.src).toBe(src)
     const zoom = dialog.querySelector<HTMLButtonElement>('.chat-image-zoom')!
+    const viewport = dialog.querySelector('.chat-image-viewport')!
+    expect(viewport.contains(zoom)).toBe(true)
+    expect(dialog.querySelector('.chat-image-close')?.parentElement).toBe(dialog)
     act(() => zoom.click())
     expect(zoom.getAttribute('aria-pressed')).toBe('true')
     const esc = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true })
     act(() => { document.dispatchEvent(esc) })
     document.dispatchEvent(new KeyboardEvent('keyup', { key: 'Escape' }))
     expect(esc.defaultPrevented).toBe(true)
+    expect(document.querySelector('dialog')).toBeNull()
+    act(() => root.querySelector<HTMLButtonElement>('.chat-image-thumb')!.click())
+    act(() => document.querySelector<HTMLElement>('.chat-image-viewport')!.click())
     expect(document.querySelector('dialog')).toBeNull()
     expect(remove).not.toHaveBeenCalled()
   } finally {

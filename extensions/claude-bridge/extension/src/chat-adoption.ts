@@ -42,7 +42,7 @@ export class ChatAdoption {
   private enqueue(tabId: string): void {
     this.queue = this.queue
       .then(() => this.adopt(tabId))
-      .catch((error) => console.warn('[sessions] Could not give a chat its KaminIDE session', error))
+      .catch((error) => console.warn('[sessions] Could not give a chat its KaminADE session', error))
   }
 
   /** Gives a tab no session owns its session in the strip: the one already

@@ -18,32 +18,32 @@ use crate::web::{Outcome, Unavailable};
 pub(crate) fn texts(state: Unavailable) -> (&'static str, String) {
     match state.outcome {
         Outcome::ProfileBusy(_) if !state.profile_free => (
-            "Previous KaminIDE window is still closing",
+            "Previous KaminADE window is still closing",
             "Web panels will reload automatically when it exits.".into(),
         ),
         Outcome::ProfileBusy(_) => (
             "Web panels are ready to reload",
-            "Save your changes, then restart KaminIDE.".into(),
+            "Save your changes, then restart KaminADE.".into(),
         ),
         Outcome::Failed(code) => (
             "Web panels are unavailable",
-            format!("The web engine did not start (code {code}). Restarting KaminIDE may help."),
+            format!("The web engine did not start (code {code}). Restarting KaminADE may help."),
         ),
         Outcome::Live => ("Web panels are unavailable", String::new()),
     }
 }
 
-/// fa-hourglass-half: ожидание, а не поломка.
-const HOURGLASS: &str = "\u{f252}";
-
-pub fn card(state: Unavailable, tx: &Sender<ShellEvent>, p: &Palette) -> AnyElement {
+pub fn card(state: Unavailable, tx: &Sender<ShellEvent>, p: &'static Palette) -> AnyElement {
     let (title, hint) = texts(state);
     let restart = ShellEvent::Term(TermEvent::RestartForWeb(true));
+    // While the window before holds the profile, another restart meets it again.
+    let helps = !matches!(state.outcome, Outcome::ProfileBusy(_)) || state.profile_free;
     super::webview_skeleton::notice_card(
-        HOURGLASS,
+        // A wait, not a fault.
+        "history",
         title,
         hint,
-        ("wv-restart", "Restart now", restart),
+        helps.then_some(("wv-restart", "Restart now", restart)),
         tx,
         p,
     )
@@ -65,7 +65,7 @@ mod tests {
     #[test]
     fn busy_profile_promises_automatic_reload() {
         let (title, hint) = texts(state(Outcome::ProfileBusy(24), false));
-        assert_eq!(title, "Previous KaminIDE window is still closing");
+        assert_eq!(title, "Previous KaminADE window is still closing");
         assert!(hint.contains("automatically"));
     }
 

@@ -7,6 +7,9 @@ use crate::state::model::RootView;
 use gpui::Window;
 use kamin_metrics as m;
 
+/// The least width of the right column with its strip in a narrow window.
+pub(crate) const RIGHT_NARROW: f32 = 190.0 + m::RIGHT_RAIL_WIDTH;
+
 /// Размеры кадра, от которых зависит раскладка.
 pub(crate) struct Metrics {
     pub viewport_w: f32,
@@ -20,6 +23,9 @@ pub(crate) struct Metrics {
 
 impl RootView {
     pub(crate) fn frame_metrics(&mut self, window: &mut Window) -> Metrics {
+        self.style.size.apply(window);
+        #[cfg(windows)]
+        crate::probe::input::record_scale(window.scale_factor());
         let viewport_w = f32::from(window.viewport_size().width);
         let viewport_h = f32::from(window.viewport_size().height);
         self.main_viewport = (viewport_w, viewport_h);
@@ -51,6 +57,12 @@ impl RootView {
         let visible = window.is_visible();
         if !visible {
             self.viewport_settle = None;
+        }
+        if visible && viewport_w >= m::VIEWPORT_MIN_FLOOR_W {
+            if viewport_h >= m::VIEWPORT_MIN_FLOOR_H {
+                self.first_panel_widths(viewport_w);
+            }
+            self.right_fits(viewport_w);
         }
         let settled = visible
             && match self.viewport_settle {
@@ -97,6 +109,7 @@ impl RootView {
             })
             .round();
         let (sidebar_w, right_w) = self.panel_widths();
+        let sidebar_w = crate::ui::titlebar::sidebar_width(viewport_w, sidebar_w);
         let main_split =
             (self.layout.main_split as f32).clamp(m::MAIN_SPLIT_MIN, m::MAIN_SPLIT_MAX);
         let bottom_ratio = (self.layout.file_panel_bottom_height_ratio as f32)
@@ -109,10 +122,7 @@ impl RootView {
             .round()
             .max(m::BOTTOM_PANE_MIN_HEIGHT)
             .min(
-                (viewport_h
-                    - m::TITLEBAR_HEIGHT
-                    - m::STATUS_BAR_HEIGHT
-                    - m::BOTTOM_PANE_MIN_HEIGHT)
+                (m::body_height(viewport_h) - m::gap() - m::BOTTOM_PANE_MIN_HEIGHT)
                     .max(m::BOTTOM_PANE_MIN_HEIGHT),
             );
 
@@ -145,6 +155,19 @@ impl RootView {
         self.file_w_live = None;
     }
 
+    /// The window opens at its size. The panels take their share of it in the
+    /// very first frame: after `RESIZE_SETTLE` everything beside them would move.
+    fn first_panel_widths(&mut self, width: f32) {
+        if self.panel_scale.current == 0.0
+            && self
+                .layout
+                .panel_viewport_width_px
+                .is_some_and(|w| w.is_finite() && w > 1.)
+        {
+            self.settle_panel_widths(width);
+        }
+    }
+
     pub(super) fn remember_panel_origin(&mut self) {
         // Old snapshots have no reference width. Every legacy session in
         // this window starts from its first stable, non-minimized size.
@@ -173,10 +196,15 @@ impl RootView {
     }
     pub(crate) fn panel_widths(&self) -> (f32, f32) {
         let factor = self.panel_factor();
+        let right_min = if self.right_is_narrow() {
+            RIGHT_NARROW
+        } else {
+            m::PANEL_MIN_SIZE
+        };
         let px = |saved: f64, min: f32| ((saved * factor).round() as f32).max(min);
         (
             px(self.layout.sidebar_width_px, m::SIDEBAR_MIN_WIDTH),
-            px(self.layout.right_panel_width_px, m::PANEL_MIN_SIZE),
+            px(self.layout.right_panel_width_px, right_min),
         )
     }
 

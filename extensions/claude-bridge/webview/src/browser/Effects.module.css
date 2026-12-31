@@ -1,0 +1,35 @@
+/* The dialog owns scrolling. Short notices stay inline beside their dismiss action. */
+dialog.action {
+  font: inherit;
+  font-size: var(--fs-sm);
+  width: min(26rem, calc(100vw - var(--space-6)));
+  max-height: calc(100dvh - var(--space-6));
+  padding: var(--space-4);
+  gap: var(--space-2);
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  align-content: flex-start;
+  justify-content: flex-end;
+}
+dialog.action:not([open]) { display: none; }
+dialog.action::backdrop { background: var(--overlay-modal); }
+.action p { flex: 1 1 100%; margin: 0; line-height: 1.45; }
+.action input { flex: 1 0 100%; }
+.action input[type=file] { height: auto; padding: var(--space-2); }
+.action a { color: var(--accent-blue); }
+dialog.action[open] button {
+  max-width: 100%;
+  min-height: var(--button-height);
+  height: auto;
+  white-space: normal;
+  line-height: 1.25;
+  padding-block: var(--space-1);
+}
+dialog.notice {
+  width: auto;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-item);
+}
+.notice p { flex: 1 1 8rem; min-width: 0; }
+dialog.action.notice[open] button { min-height: var(--space-7); }

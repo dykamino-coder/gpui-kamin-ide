@@ -25,7 +25,9 @@ export const activeSessionTitle = computed<string | undefined>(() => {
 // the iframe finished loading B").
 let lastSwitchSeq = -1
 let lastSwitchGeneration = 0
-
+/** The switch of the host the page has applied last. What the page reports with
+ *  it answers this switch and none before it. */
+export const appliedSwitch = signal<{ tabId: string | null; seq: number; generation: number } | null>(null)
 // The tab the user LOCALLY intends to be on (optimistic strip click, close
 // fallback, toast route) — set immediately, before the extension round-trips a
 // `tab:switched`. This is what closes the overtake race the seq alone couldn't:
@@ -75,7 +77,10 @@ export function applyTabSwitch(tabId: string | null, seq?: number, generation = 
   if (localIntentTab !== null && tabId !== localIntentTab && Date.now() - localIntentAt < INTENT_TTL_MS) {
     return false
   }
-  if (typeof seq === 'number') lastSwitchSeq = seq
+  if (typeof seq === 'number') {
+    lastSwitchSeq = seq
+    appliedSwitch.value = { tabId, seq, generation }
+  }
   if (tabId === localIntentTab || Date.now() - localIntentAt >= INTENT_TTL_MS) localIntentTab = null
   activeTabId.value = tabId
   return true

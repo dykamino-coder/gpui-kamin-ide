@@ -1,4 +1,5 @@
 import type { AgentEngine, ConnectionConfig, TabInfo } from '../../shared/types'
+import { workspaceScope } from '../../workspace-credentials'
 import type { ConnectionManager } from '../ws/kaminide-tab'
 
 type Projection = { chatKey: string; continuedFrom?: string[] }
@@ -22,10 +23,17 @@ export interface Tab {
   settingsDir?: string // server-side settings directory path
   /** Why the tab has no connection of its own yet. `dormant`: restored, it must
    *  not attach to a server session until the user acts. `syncing`: its start
-   *  owns the first connect until the user and project sync settles. */
-  waits?: 'dormant' | 'syncing'
+   *  owns the first connect while the workspace upload is scheduled. */
+  waits?: 'dormant' | 'syncing' | 'manual'
   /** A card of the chat waits for the person, who does not see it. */
   asks?: boolean
+}
+
+const accounts = new WeakMap<ConnectionConfig, string>()
+function accountOf(config: ConnectionConfig): string {
+  let digest = accounts.get(config)
+  if (!digest) accounts.set(config, digest = workspaceScope('account', config.serverUrl ?? '', config.token ?? '').slice(0, 16))
+  return digest
 }
 
 /** What the views are told of a tab. */
@@ -42,6 +50,7 @@ export function tabInfo(tab: Tab): TabInfo {
     createdAt: tab.createdAt,
     status: connection.status,
     connectionAuthority: connection.authority,
+    account: accountOf(tab.config),
     connectionAuthorityGeneration: connection.authorityGeneration,
     connectionAuthoritySequence: connection.authoritySequence,
     connectionRevision: connection.revision,
@@ -51,10 +60,13 @@ export function tabInfo(tab: Tab): TabInfo {
     nextRetryAt: connection.nextRetryAt,
     retryAttempt: connection.retryAttempt,
     refusal: connection.refusal,
+    engineRefusal: connection.engineRefusal,
     transportFailure: connection.transportFailure,
     workspaceSyncFailed: connection.workspaceSyncFailed,
+    workspaceSyncWait: connection.workspaceSyncWait,
     effort: tab.effort,
     model: tab.model,
+    manuallyDisconnected: tab.waits === 'manual' || undefined,
     dormant: tab.waits === 'dormant' || undefined,
     asks: tab.asks || undefined,
     engine: tab.connection.getEngine(),

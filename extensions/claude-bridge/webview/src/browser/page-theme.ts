@@ -23,4 +23,10 @@ export function saveTheme(choice: ThemeChoice): void {
 export function showSavedTheme(): void {
   const theme = savedTheme()
   if (theme) document.documentElement.setAttribute('data-theme', theme)
+  const gate = document.getElementById('workspace-gate')
+  const media = window.matchMedia?.('(prefers-color-scheme: light)')
+  if (!gate || !media) return
+  const sync = () => gate.toggleAttribute('data-system-light', media.matches)
+  sync()
+  media.addEventListener('change', sync)
 }

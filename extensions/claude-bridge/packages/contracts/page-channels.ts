@@ -65,6 +65,7 @@ export const INVOKE = {
   hooksListPendingPluginApprovals: 'hooks:list-pending-plugin-approvals',
   hooksSetPluginApproval: 'hooks:set-plugin-approval',
   hooksPluginApprovalUpload: 'hooks:plugin-approval-upload',
+  hooksPutOffReview: 'hooks:put-off-review',
   openImageDialog: 'open-image-dialog',
   openFileDialog: 'open-file-dialog',
   openExternal: 'open-external',
@@ -100,6 +101,8 @@ export const INVOKE = {
   readSkill: 'skills:read',
   showSkillInFolder: 'skills:show-in-folder',
   listInstalledPlugins: 'plugins:list-installed',
+  getHostTools: 'tools:available',
+  getCatalogIcon: 'plugins:catalog-icon',
   getPluginContents: 'plugins:get-contents',
   pluginCompatibility: 'plugins:compatibility',
   getPluginSourcePath: 'plugins:get-source-path',
@@ -148,6 +151,7 @@ export const INVOKE = {
   dismissQueued: 'workspace:queue-dismiss',
   getWorkspaceDraft: 'workspace:draft:get',
   updateWorkspaceDraft: 'workspace:draft:update',
+  dismissDraftNotice: 'workspace:draft:dismiss',
 } as const satisfies ChannelMap
 
 /** ipcRenderer.send → snd(channel, ...args) (fire-and-forget). */
@@ -177,6 +181,7 @@ export const SEND = {
   resize: 'pty-resize',
   reportTerminalDrawn: 'pty-drawn',
   attachConsole: 'pty-attach',
+  showConsole: 'pty-visible',
   respondPermission: 'permission-response',
   requestJsonlReplay: 'jsonl:request-replay',
   loadOlderPage: 'jsonl:load-older',

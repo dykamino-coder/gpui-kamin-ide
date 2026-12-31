@@ -8,35 +8,6 @@ pub const CHROME_CLOSE: &str = "\u{eab8}";
 pub const CHROME_MAXIMIZE: &str = "\u{eab9}";
 pub const CHROME_MINIMIZE: &str = "\u{eaba}";
 pub const CHROME_RESTORE: &str = "\u{eabb}";
-pub const CHEVRON_RIGHT: &str = "\u{eab6}";
-pub const CHEVRON_DOWN: &str = "\u{eab4}";
-pub const ADD: &str = "\u{ea60}";
-// delete — подключается с ConfirmModal (деструктив требует подтверждения)
-pub const SEARCH: &str = "\u{ea6d}";
-
-// FontAwesome 7 Free (тот же woff2, что шипит kamin-ide);
-// solid = weight 900 внутри WWS-семейства DirectWrite
-pub const FA_FAMILY: &str = "Font Awesome 7 Free";
-pub const FA_TABLE_COLUMNS: &str = "\u{f0db}";
-pub const FA_BUG: &str = "\u{f188}";
-pub const FA_PLUS: &str = "\u{2b}";
-
-/// FontAwesome-глиф (solid, weight 900) в боксе 16×16.
-pub fn fa(glyph: &'static str, font_px: f32) -> Div {
-    div()
-        .font_family(FA_FAMILY)
-        .font_weight(gpui::FontWeight::BLACK)
-        // FA7: `.fa { width: var(--fa-width, 1.25em); line-height: 1 }` —
-        // бокс пропорционален кеглю; жёсткие 16×16 раздували пилюли с
-        // мелкими глифами
-        .w(px(font_px * 1.25))
-        .h(px(font_px))
-        .flex()
-        .items_center()
-        .justify_center()
-        .text_size(px(font_px))
-        .child(glyph)
-}
 
 /// Кодикон с динамическим глифом (из `codicon_map`): та же геометрия, что у
 /// `codicon()`, но глиф не обязан быть `'static`.
@@ -66,17 +37,6 @@ pub fn codicon(glyph: &'static str, font_px: f32) -> Div {
         .justify_center()
         .text_size(px(font_px))
         .child(glyph)
-}
-
-/// Спиннер загрузки (`codicon-loading` оригинала): глиф-спиннер с общего
-/// такта (`glyph_spinner`) вместо вращающейся иконки — вращение на редких
-/// кадрах дёргалось, а на частых перерисовывало всё окно.
-pub fn spinner(
-    id: impl Into<gpui::ElementId>,
-    size_px: f32,
-    color: gpui::Rgba,
-) -> gpui::AnyElement {
-    super::glyph_spinner::glyph_spinner(id, size_px, color)
 }
 
 /// `data:image/<fmt>;base64,<...>` → картинка для `gpui::img`.
@@ -127,6 +87,32 @@ fn decode_data_uri(uri: &str) -> Option<std::sync::Arc<gpui::Image>> {
         .decode(payload.trim())
         .ok()?;
     Some(std::sync::Arc::new(gpui::Image::from_bytes(format, bytes)))
+}
+
+/// An outline icon of the interface: a file of `assets/icons/ui`. It takes the
+/// colour of `text_color` and nothing from its parent.
+pub(crate) fn ui_icon(name: &str, side: f32) -> gpui::Svg {
+    gpui::svg()
+        .path(gpui::SharedString::from(format!("icons/ui/{name}.svg")))
+        .flex_shrink_0()
+        .size(gpui::px(side))
+}
+
+/// The shield on a dark and on a light ground.
+const MARKS: [&str; 2] = ["icons/shield-dark.svg", "icons/shield-light.svg"];
+
+/// Read ahead of the first frame, which would have an empty corner without it.
+pub(crate) fn prepare_mark(cx: &mut gpui::App) {
+    for path in MARKS {
+        let _ = cx.fetch_asset::<gpui::ImgResourceLoader>(&gpui::Resource::Embedded(path.into()));
+    }
+}
+
+/// The shield of the program, `side` high: white on dark, blue on light.
+pub(crate) fn mark(side: f32) -> gpui::Img {
+    gpui::img(MARKS[usize::from(kamin_theme::current_is_light())])
+        .h(px(side))
+        .w(px(side * 80.0 / 92.0))
 }
 
 #[cfg(test)]

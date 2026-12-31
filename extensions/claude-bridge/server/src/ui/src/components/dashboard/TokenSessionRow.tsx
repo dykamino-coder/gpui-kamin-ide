@@ -1,12 +1,13 @@
 // One chat of a user's sessions list.
 
+import { action } from '../shared/controls'
 import type { ComponentChildren } from 'preact'
 import { asEngine, EngineBadge } from './engine'
 import { compactNumber, shortModel } from '@kamin/bridge-contracts/number-format'
 import { folderName } from './stats-format'
 import type { SessionRow } from './token-sessions'
 
-export const cellStyle = { padding: '8px 12px', fontSize: 12, verticalAlign: 'middle' as const }
+export const cellStyle = { padding: '8px 12px', fontSize: 13, verticalAlign: 'middle' as const }
 
 function NumberCell({ color, title, children }: { color: string; title: string; children: ComponentChildren }) {
   return (
@@ -16,23 +17,16 @@ function NumberCell({ color, title, children }: { color: string; title: string; 
   )
 }
 
-const buttonStyle = {
-  background: 'transparent',
-  border: '1px solid var(--border-secondary)',
-  borderRadius: 4,
-  padding: '3px 8px',
-  fontSize: 11,
-}
-
 interface TokenSessionRowProps {
   session: SessionRow
   /** A download was just asked for: another waits. */
   downloadBusy: boolean
+  deleteBusy: boolean
   onDownload: () => void
   onDelete: () => void
 }
 
-export function TokenSessionRow({ session: s, downloadBusy, onDownload, onDelete }: TokenSessionRowProps) {
+export function TokenSessionRow({ session: s, downloadBusy, deleteBusy, onDownload, onDelete }: TokenSessionRowProps) {
   const shortId = s.sessionId.slice(0, 8)
   return (
     <tr style={{ borderBottom: '1px solid var(--border-secondary)' }}>
@@ -47,12 +41,12 @@ export function TokenSessionRow({ session: s, downloadBusy, onDownload, onDelete
           }}
         >
           {s.title || (
-            <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--text-secondary)' }}>
+            <span style={{ fontFamily: 'var(--font-mono)', fontSize: 12, color: 'var(--text-secondary)' }}>
               {shortId}…
             </span>
           )}
         </div>
-        <div style={{ fontSize: 10, color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>{shortId}</div>
+        <div style={{ fontSize: 11.5, color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>{shortId}</div>
       </td>
       <td
         style={{
@@ -75,7 +69,7 @@ export function TokenSessionRow({ session: s, downloadBusy, onDownload, onDelete
         </div>
         {shortModel(s.model)}
       </td>
-      <td style={{ ...cellStyle, textAlign: 'right', color: 'var(--text-muted)', fontSize: 11, whiteSpace: 'nowrap' }}>
+      <td style={{ ...cellStyle, textAlign: 'right', color: 'var(--text-muted)', fontSize: 12, whiteSpace: 'nowrap' }}>
         {new Date(s.lastActivityAt).toLocaleString()}
       </td>
       <NumberCell color="var(--accent-blue)" title="User messages">
@@ -110,20 +104,12 @@ export function TokenSessionRow({ session: s, downloadBusy, onDownload, onDelete
                 ? 'Download JSONL'
                 : 'JSONL file no longer on disk'
           }
-          style={{
-            ...buttonStyle,
-            color: s.jsonlAvailable ? 'var(--accent-blue)' : 'var(--text-disabled)',
-            cursor: s.jsonlAvailable ? 'pointer' : 'not-allowed',
-            marginRight: 6,
-          }}
+          class={action.icon}
+          style={{ marginRight: 6 }}
         >
           <i class="fa-solid fa-download" />
         </button>
-        <button
-          onClick={onDelete}
-          title="Delete chat"
-          style={{ ...buttonStyle, color: 'var(--accent-red)', cursor: 'pointer' }}
-        >
+        <button onClick={onDelete} disabled={deleteBusy} title="Delete chat" class={action.deleteIcon}>
           <i class="fa-solid fa-trash" />
         </button>
       </td>

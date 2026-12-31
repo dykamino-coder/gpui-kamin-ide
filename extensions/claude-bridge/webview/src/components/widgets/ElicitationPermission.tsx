@@ -1,5 +1,6 @@
+import { Button } from '../ui/Button'
 import type { ElicitationRequest } from '@kamin/bridge-contracts/types'
-import { submitQuestion } from '../../signals/widgets'
+import { answerCard } from './answer-card'
 import { useBridge } from '../../hooks/useBridge'
 import { WidgetHeader } from './WidgetHeader'
 import { WidgetBody } from './WidgetBody'
@@ -20,7 +21,7 @@ export function ElicitationPermission({ tabId, request, answered }: ElicitationP
   // Sent once; the card stays, disabled, until the tab's host confirms it.
   function answer(action: 'accept' | 'deny', content?: Record<string, unknown>) {
     if (answered) return
-    submitQuestion(tabId, 'elicitation', request.requestId, () =>
+    answerCard(tabId, 'elicitation', request.requestId, () =>
       bridge.respondElicitation(request.requestId, action, content, tabId))
   }
   return (
@@ -32,11 +33,11 @@ export function ElicitationPermission({ tabId, request, answered }: ElicitationP
         <PermissionInputSummary input={request.permission.input} />
       </WidgetBody>
       <WidgetActions>
-        <button class="widget-btn accept" onClick={() => answer('accept', {})} disabled={answered}>Allow</button>
+        <Button variant="primary" class="widget-btn accept" onClick={() => answer('accept', {})} disabled={answered}>Allow</Button>
         {request.permission.always && (
-          <button class={`widget-btn accept ${styles.allowAlways}`} onClick={() => answer('accept', { always: true })} disabled={answered}>Always</button>
+          <Button class="widget-btn" onClick={() => answer('accept', { always: true })} disabled={answered}>Always</Button>
         )}
-        <button class="widget-btn deny" onClick={() => answer('deny')} disabled={answered}>Deny</button>
+        <Button variant="danger" class="widget-btn deny" onClick={() => answer('deny')} disabled={answered}>Deny</Button>
       </WidgetActions>
     </div>
   )

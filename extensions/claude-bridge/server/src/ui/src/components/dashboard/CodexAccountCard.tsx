@@ -1,3 +1,4 @@
+import { action } from '../shared/controls'
 import { useEffect, useRef, useState } from 'preact/compat'
 import { copyText } from '@kamin/bridge-ui/copy-text'
 import { api, EngineAccountApiError } from '../../services/api-client'
@@ -171,7 +172,7 @@ export function DeviceAccountDetails({ account }: { account: ReturnType<typeof u
             <i class="fa-solid fa-triangle-exclamation" /> {view.error.message}
           </div>
           {view.error.detail && (
-            <button type="button" class={styles.detailToggle} onClick={() => setShowDetail(!showDetail)}>
+            <button type="button" class={action.quiet} onClick={() => setShowDetail(!showDetail)}>
               <i class="fa-solid fa-circle-info" aria-hidden="true" /> {showDetail ? 'Hide details' : 'Details'}
             </button>
           )}
@@ -189,7 +190,7 @@ export function DeviceAccountDetails({ account }: { account: ReturnType<typeof u
             <span class={styles.code}>{view.pending.userCode}</span>
             <button
               type="button"
-              class={styles.secondaryBtn}
+              class={action.compact}
               onClick={() => copyCode(view.pending!.userCode)}
               title="Copy the one-time code"
             >
@@ -200,7 +201,7 @@ export function DeviceAccountDetails({ account }: { account: ReturnType<typeof u
             <span class={styles.waiting}>
               <i class="fa-solid fa-spinner fa-spin" /> Waiting for sign-in…
             </span>
-            <button type="button" class={styles.secondaryBtn} onClick={cancel} disabled={!view.canCancel}>
+            <button type="button" class={action.compact} onClick={cancel} disabled={!view.canCancel}>
               <i class="fa-solid fa-xmark" aria-hidden="true" /> Cancel
             </button>
           </div>

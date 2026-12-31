@@ -2,12 +2,12 @@
   display: none;
   flex-direction: column;
   gap: 8px;
-  padding: 8px 12px;
-  background: var(--bg-mantle);
+  padding: 8px var(--chat-pad-x) 12px;
   max-height: 50vh;
   overflow-y: auto;
+  background: var(--page-ground);
   flex-shrink: 0;
-  max-width: 800px;
+  max-width: calc(var(--chat-max-width) + var(--chat-pad-x) * 2);
   width: 100%;
   margin: 0 auto;
   box-sizing: border-box;
@@ -15,4 +15,14 @@
 
 .panel.hasWidgets {
   display: flex;
+}
+
+/* A low chat (one of many on the screen): a question takes the room of the feed,
+   and gives way to the input. */
+@media (max-height: 520px) {
+  .panel { max-height: calc(100vh - 140px); flex-shrink: 1; min-height: 96px; }
+  .panel { padding-block: 4px 8px; }
+  .panel :global(.widget-header) { padding-top: 8px; }
+  .panel :global(.widget-body) { max-height: max(96px, calc(100vh - 235px)); padding-top: 6px; }
+  .panel :global(.widget-actions) { padding-block: 6px 8px; }
 }

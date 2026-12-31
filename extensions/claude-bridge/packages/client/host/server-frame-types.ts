@@ -71,7 +71,7 @@ export interface HandlerCtx {
   consoleOutput: (data: string, total: unknown, screen?: ConsoleScreen) => void
   /** Fatal protocol/lifecycle failure: close the socket and reattach rather
    *  than inventing an authenticated state locally. */
-  terminateSessionWithError: (error: string, awaitClosed?: boolean) => void
+  terminateSessionWithError: (error: string, awaitClosed?: boolean, reason?: ExtendedConnectionState['engineRefusal']) => void
   /** Stop automatic retries until the user retries; `error` stays shown. */
   holdRefusal: (error: string) => void
   noteRefusal: (error: string, retry: boolean) => void
@@ -110,11 +110,13 @@ export interface HandlerCtx {
   notifyAgentPreferences?: (engine: AgentEngine) => void
   /** The server's registry of engines (agent:preferences `engines`). */
   noteEngines?: (engines: readonly AgentEngineInfo[]) => void
-  trackActivityForIdle: (rawTitle: string | undefined, isWorking: boolean, hookDriven: boolean) => void
+  trackActivityForIdle: (rawTitle: string | undefined, isWorking: boolean, hookDriven: boolean, consoleSnapshot: boolean) => void
   /** The replay closed: end the idle tracker's settle window (C17), and settle the left cards. */
   noteReplayComplete: () => void
   /** Rows the chat has just written: the ends of its turns, the messages past its left cards. */
   noteLiveRows?: (rows: readonly SentRecord[]) => void
+  /** Rows of a chat off screen: cached, and sent to no page. */
+  withheldRows?: (rows: readonly SentRecord[]) => void
   notifyActivity: (working: boolean, hookDriven: boolean) => void
 
   handleMcpCall: (msg: FrameOf<'mcp:call'>) => void

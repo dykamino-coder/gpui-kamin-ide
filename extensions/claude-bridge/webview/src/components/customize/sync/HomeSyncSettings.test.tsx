@@ -35,7 +35,7 @@ const switches = () => [...root.querySelectorAll<HTMLButtonElement>('[role="swit
 const flush = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
 
 it('names the server and turns a single category off', async () => {
-  await act(() => render(<HomeSyncSettings onChanged={onChanged} />, root))
+  await act(() => render(<HomeSyncSettings onKnown={() => {}} onChanged={onChanged} />, root))
   await flush()
   expect(root.textContent).toContain('to bridge.example:8443')
   expect(switches().map(item => item.textContent)).toEqual([expect.stringMatching(/^Send .*Keys and sign-ins of Bridge stay on this computer/), 'Agents', 'Skills'])
@@ -47,7 +47,7 @@ it('names the server and turns a single category off', async () => {
 })
 
 it('turned off hides the categories and shows a failed removal', async () => {
-  await act(() => render(<HomeSyncSettings onChanged={onChanged} />, root))
+  await act(() => render(<HomeSyncSettings onKnown={() => {}} onChanged={onChanged} />, root))
   await flush()
   bridge.setHomeSync.mockImplementationOnce(async () => ({ ...view, enabled: false, error: 'the server did not remove its copy: 500' }))
   await act(() => switches()[0]!.click())
@@ -59,7 +59,7 @@ it('turned off hides the categories and shows a failed removal', async () => {
 
 it('renders nothing where the host has no such setting', async () => {
   bridge.getHomeSync.mockRejectedValue(new Error('No handler'))
-  await act(() => render(<HomeSyncSettings onChanged={onChanged} />, root))
+  await act(() => render(<HomeSyncSettings onKnown={() => {}} onChanged={onChanged} />, root))
   await flush()
   expect(root.innerHTML).toBe('')
 })

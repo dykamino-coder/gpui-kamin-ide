@@ -14,6 +14,8 @@ export interface Submission {
   steer?: boolean
   /** Delivered into the running turn (Send now, by default or on request). */
   cutIn?: boolean
+  /** Refused because the person took it back. */
+  takenBack?: boolean
   /** The engine turned its steer away: it goes as the next turn. */
   steerRefused?: string
   /** Promoted by explicit Send now / Interrupt and send action. */

@@ -160,8 +160,15 @@ it('releases the conversation when the preview socket closes before config-ready
 it('adopts the compact-chain tip before preview so the final identity cannot clear the only page', async () => {
   void socket.message(resume({ configPending: true, conversationId: 'alias' }))
   await flush()
-  expect(toClient()[1]).toEqual({ type: 'session:conversation-id', sessionId: 's-new', conversationId: 'tip' })
-  expect(vi.mocked(sendToClient).mock.invocationCallOrder[1]).toBeLessThan(h.preview.mock.invocationCallOrder[0]!)
+  const identity = toClient().findIndex((frame) => frame.type === 'session:conversation-id')
+  expect(toClient()[identity]).toEqual({
+    type: 'session:conversation-id',
+    sessionId: 's-new',
+    conversationId: 'tip',
+  })
+  expect(vi.mocked(sendToClient).mock.invocationCallOrder[identity]).toBeLessThan(
+    h.preview.mock.invocationCallOrder[0]!,
+  )
   void socket.message({ type: 'session:config-ready' })
   await flush()
   started.finish(true)
@@ -195,10 +202,10 @@ it('sends history before the CLI starts, starts it after config-ready, delivers 
   expect(toClient().some((m) => m.rejected)).toBe(false)
   expect(h.submit).not.toHaveBeenCalled()
 
-  void socket.message({ type: 'session:config-ready', hookSyncFailed: true, codexHookProtocol: 1 })
+  void socket.message({ type: 'session:config-ready', hookSyncFailed: false, codexHookProtocol: 1 })
   await flush()
   expect(started.launched).toBe(true)
-  expect(started.config).toMatchObject({ hookSyncFailed: true, codexHookProtocol: 1 })
+  expect(started.config).toMatchObject({ hookSyncFailed: false, codexHookProtocol: 1 })
   expect(h.submit).not.toHaveBeenCalled()
 
   started.finish(true)

@@ -83,6 +83,18 @@ describe('an answer that is being written', () => {
     growing.render('a\n\nb\n\nc\n\nd\n')
     expect(growing.render('x\n\ny\n').join('')).toBe(renderMarkdown('x\n\ny\n'))
   })
+  it('does not grow a code line for a closing fence arriving in pieces', () => {
+    const growing = new GrowingMarkdown()
+    const code = F + 'text\nexample\n'
+    const draw = (piece: string) => growing.render(code + piece).join('')
+    expect(draw(F.slice(0, 1))).toBe(draw(''))
+    expect(draw(F.slice(0, 2))).toBe(draw(''))
+    expect(draw(F.slice(0, 2) + 'literal')).toContain('literal')
+    for (const tail of ['\n\n1.', '\n\n1. First', '\n\n1. First\n2. Second']) {
+      expect(draw(F + tail)).toBe(renderMarkdown(code + F + tail))
+    }
+  })
+
   it('highlights a block once, when it is whole', () => {
     const growing = new GrowingMarkdown()
     expect(growing.render(`${F}js\nconst a = 1\n`).join('')).not.toContain('hljs-keyword')

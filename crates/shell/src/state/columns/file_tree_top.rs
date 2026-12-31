@@ -12,7 +12,7 @@ impl RootView {
         // в оригинале: FilePanel до FileViewer не доходит.
         crate::ui::panel_placeholder::panel_placeholder(
             "File",
-            "Click a file in any panel, or drag-and-drop one from outside",
+            "Click a file in any panel, or drop one here.",
             crate::ui::panel_placeholder::SlotIcon::Center,
             p,
         )

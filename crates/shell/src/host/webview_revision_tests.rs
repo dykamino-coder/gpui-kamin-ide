@@ -154,6 +154,7 @@ fn host_audit_r7_a4_project_round_trip_resets_ui_by_old_owner(cx: &mut TestAppCo
                 id: id.into(),
                 name: "Tools".into(),
                 webview: true,
+                own_head: false,
             };
             // Both successful readiness and exhausted retry state belong to A.
             root.apply(ShellEvent::Term(TermEvent::WebviewAlive(a.clone())), cx);
@@ -171,7 +172,10 @@ fn host_audit_r7_a4_project_round_trip_resets_ui_by_old_owner(cx: &mut TestAppCo
             assert!(!root.webviews_alive.contains(&a));
             assert!(!root.webview_cover.contains_key(&a));
             assert!(!root.view_resolve_tries.contains_key(&a));
+            // A hidden panel spends no attempt. Revealing it starts B's first.
             let _ = root.contributed_webview_section(&view, &kamin_theme::DARK, false, cx);
+            assert!(!root.view_resolve_tries.contains_key(&b));
+            let _ = root.contributed_webview_section(&view, &kamin_theme::DARK, true, cx);
             assert_eq!(root.view_resolve_tries.get(&b), Some(&1));
             root.apply(ShellEvent::Term(TermEvent::WebviewAlive(a.clone())), cx);
             root.apply(ShellEvent::Term(TermEvent::WebviewForgotten(a.clone())), cx);
@@ -180,7 +184,7 @@ fn host_audit_r7_a4_project_round_trip_resets_ui_by_old_owner(cx: &mut TestAppCo
             while let Ok(event) = rx.try_recv() {
                 root.apply(event, cx);
             }
-            let _ = root.contributed_webview_section(&view, &kamin_theme::DARK, false, cx);
+            let _ = root.contributed_webview_section(&view, &kamin_theme::DARK, true, cx);
             assert_eq!(root.view_resolve_tries.get(&a), Some(&1));
             assert!(!root.view_resolve_tries.contains_key(&b));
         });

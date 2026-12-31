@@ -72,6 +72,8 @@ pub struct Ancestor {
     /// The control is checked or the option selected (`:checked`,
     /// `dom::form_state`).
     pub checked: bool,
+    /// States of a form control (`:enabled`, `:required`, …).
+    pub control: crate::style::css::ControlState,
     /// Dynamic states of the element (:hover, :focus, …) the document
     /// keeps for it (ElementState).
     pub state: crate::style::css::ElementState,

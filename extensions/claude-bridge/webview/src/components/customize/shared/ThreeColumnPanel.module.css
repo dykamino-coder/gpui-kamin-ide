@@ -3,3 +3,16 @@
   height: 100%;
   overflow: hidden;
 }
+
+@media (max-width: 680px) {
+  .responsive { flex-direction: column; }
+  .responsive > :first-child {
+    width: 100%;
+    height: min(42%, 270px);
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+    overflow-y: auto;
+  }
+  .responsive > :first-child > :nth-child(2) { min-height: 96px; }
+  .responsive > :last-child { margin: 0; padding: 16px; }
+}

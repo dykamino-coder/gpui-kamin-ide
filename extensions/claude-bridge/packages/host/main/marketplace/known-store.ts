@@ -12,6 +12,8 @@ export interface MarketplaceEntry {
   installLocation: string
   lastUpdated: string
   autoUpdate?: boolean
+  /** Read-only checkout of an imported catalogue. installLocation holds descriptions only. */
+  catalogOrigin?: string
 }
 
 export const knownMarketplaces = (): Record<string, MarketplaceEntry> =>

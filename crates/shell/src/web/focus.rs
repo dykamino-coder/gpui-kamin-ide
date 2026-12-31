@@ -8,6 +8,11 @@
 //! теряет фокус и каретка останавливается, вернулось — фокус возвращается тому
 //! же вью.
 
+pub(crate) mod held;
+mod window;
+
+pub(crate) use window::{give_back_keys, own_keys, own_text};
+
 use std::sync::Mutex;
 
 /// Владелец сохраняется при деактивации; эффективный фокус зависит от окна.
@@ -41,6 +46,10 @@ static FOCUSED: Mutex<FocusState> = Mutex::new(FocusState {
     active: false,
 });
 
+pub(super) fn owner() -> Option<String> {
+    FOCUSED.lock().ok()?.owner.clone()
+}
+
 /// Новый браузер наследует состояние окна, даже если пропустил deactivate.
 pub(crate) fn owns_focus(id: &str) -> bool {
     FOCUSED.lock().is_ok_and(|f| f.owns_focus(id))
@@ -67,6 +76,11 @@ pub(crate) fn blur_all() {
     if let Some(prev) = prev {
         super::input::set_focus(&prev, false);
     }
+}
+
+/// No page has the keyboard.
+pub(crate) fn nobody() -> bool {
+    FOCUSED.lock().is_ok_and(|f| f.owner.is_none())
 }
 
 /// Клик мимо всех веб-вью: забрать у страницы фокус клавиатуры, иначе каретка

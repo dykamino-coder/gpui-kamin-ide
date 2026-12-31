@@ -71,6 +71,7 @@ export function wait<T>(
   options: WaitOptions,
   defaultTimeoutMs: number,
   start: (resolve: (value: T) => void, fail: (error: SessionError) => void) => () => void,
+  withdraw?: (error: SessionError) => void,
 ): Promise<T> {
   if (life.ended) return Promise.reject(new SessionError('closed', life.reason()))
   if (options.signal?.aborted) return Promise.reject(new SessionError('aborted', `The wait for ${what} was cancelled`))
@@ -83,7 +84,10 @@ export function wait<T>(
       for (const cleanup of cleanups.splice(0)) cleanup()
       settle()
     }
-    const fail = (error: SessionError): void => finish(() => reject(error))
+    const fail = (error: SessionError): void => finish(() => {
+      reject(error)
+      if (error.code === 'aborted' || error.code === 'timeout') withdraw?.(error)
+    })
     const timeoutMs = options.timeoutMs ?? defaultTimeoutMs
     const timer = setTimeout(() => fail(new SessionError('timeout', `No ${what} within ${timeoutMs} ms`)), timeoutMs)
     cleanups.push(() => clearTimeout(timer))

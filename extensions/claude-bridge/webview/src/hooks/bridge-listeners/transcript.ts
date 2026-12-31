@@ -1,4 +1,5 @@
 import { noteSubmissionRows } from '../../signals/submissions'
+import { askHost } from '../../lib/page-shown'
 import { noteCompactionRows } from '../../signals/compaction'
 import { activeTabId } from '../../signals/tabs'
 import { reconnectNonce } from '../../signals/connection'
@@ -111,7 +112,10 @@ export function listenToTranscript(
       clearLiveHistory(tabId)
       // Open a replay generation: the published tree stays as it is until
       // this generation completes; a newer replay supersedes it.
-      if (agentData) replayGeneration.set(tabId, agentReplays.begin(tabId))
+      if (agentData) {
+        replayGeneration.set(tabId, agentReplays.begin(tabId))
+        if (status.earlierAgents) agentReplays.stage(tabId, status.earlierAgents)
+      }
       if (tools) resetToolUsage(tabId)
     }
     if (status.replayComplete && !tabJsonlLive.value.has(tabId)) {
@@ -128,7 +132,7 @@ export function listenToTranscript(
         }
         setReplayProgress(tabId, null)
         if (role === 'tools') clearRefillDebt(tabId)
-        if (agentData || lists || tools) bridge.requestBoundaries?.(tabId)
+        if (agentData || lists || tools) askHost(() => bridge.requestBoundaries?.(tabId))
         tabJsonlLive.value = new Set([...tabJsonlLive.value, tabId])
         markAllAgentsExited(tabId)
       }

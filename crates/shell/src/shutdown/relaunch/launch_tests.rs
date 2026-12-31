@@ -1,81 +1,126 @@
 use super::*;
-use std::{sync::mpsc::channel, thread};
-
-#[test]
-fn launch_guard_busy_profile_has_a_total_deadline() {
-    let path = crate::test_temp::dir("hung-exit").join("closing.lock");
-    let held = prepare(&path).unwrap();
-    held.try_lock().unwrap();
-    let (tx, rx) = channel();
-    let worker = thread::spawn(move || {
-        tx.send(bounded(
-            &path,
-            Instant::now() + Duration::from_millis(30),
-            || {},
-        ))
-        .unwrap();
-    });
-    let result = rx.recv_timeout(Duration::from_secs(2));
-    drop(held);
-    worker.join().unwrap();
-    assert_eq!(result.unwrap().unwrap_err().kind(), io::ErrorKind::TimedOut);
-}
+use std::io::{BufRead as _, Write as _};
+use std::net::TcpListener;
 
 #[test]
 fn launch_guard_two_folders_start_once_and_forward_the_other() {
-    use std::io::{BufRead as _, Write as _};
-    let dir = crate::test_temp::dir("two-launches");
-    let closing = dir.join("closing.lock");
-    let held = prepare(&closing).unwrap();
-    held.try_lock().unwrap();
-    let addr = std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap();
-    let (ready, both) = channel();
-    let (results, rx) = channel();
-    let mut workers = Vec::new();
-    for folder in ["one", "two"] {
-        let (ready, results, closing) = (ready.clone(), results.clone(), closing.clone());
-        workers.push(thread::spawn(move || {
-            let deadline = Instant::now() + Duration::from_secs(5);
-            bounded(&closing, deadline, || ready.send(()).unwrap()).unwrap();
-            let guard = turn(&closing, deadline).unwrap();
-            let forwarded = crate::win_integration::forward_to(addr, Some(Path::new(folder)));
-            results.send((folder, forwarded, guard)).unwrap();
-        }));
-    }
-    for _ in 0..2 {
-        both.recv_timeout(Duration::from_secs(5)).unwrap();
-    }
-    drop(held);
-    let (first, sent, guard) = rx.recv_timeout(Duration::from_secs(5)).unwrap();
-    assert!(!sent);
-    assert!(
-        turn(&closing, Instant::now()).is_err(),
-        "Reserve the free port through listener startup"
-    );
-    let listener = std::net::TcpListener::bind(addr).unwrap();
-    drop(guard);
-    let (ack, received) = channel();
-    thread::spawn(move || {
+    let dir = tempfile::tempdir().unwrap();
+    let start = || attempt(dir.path(), 0, &mut || panic!());
+    let Launch::Start { ticket, owner } = start().unwrap() else {
+        panic!("the first launch must be the writer")
+    };
+    // Not listening yet. Discovery must not race publication.
+    assert!(start().is_err());
+    drop(ticket);
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let to = crate::win_integration::instance::Running {
+        pid: std::process::id(),
+        port: listener.local_addr().unwrap().port(),
+        key: "ours".into(),
+    };
+    let server = std::thread::spawn(move || {
         let (socket, _) = listener.accept().unwrap();
         let mut line = String::new();
         std::io::BufReader::new(&socket)
             .read_line(&mut line)
             .unwrap();
-        writeln!(&socket, "{{\"ok\":true}}").unwrap();
-        ack.send(serde_json::from_str::<serde_json::Value>(&line).unwrap())
-            .unwrap();
+        writeln!(&socket, "{{\"ok\":true,\"instance\":\"ours\"}}").unwrap();
+        serde_json::from_str::<serde_json::Value>(&line).unwrap()
     });
-    let (second, sent, _) = rx.recv_timeout(Duration::from_secs(5)).unwrap();
-    assert!(sent);
-    assert_ne!(first, second);
+    let next = attempt(dir.path(), 0, &mut || {
+        crate::win_integration::forward_to(&to, Some(Path::new("two")))
+    });
+    assert!(matches!(next, Ok(Launch::Forwarded)));
+    assert_eq!(server.join().unwrap()["path"], "two");
+    drop(owner);
+}
+
+#[cfg(windows)]
+#[test]
+fn a_reused_port_receives_no_folder() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let old = crate::win_integration::instance::Running {
+        pid: std::process::id().wrapping_add(1),
+        port: listener.local_addr().unwrap().port(),
+        key: "old".into(),
+    };
+    assert!(!crate::win_integration::forward_to(
+        &old,
+        Some(Path::new("private"))
+    ));
+    listener.set_nonblocking(true).unwrap();
     assert_eq!(
-        received.recv_timeout(Duration::from_secs(5)).unwrap()["path"],
-        second
+        listener.accept().unwrap_err().kind(),
+        io::ErrorKind::WouldBlock
     );
-    for worker in workers {
-        worker.join().unwrap();
+}
+
+#[test]
+fn no_discovery_or_a_finished_drain_cannot_release_a_live_writer() {
+    let dir = tempfile::tempdir().unwrap();
+    let start = || attempt(dir.path(), 0, &mut || false);
+    let Launch::Start { ticket, owner } = start().unwrap() else {
+        panic!()
+    };
+    drop(ticket);
+    assert!(start().is_err());
+    for missing in [&[note::LAYOUT][..], &[]] {
+        note::write(&owner, missing).unwrap();
+        assert!(start().is_err());
+        let bytes = std::fs::read(dir.path().join("closing.lock")).unwrap();
+        assert_eq!(bytes, missing.join(",").as_bytes());
     }
+    drop(owner);
+    assert!(matches!(start(), Ok(Launch::Start { .. })));
+}
+
+#[test]
+fn legacy_port_alone_blocks_the_start_without_receiving_a_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let busy = std::cell::Cell::new(true);
+    let start = || {
+        acquire(dir.path(), || Ok(busy.get()), &mut || {
+            panic!("no trusted record")
+        })
+    };
+    assert!(matches!(start(), Ok(Launch::Wait)));
+    let path = dir.path().join("closing.lock");
+    assert!(!path.exists());
+    std::fs::write(&path, b"layout").unwrap();
+    assert!(matches!(start(), Ok(Launch::Wait)));
+    assert_eq!(std::fs::read(&path).unwrap(), b"layout");
+    assert!(!dir.path().join("starting.lock").exists());
+    listener.set_nonblocking(true).unwrap();
+    assert_eq!(
+        listener.accept().unwrap_err().kind(),
+        io::ErrorKind::WouldBlock
+    );
+    drop(listener);
+    busy.set(false);
+    assert!(matches!(start(), Ok(Launch::Start { .. })));
+}
+
+#[test]
+fn unreadable_guard_is_not_permission_to_write() {
+    let dir = tempfile::tempdir().unwrap();
+    let broken = dir.path().join("closing.lock");
+    std::fs::create_dir(&broken).unwrap();
+    assert!(attempt(dir.path(), 0, &mut || false).is_err());
+    assert!(broken.is_dir());
+}
+
+#[cfg(windows)]
+#[test]
+fn legacy_open_handle_without_a_lock_also_counts() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("closing.lock");
+    let old = File::create(&path).unwrap();
+    assert!(attempt(dir.path(), 0, &mut || false).is_err());
+    drop(old);
+    assert!(matches!(
+        attempt(dir.path(), 0, &mut || false),
+        Ok(Launch::Start { .. })
+    ));
 }

@@ -1,35 +1,43 @@
 //! Глифы активности: phosphor/codicon и подписи.
 
+use crate::ui::follow::Follow;
+use crate::ui::motion::turn::swapping;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, px, svg};
 
-/// Иконки built-in активностей (activity.ts BUILTIN_ACTIVITIES):
-/// Phosphor SVG для известных токенов, None = фолбэк codicon-шрифт.
-fn phosphor_path(icon: &str) -> Option<&'static str> {
+/// The same two sliders open Customize on the rail and in the Zen strip.
+pub(crate) const CUSTOMIZE: &str = "icons/ui/settings-2.svg";
+
+/// The line icon for the icon name of a tool: of our own and of the names from
+/// the icon set of VS Code that extensions give to theirs.
+fn line_icon(icon: &str) -> Option<&'static str> {
     Some(match icon {
-        "projects" | "folders" => "icons/folders.svg",
-        "tree" | "tree-view" => "icons/tree-view.svg",
-        "search" => "icons/search.svg",
-        "problems" | "warning" => "icons/warning.svg",
-        "terminal" => "icons/terminal.svg",
-        "customize" | "gear" => "icons/gear.svg",
+        "projects" | "folders" => "icons/ui/folder-open.svg",
+        "extensions" => "icons/ui/blocks.svg",
+        "tree" | "tree-view" => "icons/ui/folder-tree.svg",
+        "search" => "icons/ui/search.svg",
+        "problems" | "warning" => "icons/ui/circle-dot.svg",
+        "terminal" => "icons/ui/terminal.svg",
+        "debug-console" => "icons/ui/square-terminal.svg",
+        "customize" | "gear" => CUSTOMIZE,
+        "moon" => "icons/ui/moon.svg",
+        "sun" => "icons/ui/sun.svg",
+        "comment" | "comment-discussion" => "icons/ui/message-square.svg",
+        "list-tree" => "icons/ui/list-tree.svg",
+        "checklist" => "icons/ui/list-todo.svg",
+        "hubot" => "icons/ui/bot.svg",
+        "tools" => "icons/ui/wrench.svg",
+        "ellipsis" => "icons/ui/ellipsis.svg",
+        "globe" => "icons/ui/globe.svg",
+        "file" => "icons/ui/file-text.svg",
+        "files" => "icons/ui/folder-open.svg",
         _ => return None,
     })
 }
 /// codicon-фолбэк (VSIX-иконки без Phosphor-глифа; Bridge-вклады —
 /// плейсхолдеры до чтения registry)
 pub fn codicon_glyph(icon: &str) -> &'static str {
-    match icon {
-        // Bridge-вклады шлют id контейнера, а не имя кодикона
-        "claudeBridgePlan" => "\u{eab3}",       // checklist
-        "claudeBridgeTodos" => "\u{eb67}",      // tasklist
-        "claudeBridgeAgents" => "\u{ec20}",     // robot
-        "claudeBridgeToolsUsage" => "\u{eb1c}", // tools
-        // Остальное — ОБЩАЯ карта имён: своя 4-строчная таблица её
-        // игнорировала и отдавала codicon-file даже для известных имён
-        // (например `circle-large`)
-        other => crate::ui::codicon_map::codicon_by_name(other).unwrap_or("\u{ea7b}"),
-    }
+    crate::ui::codicon_map::codicon_by_name(icon).unwrap_or("\u{ea7b}")
 }
 
 /// Тот же глиф, но с ховером ГРУППЫ-родителя: в оригинале
@@ -45,14 +53,18 @@ pub fn tool_glyph_group_hover(
     group: SharedString,
     hover: gpui::Rgba,
 ) -> AnyElement {
-    if let Some(path) = phosphor_path(icon) {
-        return svg()
+    if let Some(path) = line_icon(icon) {
+        let glyph = svg()
             .path(SharedString::from(path))
             .w(px(svg_px))
             .h(px(svg_px))
             .text_color(color)
-            .group_hover(group, move |s| s.text_color(hover))
-            .into_any_element();
+            .group_hover(group, move |s| s.text_color(hover));
+        // The moon and the sun stand in one tile.
+        return match icon {
+            "moon" | "sun" => swapping("sky", usize::from(icon == "sun"), glyph).into_any_element(),
+            _ => glyph.into_any_element(),
+        };
     }
     if icon.starts_with("file:")
         || icon.starts_with('/')
@@ -64,7 +76,7 @@ pub fn tool_glyph_group_hover(
     }
     crate::ui::icon::codicon_str(codicon_glyph(icon), codicon_px)
         .text_color(color)
-        .group_hover(group, move |s| s.text_color(hover))
+        .follow("glyph", group, hover)
         .into_any_element()
 }
 /// То же, но с РАЗНЫМИ кеглями веток: у оригинала svg-иконка тула — 18
@@ -103,7 +115,7 @@ pub fn tool_glyph_split(icon: &str, svg_px: f32, codicon_px: f32, color: gpui::R
             .into_any_element();
     }
     // `data:`-иконки движок не декодирует — падают в codicon-фолбэк
-    match phosphor_path(icon) {
+    match line_icon(icon) {
         Some(path) => svg()
             .path(SharedString::from(path))
             .w(px(svg_px))

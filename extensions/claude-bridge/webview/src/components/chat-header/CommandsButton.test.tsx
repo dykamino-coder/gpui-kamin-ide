@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { VNode } from 'preact'
 import type { CommandSnapshot, RunningCommand } from '@kamin/bridge-contracts/commands'
-
 const f = vi.hoisted(() => ({
   hooks: [] as any[],
   cursor: 0,
@@ -59,9 +58,11 @@ vi.mock('../../hooks/useBridge', () => {
   }
   return { useBridge: () => bridge }
 })
+import { Button } from '../ui/Button'
 import { CommandsButton } from './CommandsButton'
 import { CommandCard, CommandOutput, commandDuration } from './CommandCard'
-
+import { NotSentError } from '@kamin/bridge-browser-client/not-sent'
+import { workspaceOnline } from '../../signals/connection'
 function render(component = () => CommandsButton({ tabId: 'current' })) {
   f.cursor = 0
   const result = component()
@@ -72,6 +73,7 @@ function nodes(value: unknown): VNode<any>[] {
   if (Array.isArray(value)) return value.flatMap(nodes)
   if (!value || typeof value !== 'object') return []
   const node = value as VNode<any>
+  if (node.type === Button) return nodes(Button(node.props))
   return [node, ...nodes(node.props?.children)]
 }
 function label(tree: VNode<any>[], name: string) {
@@ -122,6 +124,8 @@ beforeEach(() => {
 })
 afterEach(() => {
   for (const hook of f.hooks) hook?.cleanup?.()
+  workspaceOnline.value = true
+  f.action.mockReset()
   vi.unstubAllGlobals()
   vi.useRealTimers()
 })
@@ -294,4 +298,26 @@ it('reads output only for its expanded card and tab, follows the tail, and cance
   vi.advanceTimersByTime(2000)
   expect(f.action).toHaveBeenCalledTimes(3)
   expect(f.off).toHaveBeenCalledOnce()
+})
+it.each(['known', 'not heard of yet'])('asks for the tasks once the link is back when the button appears without one (loss %s)', loss => {
+  let open = false
+  const sent: unknown[] = []
+  f.action.mockImplementation((...args) => { if (!open) throw new NotSentError('disconnected'); sent.push(args) })
+  if (loss === 'known') workspaceOnline.value = false
+  expect(() => render()).not.toThrow()
+  workspaceOnline.value = false
+  open = true
+  workspaceOnline.value = true
+  expect(sent).toEqual([['current', 'list', 'refresh']])
+})
+it('reads no output while there is no link and goes on with it', () => {
+  f.action.mockImplementation(() => { if (!workspaceOnline.peek()) throw new NotSentError('disconnected') })
+  render(() => CommandOutput({ tabId: 'current', id: 'task', poll: true }))
+  expect(f.action).toHaveBeenCalledTimes(1)
+  workspaceOnline.value = false
+  expect(() => vi.advanceTimersByTime(3000)).not.toThrow()
+  expect(f.action).toHaveBeenCalledTimes(1)
+  workspaceOnline.value = true
+  vi.advanceTimersByTime(1000)
+  expect(f.action).toHaveBeenCalledTimes(2)
 })

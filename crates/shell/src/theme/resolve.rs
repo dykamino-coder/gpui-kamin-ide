@@ -122,13 +122,13 @@ pub(crate) fn resolve_palette(
         p.bg_overlay = c;
         p.bg_overlay_hover = c;
     }
-    // Glint-рамка карт: середина градиента = bg_base ТЕМЫ (оригинал:
-    // `linear-gradient(135deg, edge 0%, var(--bg-base) 22%…78%, edge 100%)`;
-    // light-вариант .mainPanel берёт bg_surface) — без переклада contributed-
-    // темы держали Kamin-цвет #262533, и на почти чёрных темах (CBD) рамка
-    // не «уходила в фон» на верх-право/низ-лево (скрин юзера). Края
-    // (белый/тёплый 18%) — от base-палитры.
-    p.glint_mid = if dark { p.bg_base } else { p.bg_surface };
+    p.raise = mixc(p.bg_base, p.bg_surface, 0.5);
+    p.line = mixc(p.bg_base, p.text_primary, 0.09);
+    // The chosen row stands out by the text colour of the theme.
+    p.pill = p.text_primary;
+    p.pill_ink = p.bg_base;
+    p.pill_ink_2 = mixc(p.bg_base, p.text_primary, 0.35);
+    p.glass = super::skins::over_glass(p.bg_base, dark, p.glass);
 
     // ── Accent = самый насыщенный кандидат
     let accent = ACCENT_CANDIDATES
@@ -137,21 +137,25 @@ pub(crate) fn resolve_palette(
         .max_by(|a, b| saturation(*a).total_cmp(&saturation(*b)));
     if let Some(c) = accent {
         p.accent_primary = c;
-        p.accent_action = c;
+    }
+    let action = get(&["button.background"]).or(accent);
+    let hover = get(&["button.hoverBackground"]);
+    let ink = get(&["button.foreground"]);
+    if action.or(hover).or(ink).is_some() {
+        let fill = action.unwrap_or(p.accent_action);
+        super::action::apply(&mut p, fill, hover, ink);
     }
 
-    // ── Производные ТОЛЬКО при отсутствии: muted/disabled к фону
-    let fg = get(&["foreground", "editor.foreground"]);
-    let bg = get(&["editor.background", "sideBar.background"]);
-    let muted =
-        get(&["descriptionForeground"]).or_else(|| fg.zip(bg).map(|(f, b)| mixc(f, b, MUTED_T)));
-    if let Some(c) = muted {
-        p.text_muted = c;
-        p.text_subtext = c;
+    // Even a foreground-only theme has a resolved background and vice versa.
+    if editor_fg.is_some() || bg_fallback.is_some() || get(&["descriptionForeground"]).is_some() {
+        let blend = |t| mixc(p.text_primary, p.bg_base, t);
+        p.text_muted = get(&["descriptionForeground"]).unwrap_or_else(|| blend(MUTED_T));
+        p.text_muted_2 = p.text_muted;
+        p.text_muted_light = p.text_secondary;
+        p.text_subtext = p.text_muted;
+        p.text_disabled = blend(DISABLED_T);
     }
-    let disabled =
-        get(&["disabledForeground"]).or_else(|| fg.zip(bg).map(|(f, b)| mixc(f, b, DISABLED_T)));
-    if let Some(c) = disabled {
+    if let Some(c) = get(&["disabledForeground"]) {
         p.text_disabled = c;
     }
     p

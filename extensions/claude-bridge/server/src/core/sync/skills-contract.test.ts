@@ -4,11 +4,11 @@ import fs from 'fs'
 import path from 'path'
 
 const mocked = vi.hoisted(() => ({
-  home: `${(process.env.TMPDIR || '/tmp').replace(/\/$/, '')}/bridge-sync-contract-${process.pid}-${Date.now()}`,
+  home: `${process.getBuiltinModule('os').tmpdir()}/bridge-sync-contract-${process.pid}-${Date.now()}`,
 }))
 
 vi.hoisted(() => {
-  process.env.BRIDGE_SYNC_BASE = `${(process.env.TMPDIR || '/tmp').replace(/\/$/, '')}/bridge-sync-contract-${process.pid}-${Date.now()}-data`
+  process.env.BRIDGE_SYNC_BASE = `${process.getBuiltinModule('os').tmpdir()}/bridge-sync-contract-${process.pid}-${Date.now()}-data`
 })
 
 vi.mock('os', async (importOriginal) => {
@@ -34,7 +34,7 @@ import { getProjectSyncDir, getUserSyncDir } from './storage'
 const tempDirs: string[] = []
 
 function tempDir(): string {
-  const dir = fs.mkdtempSync(path.join(process.env.TMPDIR || '/tmp', 'bridge-sync-skills-'))
+  const dir = fs.mkdtempSync(path.join(process.getBuiltinModule('os').tmpdir(), 'bridge-sync-skills-'))
   tempDirs.push(dir)
   return dir
 }

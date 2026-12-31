@@ -3,16 +3,14 @@ import { useCallback, useLayoutEffect, useRef } from 'preact/hooks'
 import { activeSegmentTsByTab, type DisplaySegment } from '../../signals/compact-segments'
 import { archivedViewTs } from '../../signals/jsonl'
 import { activeTabId } from '../../signals/tabs'
-import { replayProgressByTab } from '../../signals/replay-progress'
-import { clearTabLoad, STALLED_REASON, tabLoadFailures } from '../../signals/tab-load'
-import { getJsonlEntries } from '../../signals/jsonl'
+import { clearTabLoad, STALLED_REASON } from '../../signals/tab-load'
 import { useBridge } from '../../hooks/useBridge'
 import { openDisplaySegment, retrySegmentNav } from '../../lib/open-segment'
 import { segmentNavByTab } from '../../signals/segment-nav'
 import { Button } from '../ui/Button'
 
 import { readingSegment } from './history-window'
-import { RAIL_GROUP, railGroupCount, railSegments, useRailGroups } from './rail-groups'
+import { RAIL_GROUP, railGroupCount, railSegments, railState, useRailGroups } from './rail-groups'
 import { RailGroup, RailMarks } from './RailMarks'
 import styles from './SegmentRail.module.css'
 
@@ -29,7 +27,7 @@ export function ConversationSegmentTabs(): JSX.Element | null {
   const selected =
     viewed ??
     segs.find((s) => (archived !== undefined ? s.fromTs === archived : pin !== undefined ? s.ts === pin : s.isLatest))
-  const replaying = tabId ? replayProgressByTab.value.get(tabId) != null : false
+  const state = railState.value
   const grouped = railGroupCount(segs.length) * RAIL_GROUP
   const at = selected ? segs.indexOf(selected) : -1
   const current = selected?.key ?? null
@@ -37,7 +35,7 @@ export function ConversationSegmentTabs(): JSX.Element | null {
   const { isOpen, toggle } = useRailGroups(tabId, reading)
   useLayoutEffect(() => {
     if (rail.current) reveal(rail.current, '[aria-current="true"]')
-  }, [current, replaying, tabId, segs.length])
+  }, [current, state, tabId, segs.length])
 
   const onPick = useCallback(
     (seg: DisplaySegment) => {
@@ -50,10 +48,10 @@ export function ConversationSegmentTabs(): JSX.Element | null {
     },
     [bridge, segs.length, tabId],
   )
-  if (!tabId || replaying) return null
-  const nav = segmentNavByTab.value.get(tabId)
-  const stalled = tabLoadFailures.value.get(tabId) === STALLED_REASON && !!getJsonlEntries(tabId).length
-  if (stalled || nav?.status === 'failed') {
+  if (!tabId || state === 'hidden') return null
+  if (state !== 'marks') {
+    const nav = segmentNavByTab.value.get(tabId)
+    const stalled = state === 'stalled'
     return (
       <div class={styles.failure} role="alert">
         {stalled ? STALLED_REASON : nav?.status === 'failed' ? nav.reason : ''}
@@ -72,7 +70,6 @@ export function ConversationSegmentTabs(): JSX.Element | null {
       </div>
     )
   }
-  if (segs.length < 2) return null
   const groups = []
   for (let first = 0; first < grouped; first += RAIL_GROUP) {
     const key = segs[first]!.key

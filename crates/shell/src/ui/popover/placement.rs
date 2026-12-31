@@ -1,7 +1,5 @@
 //! Единое размещение слоёв: выбор стороны, ограничение коробки и прокрутка.
 
-use gpui::{InteractiveElement, Overflow, Styled, px};
-
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Side {
     Below,
@@ -74,30 +72,6 @@ pub(crate) fn fit(
     origin[cross] = anchor[cross] + anchor[cross + 2] / 2.0 - size[cross] / 2.0;
     origin = place(origin, size, viewport, 8.0);
     Frame { origin, size }
-}
-
-impl Frame {
-    /// Можно передать начало родителя для меню внутри кнопки.
-    pub(crate) fn apply<T: Styled + InteractiveElement>(
-        self,
-        mut element: T,
-        parent: [f32; 2],
-    ) -> T {
-        element.style().overflow.x = Some(Overflow::Scroll);
-        element.style().overflow.y = Some(Overflow::Scroll);
-        element
-            .debug_selector(|| "shell-popup".into())
-            .absolute()
-            .left(px(self.origin[0] - parent[0]))
-            .top(px(self.origin[1] - parent[1]))
-            .right(gpui::auto())
-            .bottom(gpui::auto())
-            .min_w(px(0.0))
-            .min_h(px(0.0))
-            .w(px(self.size[0]))
-            .max_w(px(self.size[0]))
-            .max_h(px(self.size[1]))
-    }
 }
 
 #[cfg(test)]

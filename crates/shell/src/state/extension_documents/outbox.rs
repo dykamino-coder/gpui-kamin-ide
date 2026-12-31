@@ -1,6 +1,6 @@
 //! One worker for the editor set. Only unsent opens for the same URI and
 //! owner can replace each other. Saves, closes and language queries are barriers.
-use super::{focus::Front, mirror::Stamp};
+use super::{focus::Front, mirror::Stamp, shown::Report};
 use gpui_component::input::Rope;
 use kamin_ws::WsClient;
 use serde_json::{Value, json};
@@ -13,7 +13,7 @@ use std::{
 mod delivered;
 mod query;
 use delivered::Delivered;
-use query::{Language, Query};
+use query::Language;
 pub(super) enum Work {
     Open {
         stamp: Stamp,
@@ -23,6 +23,10 @@ pub(super) enum Work {
     Close,
     /// The editor in front and what is selected in it.
     Focus(Option<Front>),
+    /// The open file of the session named as the owner.
+    Session(Option<Report>),
+    /// A new extension host behind the same connection: it was told nothing yet.
+    Renew,
     Query(Language),
     Reply {
         id: u64,
@@ -43,20 +47,6 @@ struct Worker {
     wake: Sender<()>,
 }
 impl Outbox {
-    pub(crate) fn query(
-        &self,
-        uri: &str,
-        owner: &str,
-        method: &'static str,
-        at: lsp_types::Position,
-        text: &Rope,
-    ) -> Query {
-        let (query, job) = Query::pair(method, at, text);
-        if let Some(client) = crate::host_link::client() {
-            self.send(&client, uri, owner, job);
-        }
-        query
-    }
     pub(super) fn reply(
         &self,
         client: &Arc<WsClient>,
@@ -93,6 +83,15 @@ impl Outbox {
             && let Some(last) = jobs.back_mut()
             && Arc::ptr_eq(client, &last.client)
             && matches!(last.work, Work::Focus(_))
+        {
+            last.work = work;
+            return;
+        }
+        if matches!(work, Work::Session(_))
+            && let Some(last) = jobs
+                .iter_mut()
+                .find(|j| j.owner == owner && matches!(j.work, Work::Session(_)))
+            && Arc::ptr_eq(client, &last.client)
         {
             last.work = work;
             return;
@@ -219,6 +218,8 @@ impl Delivery {
                 let _ = client.request("kamin:doc:close", vec![json!(uri), json!(owner)]);
             }
             Work::Focus(front) => super::focus::deliver(&client, front, &mut self.front),
+            Work::Renew => self.front = None,
+            Work::Session(report) => super::shown::deliver(&client, owner, report),
             Work::Query(query) => {
                 if let Some(sent) = self.documents.get_mut(&uri)
                     && sent.stamp.owner == owner

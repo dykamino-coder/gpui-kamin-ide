@@ -1,3 +1,4 @@
+import button from '@kamin/bridge-ui/Button.module.css'
 import { asked } from '../../signals/ask'
 import styles from './AskDialog.module.css'
 import { Modal } from './Modal'
@@ -15,11 +16,11 @@ export function AskDialog() {
       size="sm"
       footer={
         <>
-          <button type="button" class={styles.close} autoFocus onClick={() => answer(false)}>
+          <button type="button" class={[button.btn, button.ghost].join(' ')} autoFocus onClick={() => answer(false)}>
             {action ? 'Cancel' : 'Close'}
           </button>
           {action && (
-            <button type="button" class={styles.agree} onClick={() => answer(true)}>
+            <button type="button" class={[button.btn, button.danger].join(' ')} onClick={() => answer(true)}>
               {action}
             </button>
           )}

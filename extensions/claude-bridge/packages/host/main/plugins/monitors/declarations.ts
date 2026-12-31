@@ -8,6 +8,7 @@
 //     { "name": "log", "command": "tail -F ./errors.log",
 //       "description": "Tails app error log", "when": "on-skill-invoke:debug" }
 //   ]
+import { isInside } from '../../utils/within-root'
 import fs from 'fs'
 import path from 'path'
 
@@ -35,8 +36,7 @@ export async function monitorDeclarations(
 ): Promise<MonitorDeclaration[]> {
   const readFile = async (ref: string): Promise<unknown[]> => {
     const file = path.resolve(pluginRoot, ref)
-    const relative = path.relative(pluginRoot, file)
-    if (relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) return []
+    if (!isInside(pluginRoot, file)) return []
     try {
       const parsed: unknown = JSON.parse(await fs.promises.readFile(file, 'utf-8'))
       return Array.isArray(parsed) ? parsed : []

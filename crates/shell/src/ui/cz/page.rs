@@ -1,6 +1,6 @@
 //! Страница Customize: шапка, секции, contributed-обёртка.
 
-use crate::colors::{rgba, tint};
+use crate::colors::rgba;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
 use kamin_metrics as m;
@@ -15,7 +15,7 @@ pub fn page_header(title: SharedString, subtitle: SharedString, p: &Palette) -> 
         .px(px(m::SPACE_6))
         .pb(px(m::SPACE_3))
         .border_b_1()
-        .border_color(tint(rgba(p.bg_overlay), 0.3))
+        .border_color(rgba(p.line))
         .child(
             div()
                 .text_size(px(m::FS_XL))
@@ -63,11 +63,11 @@ pub fn title_for(id: &str) -> (&'static str, &'static str) {
         // Тексты дословно из оригинала (`CustomizePanel.tsx:73-79`)
         "settings" => (
             "Settings",
-            "All KaminIDE preferences and contributed configuration.",
+            "All KaminADE preferences and contributed configuration.",
         ),
         "design" => (
             "Design",
-            "Theme tokens — colors, typography, spacing, radius, shadows, components.",
+            "Explore the controls, try their motion and see how quickly they respond.",
         ),
         "extensions" => (
             "Extensions",
@@ -96,7 +96,7 @@ pub fn section(title: &'static str, rows: Vec<AnyElement>, p: &Palette) -> AnyEl
                 // Ширина титула — ТОЛЬКО замером региона: пиксельный поиск по
                 // кадру трижды находил соседнюю строку
                 .child(crate::probe::registry::probe_area("section-title"))
-                // `.sectionTitle` — 11/600/uppercase/text-muted +
+                // `.sectionTitle` — 11/600/text-muted +
                 // `letter-spacing: 0.06em` (`SettingsPanel.module.css:32`).
                 // Трекинг даёт вендорный патч:
                 // 0.06em × 11 = 0.66 px
@@ -104,7 +104,7 @@ pub fn section(title: &'static str, rows: Vec<AnyElement>, p: &Palette) -> AnyEl
                 .letter_spacing(px(m::FS_SECONDARY * 0.06))
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .text_color(rgba(p.text_muted))
-                .child(title.to_uppercase()),
+                .child(title),
         )
         .children(rows)
         .into_any_element()

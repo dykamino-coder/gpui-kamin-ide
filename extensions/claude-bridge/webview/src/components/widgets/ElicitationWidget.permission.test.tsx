@@ -32,6 +32,17 @@ it('reads as a permission for the tool, with no answer field', () => {
   expect(buttons()).toEqual(['Allow', 'Always', 'Deny'])
 })
 
+it('shows what is asked for on the first line, above everything that folds', () => {
+  const asked = request(false)
+  asked.permission!.input = { command: 'echo ' + 'x'.repeat(300), description: 'Print' }
+  act(() => render(<ElicitationWidget tabId="tab" request={asked} />, document.body))
+  const input = document.body.querySelector('pre')!
+  expect(input.textContent!.split('\n')[0]).toContain('{ "command": "echo xxx')
+  expect(input.nextElementSibling?.textContent).toBe('Show full input')
+  act(() => (input.nextElementSibling as HTMLElement).click())
+  expect(JSON.parse(input.textContent!)).toEqual(asked.permission!.input)
+})
+
 it('says why a hook asks', () => {
   const asked = request(false)
   asked.permission!.reason = 'This deletes the build. Sure?'

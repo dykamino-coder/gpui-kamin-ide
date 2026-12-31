@@ -3,6 +3,7 @@ vi.mock('vscode', () => ({ window: { showWarningMessage: vi.fn() } }))
 vi.mock('../mcp/permission-manager', () => ({ PermissionManager: class {} }))
 vi.mock('../mcp/executor', () => ({ executeTool: vi.fn() }))
 import { ConnectionManager } from './kaminide-tab'
+import { frameOfChat } from '../../one-chat'
 
 // `bridge:reconnected` makes every page subscribe again and pull the tab list
 // and the shown chat's history. After a server restart each open chat
@@ -30,8 +31,27 @@ function open(count: number) {
     }
   }
   const refreshes = () => send.mock.calls.filter(call => call[0] === 'bridge:reconnected').length
-  return { connect, refreshes }
+  return { connect, refreshes, send }
 }
+
+it('each visible Zen page refreshes once for its own socket and still hears a workspace restart', () => {
+  const { connect, send } = open(10)
+  for (const m of managers) m.setRendererMuted(false)
+  connect()
+  vi.advanceTimersByTime(120_000)
+  send.mockClear()
+  connect()
+  const refreshes = send.mock.calls.filter(([channel]) => channel === 'bridge:reconnected')
+  expect(refreshes).toHaveLength(10)
+  for (let i = 0; i < 10; i++) {
+    const chat = () => 'tab-' + i
+    const reaches = (args: unknown[]) => frameOfChat(
+      { kind: 'event', channel: 'bridge:reconnected', args }, { chat }, id => id.startsWith('tab-'),
+    )
+    expect(refreshes.filter(([, ...args]) => reaches(args))).toEqual([['bridge:reconnected', chat()]])
+    expect(reaches([])).toBeDefined()
+  }
+})
 
 it('refreshes the pages once when ten chats reconnect after a restart', () => {
   const { connect, refreshes } = open(10)

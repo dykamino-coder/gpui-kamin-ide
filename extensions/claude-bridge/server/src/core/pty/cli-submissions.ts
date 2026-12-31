@@ -7,7 +7,7 @@ import { SubmissionHolds } from './cli-submission-holds'
 import { dropped } from './cli-submission-outcomes'
 import { SubmissionQueue } from './cli-submission-queue'
 import { SubmissionStop } from './submission-stop'
-import { requestAction, returnQueued, RETURNED_BY_ESCAPE, type TurnControl } from './cli-submission-requests'
+import { requestAction, returnQueued, type TurnControl } from './cli-submission-requests'
 import { matchStoredRows, turnedAway } from './cli-submission-rows'
 import {
   final,
@@ -137,7 +137,7 @@ export class CliSubmissions {
   }
 
   /** Escape: every message no engine has taken comes back to its sender. */
-  returnQueued(warning = RETURNED_BY_ESCAPE): string[] {
+  returnQueued(warning?: string): string[] {
     const returned = returnQueued(this.queue, warning)
     this.alarm.set()
     return returned

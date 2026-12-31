@@ -78,6 +78,22 @@ fn a_frame_opens_on_its_adapter_and_anything_else_is_foreign() {
 }
 
 #[test]
+fn replacing_a_frame_returns_the_old_texture_and_keeps_both_dirty_regions() {
+    let id = "retire-after-publication";
+    let device = device();
+    let (texture, handle) = frame(&device);
+    let full = (0, 0, 2, 2);
+    assert!(store(id, texture.clone(), full, (0, 0, 1, 1)).is_none());
+    let old = store(id, texture, full, (1, 1, 1, 1)).unwrap();
+    assert_eq!(old.frame, 1);
+    assert_eq!(super::take_damage(id, old.frame), Some(full));
+    assert_eq!(super::take_damage(id, 2), Some(full));
+    assert_eq!(super::pending_damage(id), None);
+    forget(Some(id));
+    unsafe { CloseHandle(handle) }.unwrap();
+}
+
+#[test]
 fn a_view_without_a_frame_is_given_up_at_the_first_foreign_one() {
     let id = "foreign-first";
     assert!(gives_up(id));

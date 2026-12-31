@@ -5,8 +5,6 @@
 
 /// Лимит файл-табов (как оригинал): 13-й выталкивает самый старый чистый.
 pub(crate) const MAX_EDITOR_TABS: usize = 12;
-/// Минимальная ширина слота табов (один чип)
-pub(crate) const CHIP_W_RESERVE: f32 = 182.0;
 
 /// Debounce ввода в оверлеях — те же значения, что в оригинале
 /// (`QuickOpen.tsx:20`, `FindInFiles.tsx:22`, `WorkspaceSymbols.tsx:11`).

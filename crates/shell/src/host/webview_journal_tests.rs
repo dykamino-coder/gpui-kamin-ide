@@ -1,168 +1,214 @@
 use super::*;
+use serde_json::json;
+use std::fs;
+
+const SOON: Duration = Duration::from_secs(5);
+
+fn address(owner: &str, document: u64) -> Address {
+    (owner.into(), document)
+}
+
+fn write(address: &Address, id: &str, frames: &[(u64, Value)]) {
+    let frames = frames.iter().map(|(n, msg)| (*n, Arc::new(msg.clone())));
+    append(address, id, frames.collect());
+}
 
 fn fresh(name: &str) -> PathBuf {
     let dir = crate::test_temp::dir(&format!("kamin-journal-{name}"));
-    let _ = fs::remove_dir_all(&dir);
-    use_dir_for_tests(&dir);
+    use_dir(&dir);
     dir
 }
 
-fn lines(dir: &Path) -> Vec<String> {
+/// Files of the documents to come are in `dir`.
+pub(crate) fn use_dir(dir: &Path) {
+    forget_all();
+    fs::create_dir_all(dir).unwrap();
+    state().dir = Some(dir.to_path_buf());
+}
+
+/// No document of an earlier test keeps a frame or a file.
+fn forget_all() {
+    for document in state().documents.values_mut() {
+        document.fresh.clear();
+        document.held.clear();
+    }
+    leave(|_| true);
+    settle();
+}
+
+pub(crate) fn folder() -> PathBuf {
+    state().directory()
+}
+
+pub(crate) fn settle() {
+    assert!(settled(SOON));
+}
+
+/// The lines on disk now.
+pub(crate) fn lines(dir: &Path) -> Vec<String> {
     let mut out = Vec::new();
     for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
-        out.extend(
-            fs::read_to_string(entry.path())
-                .unwrap()
-                .lines()
-                .map(String::from),
-        );
+        let text = fs::read_to_string(entry.path()).unwrap();
+        out.extend(text.lines().map(String::from));
     }
     out
 }
 
 /// Pretend the files on disk were left by an earlier run.
 fn age(dir: &Path) {
+    settle();
     for entry in fs::read_dir(dir).unwrap().flatten() {
-        let path = entry.path();
-        let name = path
-            .file_name()
-            .unwrap()
-            .to_str()
-            .unwrap()
-            .replace(&*RUN, "earlier");
-        fs::rename(&path, dir.join(name)).unwrap();
+        let name = entry.file_name().into_string().unwrap();
+        let text = fs::read(entry.path()).unwrap();
+        fs::write(dir.join(name.replace(&*RUN, "earlier")), text).unwrap();
     }
-    STATE.lock().unwrap().files.clear();
+    forget_all();
 }
 
-#[test]
-fn a_frame_is_on_disk_when_append_returns() {
-    let _serial = super::super::view_resolution::serial_test();
-    let dir = fresh("on-disk");
-    assert!(append(
-        "owner-a",
-        "view",
-        7,
-        &[(1, &json!({"kind":"send","text":"hello"}))]
-    ));
-    let lines = lines(&dir);
-    assert_eq!(lines.len(), 1);
-    assert!(lines[0].contains("\"hello\""));
+fn take(owner: &str) -> Vec<Replay> {
+    let dir = state().directory();
+    earlier::take(&dir, owner).0
 }
 
-#[test]
-fn frames_arriving_during_one_flush_share_the_next() {
-    let _serial = super::super::view_resolution::serial_test();
-    let dir = fresh("group");
-    let started = std::time::Instant::now();
-    let workers: Vec<_> = (1..=64u64)
-        .map(|n| std::thread::spawn(move || append("owner-g", "view", 1, &[(n, &json!(n))])))
+/// Leave frames on disk as an earlier run that died would have.
+pub(crate) fn write_earlier_run(owner: &str, id: &str, msgs: &[Value]) {
+    let dir = state().directory();
+    fs::create_dir_all(&dir).unwrap();
+    let path = file_of(&dir, owner, 0);
+    let name = path.file_name().unwrap().to_str().unwrap();
+    let lines: String = msgs
+        .iter()
+        .enumerate()
+        .map(|(n, msg)| format!("{}\n", json!({"seq":n + 1,"id":id,"owner":owner,"msg":msg})))
         .collect();
-    assert!(workers.into_iter().all(|w| w.join().unwrap()));
-    let elapsed = started.elapsed();
-    assert_eq!(lines(&dir).len(), 64);
-    // Measured cost of durability for a burst of 64 frames (printed for the report).
-    println!("64 concurrent frames durable in {} us", elapsed.as_micros());
+    fs::write(dir.join(name.replace(&*RUN, "earlier")), lines).unwrap();
 }
 
 #[test]
-fn a_typing_burst_of_one_document_costs_one_flush_not_one_per_frame() {
-    let _serial = super::super::view_resolution::serial_test();
-    let dir = fresh("burst");
-    let one = std::time::Instant::now();
-    assert!(append("owner-b", "chat", 3, &[(1, &json!("k"))]));
-    let one = one.elapsed();
-    // What one page request carries after a write: the keys typed meanwhile.
-    let keys: Vec<Value> = (2..=33).map(|n| json!({"kind":"send","key":n})).collect();
-    let frames: Vec<(u64, &Value)> = (2..=33).zip(keys.iter()).collect();
-    let batch = std::time::Instant::now();
-    assert!(append("owner-b", "chat", 3, &frames));
-    let batch = batch.elapsed();
-    assert_eq!(lines(&dir).len(), 33);
-    println!(
-        "journal: 1 frame {} us, 32 frames in one write {} us",
-        one.as_micros(),
-        batch.as_micros()
-    );
-}
-
-#[test]
-fn another_owners_unanswered_frames_wait_for_its_own_page() {
-    let _serial = super::super::view_resolution::serial_test();
-    let dir = fresh("owners");
-    assert!(append("owner-x", "chat", 1, &[(1, &json!("x"))]));
-    assert!(append("owner-y", "tools", 1, &[(1, &json!("y"))]));
-    age(&dir);
-    STATE.lock().unwrap().open.clear();
-    assert_eq!(take_replay("owner-x").len(), 1);
-    assert_eq!(
-        lines(&dir),
-        vec![json!({"seq":1,"id":"tools","owner":"owner-y","msg":"y"}).to_string()]
-    );
-    assert_eq!(take_replay("owner-y")[0].msg, json!("y"));
-}
-
-#[test]
-fn answered_frames_leave_the_journal_and_the_file_goes_with_the_last() {
+fn a_frame_is_on_disk_at_once_and_answered_frames_leave_the_file() {
     let _serial = super::super::view_resolution::serial_test();
     let dir = fresh("done");
+    let doc = address("owner-d", 2);
     for n in 1..=3 {
-        assert!(append("owner-d", "view", 2, &[(n, &json!(n))]));
+        write(&doc, "view", &[(n, json!({ "text": n }))]);
     }
-    done("owner-d", 2, 1);
-    done("owner-d", 2, 2);
-    assert_eq!(
-        lines(&dir)
-            .iter()
-            .filter(|l| l.contains("\"done\""))
-            .count(),
-        2
-    );
-    done("owner-d", 2, 3);
-    assert!(
-        lines(&dir).is_empty(),
-        "the file of a fully answered document is removed"
-    );
+    settle();
+    assert_eq!(lines(&dir).len(), 3);
+    assert!(lines(&dir)[0].contains(r#""text":1"#));
+    done(&doc, 1);
+    done(&doc, 2);
+    settle();
+    let answered = |line: &&String| line.contains("\"done\"");
+    assert_eq!(lines(&dir).iter().filter(answered).count(), 2);
+    done(&doc, 3);
+    settle();
+    assert!(lines(&dir).is_empty(), "nothing is left to replay");
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 1, "one open file");
+    write(&doc, "view", &[(4, json!("next"))]);
+    settle();
+    assert_eq!(lines(&dir).len(), 1);
+    close("owner-d");
+    settle();
+    assert_eq!(lines(&dir).len(), 1, "the page went, its frame did not");
+    done(&doc, 4);
+    settle();
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
+    assert!(state().documents.is_empty());
 }
 
 #[test]
-fn close_at_the_worst_instant_replays_what_the_host_never_answered_once() {
+fn a_frame_answered_before_its_write_never_touches_the_disk() {
+    let _serial = super::super::view_resolution::serial_test();
+    let dir = fresh("answered-first");
+    let slow = crate::disk::slow(&dir, Duration::from_millis(400));
+    let (first, second) = (address("owner-1", 1), address("owner-2", 1));
+    write(&first, "view", &[(1, json!("held by the disk"))]);
+    // The writer is busy with the first document; the second is answered.
+    std::thread::sleep(Duration::from_millis(100));
+    write(&second, "view", &[(1, json!("answered"))]);
+    done(&second, 1);
+    settle();
+    drop(slow);
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+    assert_eq!(lines(&dir).len(), 1);
+}
+
+/// A flush of one document takes long; the frame of another is on disk
+/// meanwhile, so the death of the program loses neither.
+#[test]
+fn a_flush_holds_no_other_documents_write() {
+    let _serial = super::super::view_resolution::serial_test();
+    let dir = fresh("flush");
+    let (first, second) = (address("owner-1", 1), address("owner-2", 1));
+    write(&first, "view", &[(1, json!("unanswered"))]);
+    write(&second, "view", &[(1, json!("opens its file"))]);
+    settle();
+    done(&second, 1);
+    settle();
+    let _slow = crate::disk::slow(&dir, Duration::from_secs(2));
+    // Past `FLUSH_AFTER`: the flush of the first document has begun.
+    std::thread::sleep(Duration::from_millis(700));
+    let started = Instant::now();
+    write(&second, "view", &[(2, json!("during the flush"))]);
+    settle();
+    assert!(lines(&dir).iter().any(|l| l.contains("during the flush")));
+    assert!(started.elapsed() < Duration::from_secs(1));
+}
+
+#[test]
+fn the_death_of_the_program_replays_what_was_never_answered_once_and_in_order() {
     let _serial = super::super::view_resolution::serial_test();
     let dir = fresh("replay");
-    // The page got `ok` for three frames; the host answered the second; then
-    // the app died before the others reached the host.
     for n in 1..=3 {
-        assert!(append("owner-r", "chat", 4, &[(n, &json!({"n": n}))]));
+        write(&address("owner-r", 4), "chat", &[(n, json!({ "n": n }))]);
     }
-    done("owner-r", 4, 2);
+    settle();
+    done(&address("owner-r", 4), 2);
+    write(&address("owner-y", 1), "tools", &[(1, json!("y"))]);
+    assert!(take("owner-r").is_empty(), "this run's frames are its own");
     age(&dir);
-    STATE.lock().unwrap().open.clear();
-    let replay = take_replay("owner-r");
-    assert_eq!(
-        replay,
-        vec![
-            Replay {
-                id: "chat".into(),
-                owner: "owner-r".into(),
-                msg: json!({"n":1})
-            },
-            Replay {
-                id: "chat".into(),
-                owner: "owner-r".into(),
-                msg: json!({"n":3})
-            },
-        ]
-    );
-    assert!(
-        take_replay("owner-r").is_empty(),
-        "a frame is replayed at most once"
-    );
+    let frame = |n: u64| Replay {
+        id: "chat".into(),
+        owner: "owner-r".into(),
+        msg: json!({ "n": n }),
+    };
+    assert_eq!(take("owner-r"), [frame(1), frame(3)]);
+    assert!(take("owner-r").is_empty(), "at most once");
+    assert_eq!(take("owner-y")[0].msg, json!("y"), "waits for its own page");
 }
 
 #[test]
-fn the_running_documents_frames_are_not_taken_for_replay() {
+fn a_failed_write_leaves_no_torn_line_for_the_next() {
     let _serial = super::super::view_resolution::serial_test();
-    fresh("own-run");
-    assert!(append("owner-o", "chat", 5, &[(1, &json!(1))]));
-    assert!(take_replay("owner-o").is_empty());
+    let dir = fresh("failed");
+    let doc = address("owner-f", 1);
+    // A file stands where the folder should be: nothing can be written.
+    fs::remove_dir_all(&dir).unwrap();
+    fs::write(&dir, "in the way").unwrap();
+    write(&doc, "view", &[(1, json!("lost with the program"))]);
+    settle();
+    fs::remove_file(&dir).unwrap();
+    write(&doc, "view", &[(2, json!("written"))]);
+    settle();
+    assert_eq!(lines(&dir).len(), 1);
+    assert!(lines(&dir)[0].contains("written"));
 }
+
+#[test]
+fn the_program_ends_without_empty_files_and_keeps_the_unanswered() {
+    let _serial = super::super::view_resolution::serial_test();
+    let dir = fresh("finish");
+    let (answered, waiting) = (address("owner-a", 1), address("owner-w", 1));
+    write(&answered, "view", &[(1, json!(1))]);
+    write(&waiting, "view", &[(1, json!("still waits"))]);
+    settle();
+    done(&answered, 1);
+    fs::write(dir.join("0000-earlier-1.jsonl"), "").unwrap();
+    earlier::remove_empty(&dir);
+    finish(SOON);
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+    assert!(lines(&dir)[0].contains("still waits"));
+}
+
+#[path = "webview_journal_process_tests.rs"]
+mod process_tests;

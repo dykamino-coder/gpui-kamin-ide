@@ -22,6 +22,7 @@ pub mod migrate_prod;
 pub mod paths;
 pub mod prefs;
 pub(crate) mod rebind;
+mod registry;
 pub mod requests_search;
 pub mod requests_tree;
 pub(crate) mod rpc;

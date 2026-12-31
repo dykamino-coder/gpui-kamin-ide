@@ -6,6 +6,8 @@ import { tabPromptReady, lastSendAt } from '../signals/connection'
 import { optimisticSubmission, receiveSubmission } from '../signals/submissions'
 import { sentAttachment, type WorkspaceDraft } from '@kamin/bridge-contracts/workspace-draft'
 import { sendSizeRefusal } from './send-size'
+import { submitFromPage } from './native-send'
+import { noteSend } from './unanswered-sends'
 import { vscodeApi } from './webview-api'
 
 const originals = new Map<string, { message: string; draft: WorkspaceDraft }>()
@@ -34,10 +36,10 @@ export function sendMessageToTab(bridge: KaminBridgeApi, tabId: string, message:
   // already reports receipts/fallback with this same ID. The id keeps the
   // composer's draft (its own text and attachments) until the outcome is known.
   const draft = original?.message === message ? original.draft : undefined
-  const submissionId = optimisticSubmission(tabId, message, draft)
   // Only the browser has an outbox before the host receipt. The first
   // receipt replaces these actions with the ones the host actually offers.
-  if (vscodeApi.onHostMessage) receiveSubmission(tabId, { id: submissionId, state: 'queued', actions: ['cancel'] })
+  const submissionId = optimisticSubmission(tabId, message, draft, vscodeApi.onHostMessage ? ['cancel'] : [])
+  const opening = draft && !vscodeApi.onHostMessage ? noteSend(tabId, submissionId, message, draft) : undefined
 
   const nextSend = new Map(lastSendAt.value)
   nextSend.set(tabId, Date.now())
@@ -47,7 +49,7 @@ export function sendMessageToTab(bridge: KaminBridgeApi, tabId: string, message:
   tabPromptReady.value = next
 
   try {
-    bridge.submitText(tabId, message, submissionId,
+    submitFromPage(bridge, opening, tabId, message, submissionId,
       draft && (draft.text !== message || draft.attachments.length) ? draft : undefined)
   } catch (error) {
     // The editor retains this draft. Retire only its optimistic row.

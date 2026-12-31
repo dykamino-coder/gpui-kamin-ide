@@ -87,7 +87,7 @@ async function open() {
   await act(() =>
     render(
       <>
-        <DraftNotice problemsOnly />
+        <DraftNotice />
         <InputBar />
       </>,
       root,
@@ -95,16 +95,16 @@ async function open() {
   )
   await tick()
 }
-it.each(['returned', 'conflict'].flatMap((mode) => [true, false].map((reload) => ({ mode, reload }))))(
-  'Enter sends only local typing during $mode (reload: $reload)',
-  async ({ mode, reload }) => {
+it.each([true, false])(
+  'Enter sends only local typing during a conflict (reload: %s)',
+  async (reload) => {
     root = document.createElement('div')
     document.body.append(root)
     vi.stubGlobal('requestAnimationFrame', (fn: FrameRequestCallback) => {
       fn(0)
       return 1
     })
-    id = 'choice-' + mode + reload
+    id = 'choice-' + reload
     tabs.value = [{ id, status: 'connected', engine: 'claude' } as TabInfo]
     activeTabId.value = boundTabId.value = id
     tabPromptReady.value = new Map([[id, true]])
@@ -126,13 +126,10 @@ it.each(['returned', 'conflict'].flatMap((mode) => [true, false].map((reload) =>
     act(() => {
       field().value = 'B'
       field().dispatchEvent(new Event('input', { bubbles: true }))
-      f.listeners.get('workspace:draft:state')!(id, {
-        ...state,
-        returned: mode === 'returned' ? state.value : undefined,
-      })
+      f.listeners.get('workspace:draft:state')!(id, state)
     })
     await tick()
-    const choice = mode === 'returned' ? 'Put it back in front' : 'Use workspace draft'
+    const choice = 'Use workspace draft'
     expect(root.textContent).toContain(choice)
     await type('B edited')
     expect(inputDraftPort()!.ready(id)).toBe(true)

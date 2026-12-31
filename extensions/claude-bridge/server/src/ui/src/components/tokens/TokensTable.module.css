@@ -12,10 +12,8 @@
 .table thead th {
   text-align: left;
   padding: 10px 14px;
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
+  font-size: 12px;
+  font-weight: 560;
   color: var(--text-muted);
   border-bottom: 1px solid var(--border-primary);
   white-space: nowrap;
@@ -37,7 +35,7 @@
 }
 
 .cellName {
-  font-weight: 600;
+  font-weight: 560;
   color: var(--text-primary);
 }
 .cellToken {
@@ -47,7 +45,7 @@
 }
 .tokenCode {
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: 13px;
   color: var(--text-muted);
   background: var(--bg-tertiary);
   padding: 3px 8px;
@@ -56,37 +54,11 @@
 }
 .cellDate {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: 13px;
 }
 
-.copyBtn {
-  width: 26px;
-  height: 26px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: transparent;
-  border: 1px solid var(--control-border);
-  border-radius: var(--radius-sm);
-  color: var(--text-muted);
-  cursor: pointer;
-  font-size: 11px;
-  transition: var(--transition-fast);
-  flex-shrink: 0;
-}
-.copyBtn:hover {
-  color: var(--accent-blue);
-  border-color: var(--accent-blue);
-}
 .cellActions {
   text-align: right;
-}
-.deleteBtn {
-  composes: copyBtn;
-}
-.deleteBtn:hover {
-  color: var(--accent-red);
-  border-color: var(--accent-red);
 }
 
 /* A narrow window shows each token as two lines: its name, then the token and its date.
@@ -128,9 +100,5 @@
   .cellActions {
     grid-row: 1;
     grid-column: 2;
-  }
-  .copyBtn {
-    width: 32px;
-    height: 32px;
   }
 }
