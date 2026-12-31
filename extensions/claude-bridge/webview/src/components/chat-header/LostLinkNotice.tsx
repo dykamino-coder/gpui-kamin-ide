@@ -7,6 +7,7 @@ const MEANWHILE = {
   chat: 'You can go on writing: your messages are sent when it is back.',
   console: 'What you type here goes into the input of the chat.',
   settings: 'Changes cannot be saved until it is back.',
+  welcome: 'A chat can be opened when it is back.',
 }
 
 /** Nothing gets through: said where the person looks, for as long as it lasts. */

@@ -139,8 +139,9 @@ test('browser signs in, mounts current tools, rejects forged replies and resyncs
   const listsBefore = calls.filter(frame => frame.channel === 'tab:list-snapshot').length
   const closeError = await page.evaluate(() => window.kaminBridge.clearLogs().then(() => '', error => error.message))
   assert.match(closeError, /outcome may be unknown/)
-  await page.waitForFunction(() => document.querySelector('#workspace-gate')?.hidden === true && /outcome may be unknown/.test(window.__probe))
-  await page.evaluate(() => window.kaminBridge.getConfig())
+  await page.waitForFunction(() => /outcome may be unknown/.test(window.__probe))
+  // The open workspace stays while it reconnects: only an answer tells that it is back.
+  while (!await page.evaluate(() => window.kaminBridge.getConfig().then(() => true, () => false))) await page.waitForTimeout(50)
   assert.equal(attachments, 2)
   assert.equal(await page.evaluate(() => window.__workspaceDocument), 'same-document')
   assert.equal(calls.filter(frame => frame.channel === 'base-prompt:set').length, 1)
