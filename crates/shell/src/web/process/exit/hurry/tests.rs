@@ -8,8 +8,13 @@ fn turn() -> MutexGuard<'static, ()> {
 }
 
 fn base(thread: u32) -> i32 {
-    let all = Snapshot::take().unwrap().threads();
-    all.iter().find(|(id, ..)| *id == thread).unwrap().2
+    let mut found = None;
+    threads::each(std::process::id(), |id, base| {
+        if id == thread {
+            found = Some(base);
+        }
+    });
+    found.expect("own thread")
 }
 
 #[test]
@@ -76,8 +81,11 @@ fn an_idle_child_of_the_same_program_becomes_ordinary() {
     let before = class();
     now();
     let after = class();
+    let mut saw_child_thread = false;
+    threads::each(child.id(), |_, _| saw_child_thread = true);
     drop(child.stdin.take());
     child.wait().unwrap();
+    assert!(saw_child_thread);
     assert_eq!(before, IDLE_PRIORITY_CLASS.0);
     assert_eq!(after, NORMAL_PRIORITY_CLASS.0);
 }
