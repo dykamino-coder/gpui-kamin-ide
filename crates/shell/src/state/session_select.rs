@@ -7,6 +7,7 @@
 
 #[derive(Debug, Default)]
 pub(crate) struct SessionSelection {
+    pub(super) keys: super::session_keys::SessionKeys,
     pub(super) store: super::session_store::Store,
     generation: u64,
     /// The last one the host has answered.

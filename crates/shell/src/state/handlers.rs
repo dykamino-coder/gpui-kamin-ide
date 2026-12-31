@@ -151,7 +151,7 @@ impl RootView {
                 this.palette_input = None;
                 this.palette_sub = None;
             } else if this.session_menu.is_some() {
-                this.session_menu = None;
+                this.close_session_menu();
             } else if this.file_menu.is_some() {
                 this.file_menu = None;
             } else if this.tool_picker.is_some() || this.file_panel_menu.is_some() {
