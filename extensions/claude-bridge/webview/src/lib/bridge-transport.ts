@@ -9,6 +9,7 @@ import { vscodeApi } from './webview-api.js'
 import type { HostPort } from '@kamin/bridge-browser-client/socket'
 import { createBridgeTransport } from '@kamin/bridge-browser-client/transport'
 import { showToast } from '../signals/toasts'
+import { workspaceOnline } from '../signals/connection'
 
 const port: HostPort = {
   postMessage: (message) => vscodeApi.postMessage(stampEnter(message)),
@@ -30,7 +31,8 @@ const port: HostPort = {
 // (own-errors.ts). The request's name is for the console and the host's log.
 function reportFailure(channel: string, reason: string, shown: boolean): void {
   console.error(`[bridge] ${channel}: ${reason}`)
-  if (!shown) showToast({ type: 'error', title: reason, duration: 0 })
+  // Without a connection the page says that itself (signals/lost-link.ts).
+  if (!shown && workspaceOnline.peek()) showToast({ type: 'error', title: reason, duration: 0 })
 }
 const transport = createBridgeTransport(port, typeof window === 'undefined' ? undefined : window, reportFailure,
   batch, // paint consecutive history frames together

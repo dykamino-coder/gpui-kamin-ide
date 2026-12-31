@@ -7,7 +7,7 @@ import { act } from 'preact/test-utils'
 vi.mock('../../hooks/useBridge', () => ({
   useBridge: () => ({ onToolUsageOpen: () => () => {}, getToolUsageEntries: async () => [] }),
 }))
-vi.mock('../../signals/tabs', () => ({ activeTabId: { value: 't' } }))
+vi.mock('../../signals/tabs', () => ({ activeTabId: { value: 't' }, tabs: { value: [] } }))
 import { ToolsUsagePanel } from './ToolsUsagePanel'
 import { recordToolUsage, resetToolUsage } from '../../signals/tool-usage'
 

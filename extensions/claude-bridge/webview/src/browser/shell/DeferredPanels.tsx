@@ -4,6 +4,7 @@ import { LoadingCue } from '../../components/common/LoadingCue'
 import { activeTabId } from '../../signals/tabs'
 import { initializing, initFailure } from '../../signals/ui'
 import { hostConsoles } from '../../signals/terminal-cold'
+import { LostLinkNotice } from '../../components/chat-header/LostLinkNotice'
 import { ConsoleKeys } from '../../components/terminal/ConsoleKeys'
 
 const loadConsole = () => import('../../components/terminal/TerminalPanel')
@@ -35,6 +36,7 @@ export function WorkspaceConsole({ requested }: { requested: boolean }) {
   return <>
     {panel ? <panel.TerminalPanel visible={requested} showResizeHandle={false} fill /> : requested ? pending : null}
     {activeTabId.value && <ConsoleKeys tabId={activeTabId.value} />}
+    <LostLinkNotice place="console" />
   </>
 }
 

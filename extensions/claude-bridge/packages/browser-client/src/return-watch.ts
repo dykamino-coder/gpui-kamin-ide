@@ -10,14 +10,17 @@ import type { ConnectionState } from './socket'
 const ASK_EVERY_MS = 3_000
 /** The person came back to the page, or the network did. */
 const SOON_MS = 300
+const NETWORK = ['online', 'offline'] as const
 /** No answer by then is one. A request on a dead network can hang for minutes. */
 const ANSWER_MS = 6_000
 
 export interface ReturnWatchOptions {
   /** One small request: whether the host would take a connection now. */
   answers(): Promise<boolean>
-  /** Tries to connect now; does nothing while a socket is opening or open. */
+  /** Tries to connect now; does nothing while a socket is opening or works. */
   connect(): void
+  /** Asks on the open connection whether the host still answers. */
+  check?(): void
   /** In [0, 1); tests pin it. */
   random?: () => number
 }
@@ -25,11 +28,13 @@ export interface ReturnWatchOptions {
 export interface ReturnWatch {
   /** Every state of the connection. */
   state(next: ConnectionState): void
+  /** The open connection carries nothing (true), or does again (false). */
+  silent(now: boolean): void
   dispose(): void
 }
 
 /** Only for a page: without a document nothing is watched. */
-export function watchReturn({ answers, connect, random = () => Math.random() }: ReturnWatchOptions): ReturnWatch {
+export function watchReturn({ answers, connect, check, random = () => Math.random() }: ReturnWatchOptions): ReturnWatch {
   const page = typeof document === 'undefined' ? undefined : document
   let away = false
   /** What the host said last. A host that answers and does not take the
@@ -72,8 +77,14 @@ export function watchReturn({ answers, connect, random = () => Math.random() }: 
     clearTimeout(timer)
   }
 
-  page?.addEventListener('visibilitychange', soon)
-  if (page) globalThis.addEventListener?.('online', soon)
+  function changed(): void {
+    if (page?.visibilityState === 'hidden') return
+    if (away) soon()
+    else check?.() // The computer slept, or the network has changed.
+  }
+
+  page?.addEventListener('visibilitychange', changed)
+  if (page) for (const name of NETWORK) globalThis.addEventListener?.(name, changed)
   return {
     state(next) {
       opening = next === 'connecting'
@@ -84,10 +95,17 @@ export function watchReturn({ answers, connect, random = () => Math.random() }: 
       answered = true
       void ask() // Its first retry is due before the host is asked again.
     },
+    silent(now) {
+      if (!now) return end()
+      if (away || !page) return
+      away = true
+      answered = false // One answer is enough: this connection has none.
+      void ask()
+    },
     dispose() {
       end()
-      page?.removeEventListener('visibilitychange', soon)
-      if (page) globalThis.removeEventListener?.('online', soon)
+      page?.removeEventListener('visibilitychange', changed)
+      if (page) for (const name of NETWORK) globalThis.removeEventListener?.(name, changed)
     },
   }
 }

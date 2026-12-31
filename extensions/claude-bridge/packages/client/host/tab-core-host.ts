@@ -52,6 +52,8 @@ export function tabCoreHost<S extends TabSocket>(tab: TabSession<S>): CoreHost<S
     mayRedial: () => !!tab.config.token,
     terminal: terminalClose,
     tick: () => tab.tools.mcp.announce(),
+    // The session is what it was: only nothing gets through now.
+    silent: (silent) => tab.setState({ ...connection.state, transportFailure: silent ? 'timeout' : undefined }),
     showHeld: (error, code) => tab.setState({
       status: 'error', error, closeCode: code ?? connection.state.closeCode,
       engineRefusal: code === undefined ? connection.state.engineRefusal : undefined,

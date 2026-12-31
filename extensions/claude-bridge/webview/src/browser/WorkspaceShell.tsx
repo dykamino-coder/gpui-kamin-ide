@@ -26,6 +26,7 @@ import { connectShell, shellError, shellState, updateShell } from './shell/state
 import { chosenByClick, letterForPanel, panelKeys } from './shell/panel-keys'
 import { onBrowserConsoleRequest } from '../lib/webview-api'
 import { DraftNotice, draftProgress } from './drafts'
+import { LostLinkNotice } from '../components/chat-header/LostLinkNotice'
 import './shell/workspace-shell.css'
 import './shell/workspace-dock.css'
 
@@ -131,6 +132,7 @@ export function WorkspaceShell({ signOut }: { signOut: () => void }) {
         <DraftNotice />
         {shellError.value && <div class="ws-layout-error" role="status">{shellError.value}</div>}
         <div class="ws-work-area" hidden={settings}><PanelDock single={compact ? panel : undefined}>{{ chat: <ChatRoot Empty={WorkspaceWelcome} />, console: <WorkspaceConsole requested={!settings && !(compact && drawer) && !panelCovered(state, 'console', compact ? panel : undefined)} />, agents: <AgentsPanel section={section} select={setSection} /> }}</PanelDock></div>
+        {settings && <LostLinkNotice place="settings" />}
         {settings && <div class="ws-settings-content">{settingsPanels.content}</div>}
       </main>
       <nav class="ws-right-rail" aria-label="Panels">

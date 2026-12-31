@@ -6,7 +6,7 @@ import type { SubmissionWireVersion } from '@kamin/bridge-submissions'
 import { DegradedFrames, describeLostFrame, LostFrames, readFrame, statedSubmissionWire, writeFrame, type OutgoingFrame, type ServerFrame } from './frames.js'
 import type { LinkHost } from './link-host.js'
 import { Liveness, type LinkLiveness } from './liveness.js'
-import { SESSION_ESTABLISH_TIMEOUT_MS } from './policy.js'
+import { PING_FRAME, PONG_TYPE, SESSION_ESTABLISH_TIMEOUT_MS } from './policy.js'
 import { ReconnectSchedule } from './schedule.js'
 import { SOCKET_CONNECTING, SOCKET_OPEN, type SessionSocket, type SocketFactory, type SocketListener } from './socket.js'
 
@@ -106,13 +106,14 @@ export class SessionLink<S extends SessionSocket = SessionSocket, M extends { ty
         // After the start frame: the first probe asks whether the server answers pings.
         this.liveness.start({
           socket: () => this.socket,
-          send: (frame) => this.send(frame),
+          ping: () => void this.send(PING_FRAME),
           tick: () => this.host.tick?.(),
+          silent: (silent) => this.host.silent?.(silent),
           dead: () => this.terminate(),
         })
       },
       message: (raw) => this.receive(raw),
-      alive: () => this.liveness.heard(),
+      alive: () => this.liveness.alive(),
       close: (code, reason) => this.closed(code, reason),
       error: (error) => this.host.failed(error),
     }
@@ -168,6 +169,7 @@ export class SessionLink<S extends SessionSocket = SessionSocket, M extends { ty
     if (socket?.readyState !== SOCKET_OPEN) throw new Error('The session socket is not open')
     // Submission frames are validated, stripped of client-only fields and written in the server's format.
     writeFrame(socket, frame, this.peerWire)
+    if (frame !== PING_FRAME) this.liveness.sent()
   }
 
   /** Best effort: false when the frame did not reach an open socket. */
@@ -197,7 +199,7 @@ export class SessionLink<S extends SessionSocket = SessionSocket, M extends { ty
 
   /** A pong is the link's own business; everything else goes to the owner. */
   private deliver(msg: M): void {
-    if (this.liveness.pong(msg.type)) return
+    if (msg.type === PONG_TYPE) return this.liveness.pong()
     this.peerWire = statedSubmissionWire(msg, this.peerWire)
     this.host.dispatch(msg)
   }

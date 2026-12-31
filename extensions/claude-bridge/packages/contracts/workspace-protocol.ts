@@ -15,6 +15,8 @@ export interface WorkspacePageSends {
   'workspace:file-panel': [state: import('./file-panel-state.js').FilePanelState]
   /** Whether the person can see the chat in this page. Until a page says it, they can. */
   'workspace:chat-visible': [visible: boolean]
+  /** Whether the host still answers (workspace:pong). Only for a host that said so in its wire answer. */
+  'workspace:ping': []
 }
 
 /** `workspace:sync` as it is on the wire: the page names the request (the
@@ -88,9 +90,10 @@ export function invokeFailure(invoke: InvokeRef, error: unknown, fallback: strin
   return invokeReply(invoke, { ok: false, error: text, ...(errorCode ? { errorCode } : {}) })
 }
 
-/** The host's answer to the workspace wire of a page's first command (page event \workspace:wire\). */
-export function wireAnswerFrame(version: number): { kind: 'event'; channel: 'workspace:wire'; args: [number] } {
-  return { kind: 'event', channel: 'workspace:wire', args: [version] }
+/** The host's answer to the workspace wire of a page's first command (page event \workspace:wire\).
+ *  `pings`: this host answers `workspace:ping`; an older one says nothing of it. */
+export function wireAnswerFrame(version: number): { kind: 'event'; channel: 'workspace:wire'; args: [number]; pings: true } {
+  return { kind: 'event', channel: 'workspace:wire', args: [version], pings: true }
 }
 /** The host cannot read the page's workspace wire (page event \workspace:wire-refused\); it closes the socket next. */
 export function wireRefusedFrame(refusal: WireRefusal): { kind: 'event'; channel: 'workspace:wire-refused'; args: [WireRefusal] } {

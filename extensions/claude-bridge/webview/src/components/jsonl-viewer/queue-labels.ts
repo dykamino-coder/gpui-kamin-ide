@@ -3,6 +3,7 @@ export function queueLabels() {
   const ru = (document.documentElement.lang || navigator.language).toLowerCase().startsWith('ru')
   return ru ? {
     asFile: 'Отправлено файлом', queued: 'В очереди', sending: 'Отправляется', cutIn: 'Отправлено в текущий ход',
+    noConnection: 'Ждёт связи', noConnectionHint: 'Сообщение сохранено и уйдёт, когда связь вернётся',
     cutInWaits: 'Агент прочтёт после текущего шага',
     cutInHint: 'Сообщение передано в идущий ход, не прерывая его',
     position: (n: number, total: number) => `${n} из ${total}${n === 1 ? ' · первым' : ''}`,
@@ -13,6 +14,7 @@ export function queueLabels() {
     expand: (n?: number) => n === undefined ? 'Развернуть' : `Развернуть (${n} строк)`, collapse: 'Свернуть',
   } : {
     asFile: 'Sent as a file', queued: 'Queued', sending: 'Sending', cutIn: 'Sent into the running turn',
+    noConnection: 'Waiting for the connection', noConnectionHint: 'The message is kept and goes out when the connection is back',
     cutInWaits: 'The agent reads it after the current step',
     cutInHint: 'Delivered into the running turn without interrupting it',
     position: (n: number, total: number) => `${n} of ${total}${n === 1 ? ' · next' : ''}`,

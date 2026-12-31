@@ -238,6 +238,9 @@ const TRANSCRIPT = [
 ]
 
 const PROTOCOL = [
+  'Liveness',
+  'LinkLiveness',
+  'LivenessWatch',
   'ReconnectSchedule',
   'RECONNECT_BASE_MS',
   'SOCKET_OPEN_TIMEOUT_MS',

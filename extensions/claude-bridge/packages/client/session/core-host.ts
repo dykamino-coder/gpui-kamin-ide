@@ -41,6 +41,8 @@ export interface CoreHost<S extends SessionSocket, M extends { type: string }> {
   /** The retry is due: false keeps it from dialing (no credentials yet). */
   mayRedial(): boolean
   tick?(): void
+  /** The server does not answer on the open socket (true), or is heard again (false). */
+  silent?(silent: boolean): void
   /** A close code that every retry would repeat (an invalid token): the notice
    *  that holds the session until an explicit connect, or undefined to retry. */
   terminal?(code: number): string | undefined

@@ -39,6 +39,11 @@ export function servePage(socket: WebSocket, view: ClientView, attachment: HostA
         void view.postMessage(answer)
       }
     }
+    // At once: a page asks whether anything gets through at all.
+    if (frame.kind === 'send' && frame.channel === 'workspace:ping') {
+      void view.postMessage({ kind: 'event', channel: 'workspace:pong', args: [] })
+      return
+    }
     inflight++
     void Promise.resolve().then(() => attachment.receive(frame)).catch(() => {
       // Backend replies carry handler errors. Unexpected failures close the view.

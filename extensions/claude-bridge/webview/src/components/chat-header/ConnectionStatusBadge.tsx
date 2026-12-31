@@ -8,6 +8,8 @@ import type { ConnectionRefusal } from '@kamin/bridge-contracts/types'
 interface ConnectionStatusBadgeProps {
   status: 'connected' | 'connecting' | 'disconnected' | 'error'
   error?: string
+  /** The link that carries nothing now (signals/lost-link.ts). */
+  lost?: 'workspace' | 'server'
   /** Epoch ms of the scheduled reconnect, when one is pending. */
   nextRetryAt?: number
   /** Which attempt that retry will be. */
@@ -47,14 +49,14 @@ export function retryLabel(secondsLeft: number, attempt: number): string {
 }
 
 /** Диск и точка занимают одни и те же 15 пикселей перед названием. */
-export function ConnectionStatusBadge({ status, error, nextRetryAt, retryAttempt, refusal, transportFailure, syncFailed, syncWait }: ConnectionStatusBadgeProps): JSX.Element {
+export function ConnectionStatusBadge({ status, error, lost, nextRetryAt, retryAttempt, refusal, transportFailure, syncFailed, syncWait }: ConnectionStatusBadgeProps): JSX.Element {
   if (status === 'error') {
     return <ProblemMark size={15} reason={error || (transportFailure && failureLabel(transportFailure))} />
   }
   const wait = status !== 'disconnected' && syncWait
   const pending = !wait && nextRetryAt !== undefined && status !== 'connected'
   const synced = !wait && !(syncFailed && status === 'connected')
-  const label = wait ? `${wait} New messages wait for workspace hooks.`
+  const label = lost ? `No connection to ${lost === 'workspace' ? 'KBridge' : 'the Bridge server'}.` : wait ? `${wait} New messages wait for workspace hooks.`
     : synced ? status.charAt(0).toUpperCase() + status.slice(1) : `Connected. ${SYNC_FAILED_LABEL}`
   const reason = refusal ? refusalLabel(refusal) : transportFailure ? failureLabel(transportFailure) : ''
   const prefix = reason && status !== 'connected' ? reason + ' ' : ''

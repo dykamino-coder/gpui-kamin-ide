@@ -1,6 +1,7 @@
 import type { JSX } from 'preact'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { submissions } from '../../signals/submissions'
+import { lostLink } from '../../signals/lost-link'
 import { activeTabId } from '../../signals/tabs'
 import { OpenTerminalButton } from '../ui/OpenTerminalButton'
 import { useBridge } from '../../hooks/useBridge'
@@ -38,11 +39,14 @@ export function SubmissionBadge({ entry }: { entry: JsonlEntryData }): JSX.Eleme
   // below the bubble without a place of its own, so that the answer does not move.
   const passing = (item.state === 'sending' || item.state === 'fallback') && !cutIn && !item.dialogEpoch && item.localResponse === undefined
   const words = queueLabels()
+  const held = !!lostLink.value && !item.committed && (queued || item.state === 'sending' || item.state === 'fallback') && item.localResponse === undefined
   const queue = submissions.value.get(tabId)?.filter(i => !i.committed && (i.state === 'queued' || i.state === 'native')) ?? []
   const position = queue.findIndex(i => i.id === item.id) + 1
   const label =
     item.localResponse !== undefined
       ? 'Local'
+      : held
+        ? words.noConnection
       : cutIn
         ? read ? words.cutIn : words.cutInWaits
       : read
@@ -54,7 +58,7 @@ export function SubmissionBadge({ entry }: { entry: JsonlEntryData }): JSX.Eleme
             : item.state === 'fallback'
               ? 'Sent'
               : words.queued
-  const explanation =
+  const explanation = held ? words.noConnectionHint :
     warning ||
     (item.localResponse !== undefined
       ? 'Local CLI information; no model turn was started.'
@@ -72,7 +76,7 @@ export function SubmissionBadge({ entry }: { entry: JsonlEntryData }): JSX.Eleme
     <span class={`submission-status ${styles.status} ${passing ? styles.passing : ''}`} data-submission-id={item.id} data-state={item.state}>
       <span class={styles.caption} role="status" title={explanation}>
         {queued && <i class="far fa-clock" aria-hidden="true" />} {label}
-        {queued && position > 0 && <span>{words.position(position, queue.length)}</span>}
+        {queued && !held && position > 0 && <span>{words.position(position, queue.length)}</span>}
       </span>
       <span class={`submission-actions ${styles.actions}`}>
       {(item.state === 'queued' || item.state === 'sending' || uncertain) && warning && (

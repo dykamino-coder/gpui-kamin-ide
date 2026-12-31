@@ -231,6 +231,7 @@ export class CoreBase<S extends SessionSocket, M extends { type: string }> {
         if (this.identity.establishTimedOut(failures)) this.offer('establish')
       },
       tick: () => host.tick?.(),
+      silent: (silent) => host.silent?.(silent),
     }
   }
 }

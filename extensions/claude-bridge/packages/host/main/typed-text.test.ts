@@ -9,7 +9,8 @@ vi.mock('@kaminide/host-compat', () => ({
   ipcMain: { handle: (channel: string, fn: (...args: unknown[]) => unknown) => ipc.handlers.set(channel, fn) },
 }))
 import { registerDraftsIPC } from './ipc/drafts'
-import { TypedText, written } from './typed-text'
+import { written } from '@kamin/bridge-contracts/typed-keys'
+import { TypedText } from './typed-text'
 
 let dir: string
 beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'typed-text-')); ipc.handlers.clear() })
