@@ -3,7 +3,19 @@ import fs from 'node:fs'
 import { dirname } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 import { expect, it } from 'vitest'
-import { line, prior, prompt, prose, read, reply, sessionAt, start, visible } from './interrupted-preview.test-support'
+import {
+  streamEntry,
+  line,
+  prior,
+  prompt,
+  prose,
+  read,
+  reply,
+  sessionAt,
+  start,
+  visible,
+} from './interrupted-preview.test-support'
+import { repairJsonlTail } from './jsonl-repair'
 import { interruptedTurn } from './restart-notice'
 import { publishSubmission } from './submission-receipts'
 
@@ -81,7 +93,7 @@ for (const permissionMode of ['plan', 'bypassPermissions']) {
         batch += line({ type: 'attachment', uuid: id, parentUuid: parent, attachment: { type } })
         parent = id
       }
-      fs.appendFileSync(file, batch)
+      fs.appendFileSync(file, batch + line({ type: 'api-request-route' }) + line({ type: 'mode' }))
       publishSubmission(s, { id: 'sent-' + n, uuid, state: 'read', text: content, createdAt: sent })
       writeAnswer(reader, n)
       expect(sentFrames.some((raw) => raw.includes('part '))).toBe(true)
@@ -113,6 +125,12 @@ for (const permissionMode of ['plan', 'bypassPermissions']) {
       after: Array(3).fill('whole' + answers.join('') + (cuts === 2 ? 'done' : '')),
     })
     expect(marks.map((m) => m.parentUuid)).toEqual(answers.map((_, i) => 'question-' + (i + 1)))
+    // Simulate the existing resume pass on this temporary fixture. It
+    // republishes the file and relinks children of removed placeholders.
+    expect((await repairJsonlTail(file)).droppedSynthetic).toBe(cuts)
+    expect([prose(visible(file)), prose(visible(file))]).toEqual(after.slice(1))
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('Write sentence 1', 'Write sentence X'))
+    expect(prose(visible(file))).toBe(cuts === 2 ? 'wholedone' : 'whole')
   })
 }
 
@@ -140,3 +158,20 @@ it.each(['future', 'undated', 'intervening', 'repeated', 'other', 'reused uuid']
     expect(read(file + '.bridge-notices.jsonl')[0]).not.toHaveProperty('interruptedPreview')
   },
 )
+
+it.each(['before', 'after', 'literal', 'other'])('recognizes only the CLI placeholder (%s)', (mode) => {
+  const { s, file } = start()
+  streamEntry(s, { ...reply('stub', null, 'partial'), __streaming: true }, 'ONE')
+  const service = placeholder('q')
+  if (mode === 'literal') service.message.model = 'haiku'
+  if (mode === 'other') service.message.content = [text('An actual answer')]
+  const publish = () => fs.appendFileSync(file, line(service))
+  if (mode === 'before') publish()
+  interruptedTurn(s, 'app_closed', true)!()
+  if (mode !== 'before') publish()
+  const show = () => visible(file).find((r) => r.subtype === 'turn_interrupted')?.interruptedPreview?.text
+  expect(show()).toBe(mode === 'before' || mode === 'after' ? 'partial' : undefined)
+  fs.appendFileSync(file, line(reply('actual', service.uuid, 'final', 'end_turn')))
+  expect(show()).toBeUndefined()
+  expect(prose(visible(file))).not.toContain('partial')
+})

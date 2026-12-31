@@ -9,9 +9,10 @@ import { offChain } from '../conversation/log-read'
 import { readRange, withLog } from '../conversation/log-lines'
 import type { PtySession } from '../types/pty'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
+import { matchesPrefix, placeholder, ResumedPrefix, type Prefix } from './interrupted-prefix'
 
 const LIMIT = 16 * 1024 * 1024
-type Proof = { key: string; size: number; digest: string }
+type Proof = Prefix & { key: string; resumed?: Prefix }
 const TAIL = 256 * 1024
 type Dispatch = Proof & { file: string; stamp: string; sentAt: number }
 type Refusal = { reason: PreviewReason }
@@ -103,22 +104,14 @@ export function bindRequest(origin: Dispatch | Refusal, message: unknown): Origi
 
 type Held = Question & Omit<Preview, 'question'> & { streamParent?: string | null }
 
-function placeholder(row: ChatRow) {
-  if (row.message?.model !== '<synthetic>') return false
-  const content = row.message.content
-  const text =
-    typeof content === 'string'
-      ? content
-      : content?.length === 1 && content[0]?.type === 'text'
-        ? content[0].text
-        : undefined
-  return text?.trim() === 'No response requested.'
-}
-
 // Find one exact request in the journal, or locate the proven UUID on
 // replay. A newly flushed question must have existed when the call left.
 // Never step over another human question to find a match in the append.
-function checkTurn(bytes: Buffer, target: Preview | Held): { question: string } | PreviewReason {
+function checkTurn(
+  bytes: Buffer,
+  target: Preview | Held,
+  resumed?: ResumedPrefix,
+): { question: string } | PreviewReason {
   const held = 'matches' in target ? target : undefined
   const chain = new Set<string>()
   const questions = new Set<string>()
@@ -130,6 +123,7 @@ function checkTurn(bytes: Buffer, target: Preview | Held): { question: string } 
     if (!line.trim()) continue
     const row: ChatRow = JSON.parse(line)
     if (!row?.type) return 'invalid-row'
+    resumed?.observe(row, start, end)
     if (row.message?.id === target.id) return 'answer-id-present'
     if (question && row.uuid === question) return 'invalid-question'
     const prompt = isPromptRow(row)
@@ -185,16 +179,23 @@ function verify(
       const held = 'matches' in target ? target : undefined
       const expected = saved ?? held!
       const { size } = expected
-      if ((!held && !size) || size > end || end > LIMIT || !target.id) return 'journal-or-preview-size'
-      if (key !== expected.key || (held && end === size && stamp(stat) !== held.stamp)) return 'journal-changed'
+      if ((!held && !size) || (held && size > end) || end > LIMIT || !target.id) return 'journal-or-preview-size'
+      if (held && (key !== expected.key || (end === size && stamp(stat) !== held.stamp))) return 'journal-changed'
       const bytes = readRange(fd, 0, end)
       if (bytes.length !== end || bytes.at(-1) !== 10 || !isUtf8(bytes)) return 'unfinished-journal'
       const start = held ? Math.max(0, size - TAIL) : 0
-      if (hash('sha256', bytes.subarray(start, size)) !== expected.digest) return 'journal-rewritten'
-      const turn = checkTurn(bytes, target)
+      // Save requires the original file. Replay can follow an atomic replacement
+      // only if a complete sealed prefix, including the question, still matches.
+      if (
+        !matchesPrefix(bytes, expected, start) &&
+        !(saved?.resumed && saved.resumed.size > 0 && matchesPrefix(bytes, saved.resumed))
+      )
+        return 'journal-rewritten'
+      const resumed = held ? new ResumedPrefix(bytes) : undefined
+      const turn = checkTurn(bytes, target, resumed)
       if (typeof turn === 'string') return turn
       if (stamp(stat) !== stamp(fs.fstatSync(fd, { bigint: true }))) return 'journal-changing'
-      return { ...turn, proof: saved ?? { key, size: end, digest: hash('sha256', bytes) } }
+      return { ...turn, proof: saved ?? { key, size: end, digest: hash('sha256', bytes), resumed: resumed?.finish() } }
     })
   } catch {
     return 'journal-unreadable'
