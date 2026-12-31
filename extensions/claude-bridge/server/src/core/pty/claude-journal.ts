@@ -11,7 +11,7 @@ import path from 'node:path'
 import type { ContentBlock, JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import * as accounting from '@kamin/bridge-contracts/engine-accounting'
 import type { ContinuationContext, ConversationContinuation } from '../conversation/continuation'
-import { isTurnEntry } from '../conversation/turn-entries'
+import { isOpaqueCompaction, isTurnEntry } from '../conversation/turn-entries'
 import { CLAUDE_DELIVERY_BUDGET, estimateTokens } from './claude-tokens'
 import { nativeTranscriptPath } from '../conversation/native-paths'
 import { claudeImageContext } from './claude-image-context'
@@ -20,7 +20,7 @@ import type { LogItem } from '../conversation/log-read'
 import { DEFAULT_SESSION_MODEL } from '../config'
 import { claudeContent } from './claude-content'
 import { appendJournal, checkpointJournal, readJournalCursor } from './claude-journal-cursor'
-import { heldNoticesPath, readHeldNotices, splitHeldNotices, writeHeldNotices } from './claude-held-notices'
+import { heldNoticesPath, isNotice, readHeldNotices, splitHeldNotices, writeHeldNotices } from './claude-held-notices'
 
 const ENGINE = 'claude' as const
 const digest = (text: string) => createHash('sha256').update(text).digest('hex')
@@ -59,6 +59,7 @@ interface Turn {
   uuid: string
   timestamp: string
   role: 'user' | 'assistant'
+  opaque?: true
   meta?: boolean
   content: string | ContentBlock[]
 }
@@ -71,6 +72,7 @@ function claudeTurns(items: readonly LogItem[], earlier: string | undefined): Tu
     timestamp: t.entry?.timestamp ?? new Date().toISOString(),
     role: t.role,
     ...(t.meta ? { meta: true } : {}),
+    ...(t.entry && isOpaqueCompaction(t.entry) ? { opaque: true as const } : {}),
     content: claudeContent(t.content),
   }))
 }
@@ -166,17 +168,20 @@ export const claudeContinuation: ConversationContinuation = {
   async sync(target, items, context: ContinuationContext) {
     const file = nativeTranscriptPath(target)!
     if (!filePresent(file)) return { kind: 'fallback', reason: 'native_sync_failed', detail: 'transcript missing' }
-    // The tail is made whole first, as for a resume: the records chain onto
-    // the last real entry.
     const notices = readHeldNotices(file)
-    const state = await readJournalCursor(file)
     const turns = claudeTurns(await nativeMedia(items, context), context.earlier)
-    const present = new Set(state.uuids)
-    const before = notices.filter((t) => !present.has(t.uuid))
-    for (const { uuid } of before) present.add(uuid)
+    // Even reading the cursor can repair the native tail. A notice never needs it.
+    const state = turns.every(isNotice) ? null : await readJournalCursor(file)
+    const present = new Set(state?.uuids)
     const fresh = turns.filter((t) => !present.has(t.uuid))
-    if (fresh.length === 0) return { kind: 'delivered' }
+    const pending = new Set(fresh.map((t) => t.uuid))
+    const before = notices.filter((t) => !present.has(t.uuid) && !pending.has(t.uuid))
     const { written, held } = splitHeldNotices([...before, ...fresh])
+    if (!state || !written.length) {
+      if (held.length !== notices.length || held.some((t, i) => t.uuid !== notices[i]?.uuid))
+        writeHeldNotices(file, held)
+      return { kind: 'delivered' }
+    }
     const seen = factsIn(items)
     const lines = records(written, {
       sessionId: target.nativeId,
@@ -197,9 +202,8 @@ export const claudeContinuation: ConversationContinuation = {
     const nativeId = randomUUID()
     const seen = factsIn(items)
     const turns = claudeTurns(await nativeMedia(items, context), context.earlier)
-    const { written, held } = splitHeldNotices(turns)
-    // Notices alone are written: a session needs a record to be resumed.
-    const lines = records(written.length ? written : turns, {
+    const { written, held } = splitHeldNotices(turns, true)
+    const lines = records(written, {
       sessionId: nativeId,
       cwd: target.settingsDir,
       version: seen.version,
@@ -211,7 +215,7 @@ export const claudeContinuation: ConversationContinuation = {
     if (lines.length === 0) return { kind: 'fallback', reason: 'native_seed_failed', detail: 'no turns to write' }
     const file = nativeTranscriptPath({ settingsDir: target.settingsDir, nativeId })!
     await appendJournal(file, lines)
-    if (written.length) writeHeldNotices(file, held)
+    writeHeldNotices(file, held)
     return { kind: 'seeded', nativeId }
   },
   async discard(target) {

@@ -7,7 +7,7 @@ import {
   type AgentIdentity,
 } from '../conversation/switch-record'
 import { compactionSummary, formatCompaction } from '../conversation/compaction-notice'
-import { asTurnEntry, isCompactBoundary } from '../conversation/turn-entries'
+import { asTurnEntry, isOpaqueCompaction } from '../conversation/turn-entries'
 import { withoutContextBlocks } from './context-block'
 import { resultText, type HandoffTurn } from './handoff-turn'
 
@@ -42,8 +42,7 @@ export function entryPieces(
   }
   // A provider that exports no summary leaves only this boundary in the
   // delta. Other providers supply a summary row of their own.
-  if (compactionSummary(e) || (isCompactBoundary(e) && e.compactMetadata?.contextExport === 'unavailable'))
-    return [{ role: 'system', text: formatCompaction(e, tracked) }]
+  if (compactionSummary(e) || isOpaqueCompaction(e)) return [{ role: 'system', text: formatCompaction(e, tracked) }]
   if (e.isSidechain || e.isMeta || e.isCompactSummary || (e.type !== 'user' && e.type !== 'assistant')) return []
   const content = e.message?.content
   if (content === undefined) return []
