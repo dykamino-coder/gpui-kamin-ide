@@ -55,6 +55,12 @@ it('is shown alone when the chat has no history', () => {
   expect(says('Sent yesterday')).toBe(true)
 })
 
+it('is shown without the history when that does not come', () => {
+  act(() => { vi.advanceTimersByTime(3_100) })
+  frames(5)
+  expect(says('Sent yesterday')).toBe(true)
+})
+
 it('a message sent now is shown at once', () => {
   act(() => receiveSubmission('t', { id: 'new', text: 'Sent now', state: 'queued', createdAt: Date.now() } as never))
   frames(5)
