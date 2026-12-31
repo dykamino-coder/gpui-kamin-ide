@@ -63,9 +63,19 @@ export function previewChat(key: string | null, session: string | null, choice: 
 
 export function selectChatTab(bridge: Pick<KaminBridgeApi, 'switchTab'>, id: string): void {
   const request = mintTabId()
+  const previous = { tab: activeTabId.peek(), pick: pendingPick.peek() }
   pendingPick.value = { tab: id, request }
   activeTabId.value = id
-  bridge.switchTab(id, request)
+  try {
+    bridge.switchTab(id, request)
+  } catch (error) {
+    // A disconnected transport can reject the send before any reply is possible.
+    if (pendingPick.peek()?.request === request) {
+      pendingPick.value = previous.pick
+      activeTabId.value = previous.tab
+    }
+    throw error
+  }
 }
 
 type Receipt = { choice?: number; request?: string }

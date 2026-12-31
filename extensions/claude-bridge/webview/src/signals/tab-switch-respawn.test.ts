@@ -51,3 +51,16 @@ it('a refusal restores the shown tab and an already answered preview cannot arri
   expect(activeTabId.value).toBe('a')
   expect(pendingPick.value).toBeNull()
 })
+
+it('a failed send cannot strand a preview or discard the earlier click still in flight', async () => {
+  const { activeTabId, applyTabSwitch, pendingPick, selectChatTab } = await import('./tabs')
+  applyTabSwitch('a', 1, 2)
+  selectChatTab({ switchTab: vi.fn() }, 'b')
+  const request = pendingPick.peek()?.request
+  const disconnected = { switchTab() { throw new Error('offline') } }
+  expect(() => selectChatTab(disconnected, 'c')).toThrow('offline')
+  expect(activeTabId.value).toBe('b')
+  expect(applyTabSwitch('a', 2, 2, { request })).toBe(true)
+  expect(applyTabSwitch('d', 3, 2, { request: 'peer' })).toBe(true)
+  expect(activeTabId.value).toBe('d')
+})
