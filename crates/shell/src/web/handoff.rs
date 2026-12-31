@@ -1,5 +1,7 @@
 //! Normal document teardown waits for its last local state, independently of the POST FIFO.
 //! A failed handoff retains the renderer rather than silently losing the last input.
+mod renderer;
+use renderer::{cancel, request};
 use std::collections::HashMap;
 use std::sync::{
     LazyLock, Mutex,
@@ -33,7 +35,7 @@ pub(super) fn pending(id: &str) -> bool {
 }
 
 pub(super) fn before(id: &str, done: impl FnOnce() + Send + 'static) {
-    before_guarded(id, move || {
+    begin(id, false, move || {
         done();
         true
     });
@@ -50,6 +52,16 @@ pub(crate) fn dispose_then(id: &str, done: impl FnOnce() + Send + 'static) {
 
 // A delayed destructive action revalidates its reason on the renderer thread.
 pub(super) fn before_guarded(id: &str, done: impl FnOnce() -> bool + Send + 'static) {
+    // A conditional close of a Zen chat is a cache eviction. Explicit
+    // disposal and process exit still follow the unconditional path.
+    begin(
+        id,
+        crate::host::webview_documents::chat_of(id).is_some(),
+        done,
+    );
+}
+
+fn begin(id: &str, evict: bool, done: impl FnOnce() -> bool + Send + 'static) {
     let Some((owner, incarnation, document)) = super::browsers::snapshot_address(id) else {
         done();
         return;
@@ -75,36 +87,7 @@ pub(super) fn before_guarded(id: &str, done: impl FnOnce() -> bool + Send + 'sta
             },
         );
     }
-    request(id.to_owned(), incarnation, token);
-}
-
-// A throttled page must be able to post its final snapshot. Wake Chromium only:
-// the panel stays hidden for the extension and never starts a catch-up.
-fn request(id: String, incarnation: u64, token: u64) {
-    super::input::run_on_cef(move || {
-        if PENDING
-            .lock()
-            .unwrap()
-            .get(&id)
-            .is_none_or(|p| p.token != token)
-        {
-            return;
-        }
-        super::input::with_host(&id, incarnation, |host| {
-            use cef::{ImplBrowser, ImplBrowserHost, ImplFrame};
-            if !super::visibility::is_awake(&id) {
-                host.was_hidden(0);
-            }
-            if let Some(frame) = host.browser().and_then(|b| b.main_frame()) {
-                let js = format!("window.__kaminHandoff({token})");
-                frame.execute_java_script(
-                    Some(&js.as_str().into()),
-                    Some(&"kamin://deliver".into()),
-                    0,
-                );
-            }
-        });
-    });
+    request(id.to_owned(), incarnation, token, evict);
 }
 
 pub(super) fn accept(id: &str, owner: &str, incarnation: u64, message: &serde_json::Value) -> bool {
@@ -122,22 +105,6 @@ fn finish(id: &str, completed: Pending) {
     if super::browsers::token(id) == Some(completed.incarnation) && !(completed.done)() {
         cancel(id, completed.incarnation, completed.token);
     }
-}
-
-fn cancel(id: &str, incarnation: u64, token: u64) {
-    super::browsers::execute_script(id, &format!("window.__kaminCancelHandoff({token})"));
-    let id = id.to_owned();
-    super::input::run_on_cef(move || {
-        super::input::with_host(&id, incarnation, |host| {
-            use cef::ImplBrowserHost;
-            if !pending(&id)
-                && !super::visibility::is_awake(&id)
-                && !crate::host::webview_page::retained(&id)
-            {
-                host.was_hidden(1);
-            }
-        });
-    });
 }
 
 fn take_completed(
@@ -180,7 +147,7 @@ pub(super) fn retry_exit() -> usize {
         .collect();
     let count = waiting.len();
     for (id, incarnation, token) in waiting {
-        request(id, incarnation, token);
+        request(id, incarnation, token, false);
     }
     count
 }

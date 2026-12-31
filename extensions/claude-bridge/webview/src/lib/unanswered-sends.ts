@@ -75,6 +75,9 @@ export function takeBackSends(tabId: string): void {
   if (list.some(item => item.chat === chat)) write(list.map(item => item.chat === chat ? { ...item, back: true } : item))
 }
 
+/** This document still awaits a receipt, possibly with the only copy. */
+export const hasUnansweredSend = (): boolean => written.size > 0
+
 /** An admission query is in progress. */
 export const settlingSends = (tabId: string): boolean => settling.has(tabId)
 
