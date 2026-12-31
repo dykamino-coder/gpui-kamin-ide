@@ -4,12 +4,13 @@ import { prepareAntigravityHooks } from '../hooks/antigravity-hooks'
 import { queueConfigurationNotice } from '../hooks/hook-notices'
 import type { PtySession } from '../types/pty'
 import { convertComponents, type AgentSource } from './antigravity-convert'
-import { record, skillDeclaration, type Metadata } from './antigravity-declarations'
+import { skillDeclaration, type Metadata } from './antigravity-declarations'
 import { EngineConfigurationError } from './engine-driver'
 import { sessionToolCatalog } from './mcp-session-catalog'
 import { sessionInstructions } from './session-instructions'
 import { replaceSkillsOverlay } from './skills-snapshot'
 import { userConfigSnapshot, type UserConfigRoots } from './user-config-snapshot'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 /** Converts the uploaded configuration into a new directory; nothing reads it before it is published. */
 export function prepareGeneration(session: PtySession, roots?: UserConfigRoots) {
@@ -76,7 +77,7 @@ function prepareGenerationFiles(session: PtySession, roots?: UserConfigRoots) {
         let manifest: unknown
         try {
           manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'))
-          if (!record(manifest)) throw new Error('Invalid synced plugin manifest')
+          if (!isRecord(manifest)) throw new Error('Invalid synced plugin manifest')
           // agy namespaces slash commands by directory basename, not manifest.name.
           if (typeof manifest.name !== 'string' || !/^[a-z0-9][a-z0-9._-]*$/i.test(manifest.name))
             throw new Error('Invalid Antigravity plugin name')

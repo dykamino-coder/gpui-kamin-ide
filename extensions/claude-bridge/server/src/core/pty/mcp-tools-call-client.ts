@@ -9,11 +9,12 @@ import { traceEnd, traceStart } from './mcp-trace'
 import { ToolDeniedError, waitMeta } from './person-waits'
 import { sendMcpCall } from './session-manager'
 import { McpCallInterrupted } from './mcp-call-interrupted'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 /** The host's own MCP result passes as it is, with its images and other blocks;
  *  anything else becomes text. */
 function asMcpResult(result: unknown): Record<string, unknown> {
-  if (result && typeof result === 'object' && !Array.isArray(result)) {
+  if (isRecord(result)) {
     const given = result as Record<string, unknown>
     if (Array.isArray(given.content)) return given
   }

@@ -2,15 +2,16 @@ import type { DashboardEngineId } from '@kamin/bridge-contracts/dashboard-engine
 import { getSetting, primeSettingsCache, setSetting } from '../config/settings'
 import { ADMIN_ENGINES, engineDescriptor } from './engines'
 
-import { decodeSetting, isObject } from '../utils/json-store'
+import { decodeSetting } from '../utils/json-store'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 function preferences() {
   const raw = getSetting('engineEnablement')
   const value = raw === null ? {} : decodeSetting(raw)
-  const values: Partial<Record<DashboardEngineId, boolean>> = isObject(value)
+  const values: Partial<Record<DashboardEngineId, boolean>> = isRecord(value)
     ? Object.fromEntries(Object.entries(value).filter(([, enabled]) => typeof enabled === 'boolean'))
     : {}
-  const damaged = raw !== null && (!isObject(value) || Object.keys(values).length !== Object.keys(value).length)
+  const damaged = raw !== null && (!isRecord(value) || Object.keys(values).length !== Object.keys(value).length)
   return { values, damaged: damaged ? raw : undefined }
 }
 

@@ -3,7 +3,7 @@
 import path from 'node:path'
 import { childToolDecision, interruptChildren, observeAntigravityChild } from '../hooks/antigravity-subagent-hooks'
 import { providerErrorType, recordApiError } from '../stats/api-errors'
-import { isRecord } from '../utils/is-record'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 import { AGY_MCP_SERVER, type AntigravityChat } from './antigravity-chat'
 import type { AntigravityConversation } from './antigravity-conversation'
 import { eagerBuiltin, undeclaredBuiltins } from './antigravity-eager-tools'

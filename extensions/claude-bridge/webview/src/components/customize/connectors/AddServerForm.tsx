@@ -13,6 +13,7 @@ import { Field, TextInput, Select } from '../../ui/Field'
 import { Button } from '../../ui/Button'
 import styles from './AddServerForm.module.css'
 import { errorText, ownErrors } from '../../../lib/own-errors'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 interface Props {
   onCancel: () => void
@@ -122,12 +123,12 @@ export function AddServerForm({ onCancel, onSaved, initial }: Props): JSX.Elemen
       if (env) {
         try {
           const values = JSON.parse(env)
-          if (!values || typeof values !== 'object' || Array.isArray(values) ||
+          if (!isRecord(values) ||
               Object.values(values).some(value => typeof value !== 'string')) {
             setError('Env vars must be a JSON object with string values.')
             return
           }
-          config.env = values
+          config.env = values as Record<string, string>
         } catch { setError('Env JSON is invalid'); return }
       }
     }

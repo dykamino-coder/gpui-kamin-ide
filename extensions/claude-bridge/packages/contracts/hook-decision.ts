@@ -2,6 +2,7 @@
 // exit code, `continue`, `decision`, `hookSpecificOutput`). Each engine's
 // adapter turns the decision into what that engine can do; none parses hook
 // output on its own.
+import { recordOf } from './is-record.js'
 
 /** What a finished hook process reported. */
 export interface HookOutcome {
@@ -24,9 +25,6 @@ export interface HookDecision {
   failed?: string
 }
 
-const record = (value: unknown): Record<string, unknown> | undefined =>
-  value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined
-
 const text = (value: unknown): string | undefined => (typeof value === 'string' && value ? value : undefined)
 
 export function parseHookDecision(event: string, result: HookOutcome): HookDecision {
@@ -43,8 +41,8 @@ export function parseHookDecision(event: string, result: HookOutcome): HookDecis
     }
   }
   if (!output) return { verdict: 'pass' }
-  const fields = record(output)
-  const detail = record(fields?.hookSpecificOutput)
+  const fields = recordOf(output)
+  const detail = recordOf(fields?.hookSpecificOutput)
   if (!fields || (fields.hookSpecificOutput !== undefined && !detail))
     return { verdict: 'pass', failed: 'invalid hook output' }
   if (fields.continue !== undefined && typeof fields.continue !== 'boolean')
@@ -63,7 +61,7 @@ export function parseHookDecision(event: string, result: HookOutcome): HookDecis
   const reason = text(detail?.permissionDecisionReason) ?? text(fields.reason) ?? text(fields.stopReason)
   if (reason) decision.reason = reason
   if (detail?.updatedInput !== undefined) {
-    const input = record(detail.updatedInput)
+    const input = recordOf(detail.updatedInput)
     if (!input) return { verdict: 'pass', failed: 'invalid updatedInput' }
     decision.updatedInput = input
   }
@@ -119,7 +117,7 @@ export type { PostHookRun } from '@kamin/bridge-client/protocol'
 
 /** A tool result as the model sees it: an MCP result as it is, anything else as text. */
 export function asToolResult(output: unknown): Record<string, unknown> {
-  const value = record(output)
+  const value = recordOf(output)
   if (value && Array.isArray(value.content)) return value
   return { content: [{ type: 'text', text: typeof output === 'string' ? output : JSON.stringify(output) }] }
 }
@@ -135,7 +133,7 @@ export function applyPostDecision(
   if (decision.verdict === 'deny') return { isError: true, content: [{ type: 'text', text: refusal(decision.reason) }] }
   const notes = [...context, decision.additionalContext].filter(Boolean)
   if (decision.updatedOutput === undefined && !notes.length) return result
-  const output = decision.updatedOutput !== undefined ? asToolResult(decision.updatedOutput) : record(result)
+  const output = decision.updatedOutput !== undefined ? asToolResult(decision.updatedOutput) : recordOf(result)
   if (!notes.length || !Array.isArray(output?.content)) return output
   return { ...output, content: [...output.content, { type: 'text', text: `Hook context: ${notes.join('\n\n')}` }] }
 }

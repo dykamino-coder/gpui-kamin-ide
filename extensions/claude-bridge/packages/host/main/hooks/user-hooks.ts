@@ -3,17 +3,16 @@ import { bridgeHome } from '../bridge-home'
 import { readJsonObject } from '../json-settings'
 import { changeOwn } from '../own-files'
 import { allFailed } from '../sources/ledger'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 export interface HookGroup<H = Record<string, unknown>> { matcher?: string; hooks: H[] }
 export type HookGroups<H = Record<string, unknown>> = Record<string, HookGroup<H>[]>
-
-const isObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
 
 /** `broken`: the file could not be read, so what its hooks protect is unknown. */
 export function userHooks(): { hooks: Record<string, unknown>; settings: Record<string, unknown>; broken: boolean } {
   try {
     const settings = readJsonObject(bridgeHome().settings)
-    if (settings.hooks === undefined || isObject(settings.hooks)) return { hooks: settings.hooks ?? {}, settings, broken: false }
+    if (settings.hooks === undefined || isRecord(settings.hooks)) return { hooks: settings.hooks ?? {}, settings, broken: false }
   } catch { /* named below */ }
   console.warn(`[hooks] ${bridgeHome().settings} could not be read`)
   return { hooks: {}, settings: {}, broken: true }
@@ -45,7 +44,7 @@ export function userSettingsText(): string | undefined {
 export function changeUserHooks<H = Record<string, unknown>>(change: (hooks: HookGroups<H>) => void) {
   return changeOwn('settings', settings => {
     // Validate the same record that is edited, including unknown hook shapes.
-    if (settings.hooks !== undefined && !isObject(settings.hooks)) throw new Error('settings.json could not be read')
+    if (settings.hooks !== undefined && !isRecord(settings.hooks)) throw new Error('settings.json could not be read')
     settings.hooks ??= {}
     change(settings.hooks as HookGroups<H>)
   })

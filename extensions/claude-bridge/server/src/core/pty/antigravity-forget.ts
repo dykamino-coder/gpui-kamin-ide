@@ -13,7 +13,7 @@
 // until no agy process of this server runs (one server per agy home:
 // antigravity-home.ts lock) and are applied then.
 
-import { readSettingFile, isObject, decodeSetting } from '../utils/json-store'
+import { readSettingFile, decodeSetting } from '../utils/json-store'
 import { absent } from '../utils/file-state'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
@@ -22,6 +22,7 @@ import { getDataDir } from '../stats/database/lifecycle'
 import { warnLog } from '../logging'
 import { rewriteJsonLines } from './conversation-traces'
 import { replaceFile, replaceFileAsync } from '../utils/replace-file'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 const parts = ['metadata', 'links', 'history'] as const
 type Part = (typeof parts)[number]
@@ -127,7 +128,7 @@ async function rewriteJsonFile(file: string, change: (data: unknown) => boolean)
   const text = await fsp.readFile(file).catch(absent)
   if (text === undefined) return
   const data = decodeSetting(text)
-  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Invalid shared cache')
+  if (!isRecord(data)) throw new Error('Invalid shared cache')
   if (!change(data)) return
   await replaceFileAsync(file, JSON.stringify(data, null, 2))
 }
@@ -138,7 +139,7 @@ function queueFile(): string {
 
 function validEntry(entry: unknown): entry is Pending {
   return (
-    isObject(entry) && [entry.id, entry.appDir, entry.workspace].every((v) => typeof v === 'string' && v.length > 0)
+    isRecord(entry) && [entry.id, entry.appDir, entry.workspace].every((v) => typeof v === 'string' && v.length > 0)
   )
 }
 

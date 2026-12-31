@@ -8,6 +8,7 @@ import os from 'os'
 import path from 'path'
 import { syncedSource } from './synced-source'
 import type { HookSettings, HookEvent, HookMatcher, HookSource } from './types'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 interface MergedHooks {
   hooks: HookSettings
@@ -18,7 +19,7 @@ interface MergedHooks {
 /** Preserve malformed declarations for the total admission classifier. Losing
  * one here would silently authorize a tool whose protective hook is broken. */
 function normalizeHooks(value: unknown): HookSettings {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return { PreToolUse: [{ hooks: [null as never] }] }
+  if (!isRecord(value)) return { PreToolUse: [{ hooks: [null as never] }] }
   return Object.fromEntries(
     Object.entries(value).map(([event, groups]) => [
       event,
@@ -44,7 +45,7 @@ function readJsonHooks(filePath: string, _strict = false): HookSettings | undefi
   if (!fs.existsSync(filePath)) return undefined
   try {
     const parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8'))
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return unreadableHooks(filePath)
+    if (!isRecord(parsed)) return unreadableHooks(filePath)
     return parsed.hooks === undefined ? undefined : normalizeHooks(parsed.hooks)
   } catch {
     return unreadableHooks(filePath)

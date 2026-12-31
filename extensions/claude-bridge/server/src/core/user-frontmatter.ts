@@ -1,8 +1,8 @@
 import { parse } from 'yaml'
 import { logger } from './logger'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 type Metadata = Record<string, unknown>
-const mapping = (value: unknown): value is Metadata => !!value && typeof value === 'object' && !Array.isArray(value)
 
 /** User command hints are free text even when they resemble YAML syntax. */
 export function parseUserFrontmatter(text: string, source: string): { meta: Metadata; body: string } {
@@ -34,7 +34,7 @@ export function parseUserFrontmatter(text: string, source: string): { meta: Meta
   const read = (yaml: string): unknown => parse(yaml, { maxAliasCount: 50 })
   try {
     const meta = read(header)
-    if (mapping(meta)) return { meta, body }
+    if (isRecord(meta)) return { meta, body }
     if (meta == null) return { meta: {}, body }
   } catch {
     // Recover individual fields below; do not discard a working component.
@@ -45,7 +45,7 @@ export function parseUserFrontmatter(text: string, source: string): { meta: Meta
   for (const field of fields) {
     try {
       const parsed = read(field.lines.join('\n'))
-      if (!mapping(parsed) || !Object.hasOwn(parsed, field.key)) throw new Error('expected a field')
+      if (!isRecord(parsed) || !Object.hasOwn(parsed, field.key)) throw new Error('expected a field')
     } catch (error) {
       // An alias may refer to another field: resolve it in the repaired document.
       if (error instanceof Error && /[Uu]nresolved alias/.test(error.message)) {
@@ -73,7 +73,7 @@ export function parseUserFrontmatter(text: string, source: string): { meta: Meta
       return closed('metadata could not be recovered completely', body)
     }
   }
-  if (!mapping(meta)) return closed('expected metadata mapping', body)
+  if (!isRecord(meta)) return closed('expected metadata mapping', body)
   if (restrictionLost)
     return { meta: { ...meta, ...closed('tool restriction could not be recovered', body).meta }, body }
   return { meta, body }

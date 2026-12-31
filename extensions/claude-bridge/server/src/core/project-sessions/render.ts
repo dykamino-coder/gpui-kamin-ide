@@ -9,6 +9,7 @@
 import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import { LEGACY_AGENT_ENGINE, parseEngineId } from '../engine/engines'
 import { withoutContextBlocks } from '../engine/context-block'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 export const KINDS = [
   'user',
@@ -229,7 +230,7 @@ export function parseEntry(text: string | null): Entry | null {
   if (text === null || text.trim() === '') return null
   try {
     const v = JSON.parse(text) as unknown
-    return v && typeof v === 'object' && !Array.isArray(v) ? (v as Entry) : null
+    return isRecord(v) ? (v as Entry) : null
   } catch {
     return null
   }

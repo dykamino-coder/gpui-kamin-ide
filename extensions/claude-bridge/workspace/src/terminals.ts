@@ -6,6 +6,7 @@ import { discoverShells, type ShellProfile } from '@kamin/bridge-host/shells'
 import { TerminalScreen, TerminalSnapshotCache, SCROLLBACK } from './terminal-screen.js'
 import type { ClientFrame, ClientView, HostAttachment, WorkspaceBackend } from './protocol.js'
 import { invokeFailure, invokeResult } from '@kamin/bridge-contracts/workspace-protocol'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 const SENDS = new Set(['pty:write', 'pty:resize', 'pty:kill', 'workspace:terminal-sync'])
 const INVOKES = new Set(['shells:list', 'pty:spawn'])
@@ -18,7 +19,7 @@ interface TerminalRecord {
 }
 interface SpawnJob { cancelled: boolean; promise: Promise<{ ptyId: string; profile: ShellProfile }> }
 function object(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid terminal arguments')
+  if (!isRecord(value)) throw new Error('Invalid terminal arguments')
   return value as Record<string, unknown>
 }
 function dimensions(cols: unknown, rows: unknown): asserts cols is number {

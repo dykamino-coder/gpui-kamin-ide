@@ -11,6 +11,7 @@ import { StringDecoder } from 'node:string_decoder'
 import type { Readable, Writable } from 'node:stream'
 import type { RequestId } from './protocol'
 import { registeredTimers } from '../utils/registered-timers'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.codex.jsonrpc')
 export class JsonRpcError extends Error {
@@ -214,7 +215,7 @@ export class JsonRpcConnection {
     let message: Record<string, unknown>
     try {
       const parsed: unknown = JSON.parse(line)
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('not an object')
+      if (!isRecord(parsed)) throw new Error('not an object')
       message = parsed as Record<string, unknown>
     } catch {
       this.protocolError(`unparseable line (${line.length} chars)`)

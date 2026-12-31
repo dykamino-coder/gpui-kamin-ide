@@ -23,6 +23,7 @@ import { MCP_TOOL_TIMEOUT_MS } from '../pty/mcp-call-timeout'
 import { AUTO_COMPACT_TARGET_TOKENS } from '@kamin/bridge-contracts/auto-compact'
 import { CODEX_CORE_TOOLS, codexBridgeDeferral, type ToolSchemaMode } from '../config/tool-schemas'
 import { BRIDGE_INTERACTIVE_MCP_SERVER, BRIDGE_MCP_SERVER, BRIDGE_MORE_MCP_SERVER } from './bridge-servers'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 export type TomlScalar = string | number | boolean
 export type TomlValue = TomlScalar | TomlValue[] | TomlTable
@@ -173,7 +174,7 @@ export function mergeTables(...tables: TomlTable[]): TomlTable {
 }
 
 function isTable(value: TomlValue | undefined): value is TomlTable {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
+  return isRecord(value)
 }
 
 const BARE_KEY = /^[A-Za-z0-9_-]+$/

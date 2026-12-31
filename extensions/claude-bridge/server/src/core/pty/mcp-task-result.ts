@@ -1,10 +1,8 @@
 /** Preserve structured tool responses, bounding the bytes retained for one task. */
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 export function taskResult(result: unknown, limit: number): Record<string, unknown> {
   let normalized =
-    result &&
-    typeof result === 'object' &&
-    !Array.isArray(result) &&
-    Array.isArray((result as Record<string, unknown>).content)
+    isRecord(result) && Array.isArray((result as Record<string, unknown>).content)
       ? (result as Record<string, unknown>)
       : {
           content: [

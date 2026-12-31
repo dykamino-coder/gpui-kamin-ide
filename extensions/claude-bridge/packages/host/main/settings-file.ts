@@ -8,6 +8,7 @@ import { retryHeld } from '@kamin/bridge-client/node'
 import fs from 'fs'
 import path from 'path'
 import { keepUnreadable, parseState, readJsonFile, readStateText, UnreadableStateError } from './durable-file'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 // Own every mutable record across serializer yields. Large strings are
 // immutable and can be shared without a structured clone of their bytes.
@@ -46,7 +47,7 @@ export class SettingsFile {
   constructor(readonly file: string, private readonly lost: string, private readonly replaceable = true, private readonly restore?: () => Restored) {}
 
   private object(value: unknown): Record<string, unknown> | undefined {
-    if (value !== undefined && (!value || typeof value !== 'object' || Array.isArray(value)))
+    if (value !== undefined && !isRecord(value))
       throw new UnreadableStateError(this.file, new Error('unexpected content'), true)
     this.failed = undefined
     this.told = false

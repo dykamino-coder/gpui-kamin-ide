@@ -5,6 +5,7 @@ import type { GitPlace } from '@kamin/bridge-contracts/extension-item'
 import { bridgeHome } from '../bridge-home'
 import { presentOr } from '../components/folders'
 import { readPluginJson } from './json-file'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 export interface InstalledRow {
   installPath?: string
@@ -20,7 +21,7 @@ export interface InstalledRow {
 }
 
 const fields = (value: unknown): Record<string, any> =>
-  value && typeof value === 'object' && !Array.isArray(value) ? value : {}
+  isRecord(value) ? value : {}
 
 /** Rows by `name@marketplace`. A missing, unreadable or older list adds
  *  nothing. Changes go through PluginRegistry, which reports such a file instead. */

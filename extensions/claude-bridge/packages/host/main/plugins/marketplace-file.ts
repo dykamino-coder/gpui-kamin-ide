@@ -3,6 +3,7 @@
 import { marketplaceFiles } from './manifest-file'
 import { readPluginJson, readPluginJsonAsync } from './json-file'
 import { marketplaceEntries } from './source'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 export interface Marketplace {
   name?: string
@@ -11,10 +12,8 @@ export interface Marketplace {
   plugins: any[]
 }
 
-const isCatalogue = (value: any): boolean => !!value && typeof value === 'object' && !Array.isArray(value)
-
 function together(read: unknown[]): Marketplace | null {
-  const files = read.filter(isCatalogue) as object[]
+  const files = read.filter(isRecord) as object[]
   if (!files.length) return null
   // Each file completes the folder names of its own rows; then a name counts once.
   return { ...files[0], plugins: marketplaceEntries({ plugins: files.flatMap(marketplaceEntries) }) }

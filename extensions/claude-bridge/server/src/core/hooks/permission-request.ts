@@ -8,6 +8,7 @@ import { nativeConversationIdentity } from '../pty/session-conversation-identity
 import type { PtySession } from '../types/pty'
 import type { HookExecutionResult, RegisteredHook } from './types'
 import { keepLatest } from '@kamin/bridge-contracts/keep-latest'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 const consumed = new WeakSet<RegisteredHook>()
 const runningOnce = new WeakSet<RegisteredHook>()
@@ -71,8 +72,7 @@ export function takeTaskPermission(session: PtySession, id: string) {
 
 const failed = 'PermissionRequest hook failed. Check the hook log.'
 const denied = 'Permission denied by PermissionRequest hook'
-const record = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === 'object' && !Array.isArray(value)
+const record = (value: unknown): value is Record<string, unknown> => isRecord(value)
 
 function refusal(result: HookExecutionResult): string | undefined {
   if (result.exitCode === 2) return denied

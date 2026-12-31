@@ -8,6 +8,7 @@
 import fs from 'fs'
 import type { PtySession } from '../types/pty'
 import { runClientCommand } from '../hooks/dispatcher'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 /** The route's event name for the relay (hooks/routes.ts). */
 export const USER_STATUSLINE_EVENT = 'StatusLine'
@@ -63,9 +64,7 @@ function clientSnapshot(session: PtySession, snapshot: Record<string, unknown>):
   return {
     ...snapshot,
     cwd: session.cwd,
-    ...(workspace && typeof workspace === 'object' && !Array.isArray(workspace)
-      ? { workspace: { ...workspace, current_dir: session.cwd, project_dir: session.cwd } }
-      : {}),
+    ...(isRecord(workspace) ? { workspace: { ...workspace, current_dir: session.cwd, project_dir: session.cwd } } : {}),
   }
 }
 

@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { enqueueState, jsonChunks, replaceFile } from '../state-writer'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 /** Only a missing file allows starting from empty settings. Never include
  * parser excerpts from a private file in a renderer error. */
@@ -18,7 +19,7 @@ export function readJsonObject(file: string): Record<string, any> {
 function parseObject(file: string, raw: string): Record<string, any> {
   try {
     const parsed = JSON.parse(raw.replace(/^\uFEFF/, ''))
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed
+    if (isRecord(parsed)) return parsed
   } catch { /* report only the file name below */ }
   throw new Error('Expected a JSON object in ' + path.basename(file))
 }

@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { relativeWithin } from '../utils/within-root'
 import { changeOwn } from '../own-files'
-import { assertCopy, field, isObject, objectOf, put, type Context, type Found } from './found'
+import { assertCopy, field, objectOf, put, type Context, type Found } from './found'
 import type { PluginFiles } from './plugins'
 import { bridgeHome } from '../bridge-home'
 import { knownMarketplaces, type MarketplaceEntry } from '../marketplace/known-store'
@@ -10,10 +10,11 @@ import { copyCatalog } from '../marketplace/catalog-copy'
 import { refuseReservedName } from '../marketplace/marketplace-name'
 import { displaySource } from '../marketplace/url-auth'
 import { assertValidName } from '../validators'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 export function findMarketplaces({ mark }: Context, { root, marketplaces: theirs }: PluginFiles): Found[] {
   return Object.entries(theirs).flatMap(([name, entry]): Found[] => {
-    if (!isObject(entry) || !isObject(entry.source)) return []
+    if (!isRecord(entry) || !isRecord(entry.source)) return []
     const shown = displaySource(entry.source)
     const own = objectOf(field(knownMarketplaces(), name))
     return [{

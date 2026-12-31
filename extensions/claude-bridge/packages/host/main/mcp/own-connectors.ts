@@ -7,6 +7,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { changeOwn } from '../own-files'
 import { resolveEnvVars } from './discovery'
 import { getMcpStore } from './state-persistence'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 type Entry = Record<string, unknown>
 type Servers = Record<string, unknown>
@@ -14,7 +15,7 @@ type Servers = Record<string, unknown>
 const OWNED = ['type', 'url', 'headers', 'command', 'args', 'env', 'oauth'] as const
 
 const isEntry = (value: unknown): value is Entry =>
-  !!value && typeof value === 'object' && !Array.isArray(value)
+  isRecord(value)
 
 /** The connector type an entry's `type` means; anything unknown is stdio. */
 function entryType(type: unknown): ExternalMcpServerConfig['type'] {

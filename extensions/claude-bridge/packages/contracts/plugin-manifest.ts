@@ -1,6 +1,7 @@
 // Plugin manifests. A plugin can carry one for each program. Bridge reads it by
 // the one for Claude, whose parts it runs on every engine, and takes from the one
 // for Codex (codexPluginManifest) what the first one lacks. Pure: callers read the files.
+import { recordOf } from './is-record.js'
 
 export type PluginManifestFormat = 'agent-plugins' | 'codex' | 'claude' | 'cursor'
 
@@ -26,7 +27,7 @@ export type AgentPluginSchemaStatus = 'supported' | 'unsupported' | 'unrelated'
 
 /** A root `plugin.json` is a manifest only when it names an Agent Plugins schema. */
 export function agentPluginSchemaStatus(value: unknown): AgentPluginSchemaStatus {
-  const schema = record(value)?.$schema
+  const schema = recordOf(value)?.$schema
   if (typeof schema !== 'string') return 'unrelated'
   if (AGENT_PLUGIN_SCHEMAS.includes(schema)) return 'supported'
   return schema.startsWith(AGENT_PLUGIN_SCHEMA_PREFIX) ? 'unsupported' : 'unrelated'
@@ -46,7 +47,7 @@ type ReadManifest = (relativePath: string) => unknown
 export function choosePluginManifest(read: ReadManifest, among: readonly PluginManifestFormat[] = ['claude', 'agent-plugins', 'codex', 'cursor']): PluginManifestChoice | undefined {
   for (const candidate of PLUGIN_MANIFEST_CANDIDATES) {
     if (!among.includes(candidate.format)) continue
-    const manifest = record(read(candidate.path))
+    const manifest = recordOf(read(candidate.path))
     if (!manifest) continue
     if (candidate.format === 'agent-plugins') {
       const status = agentPluginSchemaStatus(manifest)
@@ -71,10 +72,7 @@ export function codexPluginManifest(read: ReadManifest): PluginManifestChoice | 
 export function manifestFieldsNotCarried(manifest: Record<string, unknown>): string[] {
   const notCarried: string[] = []
   if (manifest.apps !== undefined) notCarried.push('apps: ChatGPT app connectors have no Bridge equivalent')
-  if (record(manifest.interface)?.defaultPrompt !== undefined) notCarried.push('interface.defaultPrompt: starter prompts are not shown')
+  if (recordOf(manifest.interface)?.defaultPrompt !== undefined) notCarried.push('interface.defaultPrompt: starter prompts are not shown')
   return notCarried
 }
 
-function record(value: unknown): Record<string, unknown> | undefined {
-  return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined
-}

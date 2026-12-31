@@ -78,6 +78,7 @@
     "./hook-operations": "./hook-operations.ts",
     "./hook-events": "./hook-events.ts",
     "./invoke-policy": "./invoke-policy.ts",
+    "./is-record": "./is-record.ts",
     "./jsonl-types": "./jsonl-types.ts",
     "./keep-latest": "./keep-latest.ts",
     "./legacy-usage": "./legacy-usage.ts",

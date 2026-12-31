@@ -1,7 +1,7 @@
 // The host owns the drafts: compare-and-set and an atomic write come before the confirmation.
 // Each chat has its own file: an edit writes only that chat, never the others.
 import { readNotice, ReturnMarker, type DraftNotice, type DraftReturn } from './draft-recovery.js'
-import { object, TOO_LARGE, value } from './draft-value.js'
+import { TOO_LARGE, value } from './draft-value.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
@@ -12,6 +12,7 @@ import { DraftMoves, DraftSizes, isActive, removeUnusedManifests, setAside } fro
 import { emptyDraft, MAX_DRAFT_BYTES, type WorkspaceDraft, type WorkspaceDraftState, type WorkspaceDraftWireState } from '@kamin/bridge-contracts/workspace-draft'
 import { sameDraft } from './kept-message.js'
 import { workspaceScope } from './workspace-credentials.js'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 const MAX_STORE = 32 * 1024 * 1024
 const idValid = (id: string) => /^[\w-]{1,128}$/.test(id) && !['__proto__', 'constructor', 'prototype'].includes(id)
@@ -74,12 +75,12 @@ export class WorkspaceDrafts {
     if (this.legacyPresent) {
       if (fs.statSync(this.legacy).size > MAX_STORE) throw new Error('Workspace draft store exceeds 32 MiB')
       const saved: unknown = JSON.parse(fs.readFileSync(this.legacy, 'utf8'))
-      if (!object(saved) || ![1, 2].includes(saved.version as number) || typeof saved.scope !== 'string') throw new Error('Invalid workspace draft store')
+      if (!isRecord(saved) || ![1, 2].includes(saved.version as number) || typeof saved.scope !== 'string') throw new Error('Invalid workspace draft store')
       this.legacyPresent = saved.scope === this.scope
       if (this.legacyPresent) {
-        if (!object(saved.states) || Object.keys(saved.states).length > 128) throw new Error('Invalid workspace draft sessions')
+        if (!isRecord(saved.states) || Object.keys(saved.states).length > 128) throw new Error('Invalid workspace draft sessions')
         for (const [id, state] of Object.entries(saved.states)) {
-          if (!object(state)) throw new Error('Invalid draft revision')
+          if (!isRecord(state)) throw new Error('Invalid draft revision')
           accept(id, state, saved.version as number, 0)
         }
       }
@@ -93,7 +94,7 @@ export class WorkspaceDrafts {
         const physical = fs.statSync(file).size
         if (physical > MAX_STORE) throw new Error('Workspace draft store exceeds 32 MiB')
         const saved: unknown = JSON.parse(fs.readFileSync(file, 'utf8'))
-        if (!object(saved) || saved.version !== 3 || typeof saved.id !== 'string' || this.fileName(saved.id) !== name) throw new Error('Invalid workspace draft store')
+        if (!isRecord(saved) || saved.version !== 3 || typeof saved.id !== 'string' || this.fileName(saved.id) !== name) throw new Error('Invalid workspace draft store')
         accept(saved.id, saved, 3, physical)
       } catch (error) { damaged = true; setAside(file, error) }
     }
@@ -135,7 +136,7 @@ export class WorkspaceDrafts {
     { beside = [], saved }: { beside?: readonly string[]; saved?: (before: number, after: number) => void } = {}) {
     if (!idValid(id)) throw new Error('Invalid draft session')
     if (!Number.isSafeInteger(revision) || (revision as number) < 0) throw new Error('Invalid draft revision')
-    if (!object(input) || typeof input.text !== 'string' ||
+    if (!isRecord(input) || typeof input.text !== 'string' ||
         Object.keys(input).some(key => !['text', 'attachments'].includes(key))) throw new Error('Invalid workspace draft')
     const text = input.text
     if (Buffer.byteLength(text) > MAX_DRAFT_BYTES) throw new Error(TOO_LARGE)

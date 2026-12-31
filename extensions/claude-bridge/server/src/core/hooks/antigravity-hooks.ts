@@ -23,9 +23,8 @@ import { typedPrompt } from './hook-context'
 import { parseHookDecision } from '@kamin/bridge-contracts/hook-decision'
 import { ranForCall, withClientGaps } from './client-post-hooks'
 import { keepLatest } from '@kamin/bridge-contracts/keep-latest'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
-const record = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === 'object' && !Array.isArray(value)
 const configurationErrors = new WeakMap<PtySession, string>()
 const executedOnce = new WeakSet<object>()
 const policyVersions = new WeakMap<PtySession, number>()
@@ -155,7 +154,7 @@ async function runHooks(
     event = end.event
   } else if (hookCapability('antigravity', nativeEvent as HookEvent).mode === 'native') event = nativeEvent as HookEvent
   else return {}
-  const call = record(native.toolCall) ? native.toolCall : {}
+  const call = isRecord(native.toolCall) ? native.toolCall : {}
   if (['PreToolUse', 'PostToolUse'].includes(nativeEvent) && (typeof call.id !== 'string' || !call.id)) {
     const reason = 'Native hook is missing a tool-call identity'
     return nativeEvent === 'PreToolUse' ? { decision: 'deny', reason } : { overwriteResult: reason }

@@ -3,7 +3,7 @@
 import type { EngineContextFact } from '@kamin/bridge-contracts/engine-accounting'
 import { engineContextUsage, type SessionUsageWindow } from '@kamin/bridge-contracts/session-usage'
 import { observeNativeWindow } from '../engine/native-capacity'
-import { isRecord } from '../utils/is-record'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 import { loadAntigravityModels, type AgyModel } from './antigravity-catalog'
 import type { AntigravityChat } from './antigravity-chat'
 import { agyContextReading } from './antigravity-context'

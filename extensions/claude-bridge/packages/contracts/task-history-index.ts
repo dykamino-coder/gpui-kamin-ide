@@ -11,6 +11,7 @@ import type { TaskHistory } from '@kamin/bridge-client/chat-view'
 import type { JsonlEntry } from './jsonl-types'
 import { parseTodos } from './todos'
 import { keepLatest } from './keep-latest'
+import { recordOf } from './is-record.js'
 
 export type { TaskHistory }
 
@@ -39,12 +40,10 @@ const MAX_TEXT = 4096
 const CREATED = /Task #(\S{1,128}?) created successfully/
 
 const text = (value: unknown) => (typeof value === 'string' ? value.slice(0, MAX_TEXT) : undefined)
-const record = (value: unknown): Input | undefined =>
-  value && typeof value === 'object' && !Array.isArray(value) ? (value as Input) : undefined
 
 function taskFields(input: Input): Input {
   const { subject, description, activeForm, status, metadata } = input
-  const fields = { subject: text(subject), description: text(description), activeForm: text(activeForm), status: text(status), metadata: record(metadata) }
+  const fields = { subject: text(subject), description: text(description), activeForm: text(activeForm), status: text(status), metadata: recordOf(metadata) }
   return Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined))
 }
 
@@ -87,7 +86,7 @@ export class TaskHistoryIndex {
     for (const block of content) {
       if (entry.type === 'assistant' && block?.type === 'tool_use' && block.id && (!only || only.has(block.id))) {
         const name = stripMcpPrefix(String(block.name ?? ''))
-        this.call({ id: block.id, name, input: record(block.input) ?? {}, at: text(entry.timestamp), order: this.order++, calls: [block.id], spans })
+        this.call({ id: block.id, name, input: recordOf(block.input) ?? {}, at: text(entry.timestamp), order: this.order++, calls: [block.id], spans })
       } else if (entry.type === 'user' && block?.type === 'tool_result')
         this.result(block.tool_use_id, block.is_error === true, block.content, spans)
     }
@@ -144,7 +143,7 @@ export class TaskHistoryIndex {
         continue
       }
       const before = task.update
-      const metadata = change.metadata ? { metadata: { ...record(before?.input.metadata), ...record(change.metadata) } } : {}
+      const metadata = change.metadata ? { metadata: { ...recordOf(before?.input.metadata), ...recordOf(change.metadata) } } : {}
       task.update = { input: { ...before?.input, ...change, ...metadata, taskId }, at: at ?? before?.at }
       task.calls = [...task.calls, ...calls]
       task.spans = [...task.spans, ...spans]

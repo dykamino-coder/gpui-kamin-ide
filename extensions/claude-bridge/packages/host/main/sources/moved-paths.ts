@@ -6,7 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { SourceItemKind } from '@kamin/bridge-contracts/extension-source'
 import { bridgeHome } from '../bridge-home'
-import { isObject } from './found'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 /** A folder of another program, and what lies in the folders below it. Such a
  *  thing has the same place in the folder of Bridge. */
@@ -122,7 +122,7 @@ function movedText(text: string, folder: SourceFolder, plan: boolean): string {
 function moved<T>(value: T, folders: SourceFolder[], plan = false): T {
   if (typeof value === 'string') return folders.reduce<string>((text, folder) => movedText(text, folder, plan), value) as T
   if (Array.isArray(value)) return value.map((inner) => moved(inner, folders, plan)) as T
-  if (isObject(value)) return Object.fromEntries(Object.entries(value).map(([name, inner]) => [name, moved(inner, folders, plan)])) as T
+  if (isRecord(value)) return Object.fromEntries(Object.entries(value).map(([name, inner]) => [name, moved(inner, folders, plan)])) as T
   return value
 }
 

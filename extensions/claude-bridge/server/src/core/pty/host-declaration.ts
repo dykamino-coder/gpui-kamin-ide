@@ -9,6 +9,7 @@ import type { HostDeclaration } from '../types/pty'
 import { MCP_TOOLS, POWERSHELL_GUIDANCE, READ_ONLY, readToolDescription } from '@kamin/bridge-contracts/mcp-tools'
 import { WORKSPACE_SKILLS_NAME } from './session-tool-guidance'
 import { engineDescriptor, isAgentEngineId } from '../engine/engines'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 export type { HostDeclaration }
 
@@ -45,7 +46,7 @@ function phrase(value: unknown, max: number): string {
 
 /** Wire value → declaration; anything that is not a declaration is "no declaration". */
 export function normalizeHostDeclaration(raw: unknown): HostDeclaration | undefined {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined
+  if (!isRecord(raw)) return undefined
   const input = raw as Record<string, unknown>
   if (!Array.isArray(input.tools)) return undefined
   const declared = new Set(input.tools.filter((name): name is string => typeof name === 'string'))

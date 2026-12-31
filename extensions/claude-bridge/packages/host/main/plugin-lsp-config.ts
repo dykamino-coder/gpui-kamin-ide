@@ -5,6 +5,7 @@ import { readEffectivePluginManifest } from './plugins/effective-manifest'
 import { listEnabledInstalledPlugins } from './plugins/enabled'
 import { loadPluginOptions, substituteUserConfig } from './plugins/options'
 import { pluginDataDir } from './plugins/plugin-id'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 export interface PluginLspConfig {
   id: string
@@ -31,9 +32,9 @@ function readJson(filePath: string): unknown {
 }
 
 function collectConfigMap(target: Record<string, unknown>, value: unknown): void {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return
+  if (!isRecord(value)) return
   for (const [key, config] of Object.entries(value as Record<string, unknown>)) {
-    if (config && typeof config === 'object' && !Array.isArray(config)) target[key] = config
+    if (isRecord(config)) target[key] = config
   }
 }
 
@@ -52,7 +53,7 @@ export function declaredLanguageServers(root: string, manifest: Record<string, u
   }
   return Object.entries(rawMap as Record<string, Record<string, any>>).filter(([, { command, extensionToLanguage }]) =>
     typeof command === 'string' && !!command.trim() &&
-    !!extensionToLanguage && typeof extensionToLanguage === 'object' && !Array.isArray(extensionToLanguage))
+    isRecord(extensionToLanguage))
 }
 
 export async function discoverPluginLspConfigs(): Promise<PluginLspConfig[]> {

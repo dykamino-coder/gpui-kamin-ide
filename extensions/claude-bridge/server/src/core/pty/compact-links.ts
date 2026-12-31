@@ -9,6 +9,7 @@ import { runtimeCounter } from '../utils/runtime-counters'
 import { branchedOff, startedByClear, transcriptFolder } from './transcript-ancestry'
 import { keepLatest } from '@kamin/bridge-contracts/keep-latest'
 import { replaceFileAsync } from '../utils/replace-file'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 const CAP = 500
 const MAX_FILE_BYTES = 1024 * 1024
@@ -52,7 +53,7 @@ export function createCompactLinkStore(file: string) {
         try {
           if (size > MAX_FILE_BYTES) throw new Error('Compact map exceeds read budget')
           const decoded: unknown = JSON.parse(buffer.toString('utf8', 0, size))
-          if (!decoded || typeof decoded !== 'object' || Array.isArray(decoded)) throw new Error('Invalid compact map')
+          if (!isRecord(decoded)) throw new Error('Invalid compact map')
           value = decoded
         } catch {
           const saved = file + '.damaged-' + randomUUID()

@@ -8,6 +8,7 @@
 import type { EngineCardDetails } from '@kamin/bridge-contracts/dashboard-engines'
 import { runAntigravityCommand } from './antigravity-catalog'
 import { accountRequestError } from '../engine/account-error'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 type Quotas = NonNullable<EngineCardDetails['quotas']>
 
@@ -18,7 +19,6 @@ let failedAt = 0
 let failure = 'Antigravity usage is unavailable'
 let loading: Promise<{ at: number; buckets: AgyBucket[] }> | undefined
 
-const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 const text = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : '')
 
 /** One quota bucket as agy reports it (live 1.5.21, 02.12: groups "Gemini
@@ -72,12 +72,12 @@ export function parseAgyBuckets(stdout: string): AgyBucket[] {
   } catch {
     return []
   }
-  const data = record(answer) && record(answer.command) ? answer.command.data : undefined
-  const groups = record(data) && Array.isArray(data.groups) ? data.groups : []
+  const data = isRecord(answer) && isRecord(answer.command) ? answer.command.data : undefined
+  const groups = isRecord(data) && Array.isArray(data.groups) ? data.groups : []
   return groups.flatMap((group: unknown) =>
-    record(group) && Array.isArray(group.buckets)
+    isRecord(group) && Array.isArray(group.buckets)
       ? group.buckets.flatMap((bucket: unknown) =>
-          record(bucket) && typeof bucket.remaining_fraction === 'number' && text(bucket.name, 80)
+          isRecord(bucket) && typeof bucket.remaining_fraction === 'number' && text(bucket.name, 80)
             ? [
                 {
                   id: text(bucket.id, 80),

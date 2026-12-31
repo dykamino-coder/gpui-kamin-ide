@@ -3,7 +3,7 @@ import { debugLog } from '../logging'
 import { observeMcpCatalog } from '../stats/mcp-catalog'
 import { cancelForegroundCalls } from './mcp-foreground-calls'
 import { mcpInstructions } from './mcp-instructions'
-import { MODERN_MCP, TASK_EXTENSION, record, supportsTasks } from './mcp-modern'
+import { MODERN_MCP, TASK_EXTENSION, supportsTasks } from './mcp-modern'
 import { answerMcpInitialize } from '@kamin/bridge-contracts/mcp-revisions'
 import { logMcpRequest } from './mcp-request'
 import type { McpRequestContext } from './mcp-request-context'
@@ -11,6 +11,7 @@ import { withResultSize } from './mcp-result-size'
 import { advertisedTool, sessionToolCatalog } from './mcp-session-catalog'
 import { noteMcpToolsListed } from './mcp-tools-listed'
 import { countToolsListed } from './tool-schema-counters'
+import { recordOf } from '@kamin/bridge-contracts/is-record'
 export async function handleServerDiscover(context: McpRequestContext): Promise<Response> {
   const { body, session, reqStart, jsonResponse, jsonRpcResponse } = context
 
@@ -37,7 +38,7 @@ export async function handleInitialize(context: McpRequestContext): Promise<Resp
 
   // The engine's requested revision, answered with one this server speaks
   // (the same when it is supported, otherwise the newest), never an echo.
-  const requested = record(body.params)?.protocolVersion
+  const requested = recordOf(body.params)?.protocolVersion
   const answered = answerMcpInitialize(requested)
   session.mcpProtocolVersion = answered
   session.mcpRequestedVersion = typeof requested === 'string' ? requested.slice(0, 64) : undefined
@@ -82,7 +83,7 @@ export async function handleNotificationsInitialized(context: McpRequestContext)
   // The CLI gave up on a request (user interrupt, its own timeout): stop the
   // tool call that request is still waiting on (INC-2026-0096).
   if (body.method === 'notifications/cancelled') {
-    const cancelledId = record(body.params)?.requestId
+    const cancelledId = recordOf(body.params)?.requestId
     if (typeof cancelledId === 'string' || typeof cancelledId === 'number') {
       const stopped = cancelForegroundCalls(session.id, cancelledId)
       debugLog('MCP request cancelled by CLI', { sessionId, requestId: cancelledId, stopped })

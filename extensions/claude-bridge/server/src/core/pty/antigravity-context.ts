@@ -11,6 +11,7 @@
 // The occupancy is the percentage of the window, not total_input_tokens: in
 // Claude's status line that field is a running sum over the session.
 import { engineContextFact, type EngineContextFact } from '@kamin/bridge-contracts/engine-accounting'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 export interface AgyContextReading {
   /** The model's window agy names. */
@@ -19,14 +20,12 @@ export interface AgyContextReading {
   fact: EngineContextFact | null
 }
 
-const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
-
 /** The reading of one status line's `context_window`; null: no window named. */
 export function agyContextReading(contextWindow: unknown, compactAt?: number): AgyContextReading | null {
-  if (!record(contextWindow)) return null
+  if (!isRecord(contextWindow)) return null
   const { used_percentage: percent, context_window_size: size } = contextWindow
   if (typeof size !== 'number' || !Number.isSafeInteger(size) || size <= 0) return null
-  if (!record(contextWindow.current_usage)) return { window: size, fact: null }
+  if (!isRecord(contextWindow.current_usage)) return { window: size, fact: null }
   if (typeof percent !== 'number' || !Number.isFinite(percent) || percent < 0 || percent > 100)
     return { window: size, fact: null }
   // From 1.5.30 percentages use the active compaction ceiling. Keep the

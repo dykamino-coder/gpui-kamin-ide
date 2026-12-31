@@ -12,6 +12,7 @@ import fs from 'fs'
 import type { ExternalMcpServerConfig } from '../../shared/types'
 import { readForUpdate, readJsonFile, UnreadableStateError } from '../durable-file'
 import { bridgeStatePath } from '../bridge-state'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 /** Tiny JSON-file store replacing electron-store (KaminIDE VSIX). This is the
  *  LEGACY persistence layer — current code clears it on every save and uses
@@ -74,14 +75,14 @@ const isKey = (key: string): boolean => /^[0-9a-f]{64}$/.test(key)
 const isWhole = (tools: unknown): tools is CachedToolSchema[] =>
   Array.isArray(tools) && tools.length > 0 && tools.every(t =>
     t && typeof t.name === 'string' && t.name.trim() && typeof t.description === 'string' &&
-    t.inputSchema && typeof t.inputSchema === 'object' && !Array.isArray(t.inputSchema))
+    isRecord(t.inputSchema))
 
 export function loadToolSchemaCache(): ToolSchemas {
   const file = schemaFile()
   try {
     const parsed = readJsonFile(file)
     if (parsed === undefined) return {}
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    if (!isRecord(parsed)) {
       throw new UnreadableStateError(file, new Error('expected a schema map'), true)
     }
     const kept: ToolSchemas = Object.create(null)

@@ -1,6 +1,6 @@
 // What agy's status line says about the chat besides its state: the model it
 // runs, its cost and which of its fields Bridge has not seen yet.
-import { isRecord } from '../utils/is-record'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 import { cachedAntigravityModels, loadAntigravityModels } from './antigravity-catalog'
 import type { AntigravityChat } from './antigravity-chat'
 import { observeAntigravityDefaultModel, statusLineModel } from './antigravity-default-model'

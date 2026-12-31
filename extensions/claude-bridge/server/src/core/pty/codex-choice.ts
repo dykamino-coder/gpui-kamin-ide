@@ -1,5 +1,5 @@
 // The model, effort and mode chosen in a ChatGPT chat, on disk per thread.
-import { isObject, readSettingFile } from '../utils/json-store'
+import { readSettingFile } from '../utils/json-store'
 import fs from 'node:fs'
 import path from 'node:path'
 import { replaceFile } from '../utils/replace-file'
@@ -8,6 +8,7 @@ import { transcriptPathOf } from '../conversation/native-paths'
 import { acceptedWrite } from '../utils/accepted-write'
 import type { ResumeSettings } from './engine-driver'
 import { lastModelEntryFromJsonlTail } from './session-resume-helpers'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 /** The model and effort chosen in a codex chat. codex records them in its
  *  rollout only with the next turn, so a choice made without a turn would be
  *  lost when the app-server or Bridge restarts; Bridge keeps it next to the
@@ -41,12 +42,12 @@ function usable([name, value]: [string, unknown]): boolean {
 }
 
 function validChoice(value: unknown): value is Record<string, unknown> {
-  return isObject(value) && Object.entries(value).every(usable)
+  return isRecord(value) && Object.entries(value).every(usable)
 }
 
 export function loadCodexChoice(settingsDir: string, threadId: string): CodexChoice | null {
   const raw = readSettingFile(choiceFile(settingsDir, threadId), validChoice, (value) =>
-    isObject(value) ? Object.fromEntries(Object.entries(value).filter(usable)) : undefined,
+    isRecord(value) ? Object.fromEntries(Object.entries(value).filter(usable)) : undefined,
   )
   if (!raw) return null
   return {

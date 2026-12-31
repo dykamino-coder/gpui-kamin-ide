@@ -5,8 +5,9 @@ import path from 'node:path'
 import { parse, TomlError } from 'smol-toml'
 import { stringify } from 'yaml'
 import { isHookEvent } from '@kamin/bridge-contracts/hook-events'
-import { field, held, isObject, objectOf, put, type Failed, type Json } from './found'
+import { field, held, objectOf, put, type Failed, type Json } from './found'
 import type { AboutHook } from './settings'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 const windows = process.platform === 'win32'
 const listOf = (value: unknown): unknown[] => Array.isArray(value) ? value : []
@@ -35,7 +36,7 @@ export function connectorOf(name: string, server: Json): { entry: Json; notes: s
   const lost = Object.keys(server).filter((key) => !CONNECTOR_FIELDS.has(key))
   const notes = lost.length ? [`Comes without ${lost.join(', ')}: KBridge has no such settings`] : []
   if (!server.url) {
-    const passed = listOf(server.env_vars).map((one) => isObject(one) ? one.name : one).map((variable) => [variable, reference(variable)])
+    const passed = listOf(server.env_vars).map((one) => isRecord(one) ? one.name : one).map((variable) => [variable, reference(variable)])
     const env = { ...Object.fromEntries(passed), ...objectOf(server.env) }
     return {
       entry: {
@@ -94,9 +95,9 @@ export function hooksOf(files: Array<{ file: string; hooks: Json }>, states: Jso
   for (const { file, hooks } of files) {
     for (const [event, groups] of Object.entries(hooks)) {
       for (const [at, group] of listOf(groups).entries()) {
-        if (!isObject(group)) continue
+        if (!isRecord(group)) continue
         for (const [index, one] of listOf(group.hooks).entries()) {
-          const handler = isObject(one) ? handlerOf(one) : null
+          const handler = isRecord(one) ? handlerOf(one) : null
           if (!handler) continue
           if (!isHookEvent(event)) { unknown.add(event); continue }
           const state = decided.get(sameKey(`${file}:${label(event)}:${at}:${index}`))
