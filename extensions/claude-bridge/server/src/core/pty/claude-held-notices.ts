@@ -73,7 +73,8 @@ export function splitHeldNotices<T extends Candidate>(turns: readonly T[], seed 
   let end = turns.length
   while (end > 0 && isNotice(turns[end - 1]!)) end--
   if (seed && !end) end = turns.length
-  const latest = turns.findLastIndex((t) => t.opaque)
+  let latest = turns.length - 1
+  while (latest >= 0 && !turns[latest]?.opaque) latest--
   const held = turns.filter((t, i) => (t.opaque ? i === latest : i >= end))
   return { written: turns.slice(0, end).filter((t) => !t.opaque), held: held as unknown as HeldNotice[] }
 }
