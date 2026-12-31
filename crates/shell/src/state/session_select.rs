@@ -17,6 +17,9 @@ pub(crate) struct SessionSelection {
     host_active: Option<String>,
     /// The program has just started: the keyboard is for the open chat.
     pub(super) opening: bool,
+    /// The page that was not there when it was to have the keyboard, and what
+    /// had it then.
+    pub(super) asked: Option<(String, Option<gpui::FocusHandle>)>,
 }
 
 impl SessionSelection {

@@ -158,7 +158,6 @@ impl RootView {
             return;
         }
         self.checkpoint(cx);
-        crate::web::held::leave();
         let journal = self.ed.owners.journal.flush();
         let checkpoint = self.ed.owners.generation;
         self.saving_for_quit = Some(handoff);
@@ -169,8 +168,7 @@ impl RootView {
         cx.spawn(async move |this, cx| {
             let generation = link.as_ref().map(|(generation, _)| *generation);
             let deadline = Instant::now() + SAVE_TIMEOUT;
-            // Every wait below is on this executor. A timer or a channel of another thread
-            // wakes the task there, and the test scheduler then aborts the process.
+            // Every wait is on this executor: another thread aborts the test scheduler.
             let executor = cx.background_executor().clone();
             let pause = async |time| executor.timer(time).await;
             let saved = match link {
@@ -181,9 +179,7 @@ impl RootView {
                     .read_with(cx, |this, _| this.sessions.is_none())
                     .unwrap_or(false),
             };
-            while !crate::web::held::stored() && Instant::now() < deadline {
-                pause(Duration::from_millis(20)).await;
-            }
+            crate::web::held::put_away(deadline, &pause).await;
             let local = crate::file_writer::flush_before(deadline, &pause).await
                 && written(journal, deadline, &pause).await;
             let _ = this.update(cx, |this, cx| {

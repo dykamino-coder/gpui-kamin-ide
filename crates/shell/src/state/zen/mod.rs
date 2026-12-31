@@ -115,7 +115,7 @@ impl RootView {
                     self.zen.console = console;
                     // The press on the switch took the keyboard from the chat
                     // the person writes in. A page that asks itself has it.
-                    if crate::web::nobody() {
+                    if held::nobody() {
                         self.pending_keyboard_view =
                             self.active_session().map(|id| chat_view_of(id));
                     }

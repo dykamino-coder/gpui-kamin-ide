@@ -213,7 +213,6 @@ pub(crate) fn submit(body: String) -> &'static str {
             return "cancelled";
         }
         crate::web::page_head::repeat(id);
-        crate::web::held::nudge(id);
         super::webview_journal::replay(&super::webview_owner::key(id), replayed);
         return "ok";
     }

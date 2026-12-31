@@ -151,3 +151,7 @@ mod tests {
         assert!(!at(1200.0, 1500.0).seen(400.0, 1000.0));
     }
 }
+
+#[cfg(test)]
+#[path = "keys_tests.rs"]
+mod keys;

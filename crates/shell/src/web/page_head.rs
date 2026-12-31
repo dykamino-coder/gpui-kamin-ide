@@ -69,6 +69,7 @@ pub(crate) fn repeat(view: &str) {
     if let Some(head) = head {
         tell(view, &head);
     }
+    super::held::nudge(view);
 }
 
 /// What a document of `view` starts with.

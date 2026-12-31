@@ -170,7 +170,8 @@ it('comes with the console of a chat that had to be started', () => {
   expect(document.activeElement).toBe(console_())
 })
 
-it.each(['dialog', 'menu'])('waits until a %s is closed, wherever its keyboard is', role => {
+// Text that was typed before the page was there comes without a key.
+it.each([['dialog', 'a'], ['menu', 'Unidentified']])('waits until a %s is closed, wherever its keyboard is', (role, key) => {
   start()
   const open = document.createElement('div')
   open.setAttribute('role', role)
@@ -184,19 +185,7 @@ it.each(['dialog', 'menu'])('waits until a %s is closed, wherever its keyboard i
   settle()
   expect(document.activeElement).toBe(document.body)
   open.remove()
-  press(document.body, 'a')
-  expect(document.activeElement).toBe(console_())
-})
-
-it('takes text that comes without a key, as the letters typed before the page was there do', () => {
-  start()
-  hand(false)
-  flip(true)
-  firstFrame()
-  keyboard = true
-  window.dispatchEvent(new Event('focus'))
-  expect(document.activeElement).toBe(document.body)
-  press(document.body, 'Unidentified')
+  press(document.body, key)
   expect(document.activeElement).toBe(console_())
 })
 

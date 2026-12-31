@@ -31,6 +31,9 @@ pub(super) struct State<K> {
     numbers: u64,
     /// The chat of the page all chats share.
     usual: Option<String>,
+    /// The page that has the keys of the last choice and not the keyboard yet:
+    /// the letters that follow are for it.
+    pub(super) handed: Option<String>,
     /// Presses that may choose a chat: made, and turned out to be something.
     /// The keys since the last of them, each with its press and its page.
     presses: (u64, u64),
@@ -47,6 +50,7 @@ impl<K: Written> State<K> {
             owed: Owed::new(),
             numbers: 0,
             usual: None,
+            handed: None,
             presses: (0, 0),
             early: Vec::new(),
             pressed: false,
@@ -94,6 +98,11 @@ impl<K: Written> State<K> {
         self.presses.0 > self.presses.1 || self.held.is_some()
     }
 
+    /// Whether what the window gets is for a chat.
+    pub(super) fn hears(&self) -> bool {
+        self.waits() || self.handed.is_some()
+    }
+
     /// The press is handled: the keys since go to the chat it chose. The others
     /// come back for the page they were meant for.
     pub(super) fn decided(&mut self, press: u64) -> Vec<(String, K)> {
@@ -120,6 +129,7 @@ impl<K: Written> State<K> {
     /// `page` takes the keys of this choice, if it still is the last one.
     pub(super) fn released(&mut self, number: u64, page: Page) -> Option<Held<K>> {
         let held = self.held.take_if(|held| held.number == number)?;
+        self.handed = Some(held.view.clone());
         let text = Line::of(&held.keys);
         if !text.is_empty() {
             // Not the number of the choice: the page may have answered that twice.
@@ -139,6 +149,7 @@ impl<K: Written> State<K> {
     pub(super) fn leave(&mut self) {
         self.write_down();
         self.held = None;
+        self.handed = None;
     }
 
     /// The same, while the chat is still waited for.
@@ -158,6 +169,15 @@ impl<K: Written> State<K> {
         }
         let own = chat_of(view).map(str::to_owned);
         own.or_else(|| self.usual.clone().filter(|_| view == CHAT_VIEW_ID))
+    }
+
+    /// The page a key is for that came by way of `view`.
+    pub(super) fn meant(&mut self, view: &str) -> String {
+        if self.handed.as_deref() == Some(view) {
+            self.handed = None;
+        }
+        let handed = self.handed.as_ref().filter(|_| is_chat(view));
+        handed.map_or_else(|| view.to_owned(), String::clone)
     }
 
     /// The key comes back when it can go to its page now.

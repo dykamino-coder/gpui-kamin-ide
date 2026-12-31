@@ -18,16 +18,22 @@
 //! and gives the keys here (`root_key`).
 
 mod errands;
+#[cfg(test)]
+mod in_tests;
 mod key;
 mod line;
 mod owed;
 mod rules;
 
+pub(crate) use super::nobody;
+#[cfg(test)]
+pub(crate) use in_tests::{drafts, type_in, waiting};
 use key::Key;
 pub(in crate::web) use key::Said;
 pub(crate) use owed::Page;
 use rules::{State, TO_COME};
 use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
 /// Nothing can be chosen before the start: it is the first `expect`.
 const FIRST: u64 = 1;
@@ -88,6 +94,17 @@ pub(crate) fn ask() {
     }
 }
 
+/// Whether the page that is to have the keyboard has keys to come, or has them.
+pub(crate) fn hears() -> bool {
+    state().hears()
+}
+
+/// The page `view` has the keyboard.
+pub(crate) fn has_keyboard(view: &str) {
+    state().handed = None;
+    nudge(view);
+}
+
 /// Something has changed in the page `view`: it may take the keys now.
 pub(crate) fn nudge(view: &str) {
     let state = state();
@@ -130,9 +147,12 @@ pub(crate) fn answered(view: &str, document: u64, number: u64, line: bool) {
     errands::settle();
 }
 
-/// Whether every text that was typed for a chat is where the person finds it.
-pub(crate) fn stored() -> bool {
-    state().owed.settled()
+/// The program closes: every text that waits goes where the person finds it.
+pub(crate) async fn put_away(deadline: Instant, pause: &impl AsyncFn(Duration)) {
+    leave();
+    while !state().owed.settled() && Instant::now() < deadline {
+        pause(Duration::from_millis(20)).await;
+    }
 }
 
 /// A press that may choose a chat. `decided` has to follow it.
@@ -177,6 +197,7 @@ pub(crate) fn leave() {
 }
 
 fn send(view: &str, key: Key) {
+    let view = &state().meant(view);
     // The page has died, or a new one is on its way: the keys wait for it.
     let chat = state().chat_on(view).filter(|_| page(view).is_none());
     if let Some(chat) = chat {
@@ -205,7 +226,7 @@ pub(in crate::web) fn text(
 
 /// A key the window got: true, when it is for the chat that is still to come.
 pub(crate) fn root_key(stroke: &gpui::Keystroke) -> bool {
-    let ours = state().waits();
+    let ours = state().hears();
     if ours {
         crate::web::keyboard::key(TO_COME, stroke, false);
         crate::web::keyboard::key(TO_COME, stroke, true);
@@ -215,7 +236,7 @@ pub(crate) fn root_key(stroke: &gpui::Keystroke) -> bool {
 
 /// The same for text that comes without a key.
 pub(in crate::web) fn root_text(text: &str) {
-    if state().waits() {
+    if state().hears() {
         for ch in text.chars() {
             crate::web::typed::send_without_key(TO_COME, ch);
         }
@@ -224,27 +245,4 @@ pub(in crate::web) fn root_text(text: &str) {
 
 pub(in crate::web) fn drops_click(view: &str, up: bool) -> bool {
     state().drops_click(view, up)
-}
-
-/// Typed text without a keyboard.
-#[cfg(test)]
-pub(crate) fn type_in(view: &str, text: &str) {
-    text.chars()
-        .for_each(|ch| crate::web::typed::send_without_key(view, ch));
-}
-
-#[cfg(test)]
-pub(crate) fn waiting() -> String {
-    let state = state();
-    let held = state.held.as_ref();
-    held.map_or(String::new(), |held| line::Line::of(&held.keys))
-}
-
-#[cfg(test)]
-pub(crate) fn drafts() -> Vec<String> {
-    let state = state();
-    let words = state.owed.words.iter();
-    words
-        .map(|words| format!("{}: {}", words.chat, words.text))
-        .collect()
 }

@@ -225,13 +225,13 @@ fn in_zen_the_keys_wait_for_the_page_of_the_chosen_chat() {
     let mut state = State::new();
     begin(&mut state, &own("b"), "b");
     assert_eq!(state.to_ask(), None, "its page answers by itself");
-    assert_eq!(
-        state.keep(&own("a"), 'x'),
-        None,
-        "the page before has the focus"
-    );
+    // The page before has the focus.
+    assert_eq!(state.keep(&own("a"), 'x'), None);
     assert_eq!(comes(&mut state), "x");
-    assert_eq!(state.keep(&own("a"), 'y'), Some('y'));
+    assert_eq!(state.meant(&own("a")), own("b"), "it still has it");
+    assert_eq!(state.meant(TO_COME), own("b"), "or the window");
+    assert_eq!(state.meant(&own("b")), own("b"), "it is there");
+    assert_eq!(state.meant(&own("a")), own("a"), "the person went back");
 }
 
 #[test]

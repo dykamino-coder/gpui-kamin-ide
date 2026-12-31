@@ -79,6 +79,9 @@ impl RootView {
         if self.session_select.opening {
             let free = self.focus_handle.is_focused(window) && !self.zen_shown();
             let waits = free && !crate::web::focus_mounted_view(CHAT_VIEW_ID, window, cx);
+            if free && !waits {
+                held::has_keyboard(CHAT_VIEW_ID);
+            }
             self.session_select.opening = waits;
         }
     }
