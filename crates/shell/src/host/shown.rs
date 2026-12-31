@@ -14,7 +14,7 @@ pub(crate) fn shows_session(chat: &str) -> bool {
 
 #[derive(Debug, Clone)]
 enum Source {
-    Page(u64),
+    Page { choice: u64, rows: bool },
     // Setup, recovery, and pages that missed the original switch.
     Query(Instant),
 }
@@ -36,7 +36,10 @@ impl Confirmation {
         Some(Self {
             session: shown["session"].as_str()?.into(),
             tab: shown["tab"].as_str().map(str::to_owned),
-            source: Source::Page(shown["choice"].as_u64()?),
+            source: Source::Page {
+                choice: shown["choice"].as_u64()?,
+                rows: shown["rows"] == true,
+            },
             renderer: envelope["document"].as_u64()?,
             page: envelope["page"].as_str()?.into(),
         })
@@ -61,6 +64,17 @@ impl Confirmation {
             && webview_page::accepts(&owner, &self.page)
     }
 
+    /// Only the page can confirm when it actually bound the chosen rows.
+    pub(crate) fn page_choice(&self) -> Option<u64> {
+        match self.source {
+            Source::Page {
+                choice: n,
+                rows: true,
+            } if self.tab.as_ref().is_some_and(|v| !v.is_empty()) => Some(n),
+            _ => None,
+        }
+    }
+
     pub(crate) fn matches(
         &self,
         target: Option<&str>,
@@ -69,7 +83,7 @@ impl Confirmation {
     ) -> bool {
         target == Some(self.session.as_str())
             && match self.source {
-                Source::Page(number) => Some(number) == choice,
+                Source::Page { choice: number, .. } => Some(number) == choice,
                 Source::Query(at) => at >= began,
             }
     }

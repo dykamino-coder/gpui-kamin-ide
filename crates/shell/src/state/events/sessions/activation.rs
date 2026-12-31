@@ -6,6 +6,13 @@ use serde_json::{Value, json};
 
 impl RootView {
     pub(super) fn pick_chat(&mut self, id: String, cx: &mut Context<Self>) {
+        // A switch back to the old chat during a pending choice can leave
+        // the same text on screen throughout. Skip overlapping switches.
+        let settled = !self.cz.customize_open
+            && self.session_select.idle()
+            && !self.session_select.store.waiting
+            && !matches!(self.chat_cover, Some((_, None)));
+        let mut timed = None;
         self.cz.customize_open = false;
         // Closed sessions show a spinner until the host reports them open.
         let is_closed = self
@@ -24,6 +31,9 @@ impl RootView {
             self.zen_front(&id);
         } else if prev.as_ref().is_some_and(|pv| *pv != id) {
             self.chat_comes(&id);
+            if settled {
+                timed = self.chat_cover.map(|(at, _)| at);
+            }
         } else {
             self.chat_again(prev.is_none(), &id);
         }
@@ -40,6 +50,7 @@ impl RootView {
         self.pending_view_resolve = true;
         self.schedule_loader_tick(cx);
         let generation = self.session_select.begin(&id);
+        crate::measurements::chat::selected(generation, timed);
 
         if !self.zen_shown() && !is_closed {
             self.preview(&id, generation);
@@ -120,6 +131,9 @@ impl RootView {
         }
         self.cover_expect_fresh = false;
         self.chat_is_there();
+        if !self.zen_shown() && !self.cz.customize_open {
+            crate::measurements::chat::confirmed(proof.page_choice(), began);
+        }
         if let Some(chat) = self.cover_target.as_deref() {
             crate::web::held::shown(chat, proof.tab);
         }

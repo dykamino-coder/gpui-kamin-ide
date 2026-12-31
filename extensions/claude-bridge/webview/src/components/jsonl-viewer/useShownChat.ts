@@ -6,7 +6,7 @@ import { markOpen } from '../../signals/open-timeline'
 import { setReplayProgress } from '../../signals/replay-progress'
 import { boundTabId, shownTabId } from '../../signals/session-binding'
 import { failTabLoad, STALLED_REASON, tabLoadFailures } from '../../signals/tab-load'
-import { appliedSwitch, pendingPick } from '../../signals/tabs'
+import { appliedSwitch, pendingPick, tabs } from '../../signals/tabs'
 import { useJsonlReplay } from './useJsonlReplay'
 
 // A host can omit completion, or the preparation of the first rows can stall.
@@ -18,7 +18,7 @@ const REPLAY_WATCHDOG_MS = 20_000
  *  message typed against what is visible would go to a chat nobody sees: until
  *  the two agree the composer does not send. Returns the tab whose transcript is
  *  still coming, with its setter. */
-export function useShownChat(bridge: ReturnType<typeof useBridge>, tab: string | null, held: number, missing: boolean, generation: number, preparing = false) {
+export function useShownChat(bridge: ReturnType<typeof useBridge>, tab: string | null, held: number, missing: boolean, generation: number, drawn: { readonly current: number }, preparing = false) {
   const [replaying, setReplaying] = useState<string | null>(tab)
   const replayed = useJsonlReplay(bridge, tab, setReplaying, generation)
 
@@ -45,10 +45,15 @@ export function useShownChat(bridge: ReturnType<typeof useBridge>, tab: string |
   const applied = appliedSwitch.value
   const connection = reconnectNonce.value
   const pick = pendingPick.value
+  // A status or error also ends the shell’s wait. Only a commit with real
+  // rows can time a switch. Read the count in the layout effect after rendering.
+  const ready = (id: string) => held > 0 && drawn.current > 0 && !missing && !preparing &&
+    boundTabId.peek() === id && !tabLoadFailures.peek().has(id) &&
+    tabs.peek().some(t => t.id === id && !t.retryAttempt)
   useLayoutEffect(() => {
     if (pick?.choice && pick.session && pick.tab && shown === pick.tab && shown === tab) {
-      const shell = window as Window & { __kaminPainted?: (session: string, choice: number, tab: string) => void }
-      shell.__kaminPainted?.(pick.session, pick.choice, shown)
+      const shell = window as Window & { __kaminPainted?: (session: string, choice: number, tab: string, rows: boolean) => void }
+      shell.__kaminPainted?.(pick.session, pick.choice, shown, ready(shown))
     }
   }, [shown, tab, pick])
   useLayoutEffect(() => {
@@ -56,8 +61,8 @@ export function useShownChat(bridge: ReturnType<typeof useBridge>, tab: string |
     try {
       if (applied?.tabId === shown) {
         // The shell can retire its visual cover before the ordered host report.
-        const shell = window as Window & { __kaminShown?: (id: string, seq: number, generation: number) => void }
-        shell.__kaminShown?.(shown, applied.seq, applied.generation)
+        const shell = window as Window & { __kaminShown?: (id: string, seq: number, generation: number, rows: boolean) => void }
+        shell.__kaminShown?.(shown, applied.seq, applied.generation, ready(shown))
         bridge.reportBoundTab?.(shown, applied.seq, applied.generation)
       } else bridge.reportBoundTab?.(shown)
     } catch {

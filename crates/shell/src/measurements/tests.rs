@@ -4,6 +4,8 @@ use super::*;
 use crate::ui::motion::bloom::Bloom;
 use gpui_windows::Presentation::{Occluded, Queued};
 
+#[path = "chat_tests.rs"]
+mod chat_tests;
 #[path = "opening_tests.rs"]
 mod lifecycle;
 
