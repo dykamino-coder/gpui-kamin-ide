@@ -30,6 +30,12 @@ pub(in crate::web) fn failed(id: &str, token: u64, reason: Failure) {
         {
             return;
         }
+        // A crashed renderer cannot say goodbye. Queue the same notice as a
+        // normal close, for this owner and before another instance can load.
+        // The host restores visibility when the replacement speaks.
+        if !e.external && e.browser.is_some() {
+            crate::host::webview_page::closing_for(id, &e.owner);
+        }
         let browser = r.failure(id, token, now);
         forget_rendering(id);
         (browser, phase, js, frame)

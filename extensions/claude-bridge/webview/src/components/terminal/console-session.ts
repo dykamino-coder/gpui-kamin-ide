@@ -3,7 +3,7 @@ import type { TabInfo } from '@kamin/bridge-contracts/types'
 import { useBridge } from '../../hooks/useBridge'
 import { askHost, canRead, onPageShown } from '../../lib/page-shown'
 import { waitingForSessionSlot } from '../../lib/session-admission'
-import { workspaceOnline } from '../../signals/connection'
+import { consoleCheck, workspaceOnline } from '../../signals/connection'
 import { engineInfo } from '../../signals/agent'
 import { engineRefusal } from '../../signals/engine-refusal'
 import { tabHibernation } from '../../signals/ui'
@@ -36,25 +36,42 @@ export function useConsoleSession(tab: TabInfo | undefined, visible: boolean) {
   const connected = tab?.status === 'connected'
   const live = !reason && connected && !sleep && !tab?.dormant
   const watching = visible && !reason && connected
+  // A new host can have exactly the same connected tab. A reveal can also
+  // land in the same render as a hide. Neither changes the tab or its status.
+  const [visit, revisit] = useState(0)
   useLayoutEffect(() => {
-    if (!watching || !id || !canRead()) return
-    askHost(() => bridge?.showConsole?.(id, true))
+    if (!visible) return
+    const again = () => revisit(n => n + 1)
+    const off = onPageShown(again)
+    window.addEventListener('kamin-host-replaced', again)
+    return () => {
+      window.removeEventListener('kamin-host-replaced', again)
+      off()
+    }
+  }, [visible])
+  const check = visible ? consoleCheck.value : 0
+  useLayoutEffect(() => {
+    if (watching && id && canRead()) askHost(() => bridge?.showConsole?.(id, true))
+  }, [watching, id, visit, check])
+  useLayoutEffect(() => {
+    if (!watching || !id) return
     return () => askHost(() => bridge?.showConsole?.(id, false))
   }, [watching, id])
-  const asked = useRef<{ id: string; key: string } | undefined>(undefined)
+  const asked = useRef<{ id: string; key: string; visit: number; check: number } | undefined>(undefined)
   useLayoutEffect(() => {
     if (!visible || !id || reason) {
       asked.current = undefined
       return
     }
     if (!tab?.dormant && !connected) return
-    if (sleep === 'waking') return
-    const key = JSON.stringify([tab?.sessionId, tab?.dormant, sleep])
     const last = asked.current
-    if (!canRead() || (last?.id === id && last.key === key)) return
-    asked.current = { id, key }
-    if (live && last?.id === id) return
+    const fresh = last?.visit !== visit || last.check !== check
+    if (sleep === 'waking' && !fresh) return
+    const key = JSON.stringify([tab?.sessionId, tab?.dormant, sleep])
+    if (!canRead() || (!fresh && last?.id === id && last.key === key)) return
+    asked.current = { id, key, visit, check }
+    if (live && !fresh && last?.id === id) return
     askHost(() => bridge?.warmSession?.(id))
-  }, [visible, id, tab?.sessionId, tab?.dormant, connected, sleep, reason, live])
+  }, [visible, id, tab?.sessionId, tab?.dormant, connected, sleep, reason, live, visit, check])
   return { live, reason, log: info.consoleLogOnly === true }
 }

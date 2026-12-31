@@ -2,7 +2,7 @@
 import { inv, invShown, snd, sub } from './lib/bridge-transport.js'
 import { INVOKE, SEND } from '@kamin/bridge-contracts/page-channels'
 import { EVENT } from '@kamin/bridge-contracts/page-events'
-import { reconnectNonce } from './signals/connection.js'
+import { consoleCheck, reconnectNonce } from './signals/connection.js'
 import { createTabExplicit, resumeTabExplicit } from './lib/tab-create.js'
 import { onUndelivered } from './lib/undelivered.js'
 import { askStartState } from './lib/start-state.js'
@@ -77,6 +77,7 @@ window.addEventListener('kamin-host-replaced', () => {
   snd('chat:resume')
   reconnectNonce.value++
 })
+sub('bridge:console-check', () => { consoleCheck.value++ })
 sub('bridge:reconnected', () => {
   reconnectNonce.value++
 })

@@ -6,6 +6,7 @@ import { act } from 'preact/test-utils'
 import { tabs } from '../../signals/tabs'
 import { jsonlEntriesByTab } from '../../signals/jsonl-store'
 import { onePage, setTabHibernation } from '../../signals/ui'
+import { consoleCheck } from '../../signals/connection'
 import { ZenBody } from './ZenBody'
 
 const h = vi.hoisted(() => ({ showConsole: vi.fn(), reportTerminalDrawn: vi.fn(), warmSession: vi.fn(), submitText: vi.fn() }))
@@ -146,4 +147,33 @@ it('releases the console as a Zen card leaves the viewport and waits for the nex
   flip(true)
   expect(h.warmSession).toHaveBeenCalledTimes(1)
   expect(h.showConsole.mock.calls).toEqual([['ours', true], ['ours', false], ['ours', true]])
+})
+
+it('restates a surviving console to a new host and on a late reveal without remounting', () => {
+  start(true, { sessionId: 'before' })
+  flip(true)
+  const terminal = root.querySelector('code')
+  act(() => {
+    window.dispatchEvent(new Event('kamin-host-replaced'))
+    tabs.value = [{ id: 'ours', status: 'connected', sessionId: 'after' } as never]
+  })
+  act(() => { consoleCheck.value++ })
+  expect(h.showConsole.mock.calls).toEqual(Array(3).fill(['ours', true]))
+  expect(root.querySelector('code')).toBe(terminal)
+  flip(false)
+  h.warmSession.mockClear()
+  act(() => {
+    window.dispatchEvent(new Event('kamin-host-replaced'))
+    consoleCheck.value++
+    setTabHibernation('ours', 'asleep')
+  })
+  expect(h.warmSession).not.toHaveBeenCalled()
+  expect(h.showConsole.mock.calls.at(-1)).toEqual(['ours', false])
+})
+
+it('asks the replacement to wake a visible sleeper even when its state did not change', () => {
+  start(true, { status: 'disconnected', dormant: true })
+  flip(true)
+  act(() => { window.dispatchEvent(new Event('kamin-host-replaced')) })
+  expect(h.warmSession.mock.calls).toEqual([['ours'], ['ours']])
 })
