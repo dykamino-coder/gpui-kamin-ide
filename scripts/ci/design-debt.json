@@ -10,7 +10,6 @@
   "crates/shell/src/ui/popover": {"item.rs":{"control .cursor_pointer(":1,"control .on_click(":1},"menu.rs":{"control .cursor_pointer(":1},"presets.rs":{"control .on_mouse_down(":1},"sheet.rs":{"control .on_mouse_down(":1}},
   "crates/shell/src/ui/sessions": {"row.rs":{"control .cursor_pointer(":1}},
   "crates/shell/src/ui/status": {"contrib.rs":{"control .cursor_pointer(":1},"item.rs":{"control .cursor_pointer(":1}},
-  "crates/shell/src/ui/tabs": {"chip.rs":{"control .on_mouse_down(":2},"chip_action.rs":{"control .cursor_pointer(":1},"chip_leading.rs":{"control .cursor_pointer(":1,"control .on_mouse_down(":1},"chip_style.rs":{"control .cursor_pointer(":1},"overflow.rs":{"control .on_mouse_down(":1,"control .cursor_pointer(":1}},
   "extensions/claude-bridge/webview/src/browser": {"browser-effects.ts":{"control DOM dialog":1}},
   "extensions/claude-bridge/webview/src/browser/shell": {"PanelDock.tsx":{"control role=\"tab\"":1},"SessionTabs.tsx":{"control role=\"tab\"":2,"control role=\"menuitem\"":3}},
   "extensions/claude-bridge/webview/src/components/common": {"ChatImage.tsx":{"control <dialog":1}},

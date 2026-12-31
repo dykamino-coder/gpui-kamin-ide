@@ -45,7 +45,7 @@ pub(crate) fn chip(
     let id = s.id.clone();
     let group: SharedString = format!("chip-{}", s.id).into();
     let leading = crate::ui::tabs::chip_leading::leading(s, p, ink, switching, &group, tx);
-    let tab = tab
+    let tab = crate::ui::sessions::row::selectable(tab, s, tx)
         .group(group.clone())
         // ЕДИНСТВЕННЫЙ .tooltip на чип: второй вызов = паника gpui
         // (debug_assert «calling tooltip more than once»)
@@ -58,21 +58,13 @@ pub(crate) fn chip(
         } else {
             full
         }))
-        .on_keyboard_activate({
-            let (tx, id) = (tx.clone(), id.clone());
-            move |window, cx| {
-                let chosen = ShellEvent::ActivateSession(id.clone());
-                choose(&tx, &id, chosen, window, cx);
-            }
-        })
         // Нажатие = кандидат drag-reorder; активация на mouse-up без движения.
         // stop_propagation ОБЯЗАТЕЛЕН: иначе титлбар начнёт start_window_move
         // (модальный OS-цикл) и съест mouse-move/up драга.
-        .on_mouse_down(gpui::MouseButton::Left, {
+        .on_pointer_press(gpui::MouseButton::Left, {
             let tx = tx.clone();
             let id = id.clone();
-            move |e: &gpui::MouseDownEvent, _, cx| {
-                cx.stop_propagation();
+            move |e, _, _| {
                 if e.click_count >= 2 {
                     // Dblclick = переименование сессии (как оригинал)
                     let _ = tx.try_send(ShellEvent::BeginRename(id.clone()));
@@ -98,19 +90,10 @@ pub(crate) fn chip(
         // коммитим отсюда (root-обработчик остаётся для up вне чипов)
         .on_mouse_up(gpui::MouseButton::Left, {
             let tx = tx.clone();
-            move |_, window, cx| choose(&tx, &id, ShellEvent::PressReleased, window, cx)
-        })
-        // RMB → то же контекст-меню, что у строки сайдбара
-        .on_mouse_down(gpui::MouseButton::Right, {
-            let tx = tx.clone();
-            let data = crate::ui::sessions_list::menu_data(s);
-            move |e: &gpui::MouseDownEvent, _, cx| {
-                cx.stop_propagation();
-                let _ = tx.try_send(ShellEvent::OpenSessionMenu(
-                    data.clone(),
-                    f32::from(e.position.x),
-                    f32::from(e.position.y),
-                ));
+            move |_, window, cx| {
+                if !window.default_prevented() {
+                    choose(&tx, &id, ShellEvent::PressReleased, window, cx);
+                }
             }
         })
         .child(
@@ -128,7 +111,6 @@ pub(crate) fn chip(
                 &s.id, group, tx, p, "tabdc", !is_active,
             ))
         });
-    #[allow(clippy::let_and_return)]
     crate::ui::focus_ring::focusable(
         tab,
         &format!("chip:{}", s.id),

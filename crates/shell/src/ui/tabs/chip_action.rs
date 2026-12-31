@@ -2,11 +2,11 @@
 
 use crate::colors::{rgba, tint};
 use crate::host_link::ShellEvent;
-use crate::ui::activate::Activate;
-use crate::ui::focus_ring::FocusRing;
+use crate::ui::ds::buttons;
 use crate::ui::session_tabs::Tx;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
+use kamin_metrics::controls::CHAT_TILE_RADIUS;
 use kamin_theme::Palette;
 
 /// The icon of putting a chat to sleep.
@@ -45,25 +45,31 @@ pub(super) fn disconnect(
     let icon = crate::ui::icon::ui_icon(DISCONNECT, kamin_metrics::FS_SM)
         .text_color(quiet)
         .group_hover(own.clone(), move |s| s.text_color(bright));
-    div()
+    let button = div()
         .id(SharedString::from(id.clone()))
-        .focus_ring(&format!("chipact:{id}"), 7.0, rgba(p.accent_primary))
+        .debug_selector(|| id.clone())
         .flex_shrink_0()
         .size(px(SIDE))
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(7.0))
+        .rounded(px(CHAT_TILE_RADIUS))
         .group(own)
-        .cursor_pointer()
         // Reveal only the ink. Reclaiming a hidden button's width changes
         // the label or the neighbours on every focus and pointer change.
         .when(on_hover, |d| {
-            d.invisible().group_hover(group, |s| s.visible())
+            d.invisible()
+                .group_hover(group, |s| s.visible())
+                .focus_visible(|s| s.visible())
         })
         .hover(move |s| s.bg(hover_bg))
         .tooltip(crate::ui::tooltip::tooltip("Disconnect (free from memory)"))
-        .on_press(move |_, _| put_to_sleep(&tx, &session))
-        .child(icon)
-        .into_any_element()
+        .child(icon);
+    buttons::action(
+        crate::ui::sessions::row::shortcut(button),
+        &format!("chipact:{id}"),
+        CHAT_TILE_RADIUS,
+        p,
+        move |_, _| put_to_sleep(&tx, &session),
+    )
 }

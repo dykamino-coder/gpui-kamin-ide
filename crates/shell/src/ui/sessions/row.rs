@@ -55,7 +55,6 @@ pub(crate) fn session_row(
         .rounded(px(m::SIDEBAR_ROW_RADIUS))
         .text_size(px(m::SIDEBAR_FONT_SIZE))
         .text_color(ink)
-        .cursor_pointer()
         .overflow_hidden()
         // A closed chat is quieter until the pointer comes
         .when(!open && !is_active, |el| el.opacity(0.82))
@@ -88,33 +87,19 @@ pub(crate) fn session_row(
                 });
             }
         })
-        .on_keyboard_activate({
-            let (tx, id) = (tx.clone(), id.clone());
-            move |window, cx| {
-                let chosen = ShellEvent::ActivateSession(id.clone());
-                choose(&tx, &id, chosen, window, cx);
-            }
-        })
+        .map(|row| selectable(row, s, tx))
         .on_mouse_up(gpui::MouseButton::Left, {
             let tx = tx.clone();
             move |ev: &gpui::MouseUpEvent, window, cx| {
+                if window.default_prevented() {
+                    return;
+                }
                 if ev.click_count >= 2 {
                     let _ = tx.try_send(ShellEvent::BeginRename(id.clone()));
                     return;
                 }
                 let chosen = ShellEvent::ActivateSession(id.clone());
                 choose(&tx, &id, chosen, window, cx);
-            }
-        })
-        .on_pointer_press(gpui::MouseButton::Right, {
-            let tx = tx.clone();
-            let data = menu_data(s);
-            move |e, _, _| {
-                let _ = tx.try_send(ShellEvent::OpenSessionMenu(
-                    data.clone(),
-                    f32::from(e.position.x),
-                    f32::from(e.position.y),
-                ));
             }
         })
         .child(sign)
@@ -166,4 +151,50 @@ fn trailing(s: &Session, state: Activity<'_>, quiet: gpui::Rgba, p: &Palette) ->
     ))
     .child(crate::ui::time_fmt::relative_ms(s.last_opened))
     .into_any_element()
+}
+
+/// The list and the strip open a chat on release. The strip may turn that
+/// press into a drag instead. Both share keys and the secondary action.
+pub(crate) fn selectable(
+    row: gpui::Stateful<gpui::Div>,
+    chat: &Session,
+    tx: &Sender<ShellEvent>,
+) -> gpui::Stateful<gpui::Div> {
+    let (open, id) = (tx.clone(), chat.id.clone());
+    context(row, chat, tx, false)
+        .cursor_pointer()
+        .on_keyboard_activate(move |window, cx| {
+            choose(
+                &open,
+                &id,
+                ShellEvent::ActivateSession(id.clone()),
+                window,
+                cx,
+            );
+        })
+}
+
+/// A context menu opened from the list of hidden tabs replaces that list.
+pub(crate) fn context(
+    row: gpui::Stateful<gpui::Div>,
+    chat: &Session,
+    tx: &Sender<ShellEvent>,
+    from_overflow: bool,
+) -> gpui::Stateful<gpui::Div> {
+    let (tx, data) = (tx.clone(), menu_data(chat));
+    row.on_pointer_press(gpui::MouseButton::Right, move |e, _, _| {
+        if from_overflow {
+            let _ = tx.try_send(ShellEvent::ToggleTabsOverflow(0.0, 0.0));
+        }
+        let (x, y) = (e.position.x.into(), e.position.y.into());
+        let _ = tx.try_send(ShellEvent::OpenSessionMenu(data.clone(), x, y));
+    })
+}
+
+/// The pin and the plug take the down event. Mark their release as handled
+/// too, without swallowing the window's end-of-drag listener.
+pub(crate) fn shortcut(button: gpui::Stateful<gpui::Div>) -> gpui::Stateful<gpui::Div> {
+    button.on_mouse_up(gpui::MouseButton::Left, |_, window, _| {
+        window.prevent_default()
+    })
 }

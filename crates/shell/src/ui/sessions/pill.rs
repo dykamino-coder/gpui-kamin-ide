@@ -60,7 +60,7 @@ pub(crate) fn pin_btn(
     // This pointer shortcut can disappear on mouse leave. The session row
     // owns keyboard focus and its context menu also offers Pin and Unpin.
     let id = s.id.clone();
-    buttons::bind(btn, move |_, _| {
+    buttons::bind(super::row::shortcut(btn), move |_, _| {
         host_link::send_rpc("kamin:sessions:setPinned", vec![json!(id), json!(!pinned)]);
     })
     .into_any_element()
