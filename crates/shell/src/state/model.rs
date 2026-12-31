@@ -93,6 +93,8 @@ pub struct RootView {
     /// Активный drag плитки тула (activity-dnd 1:1: порог 4px, hit-test по
     /// probe-bounds слотов, отпускание = move_activity / клик = активация).
     pub tool_drag: Option<ToolDrag>,
+    /// The click on a tool the person writes in, until its press ends.
+    pub(super) tool_click: Option<u64>,
     /// Drag-reorder чипа сессии + пользовательский порядок чипов
     /// (persist в layout.json ключ sessionOrder).
     pub chip_drag: Option<ChipDrag>,

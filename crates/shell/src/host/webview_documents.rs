@@ -6,6 +6,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 pub const CHAT_VIEW_ID: &str = "claudeBridgeChat";
+/// The console of the chat that is shown.
+pub(crate) const CONSOLE_VIEW_ID: &str = "claudeBridgeConsoleView";
 
 /// The view that shows the chat of this session for good (the Zen mode).
 pub(crate) fn chat_view_of(session: &str) -> String {

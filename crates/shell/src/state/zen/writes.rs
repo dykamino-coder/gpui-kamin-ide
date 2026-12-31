@@ -92,6 +92,10 @@ impl RootView {
         if !(paste || sends || writes(stroke)) {
             return false;
         }
+        // Space chooses the tab once more.
+        if !(paste || sends || stroke.key == "space") {
+            self.letter_on_tab(window, cx);
+        }
         let root = &self.focus_handle;
         let zen = self.zen_free();
         if root.contains_focused(window, cx) && !root.is_focused(window) {

@@ -31,6 +31,7 @@ pub(crate) fn tool_gestures(
         send(ShellEvent::OpenToolTabMenu),
     );
     let (by_key, key_id) = (tx.clone(), id.to_string());
+    let (clicked, clicked_id) = (tx.clone(), id.to_string());
     let over = tx.clone();
     el.on_keyboard_activate(move |_, _| {
         let _ = by_key.try_send(ShellEvent::ShowTool(slot, key_id.clone()));
@@ -39,6 +40,14 @@ pub(crate) fn tool_gestures(
     .on_mouse_down(MouseButton::Right, move |e, _, cx| {
         cx.stop_propagation();
         menu(e);
+    })
+    // It is told before the end of the press, which shows the tool.
+    .on_click(move |e, window, cx| {
+        if !matches!(e, gpui::ClickEvent::Keyboard(_))
+            && let Some(press) = crate::state::tool_keys::clicked(&clicked_id, window, cx)
+        {
+            let _ = clicked.try_send(ShellEvent::ToolClicked(press));
+        }
     })
     .on_mouse_move(move |e: &MouseMoveEvent, _, _| {
         if e.pressed_button == Some(MouseButton::Left) {

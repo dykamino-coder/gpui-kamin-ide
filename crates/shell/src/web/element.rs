@@ -60,6 +60,7 @@ pub fn web_view(id: impl Into<String>, corners: Corners<Pixels>) -> impl IntoEle
                         window.focus(fh, cx);
                     }
                     super::focus::focus_view(&id);
+                    super::held::turned_to(&id);
                 }
                 super::pointer::pressed(&id, ev);
             }

@@ -2,7 +2,7 @@
   // chat, and is given the text that has waited for it. It says what it has
   // done with every part, once however often it is told: only who has put the
   // text there can say so. No answer: the chat is not ready, ask again.
-  if(/^claudeBridgeChat(\.|$)/.test(V)){
+  if(/^claudeBridge(Chat(\.|$)|ConsoleView$)/.test(V)){
     var said={},say=function(what){
       what.__view=V;what.document=d;
       fetch('/__ipc',{method:'POST',body:JSON.stringify(what)}).catch(function(){});

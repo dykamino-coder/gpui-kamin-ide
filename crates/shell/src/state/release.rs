@@ -63,11 +63,20 @@ impl RootView {
     }
 
     fn release_tool(&mut self) {
+        let click = self.tool_click.take();
+        self.drop_tool(click.is_some());
+        self.tool_press_over(click);
+    }
+
+    fn drop_tool(&mut self, clicked: bool) {
         let Some(td) = self.tool_drag.take() else {
             return;
         };
         if !td.started {
             self.show_tool(td.src, &td.id);
+            if clicked || td.id == "terminal" {
+                self.tool_takes_keys(&td.id);
+            }
         } else if let Some(dst) = td.over {
             // `move_activity` itself allows for the place the tool leaves.
             let idx = td.over_index.unwrap_or(usize::MAX);

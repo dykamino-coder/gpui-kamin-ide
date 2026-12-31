@@ -2,13 +2,21 @@
 
 use super::line::{Line, Written};
 use super::owed::Owed;
-use crate::host::webview_documents::{CHAT_VIEW_ID, chat_of};
+use crate::host::webview_documents::{CHAT_VIEW_ID, CONSOLE_VIEW_ID, chat_of};
 
 /// The page a key is for while the page of the chosen chat does not exist yet.
 pub(crate) const TO_COME: &str = "";
 
 fn is_chat(view: &str) -> bool {
     view == CHAT_VIEW_ID || view == TO_COME || chat_of(view).is_some()
+}
+
+impl Held {
+    /// The keys of `view` are for this choice. The console has a page of its own:
+    /// its keys are of the chat only while it is the one that was chosen.
+    fn hears(&self, view: &str) -> bool {
+        is_chat(view) || self.view == view
+    }
 }
 
 /// What waits: only for the page of the last choice.
@@ -232,7 +240,19 @@ impl State {
     }
 
     pub(super) fn keeps(&self, view: &str) -> bool {
-        is_chat(view) && self.waits()
+        is_chat(view) && self.waits() || self.held.as_ref().is_some_and(|held| held.hears(view))
+    }
+
+    /// The person has turned to the page `view`. True: the console that was chosen
+    /// before gets nothing more.
+    pub(super) fn turned_to(&mut self, view: &str) -> bool {
+        let console = |it: &String| it == CONSOLE_VIEW_ID && it != view;
+        let left = self.held.as_ref().is_some_and(|held| console(&held.view))
+            || self.handed.as_ref().is_some_and(console);
+        if left {
+            self.leave();
+        }
+        left
     }
 
     /// The key comes back when it can go to its page now.
@@ -240,7 +260,7 @@ impl State {
     /// No page of a chat gets a key while another chat is chosen and not there:
     /// what it means for the text is written down, and the key is over.
     pub(super) fn keep<K: Written>(&mut self, view: &str, key: K) -> Option<K> {
-        if !is_chat(view) {
+        if !is_chat(view) && !self.keeps(view) {
             return Some(key);
         }
         let press = self.presses.0;

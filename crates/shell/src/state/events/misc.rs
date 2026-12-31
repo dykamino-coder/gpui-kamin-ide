@@ -105,6 +105,10 @@ impl RootView {
                     over_index: None,
                 });
             }
+            ShellEvent::ToolClicked(press) => {
+                let before = self.tool_click.replace(press);
+                self.tool_press_over(before);
+            }
             ShellEvent::ShowTool(slot, id) => self.show_tool(slot, &id),
             // Сюда диспетчер чужого не пришлёт
             _ => {}

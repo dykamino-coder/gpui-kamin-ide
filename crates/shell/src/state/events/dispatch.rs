@@ -243,6 +243,7 @@ impl crate::root::RootView {
             | ShellEvent::UnpinTool { .. }
             | ShellEvent::Ed(EdEvent::TabPress { .. })
             | ShellEvent::ToolPress { .. }
+            | ShellEvent::ToolClicked(_)
             | ShellEvent::ShowTool { .. } => self.apply_misc(event, cx),
         }
     }

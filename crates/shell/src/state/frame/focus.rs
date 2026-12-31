@@ -15,6 +15,9 @@ pub(crate) fn own_keys(root: &gpui::FocusHandle, window: &mut Window, cx: &mut g
 impl RootView {
     pub(crate) fn frame_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.return_session_keys();
+        if std::mem::take(&mut self.term.takes_keys) {
+            window.focus(&self.terminal_focus, cx);
+        }
         if let Some(view) = self.pending_keyboard_view.take() {
             #[cfg(windows)]
             let taken = crate::web::focus_mounted_view(&view, window, cx);
