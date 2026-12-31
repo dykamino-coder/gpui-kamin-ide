@@ -2,8 +2,8 @@
 import type { KaminSession, SessionsSnapshot } from "../../api/types.js"
 import type { JsonStore } from "../json-store.js"
 import { loadSessions, reconcile, seedSessions, type Persisted } from "./seed-sessions.js"
-import { ordered } from "./strip-action.js"
 import { appendSession, nextOpen, projectFor } from "./session-records.js"
+import { ordered } from "./strip-action.js"
 
 let store: JsonStore<Persisted>
 const state = (): Persisted => store.get()
@@ -215,11 +215,15 @@ export function setActiveSession(id: string | null, reply?: unknown, again?: unk
   const session = id === null ? null : state().sessions.find((s) => s.id === id)
   // Legacy callers explicitly activate a session. Numbered shell clicks
   // distinguish opening a closed row from selecting an already open tab.
-  const allowed = !session || session.open || again === "open" || choice === undefined
+  const allowed = !session || session.open === true || again === "open" || choice === undefined
   if (allowed && session !== undefined && (state().activeSessionId !== id || (session && !session.open) || again === "again")) {
     state().activeSessionId = id
     if (session) patchSession(session.id, { lastOpened: Date.now(), open: true })
     emit(true, typeof choice === "number" && Number.isSafeInteger(choice) ? choice : undefined)
+  } else if (typeof choice === "number" && Number.isSafeInteger(choice)) {
+    // Refused click on a session that has closed. Re-announce the decision
+    // to its page without recording a different selection or opening a tab.
+    publish(true, choice)
   }
   const { activeSessionId, activeRevision } = snapshot()
   const answer = choice === undefined ? { activeSessionId } : { activeSessionId, activeRevision }

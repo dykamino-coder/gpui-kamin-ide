@@ -5,13 +5,14 @@ import { join } from "node:path"
 import type { KaminProject, KaminSession } from "../../api/types.js"
 import { JsonStore } from "../json-store.js"
 import { repairSessions } from "./store-repairs.js"
+import type { Receipt } from "./strip-action.js"
 
 export interface Persisted {
   projects: KaminProject[]
   sessions: KaminSession[]
   activeSessionId: string | null
   activeRevision?: number
-  stripReceipt?: import("./strip-action.js").Receipt
+  stripReceipt?: Receipt
   /** One-shot marker: the Electron Bridge's saved sessions have been seeded. */
   bridgeImported?: boolean
 }

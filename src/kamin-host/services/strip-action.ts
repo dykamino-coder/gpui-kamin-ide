@@ -3,13 +3,14 @@
 import type { JsonStore } from "../json-store.js"
 import type { Persisted } from "./seed-sessions.js"
 
-type Ticket = { strip: string; order: number }
+const MAX_STRIP_LENGTH = 64
+interface Ticket { strip: string; order: number }
 export type Receipt = Ticket & { activeSessionId: string | null; activeRevision: number }
 
 function ticket(value: unknown): value is Ticket {
   if (!value || typeof value !== "object") return false
   const { strip, order } = value as Partial<Ticket>
-  return typeof strip === "string" && strip.length > 0 && strip.length <= 64 &&
+  return typeof strip === "string" && strip.length > 0 && strip.length <= MAX_STRIP_LENGTH &&
     typeof order === "number" && Number.isSafeInteger(order) && order > 0
 }
 
