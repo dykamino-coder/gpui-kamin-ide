@@ -37,10 +37,19 @@ it.each([
   ['{"id":"secret"', 'System update'],
 ])('cleans unknown notices %s', (raw, expected) => expect(plainNotice(raw)).toBe(expected))
 
+it.each([['allow', 'Action allowed'], ['deny', 'Action denied'], [undefined, 'Permission request answered']] as const)(
+  'reports %s without guessing who answered the permission card', (decision, expected) => {
+    for (const toolName of ['Bash', 'ExitPlanMode']) {
+      const attachment = { type: 'hook_permission_decision', toolName, decision }
+      expect(serviceLabel({ type: 'attachment', attachment })).toBe(expected)
+    }
+  },
+)
+
 it('reads settings warnings, decisions and subagent outcomes without their transport data', () => {
   expect(serviceLabel({ type: 'system', subtype: 'configWarning', content: '{"message":"Rules were not applied"}' })).toBe('Rules were not applied')
   expect(serviceLabel({ type: 'system', subtype: 'deprecationNotice' })).toBe('A setting is being retired')
-  expect(serviceLabel({ type: 'attachment', attachment: { type: 'hook_permission_decision', decision: 'deny' } })).toBe('A hook denied the action')
+  expect(serviceLabel({ type: 'attachment', attachment: { type: 'hook_blocking_error' } })).toBe('A hook blocked the action')
   const row = { type: 'user', message: { content: '<subagent_notification>{"agent_id":"abc","status":{"failed":"bad"}}</subagent_notification>' } }
   expect(feedKind(row)).toBe('system')
   expect(serviceLabel(row)).toBe('Subagent failed')
