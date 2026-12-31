@@ -104,6 +104,7 @@ pub(crate) fn vertical_paragraph(
     let request = NativeRequest {
         style: &flow,
         built: &built,
+        first_line: None,
     };
     // Build atoms with legacy style; apply native flow only to a text Paragraph.
     let inner = paragraph_routed(nodes, &horizontal, opts, Some(&request));

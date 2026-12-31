@@ -182,7 +182,9 @@ pub(super) fn transform(text: &str, style: &Computed, context: &mut Context) -> 
         .chars()
         .map(|ch| {
             let mut ch = ch;
-            if flags & crate::style::computed::TT_FULL_WIDTH != 0 {
+            if flags & crate::style::computed::TT_FULL_WIDTH != 0
+                && (ch != ' ' || style.inh.text_flow.keep_spaces == Some(true))
+            {
                 ch = super::full_width(ch);
             }
             if flags & crate::style::computed::TT_KANA != 0 {

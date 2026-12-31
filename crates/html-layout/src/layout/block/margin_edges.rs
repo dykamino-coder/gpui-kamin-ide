@@ -82,6 +82,22 @@ pub(super) fn collapse_bottom(e: &mut Element, vcx: crate::layout::block::margin
 
 /// CSS 2.1 section 8.3.1: adjoining empty siblings extend the end strut,
 /// but a fixed height, minimum height or closed bottom edge stops descent.
+pub(super) fn bottom_edge_open(
+    child: &Element,
+    vcx: crate::layout::block::margins::MarginCx<'_>,
+) -> bool {
+    !own_context(child)
+        && zero_len(child.style.used().reset_box_layout.padding.bottom)
+        && zero_len(child.style.used().borders().bottom)
+        && zero_len(BoxDimensions::for_element(child, &child.style.used()).minimum[1])
+        && matches!(
+            child.style.used().reset_box_layout.height,
+            None | Some(Len::Auto)
+        )
+        && !margin_height::lowers(child, vcx)
+        && child.style.used().reset_fragmentation.margin_trim & 2 == 0
+}
+
 fn bottom_chain(
     children: &[Node],
     eat: &mut ZeroPaths,
@@ -147,17 +163,7 @@ fn bottom_chain(
                 continue;
             }
             let next = eat.add(parent, i, false);
-            if !own_context(child)
-                && zero_len(child.style.used().reset_box_layout.padding.bottom)
-                && zero_len(child.style.used().borders().bottom)
-                && zero_len(BoxDimensions::for_element(child, &child.style.used()).minimum[1])
-                && matches!(
-                    child.style.used().reset_box_layout.height,
-                    None | Some(Len::Auto)
-                )
-                && !margin_height::lowers(child, vcx)
-                && child.style.used().reset_fragmentation.margin_trim & 2 == 0
-            {
+            if bottom_edge_open(child, vcx) {
                 vcx = with_inner_dimensions(
                     &child.style.used(),
                     &BoxDimensions::for_element(child, &child.style.used()),

@@ -122,6 +122,37 @@ mod tests {
     use super::*;
 
     #[test]
+    fn selected_separator_preserves_the_source_run() {
+        let highlight = gpui::black();
+        let font_size = Some(gpui::px(27.));
+        let runs = [
+            TextRun {
+                len: 1,
+                ..Default::default()
+            },
+            TextRun {
+                len: 1,
+                font_size,
+                ..Default::default()
+            },
+            TextRun {
+                len: 1,
+                ..Default::default()
+            },
+        ];
+        let pieces = selected_runs(&runs, highlight, 1, 2);
+        assert_eq!(pieces.iter().map(|r| r.len).sum::<usize>(), 3);
+        assert_eq!(pieces[1].font_size, font_size);
+        assert_eq!(
+            pieces
+                .iter()
+                .map(|r| r.background_color)
+                .collect::<Vec<_>>(),
+            [None, Some(highlight), None]
+        );
+    }
+
+    #[test]
     fn selection_splits_runs_and_preserves_their_style() {
         let old = gpui::hsla(0.2, 0.3, 0.4, 1.0);
         let highlight = gpui::hsla(0.6, 0.7, 0.8, 1.0);

@@ -4,6 +4,8 @@ use crate::layout::options::RenderOpts;
 use crate::render::paragraph::route::paint_inline_step7;
 use crate::style::computed::BoxStyle;
 mod inline_node;
+#[cfg(test)]
+mod segment_breaks;
 pub(super) use inline_node::inline_node;
 
 mod element;
@@ -80,7 +82,7 @@ pub(super) async fn blocks_flow(
     let mut start = 0;
     for (idx, n) in nodes.iter().enumerate() {
         if run_breaks.contains(&idx) && start < idx {
-            let taken = &nodes[start..idx];
+            let taken = inline_node::before_block(&nodes[start..idx], inherited);
             start = idx;
             let t = trim::para_flags(trim_own, std::mem::take(&mut first_para), false);
             out.push(paint_inline_step7(
@@ -99,7 +101,7 @@ pub(super) async fn blocks_flow(
             }
             continue;
         }
-        let taken = &nodes[start..idx];
+        let taken = inline_node::before_block(&nodes[start..idx], inherited);
         start = idx + 1;
         if !taken.is_empty() {
             let t = trim::para_flags(

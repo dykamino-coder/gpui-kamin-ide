@@ -10,13 +10,11 @@ use crate::style::computed::{BoxStyle, Computed};
 /// Одеть первые `at` байт абзаца в стиль первой строки (`::first-line`).
 ///
 /// Длину первой строки считает замер: до переноса она неизвестна.
-/// `block` — стиль самого блока: значения, которые кусок не унаследовал от
-/// него, а получил от своего строчного элемента, первая строка не трогает.
 pub fn style_first_line(
     pieces: Vec<Piece>,
     at: usize,
     style: &Computed,
-    block: &Computed,
+    _block: &Computed,
 ) -> Vec<Piece> {
     let mut out: Vec<Piece> = Vec::with_capacity(pieces.len() + 1);
     let mut seen = 0usize;
@@ -26,46 +24,7 @@ pub fn style_first_line(
             Piece::Text { text, style: own } if seen < at => {
                 let dress = |base: &BoxStyle| {
                     let mut c = base.clone();
-                    c.overlay_font_size(style);
-                    // The fictional `::first-line` tag sequence wraps the
-                    // line's inline elements (css-pseudo-4
-                    // §first-line-inheritance): an element's own color wins
-                    // (`display-contents-first-line-002`: green spans).
-                    if base.inh.ui.color == block.inh.ui.color {
-                        c.overlay_pseudo_color(style.inh.ui.color);
-                    }
-                    c.inh.font.font_weight =
-                        style.inh.font.font_weight.or(base.inh.font.font_weight);
-                    c.inh.font.italic = style.inh.font.italic.or(base.inh.font.italic);
-                    // Возможности шрифта первой строки, в том числе запрет
-                    // подмены начертания (`nsyw`/`nsys`, css-fonts-4 §6.5):
-                    // без них полужирный и курсив `::first-line` синтезировались
-                    // вопреки `font-synthesis-*: none`. Дописываются ПОСЛЕ
-                    // своих: при повторе тега побеждает первая строка.
-                    c.inh
-                        .font
-                        .font_features
-                        .extend(style.inh.font.font_features.iter().cloned());
-                    c.inh.font.font_synth = (
-                        style.inh.font.font_synth.0.or(base.inh.font.font_synth.0),
-                        style.inh.font.font_synth.1.or(base.inh.font.font_synth.1),
-                        style.inh.font.font_synth.2.or(base.inh.font.font_synth.2),
-                    );
-                    c.inh.font.font_kerning =
-                        style.inh.font.font_kerning.or(base.inh.font.font_kerning);
-                    c.inh.font.font_alternates = style
-                        .inh
-                        .font
-                        .font_alternates
-                        .clone()
-                        .or_else(|| base.inh.font.font_alternates.clone());
-                    crate::style::computed::font_family::inherit(&mut c, style, base);
-                    c.inh.font.font_settings = style
-                        .inh
-                        .font
-                        .font_settings
-                        .clone()
-                        .or_else(|| base.inh.font.font_settings.clone());
+                    c.apply_first_line_font(style);
                     // Коробочная часть первой строки: интерлиньяж и подложка
                     // (css-pseudo-4 §4.1; first-line-line-height-001/002).
                     c.reset_background.background = style
@@ -84,8 +43,6 @@ pub fn style_first_line(
                     if style.reset_background.background.is_some() {
                         c.inline_decoration.band_owner = 0;
                     }
-                    c.inh.font.line_height =
-                        style.inh.font.line_height.or(base.inh.font.line_height);
                     // `vertical-align` is not dressed: the line's root inline box
                     // fragment nests inside `::first-line` (css-pseudo-4
                     // §first-text-line), so the pseudo has no parent inline box to

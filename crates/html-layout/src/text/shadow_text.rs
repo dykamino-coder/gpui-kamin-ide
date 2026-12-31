@@ -3,20 +3,11 @@
 
 /// Схлопывание пробелов для тени — той же формы, что и в абзаце.
 pub fn normalize_for_shadow(raw: &str) -> String {
-    let mut out = String::with_capacity(raw.len());
-    let mut prev_space = false;
-    for ch in raw.chars() {
-        // Схлопываются только четыре знака CSS: идеографический и неразрывный
-        // пробелы — обычные знаки со своей шириной (см. `text::inline`).
-        let is_space = matches!(ch, ' ' | '\t' | '\n' | '\r');
-        if is_space {
-            if !prev_space {
-                out.push(' ');
-            }
-        } else {
-            out.push(ch);
-        }
-        prev_space = is_space;
-    }
-    out
+    crate::text::inline::normalization::normalize_spaces(raw)
+}
+
+#[test]
+fn shadow_uses_paragraph_breaks() {
+    assert_eq!(normalize_for_shadow("日\n本 A\nB"), "日本 A B");
+    assert_eq!(normalize_for_shadow("日 本"), "日 本");
 }

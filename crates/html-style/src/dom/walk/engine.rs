@@ -203,8 +203,6 @@ pub(super) fn run(
                             v.vcx.doc.traversal.record_text(v.handle()),
                         ),
                         v.preserve,
-                        &v.survey.nodes,
-                        v.index,
                         output.last_mut().expect("output"),
                     ),
                     NodeData::Element { .. } => {

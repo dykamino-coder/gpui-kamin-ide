@@ -1,6 +1,7 @@
 //! Полоса inline берётся из результата коробки; CSS фон и радиусы не наследуются.
 
 use super::*;
+use crate::style::cascade::materialize::box_style;
 use crate::style::computed::Computed;
 use crate::text::inline::runs::text_and_runs;
 use std::rc::Rc;

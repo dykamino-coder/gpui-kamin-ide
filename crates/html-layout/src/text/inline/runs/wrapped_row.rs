@@ -5,6 +5,7 @@
 //! внепоточные куски — нулевой распоркой статической позиции (`overlay_in_row`), ряд из
 //! одних атомов при `rtl` разворачивается (css-writing-modes-4 §2.4, UAX #9 L2).
 
+mod first_line;
 use super::glue_atoms;
 use crate::style::computed::BoxStyle;
 use crate::text::inline::*;
@@ -45,6 +46,7 @@ pub fn as_wrapped_row(
     // Block flow of a turned vertical line (`Some(vertical-rl)`): an
     // out-of-flow box's static position hangs from the block-start side.
     turned: Option<bool>,
+    report: Option<&crate::text::paragraph::FirstLineBreak>,
     // Слои содержащих блоков сборки (`PositioningContext::state`): куда уходят
     // внепоточные куски строки.
     cx: &crate::layout::cx::LayoutCx,
@@ -141,6 +143,7 @@ pub fn as_wrapped_row(
     // Отступ первой строки (§16.1) в ряду выражает пустая коробка первым
     // куском: текстовый путь несёт его полем `Indent`, а сюда абзац попадает,
     // когда в нём есть атом, и отступ пропадал молча.
+    let mut items = first_line::Items::new(report, indent != 0.0);
     if indent != 0.0 {
         row = row.child(
             gpui::div()
@@ -175,6 +178,7 @@ pub fn as_wrapped_row(
             if pct_from_parent {
                 glued.style().percent_basis_from_parent = Some(true);
             }
+            let len = group.iter().map(first_line::bytes).sum();
             for p in group {
                 glued = match p {
                     Piece::Atom(el) => glued.child(el),
@@ -187,19 +191,19 @@ pub fn as_wrapped_row(
                     Piece::Text { text, style } => glued.child(render_text(text, &style)),
                 };
             }
-            row = row.child(glued);
+            row = items.add(row, glued.into_any_element(), len);
             continue;
         }
         for p in group {
             row = match p {
                 Piece::Atom(el) => {
                     line_empty = false;
-                    row.child(el)
+                    items.add(row, el, SPACER.len())
                 }
                 Piece::Overlay(_, how) if how.cb_marker.is_some() || how.box_marker.is_some() => {
                     row
                 }
-                Piece::Overlay(el, how) => row.child(overlay_in_row(el, how, turned, cx)),
+                Piece::Overlay(el, how) => items.add(row, overlay_in_row(el, how, turned, cx), 0),
                 Piece::Text { text, style } => {
                     // Пробел остаётся при слове: без него слова слиплись бы.
                     for (n, part) in text.split('\n').enumerate() {
@@ -207,11 +211,14 @@ pub fn as_wrapped_row(
                             // Разрыв после содержимого — нулевая распорка, как
                             // прежде; разрыв ПУСТОЙ строки с отступом держит
                             // её strut (см. `indent_line`).
-                            row = row.child(if line_empty && indent_line {
-                                blank_line_break(&style, cx.vcx())
-                            } else {
-                                line_break()
-                            });
+                            row = items.hard_break(
+                                row,
+                                if line_empty && indent_line {
+                                    blank_line_break(&style, cx.vcx())
+                                } else {
+                                    line_break()
+                                },
+                            );
                             line_empty = true;
                             indent_line = false;
                         }
@@ -219,7 +226,7 @@ pub fn as_wrapped_row(
                             if w.chars().any(|c| !matches!(c, ' ' | '\u{200b}')) {
                                 line_empty = false;
                             }
-                            row = row.child(render_text(w.to_string(), &style));
+                            row = items.add(row, render_text(w.to_string(), &style), w.len());
                         }
                     }
                     row
@@ -227,5 +234,6 @@ pub fn as_wrapped_row(
             };
         }
     }
+    items.finish();
     row.into_any_element()
 }

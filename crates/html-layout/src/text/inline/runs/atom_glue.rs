@@ -32,7 +32,7 @@ pub(super) fn atom_glue(ch: char) -> bool {
 /// (`line-breaking-atomic-012/013`) приезжает внутри текста вместе с буквой и
 /// служебным не считается.
 pub(super) fn glue_marker(p: &Piece) -> bool {
-    matches!(p, Piece::Text { text, .. } if text == "\u{200b}" || text == SPACER || text.is_empty())
+    matches!(p, Piece::Text { text, style } if text == "\u{200b}" || style.is_spacer || text.is_empty())
 }
 
 /// Куски ряда, сгруппированные по правилу склейки с атомом (css-text-3 §5.1).

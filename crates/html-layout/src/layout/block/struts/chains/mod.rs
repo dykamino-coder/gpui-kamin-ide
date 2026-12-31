@@ -4,12 +4,12 @@ use super::through::ThroughCache;
 use super::through::adjoin;
 use super::through::float_only_wrapper;
 use super::through::strut_of;
-use super::{Strut, inline_axis_edges, margin_or_bail, top_edge_open_at};
+use super::{Strut, margin_or_bail, top_edge_open_at};
 use crate::dom::Node;
 use crate::dom::whitespace::blank_text;
 use crate::layout::block::containing::with_inner_dimensions;
 use crate::layout::block::sizing::BoxDimensions;
-use crate::layout::box_kind::{atomic_inline, in_flow, inline_marked_block, replaced_inline};
+use crate::layout::box_kind::{atomic_inline, in_flow, inline_holds_line, inline_marked_block};
 use crate::layout::float::clear::bfc_no_fit;
 use crate::layout::float::initial_letter::px_margin_w;
 use crate::style::values::value::Len;
@@ -50,10 +50,7 @@ pub(crate) fn leading_chain(
                 // Пустой `<span>` прозрачен, замещаемый атом рождает строку;
                 // пустой строчный с полем/отступом/рамкой по строчной оси — не
                 // фантом, строка есть (css-inline-3 §invisible-line-boxes).
-                if ch.children.is_empty()
-                    && !replaced_inline(&ch.tag)
-                    && !inline_axis_edges(&ch.style.used())
-                {
+                if !inline_holds_line(ch) {
                     continue;
                 }
                 return Some(s);
@@ -178,6 +175,7 @@ pub(crate) fn trailing_chain(
     let mut cache = ThroughCache::default();
     let mut parent = 0;
     let mut children = children;
+    let mut vcx = vcx;
     let mut s = strut_of(0.0);
     'level: loop {
         for (i, c) in children.iter().enumerate().rev() {
@@ -187,10 +185,7 @@ pub(crate) fn trailing_chain(
                 Node::Element(ch) => ch,
             };
             if ch.inline && !inline_marked_block(ch) {
-                if ch.children.is_empty()
-                    && !replaced_inline(&ch.tag)
-                    && !inline_axis_edges(&ch.style.used())
-                {
+                if !inline_holds_line(ch) {
                     continue;
                 }
                 return Some(s);
@@ -219,9 +214,13 @@ pub(crate) fn trailing_chain(
             let next = eat.add(parent, i, false);
             // Заданная высота или нижняя рамка/отступ отрезают цепочку: поле
             // внука к краю контейнера уже не примыкает.
-            if ch.style.used().reset_box_layout.height.is_none()
-                && top_edge_open_at(ch, vcx.collapse.width)
-            {
+            if crate::layout::block::margin_edges::bottom_edge_open(ch, vcx) {
+                vcx = with_inner_dimensions(
+                    &ch.style.used(),
+                    &BoxDimensions::for_element(ch, &ch.style.used()),
+                    vcx,
+                    |inner| inner,
+                );
                 children = &ch.children;
                 parent = next;
                 continue 'level;

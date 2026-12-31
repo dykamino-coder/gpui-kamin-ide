@@ -100,3 +100,47 @@ fn runs_drop_out_on_other_text_or_inputs_and_leave_nothing_half_used() {
     assert_eq!(restyled.next("b", &upper), None);
     assert!(!restyled.complete());
 }
+
+#[test]
+fn segment_breaks_use_both_neighbours_across_inline_boxes() {
+    for (body, expected) in [
+        (
+            "a<!---->\n<span style='color:red'>&#8203;b</span>",
+            "a\u{200b}b",
+        ),
+        (
+            "a<!----> <span style='color:red'>&#8203;b</span>",
+            "a \u{200b}b",
+        ),
+        ("<span>a&#8203;</span>\nb", "a\u{200b}b"),
+        ("<span>a&#8203;</span> b", "a\u{200b} b"),
+        ("日<!---->\n<span>本</span>", "日本"),
+        ("日<!----> <span>本</span>", "日 本"),
+        ("<span>日</span> \t<i>\n</i> 本", "日本"),
+        ("<span>、</span>\nA", "、A"),
+        ("A\n<span>、</span>", "A、"),
+        ("A <span>、</span>", "A 、"),
+        (
+            "日\n<span>\u{202a} \u{202c}本</span>",
+            "日\u{202a}\u{202c}本",
+        ),
+        ("a<br style='display:contents'>\n<!---->b", "a b"),
+        ("a<br style='display:contents'> <!---->b", "a b"),
+        ("a<br style='display:none'>\n<!---->b", "a b"),
+        ("a<br>\n<!---->b", "a\nb"),
+        ("a<br> <span>b</span>", "a\nb"),
+    ] {
+        let html = format!("<p>{body}</p>");
+        for retained in [false, true] {
+            let (runs, mixed) = pieces(&html, retained);
+            if retained && !body.contains("<br") {
+                assert!(mixed, "{body:?}");
+            }
+            assert_eq!(
+                runs.into_iter().flatten().collect::<String>(),
+                expected,
+                "{body:?}, retained={retained}"
+            );
+        }
+    }
+}

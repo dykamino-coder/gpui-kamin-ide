@@ -6,11 +6,11 @@ mod sharing_tests;
 
 use super::{
     BoxTree,
-    inline::{self, InlineContent, Item, ItemKind},
+    inline::{self, InlineContent, ItemKind},
 };
 use crate::dom::{BoxId, Node};
 use crate::style::computed::{BoxStyle, Computed};
-use crate::text::inline::normalization::{Inputs, Normalizer};
+use crate::text::inline::normalization::{self, Inputs};
 use std::rc::Rc;
 
 /// The CSS Text preparation of a flow. It goes with its source: a changed
@@ -182,12 +182,10 @@ impl BoxTree {
             self.arena.prepared_ready(id, true);
             return;
         }
-        let mut normalizer = Normalizer::default();
-        let (mut text, mut items) = (String::new(), Vec::new());
+        let mut runs = Vec::new();
         let mut dependencies = Vec::new();
         for item in source.items() {
             let Some(range) = item.kind.text_range() else {
-                items.push(item.clone());
                 continue;
             };
             let Some(input) = mixed::input(id, item.box_id, style, styles, &mut dependencies)
@@ -197,21 +195,14 @@ impl BoxTree {
                 self.arena.prepared_ready(id, false);
                 return;
             };
-            let run = normalizer.text(
+            let raw = normalization::source(
                 &source.text()[range],
                 input,
                 input.reset_text_box.ruby_suppress_breaks,
             );
-            let start = inline::offset(text.len());
-            text.push_str(&run);
-            items.push(Item {
-                box_id: item.box_id,
-                kind: ItemKind::Text {
-                    start,
-                    end: inline::offset(text.len()),
-                },
-            });
+            runs.push((raw, input));
         }
+        let (text, items) = mixed::normalize(source, runs);
         let same = text == source.text() && items == source.items();
         let prepared = Prepared {
             ready: true,

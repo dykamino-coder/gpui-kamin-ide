@@ -1,22 +1,16 @@
-//! Абзац, разрезанный по текстовому смещению во время layout: первая
-//! отформатированная строка в собственном стиле `::first-line`, остальное под ней
-//! (`FirstLine`). Ширина контейнера известна только при измерении, а дерево нельзя
-//! строить во время layout, поэтому измерение считает лишь разрез и высоту;
-//! поддерево строится при prepaint.
+//! Resolve the first formatted line by measuring the same paragraph that paints it.
 
+mod first_line;
+use crate::hooks::IntoHooked;
+
+use crate::text::paragraph::FirstLineBreak;
 use gpui::{AnyElement, Pixels};
 use std::rc::Rc;
-mod first_line;
-pub use first_line::FirstLine;
 
-/// Строит поддерево по месту разреза текста (в байтах).
-pub type Split = Rc<dyn Fn(usize, Pixels) -> AnyElement>;
+/// The probe reports the byte boundary in the shaped paragraph, including
+/// control and object slots. The final build maps that boundary to text.
+type Split = Rc<dyn Fn(usize, Pixels, FirstLineBreak) -> AnyElement>;
 
-/// Где текст расстаётся с плавающим блоком.
-#[derive(Clone, Copy, Default)]
-struct Cut {
-    /// Смещение разреза в байтах.
-    at: usize,
-    /// Ширина коробки на замере — по ней собирается дерево.
-    width: Pixels,
+pub fn first_line(build: Split) -> AnyElement {
+    first_line::FirstLine(build).hooked()
 }

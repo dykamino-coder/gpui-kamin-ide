@@ -55,11 +55,19 @@ pub(super) fn boundary_gap_after_box(
 ///
 /// Распорка строчной коробки пропускается: в её трекинге лежит поле коробки, а
 /// не межбуквенный интервал, и перебивать его нельзя.
-pub(in crate::text::inline) fn set_boundary_spacing(pieces: &mut [Piece], spacing: Option<Len>) {
-    let last = pieces.iter_mut().rev().find_map(|p| match p {
-        Piece::Text { text, style } if !text.is_empty() && text != SPACER => Some(style),
+fn last_text(pieces: &mut [Piece]) -> Option<&mut BoxStyle> {
+    pieces.iter_mut().rev().find_map(|p| match p {
+        Piece::Text { text, style }
+            if !style.is_spacer && text.chars().any(|c| !bidi_format(c)) =>
+        {
+            Some(style)
+        }
         _ => None,
-    });
+    })
+}
+
+pub(in crate::text::inline) fn set_boundary_spacing(pieces: &mut [Piece], spacing: Option<Len>) {
+    let last = last_text(pieces);
     if let Some(style) = last
         && style.reset_text_box.letter_spacing_after != spacing
     {
@@ -73,10 +81,7 @@ pub(in crate::text::inline) fn set_boundary_spacing(pieces: &mut [Piece], spacin
 /// последний знак `<span>` с трекингом сохранял СВОЙ зазор на границе
 /// (`letter-spacing-nesting-001/002`).
 pub(super) fn set_parent_boundary_spacing(pieces: &mut [Piece], parent: Option<Len>) {
-    let last = pieces.iter_mut().rev().find_map(|p| match p {
-        Piece::Text { text, style } if !text.is_empty() && text != SPACER => Some(style),
-        _ => None,
-    });
+    let last = last_text(pieces);
     if let Some(style) = last {
         let after = match parent {
             Some(len) => Some(len),
@@ -86,5 +91,69 @@ pub(super) fn set_parent_boundary_spacing(pieces: &mut [Piece], parent: Option<L
         if style.reset_text_box.letter_spacing_after != after {
             style.reset_text_box.letter_spacing_after = after;
         }
+    }
+}
+
+/// Children are collected into separate vectors. Record their inline edges
+/// in closing order and resolve them only once collapsed runs are known.
+#[derive(Default)]
+pub(in crate::text::inline) struct Edges(Vec<Edge>);
+
+struct Edge {
+    range: std::ops::Range<usize>,
+    spacing: Option<Len>,
+    metric: Option<usize>,
+}
+
+impl Edges {
+    pub(super) fn start(&self) -> usize {
+        self.0.len()
+    }
+
+    /// A containing block or anchor can add a pair of overlay markers.
+    pub(super) fn append(&mut self, start: usize, offset: usize) {
+        if offset != 0 {
+            for Edge { range, .. } in &mut self.0[start..] {
+                range.start += offset;
+                range.end += offset;
+            }
+        }
+    }
+
+    pub(super) fn close(
+        &mut self,
+        range: std::ops::Range<usize>,
+        spacing: Option<Len>,
+        metric: Option<usize>,
+    ) {
+        if !range.is_empty() {
+            self.0.push(Edge {
+                range,
+                spacing,
+                metric,
+            });
+        }
+    }
+
+    pub(super) fn apply(&self, pieces: &mut Vec<Piece>) {
+        for edge in &self.0 {
+            let group = &mut pieces[edge.range.clone()];
+            // A surviving space carries the inline metrics itself. Keep the
+            // placeholder only for an inline that really lost all its text.
+            if let Some(at) = edge.metric
+                && let Some(style) = last_text(group)
+            {
+                style.metrics_if_trimmed = true;
+                if let Piece::Text { text, .. } = &mut group[at] {
+                    text.clear();
+                }
+            }
+            set_parent_boundary_spacing(group, edge.spacing);
+        }
+        set_boundary_spacing(pieces, None);
+        pieces.retain(|piece| {
+            !matches!(piece,Piece::Text{text,style}
+            if text.is_empty() && style.reset_context.spacer_edge.is_none())
+        });
     }
 }

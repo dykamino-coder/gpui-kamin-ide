@@ -41,15 +41,17 @@ pub(crate) type LineAtoms = Vec<(
 pub(crate) struct NativeRequest<'a> {
     pub style: &'a BoxStyle,
     pub built: &'a Cell<bool>,
+    pub first_line: Option<crate::text::paragraph::FirstLineBreak>,
 }
 
 impl NativeRequest<'_> {
     pub fn accepts(&self, pieces: &[Piece], has_line_atoms: bool) -> bool {
         // Inline atoms converted to text spacers still need their physical placement.
         // Out-of-flow overlays likewise retain the existing coordinate contract.
-        !has_line_atoms
-            && pieces
-                .iter()
-                .all(|piece| matches!(piece, Piece::Text { .. }))
+        self.style.reset_text_box.first_line.is_some()
+            || !has_line_atoms
+                && pieces
+                    .iter()
+                    .all(|piece| matches!(piece, Piece::Text { .. }))
     }
 }

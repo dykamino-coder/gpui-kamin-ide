@@ -7,6 +7,16 @@ use crate::layout::positioned::static_position::{at_static_position, cb_padding_
 use crate::style::computed::{Computed, Display};
 use crate::style::values::value::Len;
 
+/// A collapsible tail cannot carry a line strut into the block boundary.
+pub(super) fn before_block<'a>(mut nodes: &'a [Node], style: &Computed) -> &'a [Node] {
+    if style.inh.text_flow.preserve_newlines != Some(true) {
+        while matches!(nodes.last(), Some(Node::Text(t)) if blank_text(t)) {
+            nodes = &nodes[..nodes.len() - 1];
+        }
+    }
+    nodes
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn inline_node(
     n: &Node,
@@ -24,7 +34,7 @@ pub(crate) fn inline_node(
         Node::Text(t) => {
             inherited.inh.text_flow.preserve_newlines == Some(true)
                 || !blank_text(t)
-                || (!pending.is_empty() && t.contains(' '))
+                || !pending.is_empty()
         }
         // Элемент с ЗАДАННЫМИ краями строчным не бывает: края он считает
         // от позиционированного предка, а не от строки. Куском абзаца он

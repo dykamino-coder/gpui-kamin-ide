@@ -4,8 +4,7 @@ mod line_breaks;
 pub(super) use crate::text::inline::whitespace::line_breaks::blank_line_break;
 pub(super) use crate::text::inline::whitespace::line_breaks::line_break;
 use crate::text::inline::whitespace::line_breaks::opening_punct;
-use crate::text::inline::whitespace::line_breaks::wide_cjk;
-use crate::text::inline::whitespace::line_breaks::wide_punct;
+pub(super) use line_breaks::{wide_cjk, wide_punct};
 
 use crate::text::inline::*;
 
@@ -54,7 +53,11 @@ fn trim_edge<'a>(pieces: impl Iterator<Item = &'a mut Piece>, leading: bool, sol
             // ними по-прежнему стоит на КРАЮ строки (css-text-3 §4.1.3).
             // Прежде первая же распорка обрывала проход, и ведущий пробел
             // после `<span style="padding-left:1em">` не срезался никогда.
-            Piece::Text { text, .. } if text == SPACER || text == ZWSP => continue,
+            Piece::Text { text, style }
+                if style.is_spacer || style.reset_context.inline_control || text == ZWSP =>
+            {
+                continue;
+            }
             Piece::Text { text, style } => {
                 // `white-space: pre*` пробелы бережёт — там удалять нечего.
                 if style.inh.text_flow.keep_spaces == Some(true) {
@@ -65,20 +68,25 @@ fn trim_edge<'a>(pieces: impl Iterator<Item = &'a mut Piece>, leading: bool, sol
                 if text.is_empty() {
                     continue;
                 }
-                let trimmed = if leading {
-                    text.trim_start_matches(' ')
+                let edge = |c| c == ' ' || bidi_format(c);
+                let (start, end) = if leading {
+                    (0, text.len() - text.trim_start_matches(edge).len())
                 } else {
-                    text.trim_end_matches(' ')
+                    (text.trim_end_matches(edge).len(), text.len())
                 };
-                if trimmed.len() == text.len() {
-                    // Кусок упирается не в пробел: ряд оборвался, дальше не идём.
+                let only_edge = end - start == text.len();
+                // Directional marks affect bidi ordering even at a trimmed
+                // edge. Remove only collapsible spaces, preserving the marks.
+                if text[start..end].contains(' ') {
+                    let marks = text[start..end].replace(' ', "");
+                    text.replace_range(start..end, &marks);
+                }
+                if !only_edge {
                     return;
                 }
-                let rest = trimmed.to_string();
-                let empty = rest.is_empty();
-                *text = rest;
-                if !empty {
-                    return;
+                if text.is_empty() && style.metrics_if_trimmed {
+                    *style = spacer_style(style, 0.0);
+                    text.push_str(SPACER);
                 }
                 // Кусок был из одних пробелов — ряд продолжается левее.
             }
@@ -141,77 +149,10 @@ pub(super) fn drop_hanging_tail(mut pieces: Vec<Piece>) -> Vec<Piece> {
     pieces
 }
 
-/// Схлопывание пробелов, как в HTML: переводы строк и повторы — один пробел.
-pub(super) fn normalize_spaces(raw: &str) -> String {
-    let chars: Vec<char> = raw.chars().collect();
-    let mut out = String::with_capacity(raw.len());
-    let mut at = 0usize;
-    while at < chars.len() {
-        if !is_collapsible(chars[at]) {
-            out.push(chars[at]);
-            at += 1;
-            continue;
-        }
-        // Пробельный отрезок целиком: важно, был ли внутри перевод строки и
-        // какие знаки стоят по краям.
-        let start = at;
-        while at < chars.len() && is_collapsible(chars[at]) {
-            at += 1;
-        }
-        let had_break = chars[start..at].iter().any(|c| matches!(*c, '\n' | '\r'));
-        // Соседи ряда ищутся СКВОЗЬ знаки управления двунаправленностью
-        // (css-text-3 §4.1: «as if they were not there»): ряд по ту сторону
-        // RLO/PDF — продолжение прежнего и удаляется целиком (CSS 2.1 §16.6.1
-        // шаг 4), `x ␠RLO␠x` — один пробел (`white-space-collapsing-bidi-001`).
-        let before = out.chars().rev().find(|c| !bidi_format(*c));
-        if before == Some(' ') {
-            continue;
-        }
-        let after = chars[at..].iter().copied().find(|c| !bidi_format(*c));
-        // Преобразование перевода строки (CSS Text 3 §4.1.2): между двумя
-        // ШИРОКИМИ знаками перевод УДАЛЯЕТСЯ, а не становится пробелом —
-        // иначе японский текст, набранный в несколько строк, получает лишние
-        // пробелы на каждом переводе.
-        // Перевод строки рядом с нулевым пробелом удаляется, нулевой пробел
-        // остаётся (css-text-4 §4.1.3 «If the character immediately before or
-        // immediately after the segment break is the zero-width space
-        // character (U+200B), then the break is removed»).
-        // Широкий ЗНАК ПРЕПИНАНИЯ с любой стороны — тоже удаление (Gecko,
-        // bug 1935148, `segment-break-transformation-punctuation-001`:
-        // «場合、⏎Edge» и «ID⏎｢smith｣» без пробела).
-        let drop = had_break
-            && ((before.is_some_and(wide_cjk) && after.is_some_and(wide_cjk))
-                || before.is_some_and(wide_punct)
-                || after.is_some_and(wide_punct)
-                || before == Some('\u{200b}')
-                || after == Some('\u{200b}'));
-        if !drop {
-            out.push(' ');
-        }
-    }
-    out
-}
-
-// Табуляция до ближайшей ПОЗИЦИИ табуляции, а не в `tab-size` пробелов.
-//
-// По CSS `tab-size: 8` значит, что табуляция доводит строку до ближайшего
-// кратного восьми, то есть от третьего знака добирает пять пробелов, а не
-// восемь. Пока раскрывалось постоянным числом, отступ кода после любого
-
-/// Схлопываемый пробел по CSS — ТОЛЬКО эти четыре знака.
-///
-/// Остальные пробельные символы юникода — обычные знаки со своей шириной:
-/// идеографический пробел `U+3000` держит место целого иероглифа, неразрывный
-/// `U+00A0` не даёт разорвать строку. Пока схлопывалось всё пробельное подряд,
-/// такой пробел пропадал из текста вместе со своей шириной.
 /// Знак управления двунаправленностью — встраивание, отмена, изоляция
 /// (UAX #9: LRE/RLE/PDF/LRO/RLO, LRI/RLI/FSI/PDI). Для обработки пробелов
 /// его нет вовсе: css-text-3 §4.1 — «ignoring bidi formatting characters as
 /// if they were not there» (`white-space-collapsing-bidi-001/002`).
 pub(super) fn bidi_format(ch: char) -> bool {
-    matches!(ch as u32, 0x202A..=0x202E | 0x2066..=0x2069)
-}
-
-pub(super) fn is_collapsible(ch: char) -> bool {
-    matches!(ch, ' ' | '\t' | '\n' | '\r')
+    matches!(ch as u32, 0x061C | 0x200E..=0x200F | 0x202A..=0x202E | 0x2066..=0x2069)
 }

@@ -61,6 +61,10 @@ pub struct BoxStyle {
     pub background_paint: crate::style::background_paint::BackgroundPaint,
     /// Физическая реализация текущего строчного контекста, отдельно от CSS элемента.
     pub inline_format: Option<InlineFormat>,
+    /// Synthetic advance or strut, never an authored U+FEFF.
+    pub is_spacer: bool,
+    /// A blank inline still contributes metrics when its last space is trimmed.
+    pub metrics_if_trimmed: bool,
     /// Оформление разрезанного inline, не вычисленные CSS-значения.
     pub inline_decoration: crate::style::inline_decoration::InlineDecoration,
     /// Вычисленный стиль (с used-значениями раскладки); общий для коробок элемента.
@@ -160,6 +164,8 @@ impl BoxStyle {
             quirk_pct_base: style.reset_context.quirk_pct_base_hint,
             style,
             inline_format: None,
+            is_spacer: false,
+            metrics_if_trimmed: false,
             element_style: None,
             self_node: 0,
             decor_box,

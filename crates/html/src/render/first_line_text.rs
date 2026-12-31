@@ -1,74 +1,73 @@
-//! Сборка дерева: текст для замера первой строки с семантикой разрывов
-//! `white-space` (CSS Text 3 §4.1). Сегментные разрывы источника становятся
-//! пробелами, если не сохранены; первую форматированную строку завершает только
-//! сохранённый разрыв или `<br>`. Отдельно собирается текст с жёсткими
-//! разрывами для замера полной высоты обёртки.
+//! Finalize the paragraph once. The native line breaker reports offsets
+//! including object slots and directional controls, unlike style_first_line.
 
-use crate::dom::Node;
+use crate::text::inline::{self, Piece};
 
-/// CSS Text 3 §4.1: source segment breaks become spaces unless preserved.
-/// Only a preserved segment break or a br ends the first formatted line.
-pub(super) fn gather(nodes: &[Node], preserve_newlines: bool, out: &mut String) -> bool {
-    for node in nodes {
-        match node {
-            Node::Text(text) => {
-                if preserve_newlines && let Some(cut) = text.find('\n') {
-                    out.push_str(&text[..cut]);
-                    return true;
-                }
-                out.push_str(text);
-            }
-            Node::Element(element) if element.tag == "br" => return true,
-            Node::Element(element) => {
-                let preserve = element
-                    .style
-                    .cascaded()
-                    .inh
-                    .text_flow
-                    .preserve_newlines
-                    .unwrap_or(preserve_newlines);
-                if gather(&element.children, preserve, out) {
-                    return true;
-                }
-            }
-        }
-    }
-    false
+pub(super) fn finish(pieces: &mut [Piece]) {
+    inline::collapse_across_pieces(pieces);
+    inline::hyphenate_pieces(pieces);
+    inline::space_transform_pieces(pieces);
 }
 
-/// Preserve hard breaks for the wrapper's total-height measurement.
-pub(super) fn lines(nodes: &[Node], preserve: bool, out: &mut String) {
-    for node in nodes {
-        match node {
-            Node::Text(text) if preserve => out.push_str(text),
-            Node::Text(text) => out.push_str(&text.replace(['\n', '\r'], " ")),
-            Node::Element(e) if e.tag == "br" => out.push('\n'),
-            Node::Element(e) => lines(
-                &e.children,
-                e.style
-                    .cascaded()
-                    .inh
-                    .text_flow
-                    .preserve_newlines
-                    .unwrap_or(preserve),
-                out,
-            ),
+pub(super) fn text_offset(pieces: &[Piece], mut cut: usize) -> usize {
+    let mut styled = 0;
+    for piece in pieces {
+        if cut == 0 {
+            break;
         }
+        let len = match piece {
+            Piece::Text { text, style } => {
+                if !style.reset_context.inline_control {
+                    // Even an adapter without a measured soft wrap has the
+                    // mandatory break emitted by the paragraph collector.
+                    if let Some(end) = text.find('\n') {
+                        return styled + end.min(cut);
+                    }
+                    styled += text.len().min(cut);
+                }
+                text.len()
+            }
+            Piece::Atom(_) => inline::SPACER.len(),
+            Piece::Overlay(..) => continue,
+        };
+        cut = cut.saturating_sub(len);
     }
+    styled
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn source_indentation_does_not_end_a_collapsing_first_line() {
-        let nodes = [Node::Text("\n    first\n    line".into())];
-        let mut text = String::new();
-        assert!(!gather(&nodes, false, &mut text));
-        assert_eq!(text, "\n    first\n    line");
-        text.clear();
-        assert!(gather(&nodes, true, &mut text));
-        assert!(text.is_empty());
+#[test]
+fn atom_slots_do_not_consume_styled_text_bytes() {
+    use gpui::IntoElement;
+    let text = |value: &str| Piece::Text {
+        text: value.into(),
+        style: Default::default(),
+    };
+    let pieces = vec![
+        text("é "),
+        Piece::Atom(gpui::Empty.into_any_element()),
+        Piece::Atom(gpui::Empty.into_any_element()),
+        text(" 語"),
+    ];
+    let at = "é ".len();
+    let end = at + 2 * inline::SPACER.len();
+    for cut in [at, at + inline::SPACER.len(), end] {
+        assert_eq!(text_offset(&pieces, cut), at);
     }
+    assert_eq!(text_offset(&pieces, end + " 語".len()), "é  語".len());
+}
+
+#[test]
+fn first_line_fallback_stops_before_a_forced_break() {
+    use gpui::IntoElement;
+    let text = |value: &str| Piece::Text {
+        text: value.into(),
+        style: Default::default(),
+    };
+    let pieces = [
+        text("A"),
+        text("\n"),
+        text("B"),
+        Piece::Atom(gpui::Empty.into_any_element()),
+    ];
+    assert_eq!(text_offset(&pieces, usize::MAX), 1);
 }

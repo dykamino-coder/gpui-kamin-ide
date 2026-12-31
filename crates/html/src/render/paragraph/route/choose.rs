@@ -193,6 +193,7 @@ pub(crate) fn route_pieces(
         &mut render_text,
         !inherited.wm().vertical() && !inherited.turned_line(),
         (inherited.turned_line()).then_some(inherited.wm().block_rl()),
+        native_request.and_then(|r| r.first_line.as_ref()),
         &opts.cx,
     );
     let row = match record {

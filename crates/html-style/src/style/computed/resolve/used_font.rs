@@ -141,7 +141,10 @@ impl Computed {
 
     /// Псевдоэлемент заменяет размер вместе с его независимой подгонкой.
     pub fn overlay_font_size(&mut self, pseudo: &Computed) {
-        self.inh.font.font_size = pseudo.inh.font.font_size.or(self.inh.font.font_size);
+        self.inh.font.font_size = match (self.inh.font.font_size, pseudo.inh.font.font_size) {
+            (Some(Len::Px(parent)), Some(Len::Pct(scale))) => Some(Len::Px(parent * scale)),
+            (parent, size) => size.or(parent),
+        };
         self.inh.font.font_size_adjust = pseudo
             .inh
             .font
@@ -172,3 +175,26 @@ impl Computed {
 mod from_font_tests;
 #[cfg(test)]
 mod tests;
+
+impl BoxStyle {
+    /// In an inline the first-line style is the variant inherited through
+    /// its ancestors. Only a block can originate a first formatted line.
+    pub fn install_inline_first_line(&mut self, variant: &Computed) {
+        self.reset_text_box.first_line = Some(Box::new(variant.clone()));
+    }
+
+    /// The first-line variant follows the same inline ancestry as the ordinary
+    /// run. Preserve box geometry and the local vertical alignment.
+    pub fn apply_first_line_font(&mut self, line: &Computed) {
+        let variant = self.reset_text_box.first_line.take();
+        let style = variant.as_deref().unwrap_or(line);
+        self.inh.font = style.inh.font.clone();
+        self.inh.text_ink = style.inh.text_ink.clone();
+        let align = self.inh.text_flow.vertical_align;
+        self.inh.text_flow = style.inh.text_flow.clone();
+        if self.inh.text_flow.vertical_align != align {
+            self.inh.text_flow.vertical_align = align;
+        }
+        self.overlay_pseudo_color(style.inh.ui.color);
+    }
+}

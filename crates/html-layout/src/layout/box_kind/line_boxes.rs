@@ -14,21 +14,47 @@ use crate::style::computed::Display;
 /// замещаемый атом (`img` и родня) — нет; вне потока строки не рождает никто;
 /// `display: contents` своей коробки не даёт — смотреть надо в его детей.
 pub(crate) fn holds_line_box(children: &[Node]) -> bool {
-    let mut pending = vec![children];
-    while let Some(children) = pending.pop() {
+    contains_line(children, false, false)
+}
+
+pub(crate) fn inline_holds_line(e: &Element) -> bool {
+    let st = e.style.used();
+    if st.reset_box_layout.display == Some(Display::None) || super::out_of_flow(&st) {
+        return false;
+    }
+    let flow = &st.inh.text_flow;
+    (st.reset_box_layout.display != Some(Display::Contents)
+        && (atomic_inline(&st) || replaced_inline(&e.tag) || inline_axis_edges(&st)))
+        || contains_line(
+            &e.children,
+            flow.keep_spaces == Some(true),
+            flow.preserve_newlines == Some(true),
+        )
+}
+
+fn contains_line(children: &[Node], spaces: bool, breaks: bool) -> bool {
+    let mut pending = vec![(children, spaces, breaks)];
+    while let Some((children, spaces, breaks)) = pending.pop() {
         for n in children {
             match n {
                 Node::Text(t) => {
-                    if !blank_text(t) {
+                    if !blank_text(t) || (spaces && !t.is_empty()) || (breaks && t.contains('\n')) {
                         return true;
                     }
                 }
                 Node::Element(ch) => {
+                    let style = ch.style.used();
+                    let flow = &style.inh.text_flow;
+                    let nested = (
+                        &ch.children[..],
+                        flow.keep_spaces.unwrap_or(spaces),
+                        flow.preserve_newlines.unwrap_or(breaks),
+                    );
                     if ch.style.used().reset_box_layout.display == Some(Display::None) {
                         continue;
                     }
                     if ch.style.used().reset_box_layout.display == Some(Display::Contents) {
-                        pending.push(&ch.children);
+                        pending.push(nested);
                         continue;
                     }
                     // Плавающий и абсолютный строчной коробки не рождают.
@@ -69,7 +95,7 @@ pub(crate) fn holds_line_box(children: &[Node]) -> bool {
                         if replaced_inline(&ch.tag) || inline_axis_edges(&ch.style.used()) {
                             return true;
                         }
-                        pending.push(&ch.children);
+                        pending.push(nested);
                         continue;
                     }
                     // Блочный ребёнок строки не рождает: его содержимое разбирает
@@ -87,10 +113,7 @@ pub(crate) fn holds_line_box(children: &[Node]) -> bool {
 pub(crate) fn phantom_inline(n: &Node) -> bool {
     matches!(n, Node::Element(s) if s.inline
         && !inline_marked_block(s)
-        && s.children.is_empty()
-        && !replaced_inline(&s.tag)
-        && !inline_axis_edges(&s.style.used())
-        && !atomic_inline(&s.style.used()))
+        && !inline_holds_line(s))
 }
 
 /// Строчный ли элемент по своему `display`.
