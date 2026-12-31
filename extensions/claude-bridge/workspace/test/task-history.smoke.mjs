@@ -211,10 +211,12 @@ test('two chat windows agree on tasks and selected tool history', { timeout: 350
     fixture.send(sessionId, { type: 'jsonl:entries', entries: [{ type: 'user', uuid: 'missed', _ord: 3,
       message: { role: 'user', content: 'Background history' } }] })
     await barrier('background received')
+    for (const page of pages) assert.deepEqual(await page.evaluate(() => window.timeline), [])
     await select(id)
     for (const page of pages) {
       const events = await page.evaluate(() => window.timeline)
-      assert.deepEqual(events.slice(0, 4), [['status', false], ['missed'], ['status', true], ['switch', id]])
+      // A plain append to an intact tail needs no replay or reset of the live flag.
+      assert.deepEqual(events, [['missed'], ['switch', id]])
       await page.waitForFunction(id => window.__jsonlEntries[id]?.some(row => row.uuid === 'missed'), id)
     }
     await clear()
@@ -228,7 +230,7 @@ test('two chat windows agree on tasks and selected tool history', { timeout: 350
     await select(id)
     for (const page of pages) {
       assert.deepEqual(await page.evaluate(() => window.timeline.slice(0, 2)), [['stream', 'unfinished-text'], ['switch', id]])
-      await page.getByText('unfinished-text', { exact: true }).waitFor()
+      await page.locator('.chat-panel').getByText('unfinished-text', { exact: true }).waitFor()
       assert.equal(await page.evaluate(id => window.__jsonlEntries[id].filter(row => row.uuid === 'missed').length, id), 1)
     }
   })

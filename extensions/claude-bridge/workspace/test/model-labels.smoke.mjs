@@ -178,7 +178,12 @@ test('model selector during delayed lists', { timeout: 30000 }, async t => {
     await page.getByRole('menuitemradio').filter({ hasText: 'Medium' }).click()
     assert.equal((await fixture.wait(f => f.type === 'session:change-effort')).effort, 'medium')
     confirm('medium')
+    // The narrow composer keeps the effort in the tooltip. Widen it to see both labels.
+    await page.locator('#input-controls .perm-trigger[title$="Astra Beta · Medium"]').waitFor()
+    const viewport = page.viewportSize()
+    await page.setViewportSize({ width: 1920, height: viewport.height })
     await trigger.locator('.perm-trigger-secondary').filter({ hasText: 'Medium' }).waitFor()
+    await page.setViewportSize(viewport)
     send({ type: 'engine:models', engine: 'codex', models: [entry(sol, 'Sol refreshed')] })
     await page.waitForFunction(() => window.events.catalogs.at(-1) === 'Sol refreshed')
     await expectLabel('Astra Beta')
@@ -212,7 +217,7 @@ test('model selector during delayed lists', { timeout: 30000 }, async t => {
     const reason = 'Sign in again'
     send({ type: 'codex:auth', sessionId: id, loggedIn: false, error: { message: reason } })
     await trigger.click()
-    const warning = page.locator('[data-menu-row="codex"]').filter({ hasText: reason })
+    const warning = page.locator('[data-menu-row="codex"]').filter({ hasText: 'Signed out' })
     await warning.waitFor()
     assert.deepEqual(await page.evaluate(() => window.events.auth), [tab, false, reason])
     send({ type: 'codex:auth', sessionId: id, loggedIn: true })

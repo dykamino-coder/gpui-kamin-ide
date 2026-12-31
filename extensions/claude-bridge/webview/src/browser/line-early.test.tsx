@@ -98,6 +98,47 @@ afterEach(() => { vi.restoreAllMocks(); localStorage.clear(); sessionStorage.cle
 
 for (const native of [false, true]) {
   const name = native ? 'program' : 'browser'
+  it(name + ' hands a new chat to a different tab once the host gives it a key', async () => {
+    const server = host()
+    server.dropWrites(true)
+    const a = await page(native, 'tab', 'account', '')
+    await settle()
+    a.type('first edit')
+    const { tabs } = await import('../signals/tabs')
+    tabs.value = [{ ...tabs.value[0]!, chatKey: 'chat' }]
+    a.end()
+    sessionStorage.clear()
+    server.dropWrites(false)
+    const back = await page(native, 'another tab')
+    await settle()
+    expect(back.el.value).toBe('first edit')
+    expect(server.state.value.text).toBe('first edit')
+    back.end()
+  })
+
+  it(name + ' recovers a refused first draft when the chat key arrives on reload', async () => {
+    const server = host()
+    const file = { path: '/a.png', name: 'a.png', ext: 'png', dataUri: 'data:image/png;base64,AAAA' }
+    server.state.value.attachments.push(file)
+    server.dropWrites(true)
+    const a = await page(native, 'tab', 'account', '')
+    await settle()
+    a.type('pending')
+    a.end()
+    sessionStorage.clear()
+    const other = await page(native, 'tab', 'another account')
+    await settle()
+    expect(other.el.value).toBe('saved ')
+    other.end()
+    server.dropWrites(false)
+    const back = await page(native)
+    await settle()
+    expect(back.el.value).toBe('pending')
+    expect(server.state.value).toEqual({ text: 'pending', attachments: [file] })
+    expect(localStorage.length + sessionStorage.length).toBe(0)
+    back.end()
+  })
+
   for (const delivered of [false, true]) {
     it.each(['more', 'erase', 'send'])(name + ' keeps the last edit (%s) after closing, first write delivered = ' + delivered, async action => {
       const server = host()

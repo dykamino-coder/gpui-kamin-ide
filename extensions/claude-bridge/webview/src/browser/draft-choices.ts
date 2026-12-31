@@ -14,10 +14,11 @@ export function keepChoicesIn(storage: () => Storage): void {
   scope = 'bridge-draft-choice:native:'
 }
 
-function address(id: string): string {
+function address(id: string, byTab = false): string {
   const tab = tabs.peek().find(item => item.id === id)
   if (!tab?.account && !tab?.chatKey) return prefix + id
-  return scope + JSON.stringify([tab.account, tab.chatKey ? 'chat' : 'tab', tab.chatKey ?? id])
+  const chat = !byTab && tab.chatKey
+  return scope + JSON.stringify([tab.account, chat ? 'chat' : 'tab', chat || id])
 }
 
 const failures = signal<ReadonlySet<string>>(new Set())
@@ -69,10 +70,10 @@ function publish(storage: Storage, key: string, raw: string | null, before: Map<
   for (const [data, id] of before) if (!after.has(data)) storage.removeItem(image(id))
 }
 
-function move(key: string, raw: string, from: Storage, to: Storage) {
+function move(key: string, raw: string, from: Storage, to: Storage, destination = key) {
   const images = new Map<string, string>()
   unpack(from, key, raw, images)
-  publish(to, key, raw, new Map(), images)
+  publish(to, destination, raw, new Map(), images)
   publish(from, key, null, images, new Map())
 }
 
@@ -113,10 +114,14 @@ function replace(id: string, copy: Copy, record: object | null): void {
 // Independent browser windows edit in sessionStorage. Hand an unconfirmed
 // draft to a future window on departure, without replacing another window's.
 function handOver(id: string, copy: Copy): void {
-  if (scope !== prefix || !copy.raw || copy.key === prefix + id) return
+  if (!copy.raw || copy.key === prefix + id) return
   try {
-    if (sessionStorage.getItem(copy.key) !== copy.raw || localStorage.getItem(copy.key) !== null) return
-    move(copy.key, copy.raw, sessionStorage, localStorage)
+    const destination = copy.key === address(id, true) ? address(id) : copy.key
+    if (scope !== prefix && destination === copy.key) return
+    const from = store()
+    const to = scope === prefix ? localStorage : from
+    if (from.getItem(copy.key) !== copy.raw || to.getItem(destination) !== null) return
+    move(copy.key, copy.raw, from, to, destination)
   } catch { failed(id, true) }
 }
 
@@ -130,6 +135,14 @@ export function openEarlyWords(id: string): void {
     if (scope === prefix && key !== prefix + id && !sessionStorage.getItem(key)) {
       const raw = localStorage.getItem(key)
       if (raw) move(key, raw, localStorage, sessionStorage)
+    }
+    // A new tab can get its permanent chat key only after the editor opened.
+    // Claim its pending edit once, including previews, within the same account.
+    const provisional = address(id, true)
+    if (provisional !== key && !store().getItem(key)) {
+      const from = scope === prefix && !sessionStorage.getItem(provisional) ? localStorage : store()
+      const pending = from.getItem(provisional)
+      if (pending) move(provisional, pending, from, store(), key)
     }
     copies.delete(id)
     const copy = current(id)

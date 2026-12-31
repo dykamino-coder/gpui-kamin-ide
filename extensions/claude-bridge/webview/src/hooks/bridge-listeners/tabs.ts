@@ -110,6 +110,7 @@ export function listenToTabs({ bridge, panel }: ListenerPage, { cancelPrompt, fo
     const returning = panel === 'toolsUsage' ? newTabs.filter(tab => isClosedTab(tab.id)) : []
     const pinSet = pinnedTabs.value
     const reconciled = reconcileTabSnapshot(newTabs)
+    const previous = tabs.peek()
     const held = new Set(reconciled.map(t => t.id))
     const dropped = tabs.value.filter(t => !held.has(t.id))
     tabs.value = reconciled.map(t => ({ ...t, pinned: pinSet.has(t.id) }))
@@ -119,7 +120,7 @@ export function listenToTabs({ bridge, panel }: ListenerPage, { cancelPrompt, fo
     for (const gone of dropped) releaseTab(gone.id, gone, tabs.value)
     // A chat may return to the list with no new status or rows.
     for (const tab of returning) askHost(() => bridge.requestBoundaries?.(tab.id))
-    tabPromptReady.value = reconcilePromptReadiness(tabPromptReady.value, reconciled)
+    tabPromptReady.value = reconcilePromptReadiness(tabPromptReady.value, reconciled, previous)
   }
 
   const tabList = new TabListSync({
@@ -179,7 +180,8 @@ export function listenToTabs({ bridge, panel }: ListenerPage, { cancelPrompt, fo
     // `tabs` is written ONLY when something changed: a new array renders every
     // subscriber of this wide signal again (all bubbles of the chat) each time
     // a connection flickers.
-    const applied = applyConnectionEvent(tabs.value, tabId, state)
+    const previous = tabs.peek()
+    const applied = applyConnectionEvent(previous, tabId, state)
     tabs.value = applied.tabs
     // A replay ends with the connection sending it: the published tree stays,
     // the staged batches go, and the next connection replays again.
@@ -199,7 +201,9 @@ export function listenToTabs({ bridge, panel }: ListenerPage, { cancelPrompt, fo
     // default. Otherwise we sit in isBusy until the ❯ glyph is spotted or
     // an OSC-based idle signal arrives, which can take ~30s on cold-start
     // and leaves the Stop button stuck in place.
-    tabPromptReady.value = reconcilePromptReadiness(tabPromptReady.value, [{ id: tabId, status: state.status }])
+    tabPromptReady.value = reconcilePromptReadiness(tabPromptReady.value, [{
+      id: tabId, status: state.status, connectionAuthority: state.authority, sessionId: state.sessionId,
+    }], previous)
   })
 
   const unsubSessionTitle = bridge.onSessionTitle((tabId: string, title: string) => {

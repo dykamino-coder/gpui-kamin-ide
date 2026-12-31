@@ -1,5 +1,5 @@
 import { Button } from '../ui/Button'
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { escapePriority, useEscapeLayer } from '../../lib/escape-router'
 import { useChatPopup } from '../../hooks/useChatPopup'
 import { keepChatWriter, menuReturn } from '../../lib/chat-focus'
@@ -47,7 +47,9 @@ export function SessionMenu({ tabId, title, connected, conversationId }: Props) 
     else close()
   }, () => panel.current)
 
-  useEffect(() => {
+  // Move focus in the same commit that enables Escape. A deferred focus
+  // could otherwise take it back from the opener while the menu closes.
+  useLayoutEffect(() => {
     if (!open) return
     let live = true
     panel.current?.scrollTo?.(0, 0)

@@ -172,9 +172,11 @@ export function reconcileTabSnapshot(snapshot: TabInfo[]): TabInfo[] {
  * readiness signal until authentication succeeds or the socket terminates. */
 export function reconcilePromptReadiness(
   current: Map<string, boolean>,
-  connectionStates: ReadonlyArray<Pick<TabInfo, 'id' | 'status'>>,
+  connectionStates: ReadonlyArray<Pick<TabInfo, 'id' | 'status'> & Partial<Pick<TabInfo, 'connectionAuthority' | 'sessionId'>>>,
+  previous: readonly TabInfo[] = [],
 ): Map<string, boolean> {
   let next: Map<string, boolean> | undefined
+  let before: Map<string, TabInfo> | undefined
   for (const tab of connectionStates) {
     const ready = tab.status === 'connected'
       ? true
@@ -182,6 +184,13 @@ export function reconcilePromptReadiness(
         ? false
         : undefined
     if (ready === undefined || current.get(tab.id) === ready) continue
+    // A title, waiting mark or other list refresh can repeat "connected".
+    // Seed a new CLI only. A live one has already told us its prompt is busy.
+    if (ready && current.has(tab.id)) {
+      before ??= new Map(previous.map(item => [item.id, item]))
+      const old = before.get(tab.id)
+      if (old?.status === 'connected' && old.connectionAuthority === tab.connectionAuthority && old.sessionId === tab.sessionId) continue
+    }
     if (!next) next = new Map(current)
     next.set(tab.id, ready)
   }

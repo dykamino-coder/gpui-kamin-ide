@@ -103,6 +103,18 @@ test('log boundaries and session events stay consistent across two pages', { tim
     }
   })
   await evidence.prove('warm', async () => {
+    // A visible Console already asks to wake a sleeping chat. Cover it in
+    // both windows so only a keystroke can wake this one.
+    for (const page of pages) {
+      await page.evaluate(async () => {
+        const dock = op => window.kaminBridge.invoke('workspace:shell:update', op)
+        await dock({ type: 'move', panel: 'console', slot: 'main' })
+        await dock({ type: 'activate', panel: 'chat' })
+      })
+      await page.locator('[aria-label="KBridge Console"].ws-panel-content').waitFor({ state: 'hidden' })
+      await page.locator('#prompt-input').waitFor()
+    }
+    const initial = fixture.receivedFrames().filter(f => f.type === 'session:warm').length
     const prompt = a.locator('#prompt-input')
     for (let cycle = 1; cycle <= 2; cycle++) {
       send({ type: 'session:activity', hibernation: 'asleep' })
@@ -114,7 +126,7 @@ test('log boundaries and session events stay consistent across two pages', { tim
       await fixture.wait((frame, i) => i >= start && frame.type === 'session:warm')
       send({ type: 'session:activity', hibernation: 'awake' })
       await a.waitForFunction(() => window.eventsSeen.activity?.[1]?.hibernation === 'awake')
-      assert.equal(fixture.receivedFrames().filter(frame => frame.type === 'session:warm').length, cycle,
+      assert.equal(fixture.receivedFrames().filter(frame => frame.type === 'session:warm').length - initial, cycle,
         JSON.stringify({ cycle, before: fixture.receivedFrames().slice(0, start).filter(f => f.type === 'session:warm').length,
           perPage: pages.map(page => sent.get(page).filter(frame => frame.channel === 'session:warm').length) }))
       await prompt.fill('')
