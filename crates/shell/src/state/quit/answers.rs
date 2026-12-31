@@ -1,9 +1,9 @@
 //! What the final save waits for: an answer, or its deadline.
-use kamin_ws::PendingRequest;
+use kamin_ws::{PendingRequest, WsClient};
 use serde_json::Value;
 use std::time::{Duration, Instant};
 
-pub(super) async fn reply(
+async fn reply(
     request: PendingRequest,
     deadline: Instant,
     pause: &impl AsyncFn(Duration),
@@ -33,4 +33,29 @@ pub(in crate::state) async fn written(
             Err(_) => pause(Duration::from_millis(5)).await,
         }
     }
+}
+
+/// A step of the save slower than this is named in the journal.
+const SLOW: Duration = Duration::from_millis(250);
+
+pub(super) async fn asked(
+    client: &WsClient,
+    method: &str,
+    params: Vec<Value>,
+    deadline: Instant,
+    pause: &impl AsyncFn(Duration),
+) -> Option<Value> {
+    let began = Instant::now();
+    let answer = reply(client.request_pending(method, params), deadline, pause).await;
+    let took = began.elapsed();
+    if answer.is_none() || took >= SLOW {
+        let end = if answer.is_some() {
+            "answered"
+        } else {
+            "no answer"
+        };
+        let ms = took.as_millis();
+        crate::web::startup_log(format!("[quit] {method}: {end} in {ms} ms"));
+    }
+    answer
 }
