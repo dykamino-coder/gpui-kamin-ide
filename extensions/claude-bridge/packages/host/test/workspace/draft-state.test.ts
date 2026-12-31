@@ -281,12 +281,17 @@ test('a draft moves to the lasting name of its chat, on disk too', async t => {
   assertState(store().get('session-a'), { revision: 2, value: draft })
   assertState(store().get('tab-1'), { revision: 0, value: empty })
   assert.equal(fs.existsSync(chat('tab-1')), false)
-  // Both exist: the typed text wins under a revision newer than both, and clients hear it.
+  // Both exist: both stay, under a revision newer than theirs, and clients hear it.
   await host.update('tab-2', 0, { text: 'typed', attachments: [] })
   assert.deepEqual((await host.move('tab-2', 'session-a'))?.revision, 3)
-  assertState(store().get('session-a'), { revision: 3, value: { text: 'typed', attachments: [] } })
+  const both = { text: draft.text + '\ntyped', attachments: draft.attachments }
+  assertState(store().get('session-a'), { revision: 3, value: both })
   // An empty tab draft never replaces the chat's own.
   await host.update('tab-3', 0, empty)
   await host.move('tab-3', 'session-a')
-  assertState(store().get('session-a'), { revision: 4, value: { text: 'typed', attachments: [] } })
+  assertState(store().get('session-a'), { revision: 4, value: both })
+  // The same text under both names is one text.
+  await host.update('tab-4', 0, both)
+  await host.move('tab-4', 'session-a')
+  assertState(store().get('session-a'), { revision: 5, value: both })
 })

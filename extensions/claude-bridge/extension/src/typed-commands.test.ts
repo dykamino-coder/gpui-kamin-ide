@@ -241,3 +241,75 @@ it.each([false, true])('keys that come after A was closed find it (its own page:
   expect(draft(tm.getActiveTabId()!)).toBe('')
   expect(later(a)).toBe('last')
 })
+
+/** Two rows of the strip that name one conversation; A has its tab. */
+function twins() {
+  for (const row of k.sessions) row.metadata = { bridge: { conversationId: 'shared', engine: 'claude' } }
+  const tm = start(), [a, b] = k.sessions
+  return { tm, a, b, tab: tm.getActiveTabId()! }
+}
+/** `later`, once the draft has come with its tab. */
+const brought = async (session: { open: boolean }) => {
+  session.open = true
+  k.active = session
+  const tab = start().getActiveTabId()!
+  await settle()
+  return draft(tab)
+}
+
+it('the draft of a conversation goes with its tab to the other row that names it, and back', async () => {
+  const { tm, a, b, tab } = twins()
+  await type(tab, 'typed in A')
+  show(b)
+  // The pages know the tab, not the row: what they hold is still the draft.
+  expect(bridge!.chatOf(b.id)).toBe(tab)
+  await settle()
+  expect(draft(tab)).toBe('typed in A')
+  await type(tab, 'typed in A and B')
+  show(a)
+  await settle()
+  expect(tm.listTabs()).toHaveLength(1)
+  expect(draft(tab)).toBe('typed in A and B')
+  // B holds the tab and is closed: A opens the conversation with its draft.
+  show(b)
+  await settle()
+  close(b)
+  await settle()
+  expect(await brought(a)).toBe('typed in A and B')
+})
+
+it.each(['', 'typed in A'])('a draft the other row had from before is shown and kept (in A: "%s")', async typed => {
+  const { b, tab } = twins()
+  if (typed) await type(tab, typed)
+  expect(await command('keepTyped', b.id, 'typed:2:1', 'from before')).toBe(true)
+  published.mockClear()
+  show(b)
+  await settle()
+  const both = ['from before', typed].filter(Boolean).join('\n')
+  expect(draft(tab)).toBe(both)
+  // The page has the draft of A under the same tab: it hears of the other one.
+  expect(published.mock.lastCall).toMatchObject([tab, { value: { text: both } }])
+  expect(later(b)).toBe(both)
+})
+
+it('late keys of the page of A are in the draft of the conversation, and not sent', async () => {
+  const { tm, a, b, tab } = twins(), send = page(true)
+  await type(tab, 'older')
+  const terminal = vi.spyOn(tm.acts, 'sendInput').mockReturnValue(true)
+  show(b)
+  for (const key of 'last') send('pty-input', tab, key)
+  await vi.waitFor(async () => expect(await command('typedIsKept')).toBe(true))
+  expect(terminal).not.toHaveBeenCalled()
+  expect(draft(tab)).toBe('last\nolder')
+  expect(await brought(a)).toBe('last\nolder')
+})
+
+it('a row of another conversation keeps its own draft', async () => {
+  const { a, b, tab } = twins()
+  b.metadata = { bridge: { conversationId: 'other', engine: 'claude' } }
+  await type(tab, 'for A')
+  show(b)
+  await settle()
+  expect(draft(bridge!.chatOf(b.id)!)).toBe('')
+  expect(draft(bridge!.chatOf(a.id)!)).toBe('for A')
+})
