@@ -20,7 +20,7 @@ export class TabConsole {
   private replays = false
   private readonly viewers = new Set<unknown>()
   private reportsVisibility = false
-  private process?: string
+  private process: string | undefined
   /** Views the next answer goes to. */
   private asking: Give[] = []
 
