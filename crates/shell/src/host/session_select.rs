@@ -100,21 +100,12 @@ pub(crate) fn ask_page() {
     std::thread::spawn(move || {
         let (began, mut pause) = (Instant::now(), Duration::from_millis(100));
         while held::awaits(choice) {
-            let args = vec![json!("claude-bridge.showsSession"), json!(chat)];
-            let proof = super::shown::Confirmation::query(&chat);
-            let shows = crate::host_link::client()
-                .is_some_and(|it| it.request("kamin:command:execute", args) == Ok(json!(true)));
-            if shows {
+            if super::shown::shows_session(&chat) {
                 let Some(keys) = held::release(choice) else {
                     return;
                 };
                 let ms = began.elapsed().as_millis();
                 crate::web::startup_log(format!("[keys] {keys} let into a chat after {ms} ms"));
-                if let Some(proof) = proof
-                    && let Some(tx) = crate::host_link::event_tx()
-                {
-                    let _ = tx.try_send(ShellEvent::ChatBound(proof));
-                }
                 return;
             }
             if began.elapsed() > PATIENCE && held::awaits(choice) {

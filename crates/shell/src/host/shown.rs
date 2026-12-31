@@ -2,14 +2,20 @@
 //! session id. Only the extension knows both. It returns the shell choice
 //! with the tab switch, and the page echoes it when that switch is visible.
 use super::{webview_documents::CHAT_VIEW_ID, webview_owner, webview_page, webview_state};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::time::Instant;
+
+/// Blocking. The host can wait for the page to finish replaying its rows.
+pub(crate) fn shows_session(chat: &str) -> bool {
+    let args = vec![json!("claude-bridge.showsSession"), json!(chat)];
+    crate::host_link::client()
+        .is_some_and(|it| it.request("kamin:command:execute", args) == Ok(json!(true)))
+}
 
 #[derive(Debug, Clone)]
 enum Source {
     Page(u64),
-    // Setup, recovery, and pages that missed the original switch. The host
-    // query is issued after setActive and releases only the current held keys.
+    // Setup, recovery, and pages that missed the original switch.
     Query(Instant),
 }
 
@@ -34,7 +40,7 @@ impl Confirmation {
         })
     }
 
-    pub(super) fn query(session: &str) -> Option<Self> {
+    pub(crate) fn query(session: &str) -> Option<Self> {
         let owner = webview_owner::key(CHAT_VIEW_ID);
         Some(Self {
             session: session.into(),

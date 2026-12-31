@@ -1,12 +1,9 @@
 //! Retry asks the host for a fresh switch, even for the active session.
 //! Snapshots mark acceptance. The current page or a settled host query
 //! confirms that the requested chat is on screen.
-//! Повторный выбор уже активной сессии хост считал no-op: ни события
-//! владельцу, ни снапшота — и «This chat didn't open» возвращалась без конца
-//! над живой сессией (живой случай 18.12, 1.0.182). Теперь повтор просит хост
-//! объявить активную сессию заново (`again`); второй повтор подряд ещё и
-//! перезагружает страницу чата: страница, переставшая сообщать, что показывает,
-//! иначе так и не ответит.
+//! A second retry also reloads a page that may have stopped answering.
+
+mod watch;
 
 use super::model::RootView;
 use crate::events::TermEvent;
