@@ -172,9 +172,11 @@ fn main() {
             // Even a fast launch may cross the notice threshold inside open_window.
             #[cfg(windows)]
             let first_frame = gpui_windows::FirstFrame::defer();
+            #[cfg(windows)]
+            let opening = startup::waiting::Opening::begin(cx);
             let mut view_slot = None;
             let view_tx = tx.clone();
-            cx.open_window(options, |window, cx| {
+            let opened = cx.open_window(options, |window, cx| {
                 #[cfg(feature = "probe")]
                 probe::keyboard::start(window.window_handle(), cx);
                 #[cfg(feature = "probe")]
@@ -210,10 +212,15 @@ fn main() {
                 cx.new(|cx| {
                     gpui::Styled::bg(Root::new(view, window, cx), gpui::transparent_black())
                 })
-            })?;
+            });
 
             #[cfg(windows)]
-            startup::waiting::opened(first_frame, cx);
+            if let Err(error) = &opened {
+                opening.failed(error);
+            }
+            opened?;
+            #[cfg(windows)]
+            startup::waiting::opened(first_frame, opening, cx);
             // Насос событий host_link → RootView (foreground)
             if let Some(view) = view_slot {
                 for event in first {

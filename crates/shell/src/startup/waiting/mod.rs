@@ -2,7 +2,11 @@
 //! changes the message, but the web runtime and the first draw can still
 //! take time. The notice runs on its own thread through both.
 
+#[cfg(windows)]
+mod opening;
 mod picture;
+#[cfg(windows)]
+pub(crate) use opening::Opening;
 #[cfg(windows)]
 mod stand;
 #[cfg(windows)]
@@ -110,11 +114,11 @@ fn lasts(over: &mpsc::Receiver<()>, moment: Duration) -> bool {
 }
 
 #[cfg(windows)]
-pub(crate) fn opened(first: gpui_windows::FirstFrame, cx: &gpui::AsyncApp) {
+pub(crate) fn opened(first: gpui_windows::FirstFrame, opening: Opening, cx: &gpui::AsyncApp) {
     cx.spawn(async move |cx| {
         let focus = super::focus();
         until_visible(
-            || first.reveal(focus),
+            || opening.reveal(&first, focus),
             |delay| cx.background_executor().timer(delay),
         )
         .await;
