@@ -153,7 +153,7 @@ fn main() {
         web::start_pump(cx);
 
         cx.spawn(async move |cx| {
-            let first = startup::before_the_window(&rx, cx).await;
+            let mut first = startup::before_the_window(&rx, cx).await.into_iter();
             let (window_bounds, display_id) = cx.update(|cx| window_place::restore(cx));
             let options = WindowOptions {
                 window_bounds: Some(window_bounds),
@@ -201,7 +201,7 @@ fn main() {
                 // `cx.refresh()` глушил бы кэш панелей (`web/pump.rs`).
                 web::attach_window(view.clone(), window, cx);
                 view.update(cx, |root, cx| {
-                    startup::before_the_first_frame(first, &rx, root, cx);
+                    startup::before_the_first_frame(&mut first, &rx, root, cx);
                 });
                 // Фон окна рисует корневой канвас `RootView`: фон `Root`
                 // перекрывал бы его собственный слой (0.7.1: `Root` — `Styled`,
@@ -217,6 +217,9 @@ fn main() {
             }
             // Насос событий host_link → RootView (foreground)
             if let Some(view) = view_slot {
+                for event in first {
+                    view.update(cx, |root, cx| startup::take(event, root, cx));
+                }
                 while let Ok(event) = rx.recv().await {
                     view.update(cx, |root, cx| startup::take(event, root, cx));
                 }

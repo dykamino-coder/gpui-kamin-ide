@@ -23,33 +23,34 @@ pub async fn before_the_window(told: &Told, cx: &gpui::AsyncApp) -> Vec<ShellEve
 
 async fn until_the_folder(told: &Told, end: impl Future<Output = ()>) -> Vec<ShellEvent> {
     let mut all = Vec::new();
-    let known = async {
-        while let Ok(event) = told.recv().await {
-            // It follows the list of the chats, or says that there is no host.
-            let last = matches!(event, ShellEvent::Workspace(_));
-            all.push(event);
-            if last {
-                break;
-            }
+    // Check the deadline even if the host never lets the channel run dry.
+    let mut end = std::pin::pin!(async {
+        end.await;
+        None
+    });
+    while let Some(event) = smol::future::or(end.as_mut(), async { told.recv().await.ok() }).await {
+        // It follows the list of the chats, or says that there is no host.
+        let last = matches!(event, ShellEvent::Workspace(_));
+        all.push(event);
+        if last {
+            break;
         }
-    };
-    smol::future::or(known, end).await;
+    }
     all
 }
 
 /// Drawn after the first frame, the list of the chats moved all that stood.
 pub fn before_the_first_frame(
-    first: Vec<ShellEvent>,
+    first: &mut impl Iterator<Item = ShellEvent>,
     told: &Told,
     root: &mut RootView,
     cx: &mut Context<RootView>,
 ) {
     let started = Instant::now();
-    for event in first {
-        take(event, root, cx);
-    }
     while started.elapsed() < AHEAD {
-        let Ok(event) = told.try_recv() else { return };
+        let Some(event) = first.next().or_else(|| told.try_recv().ok()) else {
+            return;
+        };
         take(event, root, cx);
     }
 }
@@ -97,5 +98,9 @@ mod tests {
         // The host is late: what it has told so far is not lost.
         let first = smol::block_on(until_the_folder(&told, smol::future::yield_now()));
         assert_eq!(first.len(), 1);
+        tx.try_send(ShellEvent::WsConnected).unwrap();
+        let first = smol::block_on(until_the_folder(&told, std::future::ready(())));
+        assert!(first.is_empty());
+        assert_eq!(told.len(), 1, "leave queued work for after the deadline");
     }
 }
