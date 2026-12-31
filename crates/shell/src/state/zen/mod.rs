@@ -89,11 +89,13 @@ impl Zen {
         self.scroll.set_offset(point(px(0.), px(-y.max(0.0))));
     }
 
-    /// The wheel may turn past the end; the canvas is drawn from where it stops,
-    /// or the chats still in view there would count as gone.
+    /// GPUI clamps the wheel during layout. Use the same bounds before deciding
+    /// which chats to draw and which consoles may sleep.
     fn scroll_within(&self, most: f32) {
-        if self.scrolled() > most {
-            self.scroll_to(most);
+        let at = self.scrolled();
+        let bounded = at.clamp(0.0, most.max(0.0));
+        if bounded != at {
+            self.scroll_to(bounded);
         }
     }
 }

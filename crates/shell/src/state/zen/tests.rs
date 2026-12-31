@@ -1,6 +1,15 @@
 use super::*;
 
 #[test]
+fn a_wheel_past_the_top_keeps_the_first_chats_in_view() {
+    let zen = Zen::default();
+    // The scroll handle still has the raw wheel delta when we choose the pages.
+    zen.scroll.set_offset(point(px(0.), px(1200.)));
+    zen.scroll_within(800.);
+    assert_eq!(zen.scrolled(), 0.);
+}
+
+#[test]
 fn a_wheel_turned_past_the_end_leaves_the_canvas_at_its_end() {
     let zen = Zen::default();
     zen.scroll_to(900.0);
