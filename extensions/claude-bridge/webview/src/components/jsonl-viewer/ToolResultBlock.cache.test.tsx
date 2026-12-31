@@ -11,7 +11,10 @@ const root = document.createElement('div')
 afterEach(() => act(() => render(null, root)))
 
 it('shortens the stop instructions even when the tool call is outside the loaded page', () => {
-  const text = 'The tool was stopped while running, not refused before it ran. No permission prompt was involved.'
+  const text = 'The tool was stopped while running, not refused before it ran. It may have run in part or in full, ' +
+    'and its changes may have been written. No permission prompt was involved. Work it started elsewhere (a remote ' +
+    'command, a background process) may still be running, so check before starting the same work again. ' +
+    'The instruction to stop and wait still stands.'
   const entry = { type: 'user', message: { content: [
     { type: 'tool_result', tool_use_id: 'stopped', is_error: true, content: text },
     { type: 'text', text },

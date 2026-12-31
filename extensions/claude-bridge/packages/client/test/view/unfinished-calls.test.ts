@@ -51,6 +51,13 @@ it.each(engines)('%s: shows the outcome of a stopped command and question withou
   expect(JSON.stringify(entries)).toBe(original)
 })
 
+it('keeps a failed test that quotes the stop instructions', () => {
+  for (const text of [`Assertion failed: ${stopped}`, `${stopped}\nexpected false`, stopped.replace('It may', 'It might')]) {
+    const results = buildToolResultMap([call('test', 'Bash'), result('test', text)])
+    expect(results.get('test')?.content).toBe(text)
+  }
+})
+
 it('leaves what a tool printed alone', () => {
   const printed = `[Tool call interrupted: is a line of the log\n${INTERRUPTED}\nend`
   expect(buildToolResultMap([call('a', 'Bash'), result('a', printed, false)]).get('a')).toMatchObject({ content: printed, isError: false })
