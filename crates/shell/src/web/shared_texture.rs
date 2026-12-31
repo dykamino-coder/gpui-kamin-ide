@@ -300,12 +300,14 @@ pub(crate) fn drain_dead(window: &gpui::Window) {
 
 /// Забыть всё, что привязано к прежнему устройству D3D11.
 pub(super) fn forget_device_objects() {
-    if let Ok(mut dead) = DEAD_TILES.lock() {
-        dead.clear();
-    }
     super::popup::forget_device_objects();
     if let Ok(mut map) = SLOTS.lock() {
         map.clear();
+    }
+    // Both producers retire tiles under their slot locks. Clear old indices
+    // only once neither map can supply another one to the new atlas.
+    if let Ok(mut dead) = DEAD_TILES.lock() {
+        dead.clear();
     }
     super::open_shared::forget_all();
     incoming::forget(None);
