@@ -26,10 +26,6 @@ thread_local! {
     static READY: RefCell<Option<Picture>> = const { RefCell::new(None) };
 }
 
-pub(super) fn shown() -> bool {
-    SHOWN.load(Ordering::Acquire) != 0
-}
-
 pub(super) fn tell(what: Tell) {
     let message = match what {
         Tell::Over => TOLD_OVER,
@@ -43,27 +39,31 @@ pub(super) fn tell(what: Tell) {
 }
 
 pub(super) fn run(over: mpsc::Receiver<()>) {
+    use windows::Win32::System::Threading::{
+        GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL,
+    };
+    // SAFETY: lower only this thread's priority while the main window starts.
+    unsafe {
+        let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+    }
     let class = class();
     // SAFETY: this thread makes the window, runs its messages and ends it.
     unsafe {
         SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        let layout = stand::layout();
-        let Some(hwnd) = open(&class) else { return };
-        WEAR.with(|wear| {
-            let appearance = if crate::shutdown::owner().is_some() {
-                &layout
-            } else {
-                &serde_json::Value::Null
-            };
-            let _ = wear.set(Wear::kept(appearance));
+        let (place, wear) = stand::appearance();
+        let origin = place.as_ref().and_then(|p| p.maximized_origin());
+        let Some(hwnd) = open(&class, origin) else {
+            return;
+        };
+        WEAR.with(|slot| {
+            let _ = slot.set(wear);
         });
         SHOWN.store(hwnd.0 as isize, Ordering::Release);
         // The wait may have ended while the picture was drawn.
         if over.try_recv() == Err(mpsc::TryRecvError::Disconnected) {
             let _ = DestroyWindow(hwnd);
         } else {
-            stand::show(hwnd, &layout);
-            let _ = SetForegroundWindow(hwnd);
+            stand::show(hwnd, place);
         }
         let mut message = MSG::default();
         while GetMessageW(&mut message, None, 0, 0).0 > 0 {
@@ -71,6 +71,8 @@ pub(super) fn run(over: mpsc::Receiver<()>) {
         }
     }
     SHOWN.store(0, Ordering::Release);
+    // Release GDI resources before Windows starts tearing down this thread.
+    READY.set(None);
 }
 
 /// Each profile has its own: a start finds the window of the start before it.
@@ -82,18 +84,29 @@ fn class() -> HSTRING {
     HSTRING::from(format!("KaminADE.Waiting.{name}"))
 }
 
-/// This process was started by the person and may bring a window forward.
+/// Bring the notice forward without redirecting any keystrokes to it.
 pub(super) fn come_forward() {
     // SAFETY: plain calls on a window that may be gone.
     unsafe {
         if let Ok(hwnd) = FindWindowW(&class(), None)
             && IsWindowVisible(hwnd).as_bool()
         {
-            if IsIconic(hwnd).as_bool() {
-                let _ = ShowWindow(hwnd, SW_RESTORE);
-            }
-            let _ = SetForegroundWindow(hwnd);
+            raise_notice(hwnd);
         }
+    }
+}
+
+unsafe fn raise_notice(hwnd: HWND) {
+    unsafe {
+        let _ = SetWindowPos(
+            hwnd,
+            Some(HWND_TOP),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS,
+        );
     }
 }
 
@@ -104,21 +117,24 @@ pub(crate) fn focus_main() {
     let main = crate::overlay::main_hwnd_isize();
     // SAFETY: these calls only use handles published by our two UI threads.
     unsafe {
-        for raw in [notice, main] {
-            let hwnd = HWND(raw as *mut _);
-            if raw != 0 && IsWindowVisible(hwnd).as_bool() && IsWindowEnabled(hwnd).as_bool() {
-                if IsIconic(hwnd).as_bool() {
-                    let _ = ShowWindow(hwnd, SW_RESTORE);
-                }
-                if SetForegroundWindow(hwnd).as_bool() {
-                    return;
-                }
+        let hwnd = HWND(main as *mut _);
+        if main != 0 && IsWindowVisible(hwnd).as_bool() {
+            let ready = IsWindowEnabled(hwnd).as_bool();
+            if IsIconic(hwnd).as_bool() {
+                let _ = ShowWindow(hwnd, if ready { SW_RESTORE } else { SW_SHOWNOACTIVATE });
             }
+            if ready {
+                let _ = SetForegroundWindow(hwnd);
+                return;
+            }
+        }
+        if notice != 0 {
+            raise_notice(HWND(notice as *mut _));
         }
     }
 }
 
-unsafe fn open(class: &HSTRING) -> Option<HWND> {
+unsafe fn open(class: &HSTRING, maximized: Option<(i32, i32)>) -> Option<HWND> {
     unsafe {
         let module = GetModuleHandleW(None).ok()?;
         let icon = LoadIconW(Some(module.into()), PCWSTR(1 as _)).unwrap_or_default();
@@ -131,13 +147,19 @@ unsafe fn open(class: &HSTRING) -> Option<HWND> {
             ..Default::default()
         };
         RegisterClassW(&kind);
+        // Without WS_MAXIMIZEBOX Windows maximizes over the taskbar.
+        let mut style = WS_THICKFRAME | WS_SYSMENU | WS_MAXIMIZEBOX;
+        if maximized.is_some() {
+            style |= WS_MAXIMIZE;
+        }
+        let (x, y) = maximized.unwrap_or((CW_USEDEFAULT, CW_USEDEFAULT));
         CreateWindowExW(
-            WS_EX_APPWINDOW,
+            WS_EX_NOACTIVATE,
             class,
             w!("KaminADE"),
-            WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX,
-            CW_USEDEFAULT,
-            CW_USEDEFAULT,
+            style,
+            x,
+            y,
             CW_USEDEFAULT,
             CW_USEDEFAULT,
             None,
@@ -154,6 +176,7 @@ unsafe extern "system" fn answer(hwnd: HWND, message: u32, w: WPARAM, l: LPARAM)
         match message {
             WM_NCCALCSIZE if w.0 != 0 => return stand::client(hwnd, w, l),
             WM_NCHITTEST => return LRESULT(HTCLIENT as isize),
+            WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
             WM_SIZE => READY.set(None),
             WM_PAINT => {
                 let mut paint = PAINTSTRUCT::default();

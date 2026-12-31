@@ -100,13 +100,17 @@ impl Look {
     }
 
     pub(super) fn recipe(&self, dark: bool) -> Recipe {
+        self.recipe_for(dark, crate::web::software_render())
+    }
+
+    pub(super) fn recipe_for(&self, dark: bool, software: bool) -> Recipe {
         Recipe {
             blur: self.blur.clamp(0.0, MOST_BLUR),
             depth: self.depth,
             dark,
             // A picture with little blur keeps details; without a graphics
             // card its pixels are copied, not smoothed, and must stay small.
-            longest: match crate::web::software_render() {
+            longest: match software {
                 true => 1280,
                 false if self.kind != Kind::Photo => 320,
                 false if self.blur < 24.0 => 760,

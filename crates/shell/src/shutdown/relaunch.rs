@@ -124,7 +124,6 @@ pub(crate) fn forward(port: u16, mut probe: impl FnMut() -> bool) -> bool {
                     eprintln!("[launch] cannot announce the profile guard: {error}");
                 }
                 *STARTING.lock().unwrap() = Some(ticket);
-                waiting::settled();
                 return false;
             }
             Ok(Launch::Forwarded) => {

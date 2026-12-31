@@ -13,7 +13,8 @@ pub(super) const CROSS: (f32, f32) = (17.0, 25.0);
 /// How the program looked when it was left.
 pub(super) struct Wear {
     pub(super) palette: Palette,
-    ground: Option<(RgbaImage, f32)>,
+    // Keep the resize in the optimized image library even in a debug shell.
+    ground: Option<(image::DynamicImage, f32)>,
 }
 
 impl Wear {
@@ -36,6 +37,7 @@ impl Wear {
                 None
             } else {
                 crate::backdrop::kept_pixels(layout, dark)
+                    .map(|(pixels, panels)| (pixels.into(), panels))
             },
         }
     }
@@ -47,7 +49,7 @@ pub(super) fn draw(wear: &Wear, (w, h): (u32, u32), scale: f32) -> RgbaImage {
     let mut picture = match &wear.ground {
         Some((image, _)) => {
             let filter = image::imageops::FilterType::Triangle;
-            image::imageops::resize(image, w, h, filter)
+            image.resize_exact(w, h, filter).into_rgba8()
         }
         None => RgbaImage::from_pixel(w, h, image::Rgba(bytes(glass.ground))),
     };
@@ -120,7 +122,7 @@ mod tests {
         let ground = image::Rgba([10, 20, 30, 255]);
         let wear = Wear {
             palette,
-            ground: Some((RgbaImage::from_pixel(8, 5, ground), 1.0)),
+            ground: Some((RgbaImage::from_pixel(8, 5, ground).into(), 1.0)),
         };
         let picture = draw(&wear, (900, 600), 1.5);
         assert_eq!(picture.get_pixel(5, 5), &ground);

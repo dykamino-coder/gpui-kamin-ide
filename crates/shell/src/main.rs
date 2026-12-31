@@ -135,7 +135,7 @@ fn main() {
     let (tx, rx) = smol::channel::unbounded::<host_link::ShellEvent>();
     host_link::start(tx.clone());
 
-    startup::begin_ahead();
+    let ahead = startup::begin_ahead();
     // CEF поднимаем в браузерном процессе; кадры и элементы — следующие фазы.
     // ⚠ Отложить init за первый кадр НЕЛЬЗЯ: пробовано (#76, холодный старт) —
     // окно рисуется ЧЁРНЫМ (init участвует в постановке D3D/подложки до окна);
@@ -144,7 +144,7 @@ fn main() {
 
     #[cfg(debug_assertions)]
     native_acceptance::startup();
-    startup::run(move |cx| {
+    startup::run(ahead, move |cx| {
         startup::configure(cx);
         startup::on_exit(cx);
         web::diag_held::start();
@@ -169,11 +169,14 @@ fn main() {
                 window_min_size: Some(size(px(m::WINDOW_MIN_WIDTH), px(m::WINDOW_MIN_HEIGHT))),
                 ..Default::default()
             };
+            // Even a fast launch may cross the notice threshold inside open_window.
             #[cfg(windows)]
-            let reveal = startup::waiting::opens();
+            let first_frame = gpui_windows::FirstFrame::defer();
+            #[cfg(windows)]
+            let opening = startup::waiting::Opening::begin(cx);
             let mut view_slot = None;
             let view_tx = tx.clone();
-            cx.open_window(options, |window, cx| {
+            let opened = cx.open_window(options, |window, cx| {
                 #[cfg(feature = "probe")]
                 probe::keyboard::start(window.window_handle(), cx);
                 #[cfg(feature = "probe")]
@@ -209,12 +212,15 @@ fn main() {
                 cx.new(|cx| {
                     gpui::Styled::bg(Root::new(view, window, cx), gpui::transparent_black())
                 })
-            })?;
+            });
 
             #[cfg(windows)]
-            if let Some(first) = reveal {
-                startup::waiting::opened(first, cx);
+            if let Err(error) = &opened {
+                opening.failed(error);
             }
+            opened?;
+            #[cfg(windows)]
+            startup::waiting::opened(first_frame, opening, cx);
             // Насос событий host_link → RootView (foreground)
             if let Some(view) = view_slot {
                 for event in first {

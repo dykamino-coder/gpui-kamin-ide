@@ -66,6 +66,8 @@ pub(super) struct Retained {
     pub(super) full_by: FullBy,
     /// Frames the swap chain took (`present`): which buffer comes next.
     pub(super) presents: usize,
+    /// The first picture must belong to the current buffers.
+    pub(super) target_start: usize,
 }
 
 /// How the current frame reaches the target.
@@ -203,6 +205,7 @@ impl DirectXRenderer {
     /// The target holds no known frame (resize); the group atlas keeps its
     /// images, which hold no pixel of the target (`group_chain`).
     pub(super) fn forget_target(&mut self) {
+        self.retained.target_start = self.retained.presents;
         self.retained.last = None;
         self.retained.chain = None;
         self.retained.canvas = SceneDamage::Unknown;
