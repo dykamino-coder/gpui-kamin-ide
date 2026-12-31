@@ -1,3 +1,4 @@
+import { Select } from '../shared/FormField'
 import { action, field } from '../shared/controls'
 import { compactNumber } from '@kamin/bridge-contracts/number-format'
 import { Fragment } from 'preact'
@@ -85,15 +86,16 @@ export function ActivePtySessions({ sessions, known, failed, retry }: Props) {
         />
         <label class={field.label}>
           Sort{' '}
-          <select
-            class={`${field.input} ${field.compact}`}
+          <Select
+            compact
             aria-label="Sort session groups"
             value={prefs.sort}
             onChange={(e) => save({ ...prefs, sort: e.currentTarget.value as SessionSort })}
-          >
-            <option value="activity">Activity</option>
-            <option value="count">Session count</option>
-          </select>
+            options={[
+              { value: 'activity', label: 'Activity' },
+              { value: 'count', label: 'Session count' },
+            ]}
+          />
         </label>
       </div>
       {error && (

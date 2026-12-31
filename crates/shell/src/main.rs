@@ -54,6 +54,7 @@ mod layout_store;
 mod layout_visibility;
 mod legacy_bridge;
 mod list_cursor;
+mod measurements;
 #[cfg(any(debug_assertions, test))]
 mod native_acceptance;
 mod os_clipboard;
@@ -181,13 +182,12 @@ fn main() {
                 probe::keyboard::start(window.window_handle(), cx);
                 #[cfg(feature = "probe")]
                 probe::file_drop::start(window.window_handle(), cx);
-                // Отдельного overlay-окна нет — весь стек оверлеев рисует слой
-                // главного окна (`state/overlay_stack.rs`). Его HWND ждут
-                // подложка web и тосты.
-                overlay::set_main_hwnd(toast::raw_hwnd(window));
+                let hwnd = toast::raw_hwnd(window);
+                overlay::set_main_hwnd(hwnd);
                 let view = cx.new(|cx| RootView::new(view_tx, cx));
                 RootView::guard_window_close(&view, window, cx);
                 view.update(cx, |_, cx| {
+                    measurements::attach(hwnd, window, cx);
                     cx.observe_window_visibility(window, |_, _, _, cx| cx.notify())
                         .detach();
                     cx.observe_window_bounds(window, |_, window, cx| {
@@ -234,6 +234,6 @@ fn main() {
         })
         .detach();
     });
-
+    measurements::save();
     shutdown::run();
 }

@@ -187,10 +187,11 @@ export function AddServerForm({ onCancel, onSaved, initial }: Props): JSX.Elemen
             ? 'Save downloads and verifies the Windows server on this PC. To skip the download, replace Command with the full path to a trusted github-mcp-server.exe.'
             : 'This PC will run the file you specify. Kamin will not download or verify it.'}>
             <Select aria-label="GitHub tool access" value={args}
-              onChange={event => setArgs(event.currentTarget.value)}>
-              <option value="stdio,--read-only">Read only</option>
-              <option value="stdio">Read and write</option>
-            </Select>
+              onChange={event => setArgs(event.currentTarget.value)}
+              options={[
+                { value: 'stdio,--read-only', label: 'Read only' },
+                { value: 'stdio', label: 'Read and write' },
+              ]} />
           </Field>
         )}
         {isHttp

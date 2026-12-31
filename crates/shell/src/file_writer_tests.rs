@@ -126,6 +126,28 @@ fn the_last_change_of_a_path_wins_and_its_changes_keep_their_order() {
 }
 
 #[test]
+fn clearing_a_busy_cache_retries_on_flush_without_blocking_quit() {
+    let path = crate::test_temp::dir("retry-cache").join("cache");
+    fs::create_dir_all(&path).unwrap();
+    let (tx, rx) = mpsc::channel();
+    std::thread::scope(|scope| {
+        scope.spawn(|| work(rx));
+        tx.send(Command::Change(Pending {
+            path: path.clone(),
+            change: Change::Remove,
+            keep: Keep::RetryOnce,
+        }))
+        .unwrap();
+        assert!(flush(&tx));
+        fs::remove_dir(&path).unwrap();
+        write(&path, &Change::ReplaceCache(b"temporary".to_vec())).unwrap();
+        assert!(flush(&tx));
+        assert!(!path.exists());
+        drop(tx);
+    });
+}
+
+#[test]
 fn a_failure_of_what_can_be_made_again_does_not_hold_the_quit() {
     let dir = crate::test_temp::dir("file-writer-once");
     let blocked = dir.join("cache");

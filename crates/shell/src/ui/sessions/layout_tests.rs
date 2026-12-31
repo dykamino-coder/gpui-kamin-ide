@@ -178,3 +178,46 @@ fn enter_and_space_open_the_focused_chat_row(cx: &mut TestAppContext) {
         assert!(opened, "{key} opens the row that shows the ring");
     }
 }
+
+#[gpui::test]
+fn sidebar_shortcuts_and_fold_buttons_take_keyboard_focus(cx: &mut TestAppContext) {
+    use crate::host_link::ShellEvent;
+    use crate::ui::focus_ring;
+    let _scope = focus_ring::test_scope::isolate(cx);
+    cx.update(crate::startup::configure);
+    let (tx, rx) = smol::channel::unbounded();
+    let (_, cx) = cx.add_window_view(|_, _| Projects {
+        width: kamin_metrics::SIDEBAR_MIN_WIDTH,
+        snapshot: snapshot(false),
+        scroll: gpui::ScrollHandle::new(),
+        tx,
+    });
+    draw(cx);
+    for id in ["chat-action:New session (folder…)", "project:fixture"] {
+        cx.update(|window, cx| {
+            focus_ring::focus_id(id, window, cx);
+        });
+        draw(cx);
+        assert_eq!(focus_ring::focused_id().as_deref(), Some(id));
+        for key in ["enter", "space", "shift-space"] {
+            cx.simulate_keystrokes(key);
+            let actions = std::iter::from_fn(|| rx.try_recv().ok())
+                .filter_map(|event| match event {
+                    ShellEvent::NewSessionInFolderPrompt => {
+                        Some("chat-action:New session (folder…)")
+                    }
+                    ShellEvent::ToggleProjectCollapse(key) if key == "fixture" => {
+                        Some("project:fixture")
+                    }
+                    ShellEvent::ActivateSession(_) => panic!("a nested row received the key"),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            if key == "shift-space" {
+                assert!(actions.is_empty());
+            } else {
+                assert_eq!(actions, [id], "{key}");
+            }
+        }
+    }
+}

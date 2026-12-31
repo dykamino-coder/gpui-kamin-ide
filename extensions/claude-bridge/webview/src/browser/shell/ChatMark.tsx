@@ -11,7 +11,8 @@ export function ChatMark({ chat, pinned, sidebar }: { chat: Chat; pinned?: boole
   const problem = chat.status === 'error'
   const connected = chat.status === 'connected'
   return (
-    <i class={styles.mark} data-tooltip={sidebar && !problem && !chat.asks ? chat.status : undefined} style={color ? { '--chat-color': color } : undefined} data-tile={!!color}>
+    <i class={styles.mark} data-tooltip={sidebar && !problem && !chat.asks ? chat.status : undefined}
+      style={color ? { '--chat-color': color } : undefined} data-tile={!!color} data-chat-tone={color?.slice(1).toLowerCase()}>
       {problem ? <ProblemMark reason={chat.error} /> : chat.asks ? <WaitingMark /> : pinned ? <i class="fas fa-thumbtack" /> :
         <EngineIcon engine={chat.engine} muted={chat.dormant || (sidebar && !connected)} />}
     </i>

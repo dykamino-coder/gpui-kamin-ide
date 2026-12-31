@@ -2,6 +2,7 @@
 
 use crate::colors::rgba;
 use crate::host_link::ShellEvent;
+use crate::ui::ds::buttons;
 use crate::ui::motion::glide::{Axis, Ground, Strip};
 use crate::ui::sessions::pill::{pill_btn, pill_wrap};
 use gpui::prelude::*;
@@ -105,7 +106,7 @@ pub(crate) fn action_row(
     let hf = rgba(p.text_primary);
     let group: SharedString = format!("act-{label}").into();
     let row = div().id(label).group(group.clone());
-    ACTIONS
+    let row = ACTIONS
         .cell(row, label, Ground::Hover(hover_bg))
         .flex()
         .items_center()
@@ -118,10 +119,8 @@ pub(crate) fn action_row(
         .tooltip(crate::ui::tooltip::tooltip(tip))
         .text_size(px(m::SIDEBAR_FONT_SIZE))
         .text_color(rgba(p.text_secondary))
-        .cursor_pointer()
         .whitespace_nowrap()
         .hover(move |s| s.text_color(hf))
-        .on_mouse_down(gpui::MouseButton::Left, move |_, _, _| on_click())
         .child(
             crate::ui::icon::ui_icon(icon, 16.0)
                 .text_color(rgba(p.text_muted))
@@ -133,8 +132,14 @@ pub(crate) fn action_row(
                 .min_w(px(0.))
                 .overflow_hidden()
                 .child(div().w_full().truncate().child(label)),
-        )
-        .into_any_element()
+        );
+    buttons::action(
+        row,
+        &format!("chat-action:{label}"),
+        m::SIDEBAR_ROW_RADIUS,
+        p,
+        move |_, _| on_click(),
+    )
 }
 /// Hover-пилюля действий группы проекта: add-session + reveal-folder (если
 /// у проекта есть папка) + delete-project.

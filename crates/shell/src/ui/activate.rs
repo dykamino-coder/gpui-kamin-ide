@@ -27,9 +27,21 @@ pub(crate) trait Activate: StatefulInteractiveElement + Sized {
             let callback = callback.clone();
             move |window, cx| callback(window, cx)
         })
-        .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| {
+        .on_pointer_press(gpui::MouseButton::Left, move |_, window, cx| {
+            callback(window, cx)
+        })
+    }
+
+    /// A button inside another target owns the press, including a secondary
+    /// action. Keep the position for menus without repeating event routing.
+    fn on_pointer_press(
+        self,
+        button: gpui::MouseButton,
+        callback: impl Fn(&gpui::MouseDownEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_mouse_down(button, move |event, window, cx| {
             cx.stop_propagation();
-            callback(window, cx);
+            callback(event, window, cx);
         })
     }
 }

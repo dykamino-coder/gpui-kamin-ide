@@ -16,3 +16,6 @@ pub mod row;
 pub mod row_content;
 pub mod row_menu;
 pub mod rows;
+
+#[cfg(test)]
+mod activation_tests;

@@ -35,6 +35,8 @@ pub struct DesignState {
 /// Что кликнули в семплах (маршрутизируется в RootView).
 #[derive(Clone)]
 pub enum DesignAction {
+    RefreshMeasurements,
+    ClearMeasurements,
     Proof(&'static str),
     IndexPage(usize),
     IndexDetail(usize),

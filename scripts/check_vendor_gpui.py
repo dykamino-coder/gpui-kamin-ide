@@ -65,6 +65,7 @@ TEST_FILTERS = {
         "directx_renderer::group_atlas",
         "window::drop_target",
         "frame_request::",
+        "presentation::",
         "direct_manipulation::status::tests",
     ],
 }

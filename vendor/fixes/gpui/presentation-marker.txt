@@ -1,0 +1,1 @@
+Keep an opaque presentation marker in the scene being painted. Live animation and retries keep the same marker, clearing the scene drops it. Never generate damage or request another frame for a measurement.

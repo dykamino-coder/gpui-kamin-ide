@@ -12,6 +12,7 @@ pub mod components;
 mod directory;
 mod inline;
 pub mod layout;
+mod local;
 mod overview;
 mod rating;
 mod readout;

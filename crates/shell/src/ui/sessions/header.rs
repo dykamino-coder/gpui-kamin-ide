@@ -2,6 +2,8 @@
 
 use crate::colors::rgba;
 use crate::host_link::{HoverPillSource, ShellEvent};
+use crate::ui::activate::Activate;
+use crate::ui::ds::buttons;
 use crate::ui::icon::ui_icon;
 use crate::ui::motion::glide::Ground;
 use crate::ui::motion::turn::folding;
@@ -39,7 +41,7 @@ pub(crate) fn project_header(
     let row = div()
         .id(SharedString::from(format!("grp-{pid}")))
         .debug_selector(|| format!("project-row:{pid}"));
-    super::row::CHATS
+    let row = super::row::CHATS
         .cell_with(row, hover_key.clone(), Ground::Hover(hover_bg), {
             let tx = tx.clone();
             move |hovered| {
@@ -63,24 +65,19 @@ pub(crate) fn project_header(
         .text_size(px(m::SIDEBAR_FONT_SIZE))
         .font_weight(gpui::FontWeight::MEDIUM)
         .text_color(rgba(p.text_secondary))
-        .cursor_pointer()
         .overflow_hidden()
         .hover(move |s| s.text_color(hf))
-        .on_mouse_down(gpui::MouseButton::Right, {
+        .on_pointer_press(gpui::MouseButton::Right, {
             let tx = tx.clone();
             let pid = pid.clone();
             let name = name.to_string();
-            move |_e: &gpui::MouseDownEvent, _, cx| {
-                cx.stop_propagation();
+            move |_, _, _| {
                 let _ = tx.try_send(ShellEvent::OpenModal(super::questions::delete_project(
                     pid.clone(),
                     &name,
                     count,
                 )));
             }
-        })
-        .on_mouse_down(gpui::MouseButton::Left, move |_, _, _| {
-            let _ = tx.try_send(ShellEvent::ToggleProjectCollapse(pid.clone()));
         })
         .child(
             div()
@@ -135,6 +132,14 @@ pub(crate) fn project_header(
                 .text_size(px(12.5))
                 .text_color(rgba(p.text_muted))
                 .child(format!("{count}")),
-        )
-        .into_any_element()
+        );
+    buttons::action(
+        row,
+        &format!("project:{pid}"),
+        m::SIDEBAR_ROW_RADIUS,
+        p,
+        move |_, _| {
+            let _ = tx.try_send(ShellEvent::ToggleProjectCollapse(pid.clone()));
+        },
+    )
 }

@@ -2,8 +2,7 @@
 use crate::events::{CzEvent, EdEvent, ShellEvent, TermEvent, TreeEvent};
 
 impl crate::root::RootView {
-    pub fn apply(&mut self, event: ShellEvent, cx: &mut gpui::Context<Self>) -> bool {
-        let needs_frame = self.needs_event_frame(&event);
+    pub(super) fn dispatch(&mut self, event: ShellEvent, cx: &mut gpui::Context<Self>) {
         match &event {
             #[cfg(debug_assertions)]
             ShellEvent::NativeAcceptance { .. } => self.apply_native_acceptance(event, cx),
@@ -35,6 +34,7 @@ impl crate::root::RootView {
             | ShellEvent::CancelRename
             | ShellEvent::ChipPress { .. }
             | ShellEvent::ChipDragOver { .. }
+            | ShellEvent::GestureEnded
             | ShellEvent::PressReleased
             | ShellEvent::ChatBound(_)
             | ShellEvent::Chosen(_)
@@ -245,7 +245,5 @@ impl crate::root::RootView {
             | ShellEvent::ToolPress { .. }
             | ShellEvent::ShowTool { .. } => self.apply_misc(event, cx),
         }
-        self.checkpoint_if_changed(cx);
-        needs_frame
     }
 }

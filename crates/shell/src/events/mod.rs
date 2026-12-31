@@ -123,9 +123,9 @@ pub enum ShellEvent {
     /// То же для чипов сессий (id вместо индекса)
     ChipPress(String, f32, f32),
     ChipDragOver(String),
-    /// The left button is up. It follows its press through the same queue; a
-    /// session tab sends it itself, because it lets no release past.
+    /// Only PressReleased confirms a click on the original chat tab.
     PressReleased,
+    GestureEnded,
     /// showQuickPick от exthost: (req_id, items, options) — модалка выбора.
     QuickPickShow(u64, Value, Value),
     /// Выбор сделан: (req_id, indices|None=cancel) → respond хосту.

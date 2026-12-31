@@ -3,8 +3,7 @@
 use crate::colors::rgba;
 use crate::events::EdEvent;
 use crate::host_link::ShellEvent;
-use crate::ui::activate::Activate;
-use crate::ui::focus_ring::FocusRing;
+use crate::ui::ds::buttons;
 use crate::ui::icon::ui_icon;
 use crate::ui::pane::{self, Face, SMALL};
 use gpui::prelude::*;
@@ -77,23 +76,26 @@ pub(crate) fn crumb(
     };
     let save = dirty.then(|| {
         let press = send(EdEvent::SaveFile);
-        div()
-            .id("editor-save")
-            .flex_shrink_0()
-            .flex()
-            .items_center()
-            .gap(px(7.0))
-            .h(px(24.0))
-            .px(px(10.0))
-            .rounded(px(7.0))
-            .bg(rgba(p.pill))
-            .text_color(rgba(p.pill_ink))
-            .cursor_pointer()
-            .hover(|s| s.opacity(0.9))
-            .focus_ring("editor-save", 7.0, rgba(p.accent_primary))
-            .on_press(move |_, cx| press(cx))
-            .child("Save")
-            .child(div().text_color(rgba(p.pill_ink_2)).child("Ctrl+S"))
+        buttons::custom(
+            "editor-save",
+            7.0,
+            p,
+            move |_, cx| press(cx),
+            |button| {
+                button
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .gap(px(7.0))
+                    .h(px(24.0))
+                    .px(px(10.0))
+                    .bg(rgba(p.pill))
+                    .text_color(rgba(p.pill_ink))
+                    .hover(|s| s.opacity(0.9))
+                    .child("Save")
+                    .child(div().text_color(rgba(p.pill_ink_2)).child("Ctrl+S"))
+            },
+        )
     });
     div()
         .flex()

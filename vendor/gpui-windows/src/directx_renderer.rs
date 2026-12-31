@@ -736,7 +736,7 @@ impl DirectXRenderer {
     }
 
     #[inline]
-    fn present(&mut self) -> Result<()> {
+    fn present(&mut self, marker: u64) -> Result<()> {
         // KaminIDE patch (#76): БЕЗ dcomp-Commit и без ожиданий. dcomp-дерево
         // статично после set_swap_chain (underlay-эпоха WebView2 удалена как
         // мёртвая), а прежний пер-кадровый commit() делал
@@ -744,7 +744,6 @@ impl DirectXRenderer {
         // композиции DWM: на RDP-компоузере это 30-90 мс НА КАЖДЫЙ КАДР
         // (замер diag.log юзера: «презент 397-911 мс»/с) — корень задержки
         // ввода ~1.5с на слабой машине.
-        // KaminIDE patch: an offscreen target is complete once drawn.
         let Some(swap_chain) = self.resources.as_ref().expect("resources missing").swap_chain.clone()
         else {
             self.unpresented = false;
@@ -766,7 +765,8 @@ impl DirectXRenderer {
             self.forget_buffers();
         }
         if shown {
-            // KaminIDE patch (retained.rs): the next frame draws into the next buffer.
+            // KaminIDE patch: a successful retry counts even if the copy was made earlier.
+            crate::presentation::submitted(self.hwnd.0 as isize, result, marker);
             self.retained.presents = self.retained.presents.wrapping_add(1);
             // The queued frame will signal the gate again; a dropped one
             // keeps the count it took for the next attempt.
@@ -934,7 +934,7 @@ impl DirectXRenderer {
                 log::warn!("frame capture failed: {e}");
             }
         }
-        self.present()
+        self.present(scene.presentation_marker())
     }
 
     /// Clear the render target for `background_appearance` and encode every

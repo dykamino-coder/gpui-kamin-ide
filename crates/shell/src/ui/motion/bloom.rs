@@ -12,6 +12,7 @@ use gpui::prelude::*;
 use gpui::{
     AnyElement, Bounds, Context, Pixels, Point, ScaledPixels, Window, div, point, px, size,
 };
+pub(crate) use shown::Observation;
 use shown::Shown;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;

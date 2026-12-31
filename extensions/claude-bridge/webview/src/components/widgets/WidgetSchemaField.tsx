@@ -7,16 +7,15 @@ interface WidgetSchemaFieldProps extends SchemaField {
 }
 
 export function WidgetSchemaField({ label, type, options, value, onChange }: WidgetSchemaFieldProps) {
+  const menu = type === 'boolean'
+    ? [{ value: 'true', label: 'Yes' }, { value: 'false', label: 'No' }]
+    : type === 'enum' ? options : undefined
   return (
     <div class="widget-schema-field">
       <Field label={label}>
-        {type === 'enum' && options ? (
-          <Select value={value} onChange={e => onChange((e.target as HTMLSelectElement).value)}>
-            <option value="" disabled>Select…</option>
-            {options.map(opt => (
-              <option key={opt.value} value={opt.value}>{opt.label}</option>
-            ))}
-          </Select>
+        {menu ? (
+          <Select value={value} onChange={e => onChange(e.currentTarget.value)}
+            options={[{ value: '', label: 'Select…', disabled: true }, ...menu]} />
         ) : type === 'multi' && options ? (
           <div role="group" aria-label={label}>
             {options.map(opt => {
@@ -36,12 +35,6 @@ export function WidgetSchemaField({ label, type, options, value, onChange }: Wid
               )
             })}
           </div>
-        ) : type === 'boolean' ? (
-          <Select value={value} onChange={e => onChange((e.target as HTMLSelectElement).value)}>
-            <option value="" disabled>Select…</option>
-            <option value="true">Yes</option>
-            <option value="false">No</option>
-          </Select>
         ) : (
           <TextInput
             type="text"

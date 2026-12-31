@@ -1,6 +1,8 @@
 //! Buttons for panels and glass. A disabled button has neither focus nor input handlers.
 
 use crate::colors::{rgba, tint};
+use crate::ui::activate::Activate;
+use crate::ui::focus_ring::focusable;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
 use kamin_metrics as m;
@@ -26,7 +28,49 @@ pub fn ds_btn(
 ) -> impl IntoElement + StatefulInteractiveElement + ParentElement + Styled {
     let id = id.into();
     let b = face(kind, id.clone(), label.into(), false, p);
-    crate::ui::focus_ring::focusable(b, &id, RADIUS, rgba(p.accent_primary))
+    focusable(b, &id, RADIUS, rgba(p.accent_primary))
+}
+
+type Face = gpui::Stateful<gpui::Div>;
+
+/// A button whose content determines its geometry, including preview tiles.
+/// The same id owns the pointer, keyboard activation and focus outline.
+pub(crate) fn custom(
+    id: impl Into<SharedString>,
+    radius: f32,
+    p: &Palette,
+    press: impl Fn(&mut gpui::Window, &mut gpui::App) + 'static,
+    content: impl FnOnce(Face) -> Face,
+) -> AnyElement {
+    let id = id.into();
+    let body = content(div().id(id.clone()).rounded(px(radius)));
+    action(body, &id, radius, p, press)
+}
+
+/// Bind a shaped button to its existing focus key. The element ID may
+/// belong to a gliding strip, and need not be the keyboard navigation ID.
+pub(crate) fn action(
+    body: Face,
+    key: &str,
+    radius: f32,
+    p: &Palette,
+    press: impl Fn(&mut gpui::Window, &mut gpui::App) + 'static,
+) -> AnyElement {
+    focusable(bind(body, press), key, radius, rgba(p.accent_primary)).into_any_element()
+}
+
+/// For a strip cell that receives its focus ring after its icon and text,
+/// or an inline affordance whose keyboard target is the containing row.
+pub(crate) fn bind(
+    body: Face,
+    press: impl Fn(&mut gpui::Window, &mut gpui::App) + 'static,
+) -> Face {
+    enabled(body).on_press(press)
+}
+
+/// Mouse down commits the action. Give immediate feedback without a timer.
+fn enabled(b: Face) -> Face {
+    b.cursor_pointer().active(|s| s.opacity(0.82))
 }
 
 pub(crate) fn disabled(
@@ -74,9 +118,7 @@ fn face(
             .opacity(m::controls::DISABLED_OPACITY)
             .cursor(gpui::CursorStyle::OperationNotAllowed);
     }
-    b.cursor_pointer()
-        .hover(move |s| s.bg(over))
-        .active(move |s| s.opacity(0.82))
+    enabled(b.hover(move |s| s.bg(over)))
 }
 
 /// One of each.

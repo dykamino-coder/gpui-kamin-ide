@@ -36,6 +36,27 @@ pub fn relative_at(at: std::time::SystemTime) -> String {
 /// «YYYY-MM-DD HH:MM» местного времени от unix-секунд.
 #[cfg(windows)]
 pub fn absolute_unix(secs: u64) -> String {
+    let t = calendar(secs, true);
+    format!(
+        "{:04}-{:02}-{:02} {:02}:{:02}",
+        t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute
+    )
+}
+
+/// Calendar day of a daily aggregate, which has no local time of day.
+#[cfg(windows)]
+pub(crate) fn utc_day(day: u32) -> String {
+    let t = calendar(u64::from(day) * 86400, false);
+    format!("{:04}-{:02}-{:02}", t.wYear, t.wMonth, t.wDay)
+}
+
+#[cfg(not(windows))]
+pub(crate) fn utc_day(day: u32) -> String {
+    format!("Day {day}")
+}
+
+#[cfg(windows)]
+fn calendar(secs: u64, local_time: bool) -> windows::Win32::Foundation::SYSTEMTIME {
     use windows::Win32::Foundation::{FILETIME, SYSTEMTIME};
     use windows::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};
     // FILETIME считает сотни наносекунд с 1601 года.
@@ -46,15 +67,15 @@ pub fn absolute_unix(secs: u64) -> String {
     };
     let (mut utc, mut local) = (SYSTEMTIME::default(), SYSTEMTIME::default());
     // SAFETY: только чтение и запись переданных структур.
-    let converted = unsafe {
-        FileTimeToSystemTime(&file, &mut utc)
-            .and_then(|()| SystemTimeToTzSpecificLocalTime(None, &utc, &mut local))
-    };
-    let t = if converted.is_ok() { local } else { utc };
-    format!(
-        "{:04}-{:02}-{:02} {:02}:{:02}",
-        t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute
-    )
+    unsafe {
+        if FileTimeToSystemTime(&file, &mut utc).is_ok()
+            && local_time
+            && SystemTimeToTzSpecificLocalTime(None, &utc, &mut local).is_ok()
+        {
+            return local;
+        }
+    }
+    utc
 }
 
 #[cfg(not(windows))]

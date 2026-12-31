@@ -1,22 +1,17 @@
 //! The tiles of the photos and of the ready colours.
 
-use super::{PAD, Pen, View, chosen_line, line_reach};
+pub(super) use super::choice::ROOM;
+use super::choice::{self, RADIUS};
+use super::{PAD, Pen, View};
 use crate::backdrop::{Kind, Look, drawn, thumbs};
 use crate::colors::rgba;
 use crate::events::StyleEvent;
-use crate::ui::activate::Activate;
-use crate::ui::focus_ring::focusable;
 use crate::ui::icon::ui_icon;
 use gpui::prelude::*;
 use gpui::{AnyElement, ObjectFit, RenderImage, SharedString, canvas, div, img, px};
 use std::sync::Arc;
 
 const TILE_H: f32 = 45.0;
-pub(super) const RADIUS: f32 = 10.0;
-const LINE_GAP: f32 = 2.0;
-/// Free above and below the tiles, for the line around the chosen one: what
-/// goes over the edge of the form is cut.
-pub(super) const ROOM: f32 = line_reach(LINE_GAP);
 
 fn picture(photo: &Arc<RenderImage>, radius: f32) -> impl IntoElement {
     img(photo.clone())
@@ -108,46 +103,35 @@ fn tile(
     pen: Pen,
 ) -> AnyElement {
     let id = SharedString::from(format!("photo-{name}"));
-    let line = rgba(pen.p.glass.ink_3);
-    let group = SharedString::from(format!("g-{id}"));
-    let ring = div()
-        .absolute()
-        .inset_0()
-        .rounded(px(RADIUS))
-        .border_1()
-        .border_color(rgba(pen.p.ring))
-        .group_hover(group.clone(), move |s| s.border_color(line));
-    let tile = div()
-        .id(id.clone())
-        .group(group)
-        .relative()
-        .h(px(TILE_H))
-        .rounded(px(RADIUS))
-        .cursor_pointer()
-        .tooltip(crate::ui::tooltip::tooltip(hint))
-        .on_press(pen.styles(StyleEvent::Picture(look, true)))
-        .child(picture(photo, RADIUS))
-        .child(ring)
-        .when(on, |tile| tile.child(chosen_line(RADIUS, LINE_GAP, pen)));
-    focusable(tile, &id, RADIUS, rgba(pen.p.accent_primary)).into_any_element()
+    choice::preview(
+        id,
+        choice::Sample::Picture,
+        on,
+        StyleEvent::Picture(look, true),
+        pen,
+        |tile, ring, mark| {
+            tile.h(px(TILE_H))
+                .tooltip(crate::ui::tooltip::tooltip(hint))
+                .child(picture(photo, RADIUS))
+                .child(ring)
+                .children(mark)
+        },
+    )
 }
 
 fn add_tile(pen: Pen) -> AnyElement {
-    let g = &pen.p.glass;
-    let more = rgba(g.fill_2);
-    let tile = div()
-        .id("photo-add")
-        .relative()
-        .h(px(TILE_H))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(RADIUS))
-        .bg(rgba(g.fill))
-        .hover(move |s| s.bg(more))
-        .cursor_pointer()
-        .tooltip(crate::ui::tooltip::tooltip("Choose your own photo"))
-        .on_press(pen.styles(StyleEvent::AskOwnPhoto))
-        .child(ui_icon("image-plus", 16.0).text_color(rgba(g.ink_2)));
-    focusable(tile, "photo-add", RADIUS, rgba(pen.p.accent_primary)).into_any_element()
+    choice::button(
+        "photo-add",
+        choice::Face::Add,
+        RADIUS,
+        StyleEvent::AskOwnPhoto,
+        pen,
+        |tile| {
+            tile.relative()
+                .h(px(TILE_H))
+                .justify_center()
+                .tooltip(crate::ui::tooltip::tooltip("Choose your own photo"))
+                .child(ui_icon("image-plus", 16.0).text_color(rgba(pen.p.glass.ink_2)))
+        },
+    )
 }

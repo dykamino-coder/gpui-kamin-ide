@@ -2,8 +2,8 @@
 
 use crate::colors::rgba;
 use crate::host_link::ShellEvent;
-use crate::ui::activate::Activate;
 use crate::ui::codicon_text;
+use crate::ui::ds::buttons;
 use crate::ui::icon::ui_icon;
 use crate::ui::motion::glide::Ground;
 use crate::ui::popover::menu::{Menu, PAD, ROW_H, ROW_RADIUS};
@@ -91,16 +91,7 @@ impl QpRows {
             .rounded(px(ROW_RADIUS))
             .text_size(px(m::FS_LINE))
             .text_color(if active { ink } else { rgba(g.ink_2) })
-            .cursor_pointer()
             .hover(move |s| s.text_color(ink))
-            .on_press(move |_, _| {
-                let event = if multi {
-                    ShellEvent::QuickPickToggle(i)
-                } else {
-                    ShellEvent::QuickPickResolve(req_id, Some(vec![i]))
-                };
-                let _ = tx.try_send(event);
-            })
             .when(multi, |row| {
                 row.child(tick_box(self.checked.contains(&i), p))
             })
@@ -136,8 +127,14 @@ impl QpRows {
                         .child(codicon_text::render(&it.detail, m::FS_XS)),
                 )
             });
-        let accent = rgba(p.accent_primary);
-        crate::ui::focus_ring::focusable(row, &id, ROW_RADIUS, accent).into_any_element()
+        buttons::action(row, &id, ROW_RADIUS, p, move |_, _| {
+            let event = if multi {
+                ShellEvent::QuickPickToggle(i)
+            } else {
+                ShellEvent::QuickPickResolve(req_id, Some(vec![i]))
+            };
+            let _ = tx.try_send(event);
+        })
     }
 }
 

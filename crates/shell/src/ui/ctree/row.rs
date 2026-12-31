@@ -44,38 +44,32 @@ fn node_row(node: &TreeNodeDto, depth: f32, expanded: bool, look: &TreeLook) -> 
     let selected = look.selected.as_deref() == Some(node.handle.as_str());
     let id = row_id(view, &node.handle);
     let key = SharedString::from(format!("tv:{view}:{}", node.handle));
+    let activate = {
+        let tx = tx.clone();
+        let view = view.to_string();
+        let handle = node.handle.clone();
+        let command = node.command.clone();
+        move |_| {
+            let _ = tx.try_send(ShellEvent::Tree(TreeEvent::TreeClick {
+                view: view.clone(),
+                handle: handle.clone(),
+                expandable,
+                expanded: !expanded,
+                command: command.clone(),
+            }));
+        }
+    };
     let mut row = tree::line(
         key.clone(),
         tree::strip(view),
         depth,
         tree::Selected::of(selected, 1),
         p,
+        activate,
     )
     .tooltip(crate::ui::tooltip::tooltip(
         node.tooltip.clone().unwrap_or_else(|| node.label.clone()),
     ));
-    // Клик: тоггл раскрытия + выделение + команда узла (паритет VS Code)
-    {
-        let tx = tx.clone();
-        let view = view.to_string();
-        let handle = node.handle.clone();
-        let command = node.command.clone();
-        let next = !expanded;
-        // `onClick` оригинала, а не mouse-down: перетаскивание строки не
-        // должно её раскрывать и выделять (gpui гасит pending-click, как
-        // только начался драг, — `div.rs:1569-1576`)
-        // Второй клик двойного щелчка в браузере тоже даёт `click` —
-        // фильтровать его нельзя, иначе двойной щелчок не свернёт узел
-        row = row.on_click(move |_, _, _| {
-            let _ = tx.try_send(ShellEvent::Tree(TreeEvent::TreeClick {
-                view: view.clone(),
-                handle: handle.clone(),
-                expandable,
-                expanded: next,
-                command: command.clone(),
-            }));
-        });
-    }
     // DnD: строки таскаются только когда вью зарегистрировала контроллер
     // (`draggable={dndEnabled}`); drop по строке шлёт цель хосту
     if look.dnd {

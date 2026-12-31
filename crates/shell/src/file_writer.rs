@@ -25,6 +25,8 @@ pub(crate) enum Change {
         body: Vec<u8>,
         readable: fn(&[u8]) -> bool,
     },
+    /// Disposable data. Never read or retain the old file, regardless of its size.
+    ReplaceCache(Vec<u8>),
     Remove,
 }
 
@@ -34,6 +36,9 @@ pub(crate) enum Keep {
     /// The person's data: tried again with the next change, and a flush says
     /// that it is not saved.
     UntilWritten,
+    /// Retry a requested cache deletion at the next write or flush without
+    /// ever preventing the person from closing the program.
+    RetryOnce,
     /// The program can make it again: the failure is only reported.
     Once,
 }
@@ -84,16 +89,23 @@ fn work(rx: Receiver<Command>) {
             };
             command = next;
         };
-        pending.retain(|item| match write(&item.path, &item.change) {
+        pending.retain_mut(|item| match write(&item.path, &item.change) {
             Ok(()) => false,
             Err(error) => {
                 let name = item.path.file_name().unwrap_or_default().display();
                 crate::web::startup_log(format!("[files] {name} is not written: {error}"));
-                item.keep == Keep::UntilWritten
+                match item.keep {
+                    Keep::Once => false,
+                    Keep::UntilWritten => true,
+                    Keep::RetryOnce => {
+                        item.keep = Keep::Once;
+                        true
+                    }
+                }
             }
         });
         if let Some(tx) = reply {
-            let _ = tx.send(pending.is_empty());
+            let _ = tx.send(!pending.iter().any(|item| item.keep == Keep::UntilWritten));
         }
     }
 }
@@ -126,6 +138,7 @@ fn write(path: &Path, change: &Change) -> io::Result<()> {
             }
             crate::atomic_file::replace(path, body)
         }
+        Change::ReplaceCache(body) => crate::atomic_file::replace(path, body),
         Change::Remove => crate::disk::remove(path),
     }
 }

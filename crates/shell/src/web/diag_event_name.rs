@@ -23,6 +23,7 @@ pub(crate) fn name(event: &ShellEvent) -> &'static str {
         ShellEvent::Zen(_) => "ui/Zen",
         ShellEvent::ChipDragOver(..) => "host/ChipDragOver",
         ShellEvent::ChipPress(..) => "host/ChipPress",
+        ShellEvent::GestureEnded => "host/GestureEnded",
         ShellEvent::PressReleased => "host/PressReleased",
         ShellEvent::CloseFindInFiles => "host/CloseFindInFiles",
         ShellEvent::CloseInputOverlays => "host/CloseInputOverlays",

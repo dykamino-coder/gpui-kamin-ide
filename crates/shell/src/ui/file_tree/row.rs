@@ -36,12 +36,18 @@ pub(crate) fn row_of(
     let expanded = e.is_dir && tree.expanded.contains(&path);
     let selected = tree.selected.iter().any(|s| same_path(s, &path));
     let id = SharedString::from(format!("{panel_key}:{path}"));
+    let toggle = on_toggle.clone();
+    let open = on_open_file.clone();
+    let is_dir = e.is_dir;
     let mut row = pane::tree::line(
         id.clone(),
         pane::tree::strip(panel_key),
         depth,
         Selected::of(selected, tree.selected.len()),
         p,
+        select_then_open(path.clone(), on_select.clone(), move |path| {
+            if is_dir { toggle(path) } else { open(path) }
+        }),
     )
     // Поэлементный кроп: регион у ПЕРВОЙ строки корневого уровня
     .when(topmost, |r| r.child(probe_area("file-tree-row")))
@@ -55,30 +61,6 @@ pub(crate) fn row_of(
     });
     if e.is_dir {
         row = drop_target(row, &path, rgba(p.accent_primary));
-    }
-    // `onClick` оригинала, а не mouse-down: начало драга не должно
-    // раскрывать папку и открывать файл — в браузере после драга `click`
-    // не приходит, gpui гасит pending-click так же
-    {
-        let cb_dir = on_toggle.clone();
-        let cb_file = on_open_file.clone();
-        let sel_cb = on_select.clone();
-        let path_for_click = path.clone();
-        let is_dir = e.is_dir;
-        row = row.on_click(move |ev: &gpui::ClickEvent, _, _| {
-            let m = ev.modifiers();
-            sel_cb(path_for_click.clone(), m.control, m.shift);
-            // Ctrl/Shift — только выделение, без раскрытия и открытия
-            // (`FileTreeView.tsx:184`)
-            if m.control || m.shift {
-                return;
-            }
-            if is_dir {
-                cb_dir(path_for_click.clone());
-            } else {
-                cb_file(path_for_click.clone());
-            }
-        });
     }
     // Внутренний drag: `draggable={depth > 0}` — тащатся и файлы, и папки
     {
@@ -125,4 +107,19 @@ pub(crate) fn row_of(
         rgba(p.accent_primary),
     )
     .into_any_element()
+}
+
+/// Root and descendants extend the selection with Ctrl or Shift. Only an
+/// ordinary click goes on to toggle a folder or open a file.
+pub(super) fn select_then_open(
+    path: String,
+    select: impl Fn(String, bool, bool) + 'static,
+    open: impl Fn(String) + 'static,
+) -> impl Fn(gpui::Modifiers) {
+    move |keys| {
+        select(path.clone(), keys.control, keys.shift);
+        if !keys.control && !keys.shift {
+            open(path.clone());
+        }
+    }
 }

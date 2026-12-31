@@ -2,6 +2,7 @@
 
 use crate::host_link::ShellEvent;
 use crate::state::model::RootView;
+use crate::ui::sessions::press;
 use gpui::prelude::*;
 use gpui::{
     App, Context, DispatchPhase, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Window,
@@ -22,16 +23,20 @@ fn gestures(
     let listen = move |window: &mut Window| {
         window.on_mouse_event(move |e: &MouseDownEvent, phase, window, cx| {
             if phase == DispatchPhase::Capture {
+                press::reset();
                 pressed(e, window, cx);
             }
         });
         window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
-            if phase == DispatchPhase::Bubble {
+            if phase == DispatchPhase::Capture {
+                press::moved(e);
+            } else {
                 moved(e, window, cx);
             }
         });
         window.on_mouse_event(move |e: &MouseUpEvent, phase, window, cx| {
             if phase == DispatchPhase::Bubble && e.button == MouseButton::Left {
+                press::reset();
                 released(e, window, cx);
             }
         });
@@ -97,12 +102,12 @@ impl RootView {
                 cx.notify();
             }
         }
-        if let Some(cd) = self.chip_drag.as_mut() {
-            let (x, y) = (f32::from(e.position.x), f32::from(e.position.y));
-            if !cd.started && ((x - cd.start.0).abs() >= 4.0 || (y - cd.start.1).abs() >= 4.0) {
-                cd.started = true;
-                cx.notify();
-            }
+        if let Some(cd) = self.chip_drag.as_mut()
+            && !cd.started
+            && press::dragged(cd.start, e.position)
+        {
+            cd.started = true;
+            cx.notify();
         }
         if let Some(td) = self.tool_drag.as_mut() {
             let (x, y) = (f32::from(e.position.x), f32::from(e.position.y));
@@ -161,7 +166,7 @@ impl RootView {
         // A press arrives as an event. A release handled at once would
         // overtake it on a busy window: the click would be lost and the
         // press would hold what no button holds.
-        let _ = self.tx.try_send(ShellEvent::PressReleased);
+        let _ = self.tx.try_send(ShellEvent::GestureEnded);
         cx.notify();
     }
 }
@@ -199,3 +204,7 @@ mod tests {
         assert_eq!((heard.get(), presses.get()), ((1, 1), 1));
     }
 }
+
+#[cfg(test)]
+#[path = "chat_press_tests.rs"]
+mod chat_press_tests;

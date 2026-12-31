@@ -2,7 +2,8 @@
 
 use crate::colors::rgba;
 use crate::host_link::ShellEvent;
-use crate::ui::activate::{Activate, centre};
+use crate::ui::activate::centre;
+use crate::ui::ds::buttons;
 use crate::ui::popover::menu::Menu;
 use crate::ui::popover::place::Place;
 use crate::ui::session_tabs::Tx;
@@ -60,22 +61,13 @@ pub(crate) fn tabs_overflow_menu(
             row = row.tail(sleep_button(s, group, tx, list.p));
         }
         let (open, id) = (tx.clone(), s.id.clone());
-        let (menu, data) = (tx.clone(), crate::ui::sessions_list::menu_data(s));
         row.press_with(
             move |window, cx| {
                 let chosen = ShellEvent::ActivateSession(id.clone());
                 choose(&open, &id, chosen, window, cx);
                 let _ = open.try_send(ShellEvent::ToggleTabsOverflow(0.0, 0.0));
             },
-            // The menu of the chat takes the place of the list.
-            |row| {
-                row.on_mouse_down(gpui::MouseButton::Right, move |e, _, cx| {
-                    cx.stop_propagation();
-                    let (x, y) = (e.position.x.into(), e.position.y.into());
-                    let _ = menu.try_send(ShellEvent::ToggleTabsOverflow(0.0, 0.0));
-                    let _ = menu.try_send(ShellEvent::OpenSessionMenu(data.clone(), x, y));
-                })
-            },
+            |row| crate::ui::sessions::row::context(row, s, tx, true),
         )
     });
     let place = Place::below("tabs-overflow", [x, y, 0.0, 14.0]);
@@ -102,6 +94,7 @@ pub fn overflow_button(
     };
     let mut btn = super::chip_style::TABS
         .cell(div().id("tabs-overflow"), "tabs-overflow", ground)
+        .debug_selector(|| "hidden-tabs".into())
         .occlude()
         .relative()
         .flex_shrink_0()
@@ -115,12 +108,7 @@ pub fn overflow_button(
         .rounded(px(m::RADIUS_ITEM))
         .text_size(px(m::FS_SECONDARY))
         .text_color(rgba(p.text_secondary))
-        .cursor_pointer()
         .hover(move |s| s.text_color(rgba(p.text_primary)))
-        .on_press(move |_, _| {
-            let (x, y) = centre("tabs-overflow");
-            on_toggle(x, y)
-        })
         .child(crate::probe::registry::probe_area("tabs-overflow"))
         // A chat that waits must not be lost among the hidden ones.
         .when(hidden.iter().any(|s| waits_for_person(s)), |btn| {
@@ -142,8 +130,10 @@ pub fn overflow_button(
     if open {
         btn = btn.bg(rgba(p.raise)).text_color(rgba(p.text_primary));
     }
-    crate::ui::focus_ring::focusable(btn, "tabs-overflow", m::RADIUS_ITEM, rgba(p.accent_primary))
-        .into_any_element()
+    buttons::action(btn, "tabs-overflow", m::RADIUS_ITEM, p, move |_, _| {
+        let (x, y) = centre("tabs-overflow");
+        on_toggle(x, y)
+    })
 }
 
 #[cfg(test)]

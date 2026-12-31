@@ -67,6 +67,7 @@ pub(super) fn chip_style(
     let ground = Ground::of(is_active, rgba(p.bg_surface), rgba(p.raise));
     let tab = div().id(SharedString::from(format!("tab-{}", s.id)));
     TABS.cell(tab, s.id.clone(), ground)
+        .debug_selector(|| format!("chat-tab:{}", s.id))
         .occlude() // the strip moves the window
         .when(first, |d| {
             d.child(crate::probe::registry::probe_area("session-chip"))
@@ -83,7 +84,6 @@ pub(super) fn chip_style(
         .flex_shrink_0()
         .rounded(px(m::RADIUS_MD))
         .overflow_hidden()
-        .cursor_pointer()
         .text_size(px(SIZE))
         .map(|tab| {
             if is_active {
