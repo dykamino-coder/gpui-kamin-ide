@@ -80,8 +80,11 @@ impl FirstFrame {
         // these calls, which may deliver messages synchronously.
         unsafe {
             let _ = EnableWindow(hwnd, true);
-            if focus {
-                let _ = SetForegroundWindow(hwnd);
+            // Windows may leave another application in front. Give this
+            // thread its input target for when the person returns.
+            if focus && !SetForegroundWindow(hwnd).as_bool() {
+                let _ = SetActiveWindow(hwnd);
+                let _ = SetFocus(Some(hwnd));
             }
         }
         true
