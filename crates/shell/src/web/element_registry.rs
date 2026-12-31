@@ -19,6 +19,13 @@ pub(super) fn focus_handle_of(id: &str) -> Option<gpui::FocusHandle> {
     FOCUS_HANDLES.lock().ok()?.get(id).cloned()
 }
 
+/// The page the window gives its keys to.
+pub(super) fn view_with_focus(window: &gpui::Window) -> Option<String> {
+    let handles = FOCUS_HANDLES.lock().ok()?;
+    let mut focused = handles.iter().filter(|(_, it)| it.is_focused(window));
+    focused.next().map(|(id, _)| id.clone())
+}
+
 /// The page itself, not a button of the window, hears the keys.
 pub(crate) fn has_window_focus(id: &str, window: &gpui::Window) -> bool {
     focus_handle_of(id).is_some_and(|handle| handle.is_focused(window))

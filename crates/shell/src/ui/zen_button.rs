@@ -122,10 +122,17 @@ pub(super) fn switch(state: &crate::ui::titlebar::TitlebarState, p: &Palette) ->
             })
             .tooltip(crate::ui::tooltip::tooltip(tip))
             .on_press(move |window, cx| {
+                let show = ShellEvent::Zen(ZenEvent::Console(console));
+                if selected {
+                    // It shows nothing new and takes the keyboard from nobody.
+                    crate::web::keep_page_keys(window);
+                    let _ = tx.try_send(show);
+                    return;
+                }
                 // What is typed from now on is for the line this shows.
                 let press = crate::web::held::expect();
                 crate::web::give_back_keys(window, cx);
-                let _ = tx.try_send(ShellEvent::Zen(ZenEvent::Console(console)));
+                let _ = tx.try_send(show);
                 let _ = tx.try_send(ShellEvent::Chosen(press));
             })
     };
