@@ -146,6 +146,32 @@ it("can close after deleting a key even if its obsolete relay never answers", as
   expect(secretGet("demo", "key")).toBeUndefined()
 })
 
+it("answers a live flush with the updates made before it, while others go on", async () => {
+  const dir = open()
+  const seal = deferred<string>()
+  const host = buildStorageHost(<T>() => seal.promise as Promise<T>)
+  let writes = 0
+  vi.mocked(writeFile).mockImplementation(async (...args) => {
+    await fs.writeFile(...args)
+    if (++writes < 60) globalUpdate("busy", "n", writes)
+  })
+  try {
+    globalUpdate("demo", "k", "before")
+    const secret = host.secretSet("demo", "key", "synthetic")
+    const flushed = flushChildStorage()
+    seal.resolve("33")
+    expect(await flushed).toBe(true)
+    await secret
+    expect(writes).toBeLessThan(12)
+    expect(await readFile(join(dir, "global-state.json"), "utf8")).toContain("before")
+    expect(await readFile(join(dir, "secrets.json"), "utf8")).toContain("dpapi:33")
+  } finally {
+    vi.mocked(writeFile).mockImplementation(fs.writeFile)
+    setWorkspaceFolderMirror(null)
+    await flushChildStorage(true)
+  }
+})
+
 it("waits for a producer even when every file was clean at the start", async () => {
   const dir = open()
   const seal = deferred<string>()

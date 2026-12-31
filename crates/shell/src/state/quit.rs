@@ -15,6 +15,31 @@ fn params(id: &str, layout: Value) -> Vec<Value> {
     vec![json!(id), json!({"layout":layout})]
 }
 
+/// A step of the save slower than this is named in the journal.
+const SLOW: Duration = Duration::from_millis(250);
+
+async fn asked(
+    client: &WsClient,
+    method: &str,
+    params: Vec<Value>,
+    deadline: Instant,
+    pause: &impl AsyncFn(Duration),
+) -> Option<Value> {
+    let began = Instant::now();
+    let answer = reply(client.request_pending(method, params), deadline, pause).await;
+    let took = began.elapsed();
+    if answer.is_none() || took >= SLOW {
+        let end = if answer.is_some() {
+            "answered"
+        } else {
+            "no answer"
+        };
+        let ms = took.as_millis();
+        crate::web::startup_log(format!("[quit] {method}: {end} in {ms} ms"));
+    }
+    answer
+}
+
 async fn save(
     client: &WsClient,
     active: Option<&str>,
@@ -23,8 +48,7 @@ async fn save(
     pause: &impl AsyncFn(Duration),
 ) -> bool {
     if let Some(id) = active {
-        let request = client.request_pending(SET_STATE, params(id, layout));
-        let snapshot = reply(request, deadline, pause).await;
+        let snapshot = asked(client, SET_STATE, params(id, layout), deadline, pause).await;
         // patchSession молча пропускает удалённую сессию.
         if !snapshot
             .as_ref()
@@ -42,7 +66,7 @@ async fn save(
         if Instant::now() >= deadline {
             break;
         }
-        match reply(client.request_pending(FLUSH, vec![]), deadline, pause).await {
+        match asked(client, FLUSH, vec![], deadline, pause).await {
             Some(Value::Bool(true)) => return true,
             Some(Value::Bool(false)) => continue,
             _ => break,
