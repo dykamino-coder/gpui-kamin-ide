@@ -17,6 +17,7 @@
 //! stretch, page popup), software rendering and views never painted.
 
 use super::shared_texture::FrameKey;
+use smol::channel::{Receiver, Sender};
 use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
@@ -34,6 +35,9 @@ struct Pending {
     typing: Option<Burst>,
 }
 
+// Chromium does not identify the frame containing a character. Only the
+// first frame from the keyboard owner after a pause in typing gets priority.
+// This is a scheduling hint, never an acknowledgement of input.
 struct Burst {
     view: String,
     last: Instant,
@@ -53,27 +57,48 @@ const QUIET: Duration = Duration::from_millis(300);
 impl Pending {
     fn typed(&mut self, id: &str, now: Instant) {
         if let Some(burst) = &mut self.typing
-            && burst.view == id && now.duration_since(burst.last) < QUIET
+            && burst.view == id
+            && now.duration_since(burst.last) < QUIET
         {
             burst.last = now;
             return;
         }
-        self.typing = Some(Burst { view: id.into(), last: now, first: First::Waiting });
+        self.typing = Some(Burst {
+            view: id.into(),
+            last: now,
+            first: First::Waiting,
+        });
     }
 
     fn arrive(&mut self, id: &str, now: Instant) -> bool {
         self.views.insert(id.into());
-        let Some(burst) = &mut self.typing else { return false };
-        if burst.first != First::Waiting || burst.view != id || now.duration_since(burst.last) >= QUIET {
+        let Some(burst) = &mut self.typing else {
+            return false;
+        };
+        if burst.first != First::Waiting
+            || burst.view != id
+            || now.duration_since(burst.last) >= QUIET
+        {
             return false;
         }
         burst.first = First::Ready;
         true
     }
 
+    fn blur(&mut self, id: &str) {
+        if self.typing.as_ref().is_some_and(|burst| burst.view == id) {
+            self.typing = None;
+            let _ = FIRST.1.try_recv();
+        }
+    }
+
     fn take(&mut self) -> (Vec<String>, bool) {
         let first = self.typing.as_mut().is_some_and(|burst| {
-            if burst.first != First::Ready { return false; }
+            if burst.first != First::Ready {
+                return false;
+            }
+            // The timer may have won the race with the frame.
+            let _ = FIRST.1.try_recv();
             burst.first = First::Taken;
             true
         });
@@ -83,25 +108,27 @@ impl Pending {
 
 // A bell for the pump only while it is delaying a batch. The pending frame
 // itself is the source of truth, even if it arrived before the wait started.
-use smol::channel::{Receiver, Sender};
 static FIRST: LazyLock<(Sender<()>, Receiver<()>)> = LazyLock::new(|| smol::channel::bounded(1));
 
 pub(super) async fn pause(timer: impl Future<Output = ()>) {
-    smol::future::or(timer, async { let _ = FIRST.1.recv().await; }).await;
+    smol::future::or(timer, async {
+        let _ = FIRST.1.recv().await;
+    })
+    .await;
 }
 
 pub(super) fn typed(id: &str) {
-    if !super::gpu_mode::software_render() && super::focus::owns_focus(id)
-        && let Ok(mut pending) = PENDING.lock() {
+    if !super::gpu_mode::software_render()
+        && super::focus::owns_focus(id)
+        && let Ok(mut pending) = PENDING.lock()
+    {
         pending.typed(id, Instant::now());
     }
 }
 
 pub(super) fn blur(id: &str) {
-    if let Ok(mut pending) = PENDING.lock()
-        && pending.typing.as_ref().is_some_and(|burst| burst.view == id) {
-        pending.typing = None;
-        let _ = FIRST.1.try_recv();
+    if let Ok(mut pending) = PENDING.lock() {
+        pending.blur(id);
     }
 }
 
@@ -113,10 +140,10 @@ struct Painted {
 
 /// CEF delivered a page frame of view `id` (any thread).
 pub(crate) fn arrived(id: &str) {
-    if let Ok(mut pending) = PENDING.lock() {
-        if pending.arrive(id, Instant::now()) {
-            let _ = FIRST.0.try_send(());
-        }
+    if let Ok(mut pending) = PENDING.lock()
+        && pending.arrive(id, Instant::now())
+    {
+        let _ = FIRST.0.try_send(());
     }
     super::diag_why::tick("wake/page-frame");
     super::wake_pump();
@@ -144,15 +171,15 @@ pub(crate) fn forget(id: &str) {
     }
     if let Ok(mut pending) = PENDING.lock() {
         pending.views.remove(id);
+        pending.blur(id);
     }
-    blur(id);
 }
 
 /// Take the views with new page frames.
 pub(crate) fn take_pending() -> (Vec<String>, bool) {
     PENDING
         .lock()
-        .map(|mut pending| {let _ = FIRST.1.try_recv(); pending.take()})
+        .map(|mut pending| pending.take())
         .unwrap_or_default()
 }
 
@@ -179,31 +206,4 @@ pub(crate) fn accept(ids: &[String], window: &gpui::Window) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn pending_views_are_taken_once() {
-        arrived("page-frame-test-a");
-        arrived("page-frame-test-a");
-        let (taken, _) = take_pending();
-        assert_eq!(
-            taken
-                .iter()
-                .filter(|id| id.as_str() == "page-frame-test-a")
-                .count(),
-            1
-        );
-        assert!(!take_pending().0.iter().any(|id| id == "page-frame-test-a"));
-    }
-
-    #[test]
-    fn a_view_not_painted_one_to_one_is_forgotten() {
-        painted("page-frame-test-b", None, (10, 10));
-        assert!(
-            PAINTED
-                .lock()
-                .is_ok_and(|p| !p.contains_key("page-frame-test-b"))
-        );
-    }
-}
+mod tests;
