@@ -186,20 +186,27 @@ impl RootView {
         if self.zen.console { PROMPT } else { FIELD }
     }
 
-    /// Where the chat stands, if what is written in it is off the screen.
-    fn zen_hides_line(&self, chat: &str) -> Option<Place> {
-        let (top, height) = (self.zen.scrolled(), self.zen.size.1);
+    /// What is written in the chat is off the screen: the scrolling that shows it.
+    /// None as well if the canvas stands there already and cannot show it better.
+    pub(super) fn zen_hides_line(&self, chat: &str) -> Option<f32> {
+        let (top, height, gap) = (self.zen.scrolled(), self.zen.size.1, m::gap());
         let (_, place) = self.zen.stand.iter().find(|(id, _)| id == chat)?;
-        (!place.shows_line(top, height, self.zen_line())).then_some(*place)
+        if place.shows_line(top, height, self.zen_line()) {
+            return None;
+        }
+        // The canvas goes no further than the layout lets it (`scroll_within`).
+        let ends = self.zen.stand.iter().map(|(_, at)| at.y + at.h + gap);
+        let most = (ends.fold(0.0, f32::max) - height).max(0.0);
+        let to = place.to_line(top, height, gap).clamp(0.0, most);
+        ((to - top).abs() >= 1.0).then_some(to)
     }
 
-    /// True: it was off the screen.
+    /// True: the canvas moves for it.
     pub(super) fn zen_shows_line(&self, chat: &str, cx: &mut Context<Self>) -> bool {
-        let Some(place) = self.zen_hides_line(chat) else {
+        let Some(to) = self.zen_hides_line(chat) else {
             return false;
         };
-        let (top, height) = (self.zen.scrolled(), self.zen.size.1);
-        self.zen.scroll_to(place.to_line(top, height, m::gap()));
+        self.zen.scroll_to(to);
         cx.notify();
         true
     }

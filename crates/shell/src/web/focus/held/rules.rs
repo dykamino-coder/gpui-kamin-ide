@@ -104,7 +104,8 @@ impl State {
             tab: None,
             given: None,
             has: 0,
-            clicks,
+            // Its own page shows no other chat: a click there is for this one.
+            clicks: clicks && view == CHAT_VIEW_ID,
         });
         Some(number)
     }

@@ -64,6 +64,10 @@ pub(super) fn place(value: &Value) -> Option<&'static str> {
         crate::web::held::answered(view, document, number, value["line"] == true);
         return Some("ok");
     }
+    if value["__kaminLine"] == true {
+        crate::web::held::nudge(view);
+        return Some("ok");
+    }
     if let Some(part) = value["__kaminTook"].as_u64() {
         let document = value["document"].as_u64()?;
         crate::web::held::took(view, document, part, value["has"] == true);

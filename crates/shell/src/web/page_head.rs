@@ -16,6 +16,9 @@ struct Head {
     /// What the tab says after the name when another tab has the same name.
     folder: Option<String>,
     console: bool,
+    /// What the person looks at in Zen: Console, although this page may be off the
+    /// screen and draw none. Elsewhere nobody has said.
+    mode: Option<bool>,
     // Only a press changes this. Scrolling a console away and back does not.
     writer_switch: i32,
 }
@@ -51,6 +54,12 @@ pub(crate) fn name_folder(view: &str, folder: Option<&str>) {
 /// Только страница одного чата в видимой части холста рисует терминал.
 pub(crate) fn console(view: &str, on: bool) {
     change(view, |head| head.console = on);
+}
+
+/// The page learns it before its console is there: it does not offer the field for
+/// what the person types for the console (`held`).
+pub(crate) fn mode(view: &str, console: bool) {
+    change(view, |head| head.mode = Some(console));
 }
 
 pub(crate) fn switched_writer(view: &str, console: bool) {
@@ -97,6 +106,10 @@ pub(super) fn block(view: &str) -> String {
     let waited = match head.as_ref().map(|h| h.writer_switch) {
         Some(n) if n != 0 => format!("{waited}<script>window.__kaminWriterSwitch={n};</script>"),
         _ => waited,
+    };
+    let waited = match head.as_ref().and_then(|head| head.mode) {
+        Some(on) => format!("{waited}<script>window.__kaminConsoleMode={on};</script>"),
+        None => waited,
     };
     let rules = head.map(|head| {
         let of = |(name, value)| format!("{name}:{value};");
@@ -146,6 +159,9 @@ fn tell(view: &str, head: &Head) {
     let on = head.console;
     let switch = head.writer_switch;
     set.push_str(&format!("window.__kaminWriterSwitch={switch};"));
+    if let Some(mode) = head.mode {
+        set.push_str(&format!("window.__kaminConsoleMode={mode};"));
+    }
     set.push_str(&format!("if(!!window.__kaminZenConsole!=={on}){{window.__kaminZenConsole={on};window.dispatchEvent(new Event('kamin-zen-console'));}}"));
     super::execute_script(
         view,
@@ -196,6 +212,17 @@ mod tests {
         assert_eq!(block("ordinary-test"), "");
         console("zen-test", false);
         assert_eq!(block("zen-test"), "");
+    }
+
+    #[test]
+    fn a_page_beyond_the_edge_knows_that_its_console_comes() {
+        mode("mode-test", true);
+        console("mode-test", false);
+        let head = block("mode-test");
+        assert!(head.contains("__kaminConsoleMode=true"), "{head}");
+        assert!(!head.contains("__kaminZenConsole"), "{head}");
+        mode("mode-test", false);
+        assert!(block("mode-test").contains("__kaminConsoleMode=false"));
     }
 
     #[test]

@@ -140,6 +140,9 @@ fn a_click_on_the_chat_before_is_dropped_whole() {
     assert!(!state.drops_click(PAGE, false));
     state.begin(PAGE, "b", false);
     assert!(!state.drops_click(PAGE, false), "nobody chose another chat");
+    let page = own("c");
+    begin(&mut state, &page, "c");
+    assert!(!state.drops_click(&page, false), "it shows no other chat");
 }
 /// A chat of the Zen mode has a page of its own.
 fn own(chat: &str) -> String {

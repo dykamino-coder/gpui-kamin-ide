@@ -121,8 +121,12 @@ pub(super) fn switch(state: &crate::ui::titlebar::TitlebarState, p: &Palette) ->
                 cell.child(TRACK.label(id.into(), name.into(), bright))
             })
             .tooltip(crate::ui::tooltip::tooltip(tip))
-            .on_press(move |_, _| {
+            .on_press(move |window, cx| {
+                // What is typed from now on is for the line this shows.
+                let press = crate::web::held::expect();
+                crate::web::give_back_keys(window, cx);
                 let _ = tx.try_send(ShellEvent::Zen(ZenEvent::Console(console)));
+                let _ = tx.try_send(ShellEvent::Chosen(press));
             })
     };
     div()

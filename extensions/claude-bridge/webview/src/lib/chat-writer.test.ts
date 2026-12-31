@@ -103,6 +103,42 @@ it('keeps held letters until a writer is present and the modal has closed', () =
   expect(replies).toEqual([['prompt-input', true]])
 })
 
+it('keeps held letters for the console that is still to come, unless it cannot or a press chose the field', () => {
+  const page = window as Window & { __kaminConsoleMode?: boolean }
+  const consoleLine = line().parentElement!
+  field().focus()
+  try {
+    page.__kaminConsoleMode = true
+    consoleLine.remove()
+    ask()
+    expect(replies).toEqual([])
+    document.body.append(consoleLine)
+    ask()
+    expect(replies.splice(0)).toEqual([['console', true]])
+    consoleLine.remove()
+    field().focus()
+    document.body.firstElementChild!.setAttribute('data-no-console', '')
+    ask()
+    expect(replies.splice(0)).toEqual([['prompt-input', true]])
+    document.body.firstElementChild!.removeAttribute('data-no-console')
+    field().dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    replies.length = 0
+    ask()
+    expect(replies.splice(0)).toEqual([['prompt-input', true]])
+    // Back in Chat the field stands behind the console for one more moment.
+    page.__kaminConsoleMode = false
+    localStorage.clear()
+    field().parentElement!.setAttribute('inert', '')
+    document.body.append(consoleLine)
+    ask()
+    expect(replies).toEqual([])
+    consoleLine.remove()
+    field().parentElement!.removeAttribute('inert')
+    ask()
+    expect(replies).toEqual([['prompt-input', true]])
+  } finally { delete page.__kaminConsoleMode }
+})
+
 it('does not promise the keyboard to an unrelated active editor', () => {
   const search = document.createElement('input')
   document.body.append(search)

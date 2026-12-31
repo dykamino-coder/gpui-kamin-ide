@@ -122,20 +122,32 @@ impl RootView {
                 self.set_zen(on, cx);
             }
             ZenEvent::Console(console) => {
-                if self.zen_shown() && self.zen.console != console {
-                    self.zen.console = console;
-                    if let Some(chat) = self.active_session() {
-                        crate::web::page_head::switched_writer(&chat_view_of(chat), console);
+                if !self.zen_shown() {
+                    return;
+                }
+                let new = self.zen.console != console;
+                self.zen.console = console;
+                if let Some(chat) = self.active_session().cloned() {
+                    let view = chat_view_of(&chat);
+                    if new {
+                        crate::web::page_head::mode(&view, console);
+                        crate::web::page_head::switched_writer(&view, console);
+                    }
+                    if self.zen_hides_line(&chat).is_none() {
+                        // The line of the new view is still to come. What is
+                        // typed meanwhile waits for it.
+                        held::follow(&view, &chat);
                     }
                     // The press on the switch took the keyboard from the chat
                     // the person writes in. A page that asks itself has it.
                     if held::nobody() {
-                        self.pending_keyboard_view =
-                            self.active_session().map(|id| chat_view_of(id));
+                        self.pending_keyboard_view = Some(view);
                     }
-                    crate::layout_store::save_patch(serde_json::json!({ "zenConsole": console }));
-                    cx.notify();
                 }
+                if new {
+                    crate::layout_store::save_patch(serde_json::json!({ "zenConsole": console }));
+                }
+                cx.notify();
             }
             ZenEvent::Pick(id) => {
                 if self.active_session() != Some(&id) {

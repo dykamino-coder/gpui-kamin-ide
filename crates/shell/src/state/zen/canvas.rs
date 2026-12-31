@@ -84,6 +84,7 @@ impl RootView {
             };
             let mut at = place;
             let view = chat_view_of(&id);
+            crate::web::page_head::mode(&view, self.zen.console);
             if let Some((_, spot)) = held.as_ref().filter(|(chat, _)| *chat == id) {
                 (at.x, at.y) = *spot;
                 crate::web::page_head::console(&view, self.zen.console);

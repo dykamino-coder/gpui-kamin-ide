@@ -360,3 +360,58 @@ fn a_paste_into_a_page_that_is_not_ready_waits_among_the_letters(cx: &mut TestAp
         assert_eq!(held::waiting(), "xyzy!");
     });
 }
+
+/// A canvas lower than what one writes in, and a chat at its very end: the
+/// second Enter always goes on, although the line is still not all there.
+#[gpui::test]
+fn an_enter_waits_only_while_the_canvas_can_move(cx: &mut TestAppContext) {
+    canvas(Some("c"), cx, |root, rx, window, cx| {
+        let mut enter = |root: &mut RootView, cx: &mut Context<RootView>| {
+            let event = KeyDownEvent {
+                keystroke: key("enter", None),
+                is_held: false,
+                prefer_character_input: false,
+            };
+            let taken = root.before_typing(&event, window, cx);
+            drain(root, rx, cx);
+            taken
+        };
+        for console in [false, true] {
+            root.zen.console = console;
+            for height in [120.0, 60.0, 500.0] {
+                root.zen.size.1 = height;
+                root.zen.scroll_to(0.0);
+                held::leave();
+                assert!(enter(root, cx), "{height}: the canvas has moved");
+                let end = at(2).y + at(2).h + m::gap() - height;
+                assert!(
+                    root.zen.scrolled() <= end + 0.5,
+                    "{height}: not past its end"
+                );
+                held::leave();
+                assert!(!enter(root, cx), "{height}: this one sends");
+            }
+        }
+    });
+}
+
+/// The switch is the last thing done: letters wait for the line it shows.
+#[gpui::test]
+fn letters_after_the_switch_wait_for_the_line_it_shows(cx: &mut TestAppContext) {
+    canvas(Some("a"), cx, |root, rx, _, cx| {
+        for console in [true, false, false] {
+            let press = held::expect();
+            held::type_in("", "x");
+            let _ = root
+                .tx
+                .try_send(ShellEvent::Zen(ZenEvent::Console(console)));
+            let _ = root.tx.try_send(ShellEvent::Chosen(press));
+            drain(root, rx, cx);
+            held::type_in(&chat_view_of("a"), "y");
+            assert_eq!(held::waiting(), "xy");
+            held::leave();
+            assert_eq!(root.zen.console, console);
+        }
+        assert_eq!(held::drafts(), ["a: xy\nxy\nxy"]);
+    });
+}
