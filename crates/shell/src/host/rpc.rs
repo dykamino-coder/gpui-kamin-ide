@@ -84,10 +84,21 @@ pub(crate) fn fire_then(
     tx: Sender<ShellEvent>,
     completion: Option<Box<ShellEvent>>,
     seq: u64,
+    recipient: Option<u64>,
 ) {
     super::session_select::dispatch(method, move || {
         let id = args.first().and_then(Value::as_str).map(str::to_owned);
         let result = ask(method, args);
+        if let Some(number) = recipient {
+            let chat = result
+                .as_ref()
+                .ok()
+                .and_then(|v| v["activeSessionId"].as_str().or_else(|| v["id"].as_str()));
+            let _ = tx.try_send(ShellEvent::SessionRecipient(
+                number,
+                chat.map(str::to_owned),
+            ));
+        }
         if result.is_err()
             && method.starts_with("kamin:sessions:")
             && let Some(id) = id
@@ -170,6 +181,7 @@ mod tests {
             tx,
             Some(Box::new(ShellEvent::CloseSessionMenu)),
             0,
+            None,
         );
         assert_eq!(
             received.recv_timeout(Duration::from_secs(5)).unwrap(),

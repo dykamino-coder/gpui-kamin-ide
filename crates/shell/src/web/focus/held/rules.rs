@@ -28,6 +28,7 @@ pub(super) struct Held<K> {
 pub(super) struct State<K> {
     pub(super) held: Option<Held<K>>,
     pub(super) owed: Owed,
+    pub(super) pending: Vec<(u64, String)>,
     numbers: u64,
     /// The chat of the page all chats share.
     usual: Option<String>,
@@ -48,6 +49,7 @@ impl<K: Written> State<K> {
         Self {
             held: None,
             owed: Owed::new(),
+            pending: Vec::new(),
             numbers: 0,
             usual: None,
             handed: None,
@@ -70,7 +72,9 @@ impl<K: Written> State<K> {
             return None;
         }
         self.leave();
-        if view == CHAT_VIEW_ID {
+        if view == TO_COME {
+            self.usual = None;
+        } else if view == CHAT_VIEW_ID {
             self.usual = Some(chat.to_owned());
         }
         let number = self.number();
@@ -158,8 +162,13 @@ impl<K: Written> State<K> {
             return;
         };
         let text = Line::of(&std::mem::take(&mut held.keys));
-        let chat = held.chat.clone();
-        self.owed.write(chat, text);
+        if held.chat.is_empty() {
+            if !text.is_empty() {
+                self.pending.push((held.number, text));
+            }
+        } else {
+            self.owed.write(held.chat.clone(), text);
+        }
     }
 
     /// Nothing is chosen: the chat this page shows.

@@ -23,7 +23,9 @@ mod in_tests;
 mod key;
 mod line;
 mod owed;
+mod recipient;
 mod rules;
+pub(crate) use recipient::{await_recipient, recipient};
 
 pub(crate) use super::nobody;
 #[cfg(test)]

@@ -142,6 +142,14 @@ impl RootView {
             ShellEvent::OwnedToast(t, owner) => self.push_owned_toast(t, &owner),
             ShellEvent::CloseOwnedToasts(owner) => self.close_owned_toasts(&owner),
             ShellEvent::ToastAction(id, label) => {
+                if id == "session-unsent"
+                    && label == "Copy text"
+                    && !self.session_select.uncopied.is_empty()
+                {
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(std::mem::take(
+                        &mut self.session_select.uncopied,
+                    )));
+                }
                 if let Some(req_id) = pending_shell_reply(&id, false) {
                     self.answered_toasts.insert(id.clone());
                     respond_to_host(req_id, serde_json::json!(label));

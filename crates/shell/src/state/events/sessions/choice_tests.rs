@@ -98,3 +98,42 @@ fn close_after_acceptance_moves_cover_and_new_letters_together(cx: &mut TestAppC
         assert_eq!(held::drafts(), ["a: earlier", "b: later"]);
     });
 }
+
+#[gpui::test]
+fn typing_across_a_close_follows_the_decision_even_after_a_later_click(cx: &mut TestAppContext) {
+    with_root(cx, |root, cx| {
+        active(root, "a", cx);
+        held::type_in(CHAT_VIEW_ID, "old");
+        assert!(
+            root.await_recipient("kamin:sessions:deactivate", &[json!("b")])
+                .is_none()
+        );
+        let close = root
+            .await_recipient("kamin:sessions:deactivate", &[json!("a")])
+            .unwrap();
+        held::type_in(CHAT_VIEW_ID, "between\r");
+        root.chat_comes("c");
+        held::type_in(CHAT_VIEW_ID, "new");
+        root.accept_recipient(close, Some("b"));
+        root.accept_recipient(close, Some("b"));
+        assert_eq!(held::waiting(), "new");
+        assert_eq!(held::drafts(), ["a: old", "b: between"]);
+    });
+}
+
+#[gpui::test]
+fn no_neighbour_offers_the_unsent_text_without_logging_it(cx: &mut TestAppContext) {
+    with_root(cx, |root, cx| {
+        active(root, "a", cx);
+        let close = root
+            .await_recipient("kamin:sessions:closeUnpinned", &[])
+            .unwrap();
+        held::type_in("", "private words\r");
+        root.accept_recipient(close, None);
+        assert_eq!(root.session_select.uncopied, "private words");
+        let toast = root.toasts.last().unwrap();
+        assert!(toast.sticky && !toast.message.contains("private words"));
+        assert_eq!(toast.actions, ["Copy text"]);
+        assert!(held::drafts().is_empty());
+    });
+}

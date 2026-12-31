@@ -33,10 +33,19 @@ impl RootView {
             ShellEvent::HostRpc(method, args, completion) => {
                 if !self.session_select.store.waiting || !method.starts_with("kamin:sessions:") {
                     let seq = self.session_select.store.request_sequence(method, &args);
-                    crate::host::rpc::fire_then(method, args, self.tx.clone(), completion, seq);
+                    let recipient = self.await_recipient(method, &args);
+                    crate::host::rpc::fire_then(
+                        method,
+                        args,
+                        self.tx.clone(),
+                        completion,
+                        seq,
+                        recipient,
+                    );
                 }
             }
             ShellEvent::WsConnected => {
+                self.session_select.reconnected();
                 self.wait_for_session_list();
                 self.ws_connected = true;
                 #[cfg(feature = "probe")]
@@ -52,6 +61,7 @@ impl RootView {
             ShellEvent::PageEscape(owner, handled) => self.answer_escape(&owner, handled, cx),
             ShellEvent::WsDisconnected => {
                 self.page_windows.clear();
+                self.session_select.reconnected();
                 self.wait_for_session_list();
                 self.ws_connected = false;
                 // Запросы оборванного соединения завершать некому: пик и тосты

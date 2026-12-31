@@ -78,6 +78,11 @@ impl RootView {
                 self.ask_for_chat();
                 self.session_select.opening = true;
             }
+        } else {
+            let number = held::await_recipient();
+            held::first();
+            self.accept_recipient(number, None);
+            return;
         }
         held::first();
     }

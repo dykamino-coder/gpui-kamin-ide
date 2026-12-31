@@ -16,7 +16,7 @@ fn sender() -> mpsc::Sender<Work> {
     send
 }
 
-pub(super) fn dispatch(method: &str, work: impl FnOnce() + Send + 'static) {
+pub(crate) fn dispatch(method: &str, work: impl FnOnce() + Send + 'static) {
     static STRIP: LazyLock<mpsc::Sender<Work>> = LazyLock::new(sender);
     if method.starts_with("kamin:sessions:") {
         STRIP.send(Box::new(work)).expect("session sender stopped");

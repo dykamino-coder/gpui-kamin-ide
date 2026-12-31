@@ -4,6 +4,7 @@ use crate::state::hover_pill::{HoverPillUpdate, update_hover_pill_state};
 use gpui::Context;
 mod activation;
 mod choice;
+mod recipient;
 mod retry;
 mod snapshot;
 
@@ -42,6 +43,9 @@ impl RootView {
             ShellEvent::SessionSelectSettled(generation, answer) => {
                 self.pick_settled(generation, answer, cx)
             }
+            ShellEvent::SessionRecipient(number, id) => {
+                self.accept_recipient(number, id.as_deref())
+            }
             ShellEvent::Chosen(press) => crate::web::held::decided(press),
             // Повтор из ошибки шторки: заново вызвать подтверждение, а не
             // ждать тот же ответ (H06, `state/chat_switch_retry.rs`).
@@ -68,7 +72,10 @@ impl RootView {
             }
             ShellEvent::NewEmptySession => {
                 self.new_session_menu = None;
-                crate::host::rpc::fire("kamin:sessions:newNoFolderSession", vec![]);
+                self.apply_connection(
+                    ShellEvent::HostRpc("kamin:sessions:newNoFolderSession", vec![], None),
+                    cx,
+                );
             }
             ShellEvent::NewSessionInFolderPrompt => {
                 self.new_session_menu = None;
