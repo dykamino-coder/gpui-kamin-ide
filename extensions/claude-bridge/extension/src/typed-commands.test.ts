@@ -15,6 +15,8 @@ const k = vi.hoisted(() => ({
   activeListener: undefined as undefined | ((s: any) => void),
   sessionsListener: undefined as undefined | ((e: any) => void),
   created: 0,
+  /** The console of the chats takes text; else it is a log. */
+  writes: true,
   handlers: new Map<string, (...args: unknown[]) => unknown>(),
 }))
 vi.mock('kaminide', () => {
@@ -70,6 +72,7 @@ vi.mock('@kamin/bridge-host/main/ws/kaminide-tab', () => ({
     getWorkspacePermission = () => 'bypassPermissions' as const
     getPermissionSelection = () => undefined
     getEngine = () => this.config.engine ?? 'claude'
+    consoleTakesText = () => k.writes
     replayJsonlToRenderer = vi.fn()
   },
 }))
@@ -132,6 +135,7 @@ beforeEach(() => {
   ]
   k.active = k.sessions[0]
   k.created = 0
+  k.writes = true
   k.handlers.clear()
 })
 afterEach(async () => {
@@ -196,6 +200,17 @@ it.each([0, 450])('keys a console could not send stay with A, closed %d ms later
   await settle()
   expect(draft(tm.getActiveTabId()!)).toBe('')
   expect(later(a)).toBe('console note\nolder')
+})
+
+it('what is typed in a console that is only a log is in the draft of its chat', async () => {
+  const tm = start(), tab = tm.getActiveTabId()!
+  const sent = vi.spyOn(tm.acts, 'sendInput').mockReturnValue(true)
+  k.writes = false
+  k.handlers.get('pty-input')!({}, tab, 'for the chat')
+  k.handlers.get('pty-input')!({}, tab, '\x03')
+  expect(sent.mock.calls).toEqual([[tab, '\x03']])
+  expect(await command('typedIsKept')).toBe(true)
+  expect(draft(tab)).toBe('for the chat')
 })
 
 /** The page that shows all chats, or the one of A alone. */

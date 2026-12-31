@@ -2,9 +2,10 @@ import { ShellDivider } from './ShellDivider'
 import { Button } from '../../components/ui/Button'
 import { Strip } from '../../components/ui/Strip'
 import type { ComponentChildren } from 'preact'
-import { useRef, useState } from 'preact/hooks'
+import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { Panel, ShellState, Slot } from '@kamin/bridge-contracts/workspace-shell'
 import { shellState, updateShell } from './state'
+import { chosenByClick, focusPanel, letterForPanel, panelKeys } from './panel-keys'
 import { ActionItem } from '../../components/dropdown/ActionMenu'
 import { WorkspaceMenu } from './WorkspaceMenu'
 
@@ -25,6 +26,12 @@ export function PanelDock({ children, single }: { single?: Panel; children: Reco
   const [dragging, setDragging] = useState<Panel | null>(null)
   const hasRight = state.panels.right.length > 0
   const hasBottom = state.panels.bottom.length > 0
+  const keys = panelKeys.value
+  useLayoutEffect(() => {
+    if (!keys || panelCovered(state, keys, single)) return
+    panelKeys.value = null
+    focusPanel(keys)
+  }, [keys, state, single])
   const panelSlot = (panel: Panel) => slots.find(slot => state.panels[slot].includes(panel))!
   return <div class={'ws-dock' + (hasRight ? ' has-right' : '') + (hasBottom ? ' has-bottom' : '') + (dragging ? ' docking' : '')}
     style={{ '--ws-main-ratio': `${state.mainRatio}fr`, '--ws-bottom-ratio': `${1 - state.mainRatio}fr`, '--ws-right-width': `${state.rightWidth}px` }}>
@@ -33,7 +40,8 @@ export function PanelDock({ children, single }: { single?: Panel; children: Reco
       <div data-strip-viewport="" class="ws-panel-tabs" role="tablist" aria-label={slot + ' panels'}>{state.panels[slot].map(panel =>
         <Button size="bare" class={'ws-panel-tab' + (state.active[slot] === panel ? ' selected' : '')} role="tab" aria-selected={state.active[slot] === panel}
           draggable onDragStart={e => { setDragging(panel); e.dataTransfer?.setData('application/x-workspace-panel', panel) }} onDragEnd={() => setDragging(null)}
-          onClick={() => updateShell({ type: 'activate', panel })}><i class={'fas ' + icons[panel]} />{titles[panel]}</Button>)}</div>
+          onKeyDown={e => letterForPanel(e, panel, state.active[slot] === panel)}
+          onClick={e => { updateShell({ type: 'activate', panel }); chosenByClick(e, panel) }}><i class={'fas ' + icons[panel]} />{titles[panel]}</Button>)}</div>
       <Button size="bare" class="ws-icon" aria-haspopup="menu" aria-expanded={menu === slot} aria-label={slot + ' panel menu'} onClick={e => { opener.current = e.currentTarget; setMenu(menu === slot ? null : slot) }}><i class="fas fa-ellipsis" /></Button>
       {menu === slot && <WorkspaceMenu class="ws-dock-menu" label={slot + ' panel menu'} opener={opener.current} close={() => setMenu(null)}>
         {state.panels[slot].map(panel => <div key={panel}><strong>{titles[panel]}</strong>{slots.filter(s => s !== slot).map(target =>

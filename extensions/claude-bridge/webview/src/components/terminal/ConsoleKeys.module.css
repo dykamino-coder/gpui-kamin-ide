@@ -1,0 +1,9 @@
+.keys {
+  position: absolute;
+  bottom: 10px;
+  left: 14px;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}

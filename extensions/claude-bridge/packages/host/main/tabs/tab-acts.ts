@@ -55,6 +55,11 @@ export class TabActs {
     return this.awake(tabId)?.sendInput(data) ?? false
   }
 
+  /** Whether what is typed in the console of this chat is for its CLI. */
+  consoleTakesText(tabId: string): boolean {
+    return this.connection(tabId)?.consoleTakesText() ?? true
+  }
+
   /** Submit a user message via the server-side quiet-window Enter gate. */
   submitText(tabId: string, text: string, submissionId?: string, original?: unknown): boolean {
     return this.awake(tabId)?.submitText(text, submissionId, original) ?? false

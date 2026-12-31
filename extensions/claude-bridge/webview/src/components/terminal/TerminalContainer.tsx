@@ -15,6 +15,7 @@ import { isBrowserHost } from '../../lib/webview-api'
 import { SESSION_LIMIT_NOTICE, waitingForSessionSlot } from '../../lib/session-admission'
 import { LoadingCue } from '../common/LoadingCue'
 import { ConsoleHistory } from './ConsoleHistory'
+import { takeConsoleKeys } from './ConsoleKeys'
 
 interface TerminalContainerProps {
   tabId: string
@@ -36,7 +37,10 @@ export function TerminalContainer({ tabId, active, fill = false, zen = false, on
   const move = engineSwitchByTab.value.get(tabId)
   const waitingForOutput = engineInfo(tab?.engine).consoleWaitsForOutput && tab?.status === 'connected'
 
+  const line = active && hasOutput && !logOnly && !move
+
   useLayoutEffect(() => { onReady?.(hasOutput) }, [hasOutput, onReady])
+  useLayoutEffect(() => { if (line) takeConsoleKeys(() => terminalRef.current?.focus()) }, [line])
   useTerminalResize({ containerRef, terminalRef, fitAddonRef, tabId })
   // After useTerminal has registered the terminal that takes the answer.
   useEffect(() => {
@@ -96,7 +100,7 @@ export function TerminalContainer({ tabId, active, fill = false, zen = false, on
     >
       <div
         ref={containerRef}
-        data-chat-console={active && hasOutput && !logOnly && !move ? (zen ? 'zen' : '') : undefined}
+        data-chat-console={line ? (zen ? 'zen' : '') : undefined}
         class={styles.xtermContainer}
         style={fill || zen ? 'inset:8px 14px 10px 14px' : undefined}
       />

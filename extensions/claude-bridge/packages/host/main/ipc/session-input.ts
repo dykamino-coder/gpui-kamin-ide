@@ -1,6 +1,6 @@
 import { ipcMain, type IpcMainEvent, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import type { PermissionDecision } from '../../shared/types'
-import { TypedText, type ConsoleKeys } from '../typed-text'
+import { TypedText, written, type ConsoleKeys } from '../typed-text'
 import type { SessionsIpcContext } from './sessions'
 
 /** What a person sends into a chat: text, keys, a stop, and the answers to its cards. */
@@ -22,8 +22,11 @@ export function registerSessionInputIpc(ctx: Pick<SessionsIpcContext, 'getTabMan
 
   ipcMain.on('pty-input', (event: IpcMainEvent & { keys?: ConsoleKeys }, tabId: string, data: string) => {
     const tabs = tm()
-    // The connection may go before the page hears of it.
-    if (!tabs || tabs.acts.sendInput(tabId, data)) return
+    if (!tabs) return
+    // The connection may go before the page hears of it. The person may also have
+    // chosen the console of a chat that has none to write in.
+    const forConsole = tabs.acts.consoleTakesText(tabId) || !written('', data)
+    if (forConsole && tabs.acts.sendInput(tabId, data)) return
     if (event.keys) event.keys.notSent()
     else typed.notSent(tabId, data)
   })

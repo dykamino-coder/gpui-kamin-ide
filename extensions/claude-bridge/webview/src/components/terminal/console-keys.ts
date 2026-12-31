@@ -1,15 +1,11 @@
 //! The keyboard follows the line the person sees: that of the console or the field.
 import { useLayoutEffect, useRef } from 'preact/hooks'
-import { chatWriter, writerFree } from '../../lib/chat-focus'
+import { chatWriter, letter, writerFree } from '../../lib/chat-focus'
 
 function marked(): boolean {
   const marks = document.getSelection()
   return !!marks && !marks.isCollapsed && !marks.anchorNode?.parentElement?.closest('[inert]')
 }
-
-// What was typed before the page had the keyboard comes as text without a key.
-const letter = (e: KeyboardEvent) =>
-  (e.key.length === 1 || e.key === 'Unidentified') && !e.ctrlKey && !e.altKey && !e.metaKey
 
 /** `drawn`: the console of the engine is on the page. `ready`: its line is
  * ready for input. `log`: it only shows, one writes in the field.

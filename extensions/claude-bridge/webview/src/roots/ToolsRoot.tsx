@@ -5,7 +5,7 @@ import { useSignal } from '@preact/signals'
 
 import { activePlan } from '../signals/plan'
 import { activeTodos } from '../signals/todos'
-import { tabs } from '../signals/tabs'
+import { activeTabId, tabs } from '../signals/tabs'
 import { initFailure, initializing } from '../signals/ui'
 import { RestoringContent, StartupFailure } from '../components/layout/EmptyState'
 import { EmptyState } from '../components/ui/EmptyState'
@@ -20,6 +20,7 @@ import { ToolsUsagePanel } from '../components/tool-usage/ToolsUsagePanel'
 import { PlanList } from '../components/right-panel/PlanList'
 import { TodoList } from '../components/right-panel/TodoList'
 import { TerminalPanel } from '../components/terminal/TerminalPanel'
+import { ConsoleKeys } from '../components/terminal/ConsoleKeys'
 import { Tooltip } from '../components/overlays/Tooltip'
 import { ConfirmModalHost } from '../components/overlays/ConfirmModalHost'
 
@@ -76,6 +77,7 @@ export function ToolsRoot(): JSX.Element {
           ) : (
             <TerminalPanel visible={true} showResizeHandle={false} fill={true} />
           )}
+          {!noTabs && activeTabId.value && <ConsoleKeys tabId={activeTabId.value} />}
         </div>
         <Tooltip />
         <ConfirmModalHost />

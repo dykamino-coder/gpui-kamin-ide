@@ -10,6 +10,7 @@ import { buildTerminalTheme } from '../theme/terminal-theme'
 import { resolvedTheme, themeNonce } from '../theme/apply-theme'
 import { consoleClipboard } from '../lib/clipboard'
 import { rememberWriter } from '../lib/chat-focus'
+import { keepConsoleKeys } from '../components/terminal/ConsoleKeys'
 import { askHost } from '../lib/page-shown'
 import { useBridge } from './useBridge'
 import { terminalRegistry, createTerminalEntry, releaseTerminalEntry, queueTerminalOutput } from '../signals/terminal-registry'
@@ -191,6 +192,7 @@ export function useTerminal(tabId: string, zen = false, logOnly = false): Termin
     }
 
     return () => {
+      if (activeTabId.peek() === tabId) keepConsoleKeys(container)
       snapshotDirty.dispose()
       snapshot?.detach() // close invalidates the owner before this cleanup
 

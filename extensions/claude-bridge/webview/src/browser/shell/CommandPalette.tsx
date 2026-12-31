@@ -10,6 +10,8 @@ export interface WorkspaceCommand {
   title: string
   category?: string
   run(): void | Promise<unknown>
+  /** Once the palette has given the keyboard back. */
+  after?(): void
 }
 
 // The shell owns the list of commands and says which are available; the palette only picks one.
@@ -43,6 +45,7 @@ export function CommandPalette({ commands }: { commands: WorkspaceCommand[] }): 
     try {
       await command.run()
       dismiss()
+      command.after?.()
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Command failed')
     } finally {
