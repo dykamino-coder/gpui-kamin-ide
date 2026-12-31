@@ -6,6 +6,7 @@ import { mergeConsecutiveCliEntries } from './cli-command-merge.js'
 import { groupConsecutiveToolCalls, mergeAssistantEntriesByMessageId, surfaceNarrationThinking } from './group-rows.js'
 import { isInvisibleAssistantEntry, isToolResultEntry, RENDERABLE_ENTRY_TYPES } from './row-kinds.js'
 import type { ChatRow, ChatBlock } from './chat-row.js'
+import { tellFailedHooks } from './services/failed-hooks.js'
 import { feedKind, hiddenContext } from './services/index.js'
 import { abortedTurn } from './services/codex.js'
 import { systemEntryDraws } from './entry-draws.js'
@@ -25,7 +26,7 @@ const warnedUnknownTypes = new Set<string>()
 export function groupChatSegment(entries: ChatRow[]): ChatRow[] {
   const main = entries.some(e => e.isSidechain) ? entries.filter(e => !e.isSidechain) : entries
   return groupConsecutiveToolCalls(
-    mergeConsecutiveCliEntries(surfaceNarrationThinking(mergeAssistantEntriesByMessageId(main))),
+    mergeConsecutiveCliEntries(surfaceNarrationThinking(mergeAssistantEntriesByMessageId(tellFailedHooks(main)))),
   )
 }
 
