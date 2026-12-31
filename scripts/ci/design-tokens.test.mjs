@@ -15,6 +15,22 @@ test('Bridge and KaminADE use the same control metrics and motion tokens', () =>
   }
 })
 
+test('chat marks use the stored colour and its generated light tone on the same tile', () => {
+  const read = name => readFileSync(new URL(
+    '../../extensions/claude-bridge/webview/src/browser/shell/ChatMark.' + name, import.meta.url), 'utf8')
+  const css = read('module.css')
+  const emitted = tokens()
+  const pairs = [...emitted.matchAll(/\[data-theme="light"\] \[data-chat-tone="([a-f0-9]{6})"\] \{ --chat-tone: (#[a-f0-9]{6}); \}/g)]
+  assert.equal(pairs.length, 8)
+  assert.equal(new Set(pairs.map(pair => pair[2])).size, pairs.length)
+  assert.equal(pairs.find(pair => pair[1] === 'fab387')?.[2], '#fe640b')
+  assert.match(read('tsx'), /data-chat-tone=/)
+  assert.equal(css.split('var(--chat-tone, var(--chat-color))').length - 1, 2)
+  for (const name of ['ink-light', 'ink-dark', 'ground-light', 'ground-dark', 'shade-dark', 'tile-radius', 'tile']) {
+    assert.ok(css.includes('var(--chat-' + name + ')') && emitted.includes('--chat-' + name + ':'))
+  }
+})
+
 test('new hand-built controls, literal colours and durations are detected', () => {
   assert.deepEqual(violations('demo.tsx', '<button style="color:#fff; transition:opacity .2s">')
     .map(v => v.kind), ['colour', 'duration', 'control'])

@@ -10,7 +10,8 @@ export function ChatMark({ chat, pinned, sidebar }: { chat: Chat; pinned?: boole
   const connected = chat.status === 'connected'
   return <>
     {chat.asks ? <WaitingMark tab={chat} /> : sidebar && <i class={'ws-status ' + (connected ? 'connected' : '')} />}
-    <i class={styles.mark} style={color ? { '--chat-color': color } : undefined} data-tile={!!color}>
+    <i class={styles.mark} style={color ? { '--chat-color': color } : undefined} data-tile={!!color}
+      data-chat-tone={color?.slice(1).toLowerCase()}>
       {pinned && !chat.asks ? <i class="fas fa-thumbtack" /> :
         <EngineIcon engine={chat.engine} muted={chat.dormant || (sidebar && !connected)} />}
     </i>

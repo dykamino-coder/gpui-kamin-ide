@@ -1,14 +1,14 @@
 /* The same ink and footprint as the session mark in the window. */
 .mark { display: inline-grid; place-items: center; flex: none; font-style: normal; }
 .mark[data-tile="true"] {
-  width: 24px;
-  height: 24px;
-  border-radius: 7px;
+  width: var(--chat-tile);
+  height: var(--chat-tile);
+  border-radius: var(--chat-tile-radius);
   font-size: var(--fs-tab);
-  color: color-mix(in srgb, var(--chat-color) 88%, white);
-  background: color-mix(in srgb, var(--chat-color) 34%, color-mix(in srgb, black 32%, transparent));
+  color: color-mix(in srgb, var(--chat-color) var(--chat-ink-dark), white);
+  background: color-mix(in srgb, var(--chat-color) var(--chat-ground-dark), color-mix(in srgb, black var(--chat-shade-dark), transparent));
 }
 :global([data-theme="light"]) .mark[data-tile="true"] {
-  color: color-mix(in srgb, var(--chat-color) 52%, black);
-  background: color-mix(in srgb, var(--chat-color) 42%, white);
+  color: color-mix(in srgb, var(--chat-tone, var(--chat-color)) var(--chat-ink-light), black);
+  background: color-mix(in srgb, var(--chat-tone, var(--chat-color)) var(--chat-ground-light), white);
 }

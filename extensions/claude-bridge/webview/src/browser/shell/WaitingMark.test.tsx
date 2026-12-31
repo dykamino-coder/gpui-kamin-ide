@@ -35,3 +35,12 @@ it('keeps the same chat tile around a pin and on its row', () => {
   expect(tile.style.getPropertyValue('--chat-color')).toBe('#1278ab')
   expect(tile.style.getPropertyValue('--chat-color')).toBe(row.style.getPropertyValue('--chat-color'))
 })
+
+it('looks up a stored colour by its canonical key everywhere without changing it', () => {
+  tabs.value = [{ ...Object(tab('blue')), color: '#89B4FA' }]
+  pinnedTabs.value = new Set(['blue'])
+  act(() => render(<><SessionTabs /><SessionSidebar /></>, document.body))
+  const marks = document.querySelectorAll<HTMLElement>('[data-chat-tone="89b4fa"]')
+  expect(marks).toHaveLength(2)
+  for (const mark of marks) expect(mark.style.getPropertyValue('--chat-color')).toBe('#89B4FA')
+})

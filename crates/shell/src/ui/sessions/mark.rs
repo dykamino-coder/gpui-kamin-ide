@@ -7,13 +7,13 @@ use crate::ui::icon::ui_icon;
 use crate::ui::sessions::status_dot::{WAITING_TIP, bridge_status, waits_for_person, working};
 use gpui::prelude::*;
 use gpui::{AnyElement, Rgba, SharedString, div, px};
+use kamin_metrics::controls::{CHAT_TILE as TILE, CHAT_TILE_RADIUS};
 use kamin_model::Session;
-use kamin_theme::Palette;
+use kamin_theme::{Palette, chat};
 
 /// The place of a mark in its row. A tile is wider and stands out of it, so
 /// names begin at one line with and without a colour.
 pub(crate) const SLOT: f32 = 16.0;
-const TILE: f32 = 24.0;
 
 /// The colour that the person gave the chat.
 pub(crate) fn own_color(s: &Session, p: &Palette) -> Option<Rgba> {
@@ -40,7 +40,11 @@ fn sign(s: &Session, ink: Rgba, p: &Palette, pin: bool) -> AnyElement {
             (ink, Some(ground))
         }
     };
-    let side = if own.is_some() { 13.0 } else { SLOT };
+    let side = if own.is_some() {
+        kamin_metrics::FS_TAB
+    } else {
+        SLOT
+    };
     let (glyph, tip): (AnyElement, _) = if pin {
         (
             ui_icon("pin", if own.is_some() { side } else { 14.0 })
@@ -85,7 +89,7 @@ fn sign(s: &Session, ink: Rgba, p: &Palette, pin: bool) -> AnyElement {
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(7.0))
+        .rounded(px(CHAT_TILE_RADIUS))
         .when_some(ground, |el, ground| el.bg(ground))
         .when_some(tip, |el, tip| el.tooltip(crate::ui::tooltip::tooltip(tip)))
         .child(glyph)
@@ -103,15 +107,19 @@ fn dot(color: Rgba, side: f32) -> AnyElement {
 /// Glyph and ground of a tile. On the picture of the dark theme the ground
 /// lets it through; everywhere else it is opaque.
 fn tile_colors(c: Rgba, light: bool) -> (Rgba, Rgba) {
-    let (black, white) = (gpui::rgb(0x00_0000), gpui::rgb(0xff_ffff));
+    let black = rgba(crate::theme_sync::BLACK);
+    let white = rgba(crate::theme_sync::WHITE);
     if light {
-        (mix(c, black, 0.52), mix(c, white, 0.42))
-    } else {
-        // 34 % of the colour over a third of black
-        let alpha = 0.34 + 0.66 * 0.32;
         (
-            mix(c, white, 0.88),
-            tint(mix(c, black, 0.34 / alpha), alpha),
+            mix(c, black, chat::INK_LIGHT),
+            mix(c, white, chat::GROUND_LIGHT),
+        )
+    } else {
+        let share = chat::GROUND_DARK;
+        let alpha = share + (1.0 - share) * chat::SHADE_DARK;
+        (
+            mix(c, white, chat::INK_DARK),
+            tint(mix(c, black, share / alpha), alpha),
         )
     }
 }
@@ -134,9 +142,10 @@ mod tests {
 
     #[test]
     fn a_mark_is_read_on_a_tile_of_any_colour() {
-        for hex in crate::ui::ctxmenu::colors::SESSION_COLORS {
-            let c = crate::colors::parse_hex(hex, gpui::rgb(0));
+        for stored in kamin_model::SESSION_COLORS {
             for (light, under) in [(false, 0.2), (true, 0.9)] {
+                let hex = crate::ui::ctxmenu::colors::tone(stored, light);
+                let c = crate::colors::parse_hex(hex, gpui::rgb(0));
                 let (ink, ground) = tile_colors(c, light);
                 let (a, b) = (luminance(ink, 0.0), luminance(ground, under));
                 let contrast = (a.max(b) + 0.05) / (a.min(b) + 0.05);
