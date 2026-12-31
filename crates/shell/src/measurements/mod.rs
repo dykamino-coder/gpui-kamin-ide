@@ -21,7 +21,8 @@ struct Session {
     other: Book,
     cleared: bool,
     changed: bool,
-    covered: bool,
+    pause: Pause,
+    opening: Option<crate::ui::motion::bloom::Observation>,
     snapshot: Option<Rc<Report>>,
 }
 
@@ -54,11 +55,35 @@ impl Session {
     }
 }
 
-pub(crate) fn attach(hwnd: isize, cx: &mut gpui::App) {
+pub(crate) fn attach<V: 'static>(
+    hwnd: isize,
+    window: &mut gpui::Window,
+    cx: &mut gpui::Context<V>,
+) {
     #[cfg(windows)]
     if hwnd != 0 {
-        LOCAL.replace(Some(Session::default()));
+        let pause = Pause {
+            hidden: !window.is_visible(),
+            inactive: !window.is_window_active(),
+            ..Pause::default()
+        };
+        LOCAL.replace(Some(Session {
+            pause,
+            ..Session::default()
+        }));
         gpui_windows::observe_presentations(hwnd, submitted);
+        window
+            .observe_window_visibility(|shown, _, _| visibility(|p| p.hidden = !shown.is_visible()))
+            .detach();
+        cx.observe_window_activation(window, |_, window, _| {
+            visibility(|p| p.inactive = !window.is_window_active())
+        })
+        .detach();
+        let cx: &mut gpui::App = cx;
+        cx.on_system_sleep(|_| visibility(|p| p.asleep = true))
+            .detach();
+        cx.on_system_wake(|_| visibility(|p| p.asleep = false))
+            .detach();
         let worker = cx.background_executor().spawn(async { storage::load() });
         cx.spawn(async move |_| {
             let archive = worker.await;
@@ -72,40 +97,91 @@ pub(crate) fn attach(hwnd: isize, cx: &mut gpui::App) {
     }
 }
 
-#[cfg(windows)]
-fn submitted(status: gpui_windows::Presentation) {
+/// Stop measuring immediately, even when hiding the window stops Present itself.
+#[derive(Default, Clone, Copy)]
+struct Pause {
+    occluded: bool,
+    hidden: bool,
+    inactive: bool,
+    asleep: bool,
+}
+
+impl Pause {
+    fn blocked(self) -> bool {
+        self.hidden || self.occluded || self.inactive || self.asleep
+    }
+}
+
+fn visibility(set: impl FnOnce(&mut Pause)) {
     LOCAL.with_borrow_mut(|slot| {
-        if let Some(session) = slot {
-            session.covered = status == gpui_windows::Presentation::Occluded;
-            if session.covered {
-                // Don't charge a later unocclusion to a click or a scroll.
-                session.series.finish();
-            } else {
-                session.changed |= session.series.submitted(Instant::now);
+        if let Some(s) = slot {
+            set(&mut s.pause);
+            if s.pause.blocked() {
+                s.series.cancel();
             }
         }
     });
 }
 
-pub(crate) fn begin(kind: Action) {
-    begin_at(kind, Instant::now());
-}
-
-pub(crate) fn begin_at(kind: Action, at: Instant) {
+#[cfg(windows)]
+fn submitted(status: gpui_windows::Presentation) {
+    use gpui_windows::Presentation;
     LOCAL.with_borrow_mut(|slot| {
-        if let Some(session) = slot {
-            session.begin(kind, at);
+        let Some(s) = slot else {
+            return;
+        };
+        match status {
+            Presentation::Occluded => {
+                s.pause.occluded = true;
+                s.series.cancel();
+            }
+            Presentation::Queued(marker) => {
+                s.pause.occluded = false;
+                if marker != 0 {
+                    s.changed |=
+                        s.series
+                            .submitted(marker, || s.opening.as_ref()?.position(), Instant::now);
+                }
+            }
         }
     });
 }
 
-/// Only the two named strips are measured. Never persist the item key.
-pub(crate) fn hover(strip: &str) {
-    match strip {
-        "chats" => begin(Action::ChatRow),
-        "chat-tabs" => begin(Action::ChatTab),
-        _ => {}
+pub(crate) fn begin_at(kind: Action, at: Instant) {
+    LOCAL.with_borrow_mut(|slot| {
+        if let Some(s) = slot
+            && !s.pause.blocked()
+        {
+            s.opening = None;
+            s.begin(kind, at);
+        }
+    });
+}
+
+/// Called after the actual sheet has painted. A later full scene starts
+/// unmarked. A live step of this same scene keeps the marker.
+pub(crate) fn painted(
+    id: &str,
+    bloom: &crate::ui::motion::bloom::Bloom,
+    at: gpui::Bounds<gpui::Pixels>,
+    window: &mut gpui::Window,
+) {
+    if at.is_empty()
+        || !at.intersects(&gpui::Bounds::new(
+            gpui::Point::default(),
+            window.viewport_size(),
+        ))
+    {
+        return;
     }
+    LOCAL.with_borrow_mut(|slot| {
+        if let Some(s) = slot
+            && let Some(marker) = s.series.marker(id)
+        {
+            s.opening = Some(bloom.observation());
+            window.mark_presentation(marker);
+        }
+    });
 }
 
 /// Freeze one view of the data until the reader refreshes or reopens it.
@@ -124,11 +200,10 @@ pub(crate) fn report() -> Option<Rc<Report>> {
         Some(
             s.snapshot
                 .get_or_insert_with(|| {
-                    s.series.finish();
                     Rc::new(Report {
                         stamp,
                         software: crate::web::software_render(),
-                        covered: s.covered,
+                        covered: s.pause.blocked(),
                         readings: s.series.book.report(),
                     })
                 })
@@ -140,12 +215,13 @@ pub(crate) fn report() -> Option<Rc<Report>> {
 pub(crate) fn clear() {
     LOCAL.with_borrow_mut(|slot| {
         if let Some(s) = slot {
-            *s = Session {
-                stamp: s.stamp,
-                covered: s.covered,
-                cleared: true,
-                ..Session::default()
-            };
+            s.series.cancel();
+            s.series.book = Book::default();
+            s.other = Book::default();
+            s.opening = None;
+            s.snapshot = None;
+            s.changed = false;
+            s.cleared = true;
             storage::clear();
         }
     });
@@ -153,11 +229,10 @@ pub(crate) fn clear() {
 
 /// The application's existing exit flush drains the ordered writer.
 pub(crate) fn save() {
-    if let Some(mut s) = LOCAL.take()
+    if let Some(s) = LOCAL.take()
         && s.changed
         && let Some(stamp) = s.stamp
     {
-        s.series.finish();
         let current = s.series.book;
         let books = if crate::web::software_render() {
             [s.other, current]
@@ -169,29 +244,4 @@ pub(crate) fn save() {
 }
 
 #[cfg(all(windows, test))]
-mod tests {
-    use super::*;
-    use gpui_windows::Presentation::{Occluded, Queued};
-
-    #[test]
-    fn an_occluded_frame_cancels_the_pending_action_and_refresh_is_explicit() {
-        LOCAL.replace(Some(Session {
-            stamp: Some(5),
-            ..Session::default()
-        }));
-        begin(Action::Tools);
-        submitted(Occluded);
-        let first = report().unwrap();
-        assert!(first.covered && first.readings.is_empty());
-        submitted(Queued);
-        begin(Action::ChatRow);
-        submitted(Queued);
-        assert!(Rc::ptr_eq(&first, &report().unwrap()));
-        refresh();
-        let next = report().unwrap();
-        assert!(!next.covered);
-        assert_eq!(next.readings.len(), 1);
-        assert_eq!(next.readings[0].kind, Action::ChatRow);
-        LOCAL.take();
-    }
-}
+mod tests;

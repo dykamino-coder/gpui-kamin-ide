@@ -15,6 +15,8 @@ const MAX_BYTES: u64 = 128 * 1024;
 pub(super) struct Archive {
     version: String,
     pub stamp: u64,
+    // Require the native-opening schema. Never accept old next-frame times.
+    #[serde(rename = "openings")]
     pub books: [Book; 2],
 }
 
@@ -62,19 +64,12 @@ pub(super) fn save(stamp: u64, books: [Book; 2]) {
         && body.len() as u64 <= MAX_BYTES
     {
         // Disposable cache. Never leave backup copies after Clear.
-        file_writer::queue(
-            path(),
-            Change::Replace {
-                body,
-                readable: |_| true,
-            },
-            Keep::Once,
-        );
+        file_writer::queue(path(), Change::ReplaceCache(body), Keep::Once);
     }
 }
 
 pub(super) fn clear() {
-    file_writer::queue(path(), Change::Remove, Keep::Once);
+    file_writer::queue(path(), Change::Remove, Keep::RetryOnce);
 }
 
 #[cfg(test)]
@@ -90,6 +85,9 @@ mod tests {
         let body = serde_json::to_vec(&sample).unwrap();
         assert!(decode(&body, 20).is_some());
         assert!(decode(&body, 21).is_none());
+        let old =
+            serde_json::json!({"version":VERSION,"stamp":20,"books":[{"Tools":[[1,12,0,1]]},{}]});
+        assert!(decode(&serde_json::to_vec(&old).unwrap(), 20).is_none());
         assert!(decode(b"{}", 20).is_none());
         assert!(decode(&vec![b' '; MAX_BYTES as usize + 1], 20).is_none());
     }
@@ -101,7 +99,7 @@ mod tests {
 
         let archive = || {
             let body = serde_json::json!({
-                "version": VERSION, "stamp": 20, "books": [
+                "version": VERSION, "stamp": 20, "openings": [
                     {"Tools": [[1, 12, 0, 1]]}, {"Tools": [[1, 55, 0, 1]]}
                 ]
             });
@@ -113,12 +111,12 @@ mod tests {
                 ..Session::default()
             };
             let t = Instant::now();
-            s.series.begin(Action::ChatTab, t, 2);
-            s.series.submitted(|| t);
-            s.series.finish();
+            s.series.begin(Action::Command, t, 2);
+            let mark = s.series.marker("ov-palette").unwrap();
+            s.series.submitted(mark, || Some(1.), || t);
             s.loaded(archive(), true);
             let local = s.series.book.report();
-            assert!(local.iter().any(|r| r.kind == Action::ChatTab));
+            assert!(local.iter().any(|r| r.kind == Action::Command));
             if cleared {
                 assert_eq!(local.len(), 1);
                 assert!(s.other.report().is_empty());

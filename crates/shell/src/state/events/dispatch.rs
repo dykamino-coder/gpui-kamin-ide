@@ -4,7 +4,7 @@ use crate::events::{CzEvent, EdEvent, ShellEvent, TermEvent, TreeEvent};
 impl crate::root::RootView {
     pub fn apply(&mut self, event: ShellEvent, cx: &mut gpui::Context<Self>) -> bool {
         let needs_frame = self.needs_event_frame(&event);
-        let action = super::measured::start(&event);
+        let action = super::measured::start(&event, self);
         match &event {
             #[cfg(debug_assertions)]
             ShellEvent::NativeAcceptance { .. } => self.apply_native_acceptance(event, cx),

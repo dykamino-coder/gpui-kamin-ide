@@ -15,12 +15,13 @@ pub(super) fn time(row: &Reading, max: f32, p: &Palette) -> Div {
     let goal = super::overview::TARGET[usize::from(crate::web::software_render())];
     let slow = match row.slow {
         Some(ms) => format!("{ms} ms at the slow end"),
+        None if row.count == 1 => "One observation only".into(),
         None => "Slowest 5% after 20 tries".into(),
     };
     let tries = if row.count == 1 { "try" } else { "tries" };
     view::column()
         .child(view::note(p).child(format!("This PC · {} {tries}", row.count)))
-        .child(view::latency(f32::from(row.usual), max, goal, p))
+        .child(view::latency(row.usual as f32, max, goal, p))
         .child(view::note(p).child(slow))
 }
 
@@ -34,8 +35,8 @@ fn dates(a: u32, b: u32) -> String {
 
 pub(super) fn detail(row: &Reading, p: &Palette) -> Div {
     let gap = row.gap.map_or_else(
-        || "Only single frames observed".into(),
-        |n| format!("Longest time between frames {n} ms"),
+        || "No interval between opening steps was measured".into(),
+        |n| format!("Longest pause between opening steps {n} ms"),
     );
     view::stack()
         .child(view::label(p).child("On this computer"))
@@ -103,13 +104,14 @@ pub(super) fn header(
                 )));
         } else if !report.covered {
             panel = panel.child(
-                view::note(p).child("Try opening a menu or moving between chats, then refresh."),
+                view::note(p)
+                    .child("Open the command palette or Style, then come back and refresh."),
             );
         }
         if report.covered {
             panel = panel.child(
                 view::note(p)
-                    .child("Windows reported the window as hidden. Hidden frames are excluded."),
+                    .child("Recording pauses when the window is hidden, minimized or inactive."),
             );
         }
         if open {
@@ -126,12 +128,13 @@ pub(super) fn header(
     } else {
         panel = panel.child(view::note(p).child("No local snapshot yet. Refresh to check again."));
     }
-    panel.child(view::note(p).child("Your times appear beside the reference runs. They never change the scores."))
+    panel.child(view::note(p).child("Timing starts when KaminADE handles your request and ends when Windows accepts the first frame showing the menu or window."))
+        .child(view::note(p).child("Typing and switching chats have no local times yet. We can’t tell which frame shows the result."))
         .child(view::line().child(view::proof("local-method","About local results",open,tx,p)))
         .when(open, |el| el
-            .child(view::note(p).child("From handling an action to the next frame accepted by Windows. It may include other activity. This does not measure display or network delay."))
-            .child(view::note(p).child("Times show the median and, after 20 samples, the 95th percentile. Frame spacing covers up to half a second after the first response, including any pauses."))
-            .child(view::note(p).child("Repeated requests before a frame count once. A different action ends the observation. Requests with no frame within two seconds have no time."))
+            .child(view::note(p).child("Local times never change the scores. They cover native menus, the command palette and Style. Input queues and display delay are excluded."))
+            .child(view::note(p).child("Times show the median and, from 20 openings, the 95th percentile. Pauses count only between distinct steps of the same opening."))
+            .child(view::note(p).child("Closing or switching windows can interrupt a timing. Windows may not report a window covered by another app. Sleep interrupts recording."))
             .child(view::note(p).child("Only action types, days and timing counts stay in this profile. Nothing is sent. Up to 128 responses per action and mode are kept for this build, saved on exit.")))
 }
 

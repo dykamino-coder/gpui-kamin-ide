@@ -1,1 +1,1 @@
-Report a successful DXGI submission to the observed window only. Report occlusion separately so clients can discard an interrupted sample. Exclude offscreen, blocked and failed presentations. Do not request a frame or wait for the GPU.
+Report a successful DXGI submission to the observed window only. Report occlusion separately so clients can discard an interrupted sample. Exclude offscreen, blocked and failed presentations. Do not request a frame or wait for the GPU. Include the accepted scene marker, including on retry, so an unrelated frame cannot end the observation.

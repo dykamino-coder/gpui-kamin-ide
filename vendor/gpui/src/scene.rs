@@ -244,12 +244,11 @@ pub struct Scene {
     pub(crate) hits: hits::SceneHits,
 }
 
-/// KaminIDE patch: what a scene keeps for its damage and its retained layers,
-/// behind one box: scenes are held by value in paint frames that recurse with
-/// the tree depth (`Window::record_scene`, `with_isolated_scene`), so the
-/// scene keeps the size it had with only the damage index boxed.
+/// KaminIDE patch: box the bookkeeping since recursive paint frames hold scenes
+/// by value. The presentation marker is metadata only and never contributes damage.
 #[derive(Default)]
 pub(crate) struct SceneBook {
+    pub(crate) presentation_marker: u64,
     pub(crate) images: image_resources::ImageResources,
     /// KaminIDE patch: the curve nodes its primitives, dormant or drawn, are
     /// clipped by (`CurveId`): held while the scene lives, as `images` hold
@@ -473,6 +472,7 @@ impl Scene {
     }
 
     pub fn clear(&mut self) {
+        self.book.presentation_marker = 0;
         self.book.images.clear();
         self.book.curves.clear();
         self.book.last_curve = 0;

@@ -736,7 +736,7 @@ impl DirectXRenderer {
     }
 
     #[inline]
-    fn present(&mut self) -> Result<()> {
+    fn present(&mut self, marker: u64) -> Result<()> {
         // KaminIDE patch (#76): БЕЗ dcomp-Commit и без ожиданий. dcomp-дерево
         // статично после set_swap_chain (underlay-эпоха WebView2 удалена как
         // мёртвая), а прежний пер-кадровый commit() делал
@@ -766,7 +766,7 @@ impl DirectXRenderer {
         }
         if shown {
             // KaminIDE patch: a successful retry counts even if the copy was made earlier.
-            crate::presentation::submitted(self.hwnd.0 as isize, result);
+            crate::presentation::submitted(self.hwnd.0 as isize, result, marker);
             self.retained.presents = self.retained.presents.wrapping_add(1);
             // The queued frame will signal the gate again; a dropped one
             // keeps the count it took for the next attempt.
@@ -918,7 +918,7 @@ impl DirectXRenderer {
                 log::warn!("frame capture failed: {e}");
             }
         }
-        self.present()
+        self.present(scene.presentation_marker())
     }
 
     /// Clear the render target for `background_appearance` and encode every

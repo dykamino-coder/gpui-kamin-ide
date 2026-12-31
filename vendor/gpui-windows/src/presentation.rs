@@ -7,7 +7,8 @@ use windows::Win32::Foundation::{DXGI_STATUS_OCCLUDED, S_OK};
 /// A covered window interrupted measurement, even if the DXGI call succeeded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Presentation {
-    Queued,
+    /// The submitted scene carries this opaque marker (zero when absent).
+    Queued(u64),
     Occluded,
 }
 
@@ -27,12 +28,12 @@ pub fn observe_presentations(window: isize, notify: fn(Presentation)) {
     OBSERVER.set((window != 0).then_some(Observer { window, notify }));
 }
 
-pub(crate) fn submitted(window: isize, result: windows::core::HRESULT) {
+pub(crate) fn submitted(window: isize, result: windows::core::HRESULT, marker: u64) {
     if let Some(observer) = OBSERVER.get()
         && observer.window == window
     {
         match result {
-            S_OK => (observer.notify)(Presentation::Queued),
+            S_OK => (observer.notify)(Presentation::Queued(marker)),
             DXGI_STATUS_OCCLUDED => (observer.notify)(Presentation::Occluded),
             _ => {}
         }
@@ -50,16 +51,17 @@ mod tests {
         observe_presentations(17, |result| {
             let (visible, covered) = CALLS.get();
             CALLS.set(match result {
-                Presentation::Queued => (visible + 1, covered),
+                Presentation::Queued(71) => (visible + 1, covered),
+                Presentation::Queued(_) => panic!("wrong scene"),
                 Presentation::Occluded => (visible, covered + 1),
             });
         });
-        submitted(17, DXGI_ERROR_WAS_STILL_DRAWING);
-        submitted(17, DXGI_STATUS_OCCLUDED);
-        submitted(18, S_OK);
-        submitted(17, S_OK);
+        submitted(17, DXGI_ERROR_WAS_STILL_DRAWING, 68);
+        submitted(17, DXGI_STATUS_OCCLUDED, 69);
+        submitted(18, S_OK, 70);
+        submitted(17, S_OK, 71);
         observe_presentations(0, |_| unreachable!());
-        submitted(17, S_OK);
+        submitted(17, S_OK, 72);
         assert_eq!(CALLS.get(), (1, 1));
     }
 }

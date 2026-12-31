@@ -179,10 +179,10 @@ fn main() {
                 probe::file_drop::start(window.window_handle(), cx);
                 let hwnd = toast::raw_hwnd(window);
                 overlay::set_main_hwnd(hwnd);
-                measurements::attach(hwnd, cx);
                 let view = cx.new(|cx| RootView::new(view_tx, cx));
                 RootView::guard_window_close(&view, window, cx);
                 view.update(cx, |_, cx| {
+                    measurements::attach(hwnd, window, cx);
                     cx.observe_window_visibility(window, |_, _, _, cx| cx.notify())
                         .detach();
                     cx.observe_window_bounds(window, |_, window, cx| {

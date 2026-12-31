@@ -28,6 +28,7 @@ impl RootView {
                 // группы живёт в его `useState(true)` — при входе оно снова
                 // раскрыто.
                 if self.cz.customize_open {
+                    crate::measurements::refresh();
                     self.cz.customize_contrib_collapsed.clear();
                 }
                 // Открытие Customize — точный момент, когда список contributed

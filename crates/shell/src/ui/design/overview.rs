@@ -69,7 +69,7 @@ impl Action {
             .when(!readings.is_empty(), |line| {
                 line.child(match here {
                     Some(r) => local::time(r, max, p),
-                    None => view::column().child(view::note(p).child("No local result")),
+                    None => view::column().child(view::note(p).child("Reference only")),
                 })
             });
         view::stack()
@@ -201,7 +201,7 @@ pub(super) fn table(design: &DesignState, tx: &Sender<ShellEvent>, p: &Palette) 
         .iter()
         .flat_map(|r| r.times)
         .flatten()
-        .chain(readings.iter().map(|r| f32::from(r.usual)))
+        .chain(readings.iter().map(|r| r.usual as f32))
         .fold(1.0_f32, f32::max);
     view::stack().gap(px(m::SPACE_4))
         .child(view::label(p).text_size(px(m::FS_XL)).child("Reference response time"))
