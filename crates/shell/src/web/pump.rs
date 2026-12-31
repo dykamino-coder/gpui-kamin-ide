@@ -97,6 +97,7 @@ pub fn start_pump(cx: &mut gpui::App) {
                     if let Some(handle) = WINDOW.get() {
                         let _ = handle.update(cx, |_, window, _| {
                             super::focus::window_active(window.is_window_active());
+                            super::shared_texture::drain_idle(window);
                         });
                     }
                 })
