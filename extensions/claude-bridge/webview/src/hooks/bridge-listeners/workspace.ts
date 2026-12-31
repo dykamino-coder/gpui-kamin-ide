@@ -46,8 +46,8 @@ export function listenToWorkspace({ bridge, role }: ListenerPage): () => void {
       // Also a chat whose own connection came back asks for a snapshot: its rows
       // stay on the screen until the ones of the snapshot are here.
       replaceTranscript(tab, rows => { if (rows.length) storeRows(role, tab, rows) }, true)
-      activeTabId.value = tab
     }
+    activeTabId.value = snapshotOf ?? null
   }) ?? (() => {})
 
   const unsubWorkspaceQuestion = vscodeApi.onHostMessage?.((frame: unknown) => {

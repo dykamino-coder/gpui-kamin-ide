@@ -102,8 +102,9 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
   // than coming back through this channel, and `setActiveSession` is a no-op
   // when the session is already active.
   ipcMain.on('tab:switch', (_event: IpcMainEvent, tabId: string, request?: unknown) => {
-    tm()?.switchTab(tabId, typeof request === 'string' && request.length <= 64 ? request : undefined)
-    activateSessionForTab(tabId)
+    const tabs = tm()
+    tabs?.switchTab(tabId, typeof request === 'string' && request.length <= 64 ? request : undefined)
+    if (tabs?.getTab(tabId)) activateSessionForTab(tabId)
   })
 
   // The chat reporting what it has on screen. See displayed-tab.ts — a fact,

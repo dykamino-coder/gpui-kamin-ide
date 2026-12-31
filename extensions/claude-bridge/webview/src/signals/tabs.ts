@@ -40,19 +40,19 @@ export function switchTabLocal(tab: string | null): void {
 /** An open native chat already has a stable key in both the strip and the page.
  *  Never guess by title or folder, or use a record with two possible owners. */
 export function previewChat(key: string | null, session: string, choice: number): void {
-  if (!key) {
+  const matches = key ? tabs.peek().filter(t => t.chatKey === key) : []
+  if (matches.length !== 1) {
     if ((pendingPick.peek()?.choice ?? Infinity) <= choice) pendingPick.value = null
     return
   }
-  const matches = tabs.peek().filter(t => t.chatKey === key)
-  if (matches.length !== 1 || (pendingPick.peek()?.choice ?? 0) > choice) return
+  if ((pendingPick.peek()?.choice ?? 0) > choice) return
   const tab = matches[0].id
   pendingPick.value = { tab, session, choice }
   activeTabId.value = tab
 }
 
 export function selectChatTab(bridge: Pick<KaminBridgeApi, 'switchTab'>, id: string): void {
-  const request = crypto.randomUUID()
+  const request = crypto.getRandomValues(new Uint32Array(4)).join('-')
   pendingPick.value = { tab: id, request }
   activeTabId.value = id
   bridge.switchTab(id, request)

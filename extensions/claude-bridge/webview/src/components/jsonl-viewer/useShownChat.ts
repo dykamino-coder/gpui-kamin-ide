@@ -52,7 +52,7 @@ export function useShownChat(bridge: ReturnType<typeof useBridge>, tab: string |
     }
   }, [shown, tab, pick])
   useLayoutEffect(() => {
-    if (!shown || shown !== tab) return
+    if (pick || !shown || shown !== tab) return
     try {
       if (applied?.tabId === shown) {
         // The shell can retire its visual cover before the ordered host report.
@@ -63,7 +63,7 @@ export function useShownChat(bridge: ReturnType<typeof useBridge>, tab: string |
     } catch {
       /* older host without the channel */
     }
-  }, [shown, tab, applied, connection])
+  }, [shown, tab, applied, connection, pick])
 
   // A missing conversation already has recovery actions in the composer.
   // A retry clears the failure. Give it a new deadline even if the first
