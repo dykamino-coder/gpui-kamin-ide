@@ -1,7 +1,7 @@
 //! What is asked about held keys, away from the window: whether the chat is
-//! there, whether its page has them, and whether the Bridge has their text.
+//! there, whether its page has their text, and whether the Bridge has it.
 
-use super::owed::Page;
+use super::owed::Given;
 use super::{page, state};
 use crate::host::webview_documents::CHAT_VIEW_ID;
 use crate::host_link::ShellEvent;
@@ -30,10 +30,14 @@ pub(super) fn ask_page(view: &str, number: u64) {
     crate::web::execute_script(view, &js);
 }
 
-/// The page answers with `answered` when it has what it was given.
-fn ask_receipt(view: &str, number: u64) {
-    let js = format!("window.__kaminHas&&__kaminHas({number})");
-    crate::web::execute_script(view, &js);
+/// The page answers with `took`. It takes a number once, however often it is told.
+fn give(part: &Given) {
+    let (chat, text) = (json!(part.chat), json!(part.text));
+    let js = format!(
+        "window.__kaminPut&&__kaminPut({},{chat},{text})",
+        part.number
+    );
+    crate::web::execute_script(&part.view, &js);
 }
 
 /// Ask until the page has the chat of this choice and takes what was typed.
@@ -87,7 +91,7 @@ pub(super) fn wait_for(number: u64, view: &str, chat: &str) {
 /// The one that settles, while there is something to settle.
 static AT_WORK: Mutex<Option<Thread>> = Mutex::new(None);
 
-/// Sees to it that every page says it has its keys, and that the text for the
+/// Sees to it that every page says it has its text, and that the text for the
 /// chats that were left is in their drafts.
 pub(super) fn settle() {
     if cfg!(test) {
@@ -113,14 +117,12 @@ fn work() {
                 return;
             }
         }
-        let given: Vec<(u64, String, Page)> = (state().owed.given.iter())
-            .map(|it| (it.number, it.view.clone(), it.page))
-            .collect();
-        for (number, view, at) in given {
-            if page(&view) == Some(at) {
-                ask_receipt(&view, number);
+        let given = state().owed.given.clone();
+        for part in &given {
+            if page(&part.view) == Some(part.page) {
+                give(part);
             } else {
-                state().owed.lost(number);
+                state().lost(part.number);
             }
         }
         while let Some(words) = { state().owed.to_store() } {

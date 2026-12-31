@@ -23,7 +23,7 @@ export function registerSessionInputIpc(ctx: Pick<SessionsIpcContext, 'getTabMan
   ipcMain.on('pty-input', (_event: IpcMainEvent, tabId: string, data: string) => {
     const tabs = tm()
     // The connection may go before the page hears of it.
-    if (tabs && !tabs.acts.sendInput(tabId, data)) typed.notSent(tabId, data, () => !!tabs.getConnection(tabId))
+    if (tabs && !tabs.acts.sendInput(tabId, data)) typed.notSent(tabId, data)
   })
 
   ipcMain.on(

@@ -1,7 +1,7 @@
 //! Whose the keys are: the rules of `held.rs` without the pages.
 
 use super::line::{Line, Written};
-use super::owed::{Given, Owed, Page};
+use super::owed::Owed;
 use crate::host::webview_documents::{CHAT_VIEW_ID, chat_of};
 
 /// The page a key is for while the page of the chosen chat does not exist yet.
@@ -21,6 +21,10 @@ pub(super) struct Held {
     /// The Bridge may be asked about it, and has said that the page has the chat.
     asked: bool,
     pub(super) there: bool,
+    /// The part of the text its page has not said yet that it has, and how much
+    /// it has.
+    pub(super) given: Option<u64>,
+    pub(super) has: usize,
     /// Another chat stood under the pointer: a click is not for this one.
     clicks: bool,
 }
@@ -28,7 +32,7 @@ pub(super) struct Held {
 pub(super) struct State {
     pub(super) held: Option<Held>,
     pub(super) owed: Owed,
-    numbers: u64,
+    pub(super) numbers: u64,
     /// The chat of the page all chats share.
     usual: Option<String>,
     /// The page that has the keys of the last choice and not the keyboard yet:
@@ -62,7 +66,7 @@ impl State {
         self.numbers
     }
 
-    /// A word is being composed for the chosen chat.
+    /// A word is being composed for the chosen chat: it goes there whole.
     pub(super) fn composes(&self) -> bool {
         self.held.as_ref().is_some_and(|held| held.line.composes())
     }
@@ -87,6 +91,8 @@ impl State {
             asked: false,
             // Its own page shows no other chat.
             there: view != CHAT_VIEW_ID,
+            given: None,
+            has: 0,
             clicks,
         });
         Some(number)
@@ -110,15 +116,15 @@ impl State {
 
     /// The press is handled: what was typed since is for the chat it chose. If it
     /// chose none, the text comes back for the page it was meant for.
-    pub(super) fn decided(&mut self, press: u64) -> Vec<(String, String)> {
+    pub(super) fn decided(&mut self, press: u64) -> Vec<(String, Line)> {
         self.presses.1 = self.presses.1.max(press);
         let later = self.early.partition_point(|(of, ..)| *of <= press);
         let now: Vec<_> = self.early.drain(..later).collect();
         let mut free = Vec::new();
-        for (_, view, mut line) in now {
+        for (_, view, line) in now {
             match self.held.as_mut() {
                 Some(held) => held.line.join(line),
-                None => free.push((view, line.take())),
+                None => free.push((view, line)),
             }
         }
         free
@@ -134,30 +140,6 @@ impl State {
 
     pub(super) fn waiting(&mut self, number: u64) -> Option<&mut Held> {
         self.held.as_mut().filter(|held| held.number == number)
-    }
-
-    /// `page` takes the text of this choice, if it still is the last one. More than
-    /// one line goes into the draft: in a console every new line is an Enter.
-    pub(super) fn released(&mut self, number: u64, page: Page) -> Option<String> {
-        let mut held = self.held.take_if(|held| held.number == number)?;
-        self.handed = Some(held.view.clone());
-        let text = held.line.take();
-        if text.contains('\n') {
-            self.owed.write(held.chat, text);
-            return Some(String::new());
-        }
-        if !text.is_empty() {
-            // Not the number of the choice: the page may have answered that twice.
-            let number = self.number();
-            self.owed.given.push(Given {
-                number,
-                view: held.view,
-                page,
-                chat: held.chat,
-                text: text.clone(),
-            });
-        }
-        Some(text)
     }
 
     /// The choice is over, or takes too long: nothing is pressed for it any more.

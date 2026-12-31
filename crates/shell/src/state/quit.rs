@@ -56,7 +56,7 @@ mod typed;
 mod warnings;
 use answers::reply;
 pub(super) use answers::written;
-use warnings::{save_warning, typed_warning, unsaved_warning};
+use warnings::{typed_warning, unsaved_warning};
 impl RootView {
     /// Файлы с несохранёнными правками: вкладки этой и остальных сессий.
     pub(crate) fn unsaved_files(&self) -> Vec<&str> {

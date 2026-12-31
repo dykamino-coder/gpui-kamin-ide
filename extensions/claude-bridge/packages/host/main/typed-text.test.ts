@@ -65,12 +65,23 @@ it('says no when the draft cannot be written, and takes the text the next time',
 })
 it('keeps what a console could not send as one text, without its Enter', async () => {
   const { typed } = start('tab-1')
-  for (const key of ['\x1b[I', 'l', 'x', '\x7f', 's', ' ', 'я', '\r', '\x1b[?1;2c', '\x03']) typed.notSent('tab-1', key, () => true)
+  for (const key of ['\x1b[I', 'l', 'x', '\x7f', 's', ' ', 'я', '\r', '\x1b[?1;2c', '\x03']) typed.notSent('tab-1', key)
   await vi.waitFor(() => expect(draft('tab-1')).toBe('ls я'))
-  typed.notSent('tab-1', '\x1b[O', () => true)
-  typed.notSent('tab-1', '\r', () => true)
+  typed.notSent('tab-1', '\x1b[O')
+  typed.notSent('tab-1', '\r')
   await new Promise(resolve => setTimeout(resolve, 400))
   expect(draft('tab-1')).toBe('ls я')
+})
+
+it('says that something is only in memory until the disk has it', async () => {
+  const { drafts } = start('tab-1')
+  const put = vi.fn(drafts.returnQueue).mockResolvedValueOnce(false)
+  const typed = new TypedText(() => ({ ...drafts, returnQueue: put }))
+  expect(await TypedText.kept()).toBe(true)
+  typed.notSent('tab-1', 'half')
+  expect(await TypedText.kept()).toBe(false)
+  await vi.waitFor(async () => expect(await TypedText.kept()).toBe(true), 4000)
+  expect(draft('tab-1')).toBe('half')
 })
 
 it('reads a paste, and nothing of a sequence', () => {

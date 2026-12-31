@@ -44,14 +44,10 @@ pub(super) fn code(id: &str, keystroke: &gpui::Keystroke, up: bool) -> u32 {
 
 /// One RAWKEYDOWN or KEYUP with a Windows key code.
 pub(super) fn press(id: &str, vk: i32, mods: u32, up: bool) {
-    super::held::key(id, event(vk, mods, up));
-}
-
-pub(super) fn event(vk: i32, mods: u32, up: bool) -> cef::KeyEvent {
     use cef::sys::cef_key_event_type_t as T;
     use cef::{KeyEvent, KeyEventType};
 
-    KeyEvent {
+    let event = KeyEvent {
         size: std::mem::size_of::<cef::sys::_cef_key_event_t>(),
         type_: KeyEventType::from(if up {
             T::KEYEVENT_KEYUP
@@ -65,7 +61,8 @@ pub(super) fn event(vk: i32, mods: u32, up: bool) -> cef::KeyEvent {
         character: 0,
         unmodified_character: 0,
         focus_on_editable_field: 0,
-    }
+    };
+    super::held::key(id, event);
 }
 
 fn text(id: &str, keystroke: &gpui::Keystroke, mods: u32) {

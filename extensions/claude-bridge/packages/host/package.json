@@ -87,6 +87,7 @@
     "./main/sync/plugin-snapshot": "./main/sync/plugin-snapshot.ts",
     "./main/sync/sync-client": "./main/sync/sync-client.ts",
     "./main/tab-manager": "./main/tab-manager.ts",
+    "./main/typed-text": "./main/typed-text.ts",
     "./main/utils/command-runtime": "./main/utils/command-runtime.ts",
     "./main/utils/file-read-cache": "./main/utils/file-read-cache.ts",
     "./main/ws/host-tools": "./main/ws/host-tools.ts",

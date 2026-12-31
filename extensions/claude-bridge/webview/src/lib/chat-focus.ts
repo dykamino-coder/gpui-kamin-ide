@@ -1,6 +1,7 @@
 // Chat actions may release the keyboard. Incoming requests must never take
 // it from an active editor, a menu, or a field on another card.
 import { activeTabId, tabs } from '../signals/tabs'
+import { putTyped } from './typed-text'
 
 function available(node: Element | null): node is HTMLElement {
   return node instanceof HTMLElement && node !== document.body && node.isConnected &&
@@ -106,13 +107,25 @@ export function listenForChatReturn(): () => void {
     }
     if (available(document.activeElement)) event.detail.line = document.activeElement === writer
   }
+  const put = (event: Event) => {
+    if (!(event instanceof CustomEvent) || !event.detail) return
+    event.detail.has = putTyped(event.detail.chat, event.detail.text, () => {
+      const answer: { line?: boolean } = {}
+      find(new CustomEvent('kamin-find-writer', { detail: answer }))
+      return answer.line === undefined ? undefined : answer.line ? document.activeElement : null
+    })
+    const tab = activeTabId.peek()
+    if (tab && event.detail.has) rememberWriter(tab, !document.activeElement?.closest('[data-chat-console]'))
+  }
   document.addEventListener('pointerdown', recordWriter, true)
   document.addEventListener('input', recordWriter, true)
+  window.addEventListener('kamin-put-text', put)
   window.addEventListener('kamin-find-writer', find)
   window.addEventListener('kamin-resume-chat', resume)
   return () => {
     document.removeEventListener('pointerdown', recordWriter, true)
     document.removeEventListener('input', recordWriter, true)
+    window.removeEventListener('kamin-put-text', put)
     window.removeEventListener('kamin-find-writer', find)
     window.removeEventListener('kamin-resume-chat', resume)
   }

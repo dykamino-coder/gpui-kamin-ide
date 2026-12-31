@@ -22,6 +22,23 @@ impl Line {
         text.trim_matches('\n').to_owned()
     }
 
+    /// The text for the page. An Enter at its end stays: it divides what is still
+    /// to come from it. `more`: something went there before.
+    pub(super) fn part(&mut self, more: bool) -> String {
+        let end = self.text.trim_end_matches('\n').len();
+        let rest = self.text.split_off(end);
+        let text = std::mem::replace(&mut self.text, rest);
+        if more {
+            return text;
+        }
+        text.trim_start_matches('\n').to_owned()
+    }
+
+    /// It did not get there.
+    pub(super) fn back(&mut self, part: &str) {
+        self.text.insert_str(0, part);
+    }
+
     /// A word is being composed: the rest of it is still to come.
     pub(super) fn composes(&self) -> bool {
         !self.marked.is_empty()

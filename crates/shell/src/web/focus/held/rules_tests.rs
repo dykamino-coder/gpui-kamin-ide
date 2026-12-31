@@ -25,12 +25,16 @@ fn typed(state: &mut State, keys: &str) {
     }
 }
 
-/// What the page gets, which has the chosen chat now.
+/// What the page gets, which has the chosen chat now and says so of every part.
 fn comes(state: &mut State) -> String {
-    let number = state.held.as_ref().unwrap().number;
-    state.released(number, NOW).unwrap()
+    let (choice, mut text) = (state.held.as_ref().unwrap().number, String::new());
+    while state.next(choice, NOW).is_none() {
+        let part = state.owed.given.last().unwrap().clone();
+        text.push_str(&part.text);
+        assert_eq!(state.took(&part.view, NOW, part.number), Some(choice));
+    }
+    text
 }
-
 /// What stands in the drafts of the chats that were left.
 fn drafts(state: &State) -> Vec<(&str, &str)> {
     (state.owed.words.iter())
@@ -60,8 +64,7 @@ fn only_text_reaches_the_chosen_chat_and_no_key_is_carried_out_later() {
     assert_eq!(comes(&mut state), "y");
     begin(&mut state, PAGE, "b");
     typed(&mut state, "one!two!");
-    assert_eq!(comes(&mut state), "");
-    assert_eq!(drafts(&state), [("b", "one\ntwo")]);
+    assert_eq!(comes(&mut state), "one\ntwo");
 }
 
 #[test]
@@ -86,7 +89,8 @@ fn a_chat_that_became_the_active_one_by_itself_owns_what_is_typed_from_then_on()
     state.begin(PAGE, "b", false);
     typed(&mut state, "b!");
     begin(&mut state, PAGE, "a");
-    assert!(state.released(first, NOW).is_none(), "the answer for then");
+    assert_eq!(state.next(first, NOW), None, "the answer for then");
+    assert!(state.owed.given.is_empty());
     assert_eq!(comes(&mut state), "");
     assert_eq!(drafts(&state), [("b", "b")]);
 }
@@ -110,33 +114,6 @@ fn a_page_that_is_late_keeps_the_choice_while_the_text_is_put_away() {
     typed(&mut state, "late");
     assert_eq!(comes(&mut state), "late");
     assert_eq!(drafts(&state), [("a", "early")]);
-}
-
-#[test]
-fn keys_are_gone_only_when_the_very_page_has_said_that_it_has_them() {
-    let mut state = State::new();
-    begin(&mut state, PAGE, "a");
-    typed(&mut state, "text");
-    let choice = state.held.as_ref().unwrap().number;
-    assert_eq!(comes(&mut state), "text");
-    let given = state.owed.given[0].number;
-    assert!(
-        !state.owed.confirmed(PAGE, NOW, choice),
-        "an answer from before it had them"
-    );
-    assert!(
-        !state.owed.confirmed(PAGE, (8, 1), given),
-        "the page after it"
-    );
-    state.owed.lost(given);
-    assert_eq!(drafts(&state), [("a", "text")]);
-
-    begin(&mut state, PAGE, "a");
-    typed(&mut state, "more");
-    comes(&mut state);
-    let given = state.owed.given[0].number;
-    assert!(state.owed.confirmed(PAGE, NOW, given));
-    assert_eq!(drafts(&state), [("a", "text")]);
 }
 
 #[test]
@@ -186,7 +163,8 @@ fn a_press_that_chose_nothing_gives_the_keys_to_their_page() {
     let mut state = State::new();
     let press = state.expect();
     typed(&mut state, "ab");
-    assert_eq!(state.decided(press), [(PAGE.to_owned(), "ab".to_owned())]);
+    let (view, mut line) = state.decided(press).pop().unwrap();
+    assert_eq!((&*view, &*line.take()), (PAGE, "ab"));
     assert_eq!(state.keep(PAGE, 'c'), Some('c'));
 }
 
@@ -214,10 +192,12 @@ fn an_answer_to_an_earlier_choice_of_the_same_chat_lets_nothing_in() {
     begin(&mut state, PAGE, "b");
     begin(&mut state, PAGE, "a");
     typed(&mut state, "x");
-    assert!(state.released(first, NOW).is_none());
+    assert_eq!(state.next(first, NOW), None);
+    assert!(state.owed.given.is_empty());
     let (last, chat) = state.to_ask().unwrap();
     assert_eq!(chat, "a");
-    assert_eq!(state.released(last, NOW).unwrap(), "x");
+    assert_eq!(state.next(last, NOW), None);
+    assert_eq!(state.owed.given[0].text, "x");
 }
 
 #[test]

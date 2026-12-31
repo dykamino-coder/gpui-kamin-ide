@@ -10,7 +10,7 @@ const LATER = 'What you typed for this chat could not be saved in its draft yet.
 const TOGETHER_MS = 300
 const AGAIN_MS = 2000
 
-type Drafts = Pick<NativeDrafts, 'returnQueue' | 'returned'>
+type Drafts = Pick<NativeDrafts, 'returnQueue' | 'returned' | 'chat'>
 
 /** What the keys of a terminal add to a line: `\x7f` rubs out, a sequence adds nothing. */
 export function written(before: string, keys: string): string {
@@ -23,22 +23,40 @@ export function written(before: string, keys: string): string {
   return line.join('')
 }
 
+interface Unsent { chat: string; tab: string; text: string; timer?: ReturnType<typeof setTimeout> }
+
 export class TypedText {
   private readonly running = new Map<string, Promise<boolean>>()
-  private readonly unsent = new Map<string, { text: string; timer: ReturnType<typeof setTimeout> }>()
+  /** By the chat, which outlives its tab. */
+  private readonly unsent = new Map<string, Unsent>()
+  private readonly saving = new Set<Promise<void>>()
+  private static readonly all = new Set<TypedText>()
 
-  constructor(private readonly drafts: () => Drafts | undefined) {}
+  constructor(private readonly drafts: () => Drafts | undefined) {
+    TypedText.all.add(this)
+  }
 
-  /** True once it is in the draft. The same id is taken once, also after a new start. */
-  keep(tabId: string, id: string, text: string): Promise<boolean> {
+  /** Nothing typed is only in memory: asked before the program closes. */
+  static async kept(): Promise<boolean> {
+    const all = [...TypedText.all]
+    for (const typed of all) for (const chat of [...typed.unsent.keys()]) typed.save(chat)
+    const saving = all.flatMap(typed => [...typed.saving])
+    // One try each. The one that fails goes on trying, and says no here.
+    await Promise.race([Promise.all(saving), new Promise(resolve => setTimeout(resolve, TOGETHER_MS))])
+    return all.every(typed => !typed.saving.size && !typed.unsent.size)
+  }
+
+  /** `chat`: its tab, or the name its draft is filed under while it has none.
+   * True once it is in the draft. The same id is taken once, also after a new start. */
+  keep(chat: string, id: string, text: string): Promise<boolean> {
     const running = this.running.get(id)
     if (running) return running
     const drafts = this.drafts()
     if (!drafts) return Promise.resolve(false)
-    if (drafts.returned(tabId)?.lookup(id)) return Promise.resolve(true)
+    if (drafts.returned(chat)?.lookup(id)) return Promise.resolve(true)
     const put = (async () => {
       try {
-        return await drafts.returnQueue(tabId, [{ text, attachments: [] }], [id], true, LATER)
+        return await drafts.returnQueue(chat, [{ text, attachments: [] }], [id], true, LATER)
       } finally {
         this.running.delete(id)
       }
@@ -47,21 +65,30 @@ export class TypedText {
     return put
   }
 
-  /** The console of an open chat could not send these keys. */
-  notSent(tabId: string, keys: string, open: () => boolean): void {
-    const before = this.unsent.get(tabId)
+  /** The console of the chat in this tab could not send these keys. */
+  notSent(tab: string, keys: string): void {
+    // The tab may close at any time: whose keys they are is known only now.
+    const chat = this.drafts()?.chat(tab) ?? tab
+    const before = this.unsent.get(chat)
     clearTimeout(before?.timer)
     const text = written(before?.text ?? '', keys)
-    const timer = setTimeout(() => {
-      this.unsent.delete(tabId)
-      const line = text.replace(/\n+$/, '')
-      if (line.trim()) void this.until(tabId, `console:${randomUUID()}`, line, open)
-    }, TOGETHER_MS)
-    this.unsent.set(tabId, { text, timer })
+    this.unsent.set(chat, { chat, tab, text, timer: setTimeout(() => this.save(chat), TOGETHER_MS) })
   }
 
-  private async until(tabId: string, id: string, text: string, open: () => boolean): Promise<void> {
-    while (open() && !await this.keep(tabId, id, text).catch(() => false))
+  private save(chat: string): void {
+    const unsent = this.unsent.get(chat)
+    this.unsent.delete(chat)
+    clearTimeout(unsent?.timer)
+    const line = unsent?.text.replace(/\n+$/, '')
+    if (!unsent || !line?.trim()) return
+    const saving = this.until(unsent, `console:${randomUUID()}`, line).finally(() => this.saving.delete(saving))
+    this.saving.add(saving)
+  }
+
+  private async until({ chat, tab }: Unsent, id: string, text: string): Promise<void> {
+    // Its page hears of it through the tab, as long as the tab is of this chat.
+    const at = () => this.drafts()?.chat(tab) === chat ? tab : chat
+    while (!await this.keep(at(), id, text).catch(() => false))
       await new Promise(resolve => setTimeout(resolve, AGAIN_MS).unref?.())
   }
 }

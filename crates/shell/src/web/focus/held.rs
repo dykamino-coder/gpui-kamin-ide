@@ -25,6 +25,7 @@ mod in_tests;
 mod key;
 mod line;
 mod owed;
+mod parts;
 mod rules;
 mod window;
 
@@ -36,11 +37,8 @@ pub(in crate::web) use key::Said;
 pub(crate) use owed::Page;
 use rules::{State, TO_COME};
 use std::sync::{Mutex, MutexGuard, PoisonError};
-pub(in crate::web) use window::root_text;
-pub(crate) use window::{root_key, unsaved};
-
-/// Nothing can be chosen before the start: it is the first `expect`.
-const FIRST: u64 = 1;
+pub(in crate::web) use window::{drops_click, root_text};
+pub(crate) use window::{expect_first, first, root_key, unsaved};
 
 fn state() -> MutexGuard<'static, State> {
     #[cfg(not(test))]
@@ -62,15 +60,6 @@ fn state() -> MutexGuard<'static, State> {
 pub(crate) fn page(view: &str) -> Option<Page> {
     let (_, browser, document) = crate::web::browsers::snapshot_address(view)?;
     Some((browser, document))
-}
-
-/// Typed for the page `view`, which has its chat all the time. As in `released`,
-/// more than one line goes into the draft.
-fn give(state: &mut State, view: &str, text: String) {
-    match state.chat_on(view) {
-        Some(chat) if text.contains('\n') || page(view).is_none() => state.owed.write(chat, text),
-        _ => crate::web::input::on_browser(view, move |host| crate::web::typed::put(host, &text)),
-    }
 }
 
 /// The chat `chat` was chosen for the page `view`.
@@ -124,30 +113,19 @@ pub(crate) fn nudge(view: &str) {
 }
 
 /// The document `document` of `view` answers `errands::ask_page`. `line`: its
-/// caret stands in a line; else a button has the keyboard, and only text is left.
+/// caret stands where the person writes in this chat; else he is somewhere else
+/// in the page, and the text goes into the draft.
 pub(crate) fn answered(view: &str, document: u64, number: u64, line: bool) {
     let Some(page) = page(view).filter(|page| page.1 == document) else {
         return;
     };
     let mut state = state();
-    if state.owed.confirmed(view, page, number) {
-        return;
-    }
-    // A word that is being composed comes whole.
-    let ready = |held: &mut rules::Held| held.there && held.view == view && !held.line.composes();
+    let ready = |held: &mut rules::Held| held.there && held.view == view;
     if !state.waiting(number).is_some_and(ready) {
         return;
     }
     if line {
-        let text = state.released(number, page).unwrap_or_default();
-        crate::web::startup_log(format!(
-            "[keys] {} let into a chat after its page said so",
-            text.chars().count()
-        ));
-        // Under the lock: a key pressed now comes after it.
-        crate::web::input::on_page(view, page.0, move |host| {
-            crate::web::typed::put(host, &text)
-        });
+        advance(&mut state, number, page);
     } else {
         state.leave();
     }
@@ -155,18 +133,40 @@ pub(crate) fn answered(view: &str, document: u64, number: u64, line: bool) {
     errands::settle();
 }
 
+/// The document has put the part `part` where the person writes in its chat, or
+/// it cannot: it shows another chat, or a console would take a new line for an
+/// Enter.
+pub(crate) fn took(view: &str, document: u64, part: u64, has: bool) {
+    let Some(page) = page(view).filter(|page| page.1 == document) else {
+        return;
+    };
+    let mut state = state();
+    if !has {
+        let last = state
+            .held
+            .as_ref()
+            .is_some_and(|held| held.given == Some(part));
+        state.lost(part);
+        if last {
+            state.leave();
+        }
+    } else if let Some(number) = state.took(view, page, part) {
+        advance(&mut state, number, page);
+    }
+    drop(state);
+    errands::settle();
+}
+
+fn advance(state: &mut State, number: u64, page: Page) {
+    if let Some(has) = state.next(number, page) {
+        crate::web::startup_log(format!(
+            "[keys] {has} let into a chat after its page said so"
+        ));
+    }
+}
 /// A press that may choose a chat. `decided` has to follow it.
 pub(crate) fn expect() -> u64 {
     state().expect()
-}
-
-/// The start: the chats are not known yet. `first` has to follow.
-pub(crate) fn expect_first() {
-    expect();
-}
-
-pub(crate) fn first() {
-    decided(FIRST);
 }
 
 pub(crate) fn waits() -> bool {
@@ -174,14 +174,19 @@ pub(crate) fn waits() -> bool {
 }
 
 pub(crate) fn decided(number: u64) {
-    let mut state = state();
-    for (view, text) in state.decided(number) {
-        give(&mut state, &view, text);
+    let free = state().decided(number);
+    for (view, line) in free {
+        // It goes there the same way as to a chosen chat: what follows waits for it.
+        let chat = state().chat_on(&view);
+        if let Some(chat) = chat {
+            follow(&view, &chat);
+        }
+        if let Some(held) = state().held.as_mut() {
+            held.line.join(line);
+        }
+        ask();
     }
-    drop(state);
-    errands::settle();
 }
-
 /// The person writes in the page `view`, which stands there with its chat.
 pub(crate) fn here(view: &str) {
     let waits = state().held.as_ref().is_some_and(|held| held.view == view);
@@ -231,8 +236,4 @@ pub(in crate::web) fn text(
         drop(state);
         nudge(&view);
     }
-}
-
-pub(in crate::web) fn drops_click(view: &str, up: bool) -> bool {
-    state().drops_click(view, up)
 }

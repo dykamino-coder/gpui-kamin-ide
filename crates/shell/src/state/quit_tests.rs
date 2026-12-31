@@ -1,4 +1,5 @@
 //! Проверяем порядок RPC с настоящей очередью WsClient.
+use super::warnings::save_warning;
 use super::*;
 use kamin_ws::{HostReply, RpcFrame};
 use std::net::TcpListener;

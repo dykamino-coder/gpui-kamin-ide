@@ -1,10 +1,10 @@
-//! What was typed and nobody has confirmed yet: keys a page was given, and text
-//! on its way to the draft of its chat.
+//! What was typed and nobody has confirmed yet: text a page was given, and text on
+//! its way to the draft of its chat.
 
 /// One document in one browser. A page that was started again is another one.
 pub(crate) type Page = (u64, u64);
 
-/// Keys a page was given. They are gone when this very page has said so.
+/// Text a page was given. It is there when this very page has said so.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Given {
     pub(super) number: u64,
@@ -43,23 +43,20 @@ impl Owed {
         self.given.is_empty() && self.words.is_empty()
     }
 
-    /// The page says that it has them.
-    pub(super) fn confirmed(&mut self, view: &str, page: Page, number: u64) -> bool {
-        let before = self.given.len();
-        self.given
-            .retain(|it| it.number != number || it.view != view || it.page != page);
-        self.given.len() < before
+    /// The page says that it has it.
+    pub(super) fn confirmed(&mut self, view: &str, page: Page, number: u64) -> Option<Given> {
+        let it = |it: &Given| it.number == number && it.view == view && it.page == page;
+        let at = self.given.iter().position(it)?;
+        Some(self.given.remove(at))
     }
 
-    /// The page is gone and has never said that it has them.
-    pub(super) fn lost(&mut self, number: u64) {
-        if let Some(at) = self.given.iter().position(|it| it.number == number) {
-            let Given { chat, text, .. } = self.given.remove(at);
-            self.write(chat, text);
-        }
+    /// It has not got there.
+    pub(super) fn lost(&mut self, number: u64) -> Option<Given> {
+        let at = self.given.iter().position(|it| it.number == number)?;
+        Some(self.given.remove(at))
     }
-
     pub(super) fn write(&mut self, chat: String, text: String) {
+        let text = text.trim_matches('\n').to_owned();
         if text.trim().is_empty() {
             return;
         }
