@@ -1,35 +1,11 @@
-import 'reflect-metadata'
+import { upload, wire } from './interrupted-wire.test-support'
 import fs from 'node:fs'
-import { Readable } from 'node:stream'
-import type { IncomingMessage, ServerResponse } from 'node:http'
-import { EventEmitter } from 'node:events'
-import { expect, it, vi } from 'vitest'
-import { handleRequest } from '../proxy/mitm-request'
-import type { LiveView } from '../proxy/mitm-live-view'
-import { DEFAULT_STREAMING_SETTINGS } from '../proxy/streaming-settings'
-import { LiveAnswerFrames } from './claude-live-stream'
+import { expect, it } from 'vitest'
 import { line, prompt, prose, read, start, visible } from './interrupted-preview.test-support'
 import { publishSubmission } from './submission-receipts'
 import { repairJsonlTail } from './jsonl-repair'
 import { interruptedTurn } from './restart-notice'
 import { interruptedWords } from './stream-delivery'
-
-const wire = vi.hoisted(() => ({ readers: [] as LiveView[] }))
-vi.mock('../proxy/upstream-pool', () => ({ acquirePool: () => ({}) }))
-vi.mock('undici', async (original) => ({
-  ...(await original<object>()),
-  fetch: async (_url: string, options: RequestInit) => {
-    await new Response(options.body).text()
-    return new Response('', { headers: { 'content-type': 'text/event-stream' } })
-  },
-}))
-vi.mock('../proxy/mitm-sse-delivery', () => ({
-  SseDelivery: class {
-    constructor(_exchange: unknown, _body: unknown, reader: LiveView) {
-      wire.readers.push(reader)
-    }
-  },
-}))
 
 const tag = '<system-reminder>context</system-reminder>'
 const wrapped = tag + '\nONE'
@@ -62,7 +38,6 @@ for (const protocol of [0, 1]) {
     const { file, s } = start()
     s.streamProtocol = protocol
     s.engine = 'claude'
-    const { handlers } = new LiveAnswerFrames(s.id, () => s, DEFAULT_STREAMING_SETTINGS)
     const dispatch = (content: string) => {
       const cases: Record<string, unknown> = {
         merged: wrapped,
@@ -107,18 +82,7 @@ for (const protocol of [0, 1]) {
             : []),
         ],
       })
-      const req = Object.assign(Readable.from([Buffer.from(body.slice(0, 20)), Buffer.from(body.slice(20))]), {
-        headers: {},
-        method: 'POST',
-        url: '/v1/messages',
-      })
-      const res = Object.assign(new EventEmitter(), { setHeader() {} })
-      return handleRequest(
-        req as unknown as IncomingMessage,
-        res as unknown as ServerResponse,
-        { ptySessionId: s.id, ...handlers },
-        new Set(),
-      )
+      return upload(s, body)
     }
     const publish = (uuid: string, text: string, createdAt: number) =>
       publishSubmission(s, { id: 'sent-' + uuid, text, state: 'read', uuid, createdAt })
