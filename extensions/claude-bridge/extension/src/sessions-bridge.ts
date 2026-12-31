@@ -275,7 +275,6 @@ export class SessionsBridge {
     this.rememberChoice(tabId)
   }
 
-
   /** Keep the chat's model and effort on its session when they change. */
   private rememberChoice(tabId: string): void {
     const kid = this.pairs.sessions.get(tabId)
@@ -341,11 +340,10 @@ export class SessionsBridge {
     // Legacy rows can share a conversation. A deduplicated resume returns
     // its existing tab without switching to it.
     const holder = this.pairs.sessions.get(tabId)
-    const reused = holder !== undefined
-    if (reused && beside) return // only the person's choice moves a chat
-    if (reused) this.forgetTab(tabId, true)
+    if (holder && beside) return // only the person's choice moves a chat
+    if (holder) this.forgetTab(tabId, true)
     this.bind(s.id, tabId, holder)
-    if (!reused && !beside) return
+    if (!holder && !beside) return
     if (userOpened) tm.attachDormant(tabId, true)
     if (!beside) tm.switchTab(tabId)
   }

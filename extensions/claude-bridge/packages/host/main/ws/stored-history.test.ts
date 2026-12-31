@@ -10,6 +10,7 @@ vi.mock('../mcp/permission-manager', () => ({ PermissionManager: class {} }))
 vi.mock('../mcp/executor', () => ({ executeTool: vi.fn() }))
 
 import { SessionTab, TabHooks, type SessionTabPorts } from '@kamin/bridge-client/host'
+import { consoleTail } from '../../console-tail'
 import { kaminTabPorts } from './kaminide-tab'
 
 const A = '00000000-0000-4000-8000-0000000000ac'
@@ -89,6 +90,20 @@ it('is shown once and whole when the server answers at once', async () => {
   // The next showing has it in memory.
   await f.open()
   expect(f.sockets).toHaveLength(1)
+})
+
+it.each(['first', 'second'])('gives the console panel the same rows when it asks %s', async (turn) => {
+  await keptCopy()
+  const f = chat()
+  const heard: any[] = []
+  const panel = () => consoleTail({ activeSwitch: () => ({ tabId: 'tab' }), getConnection: () => tab } as never, 'tab', ({ args }) => void heard.push(args[1]))
+  if (turn === 'first') panel()
+  const opening = f.open()
+  if (turn === 'second') panel()
+  await f.asked()
+  f.answer(0)
+  await opening
+  await vi.waitFor(() => expect(heard.map((rows) => rows.map((r: any) => r.uuid))).toEqual([['u0', 'u1', 'u2', 'u3', 'stop']]))
 })
 
 it('shows the local copy when the server is slow, and adds the rest', async () => {
