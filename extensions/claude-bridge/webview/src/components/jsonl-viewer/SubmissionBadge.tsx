@@ -8,6 +8,7 @@ import { useBridge } from '../../hooks/useBridge'
 import { resendUndelivered } from '../../lib/undelivered'
 import { returnToDraft } from '../../lib/draft-owner'
 import { showToast } from '../../signals/toasts'
+import { QUIET_MS } from '../../lib/wait-clock'
 import { Button } from '../ui/Button'
 import styles from './SubmissionBadge.module.css'
 import { queueLabels } from './queue-labels'
@@ -73,7 +74,7 @@ export function SubmissionBadge({ entry }: { entry: JsonlEntryData }): JSX.Eleme
             : 'Waiting for delivery to CLI.')
   const action = (name: 'cancel' | 'push' | 'interrupt' | 'dismiss') => bridge.submissionAction(tabId, item.id, name)
   return (
-    <span class={`submission-status ${styles.status} ${passing ? styles.passing : ''}`} data-submission-id={item.id} data-state={item.state}>
+    <span class={`submission-status ${styles.status} ${passing ? styles.passing : ''}`} style={passing ? `--quiet:${QUIET_MS}ms` : undefined} data-submission-id={item.id} data-state={item.state}>
       <span class={styles.caption} role="status" title={explanation}>
         {queued && <i class="far fa-clock" aria-hidden="true" />} {label}
         {queued && !held && position > 0 && <span>{words.position(position, queue.length)}</span>}

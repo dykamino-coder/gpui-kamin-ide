@@ -1,6 +1,7 @@
 //! A tab of the chat, of its console and of the terminal, pressed and typed after.
 
 use super::*;
+use crate::host::webview_documents::{CHAT_VIEW_ID, CONSOLE_VIEW_ID};
 use crate::host_link::ShellEvent;
 use crate::ui::activity::gestures::tool_gestures;
 use crate::ui::focus_ring::{self, FocusRing as _, test_scope};

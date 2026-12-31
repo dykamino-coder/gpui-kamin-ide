@@ -3,30 +3,12 @@
 //! he types a letter.
 
 use crate::activity::PanelSlot;
-use crate::host::webview_documents::{CHAT_VIEW_ID, CONSOLE_VIEW_ID};
+use crate::host::webview_documents::page_of_tool as page_of;
 use crate::root::RootView;
 use crate::web::held;
 use gpui::{App, Window};
 
 const TERMINAL: &str = "terminal";
-
-/// The page of a tool the person writes in.
-fn page_of(tool: &str) -> Option<&'static str> {
-    match tool {
-        "claudeBridge" => Some(CHAT_VIEW_ID),
-        "claudeBridgeConsole" => Some(CONSOLE_VIEW_ID),
-        _ => None,
-    }
-}
-
-/// The click on the tab of `tool` is over. It is handled a moment later, and
-/// the letters that come before wait for it. `ToolChosen` has to follow.
-pub(crate) fn clicked(tool: &str, window: &mut Window, cx: &mut App) -> Option<u64> {
-    page_of(tool)?;
-    let press = held::expect();
-    crate::web::give_back_keys(window, cx);
-    Some(press)
-}
 
 impl RootView {
     /// The tool is shown and gets the keyboard as soon as it is on the screen.

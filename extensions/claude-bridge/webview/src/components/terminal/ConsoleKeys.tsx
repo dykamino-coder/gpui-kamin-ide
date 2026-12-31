@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef } from 'preact/hooks'
 import { useBridge } from '../../hooks/useBridge'
 import { focusUnclaimed } from '../../lib/chat-focus'
 import { sendKeys } from '../../lib/console-input'
+import { TextArea } from '../ui/Field'
 import styles from './ConsoleKeys.module.css'
 
 const hasKeys = () => !!document.activeElement?.matches('[data-console-keys]')
@@ -55,7 +56,7 @@ export function ConsoleKeys({ tabId }: { tabId: string }) {
   }
   return (
     <div ref={line} class={styles.keys} data-chat-console="">
-      <textarea data-console-keys="" aria-label="Console input" tabIndex={-1} spellcheck={false} autocomplete="off"
+      <TextArea data-console-keys="" aria-label="Console input" tabIndex={-1} spellcheck={false} autocomplete="off"
         onInput={event => { if (!event.isComposing) pass(event.currentTarget) }}
         onCompositionEnd={event => pass(event.currentTarget)}
         onKeyDown={event => {

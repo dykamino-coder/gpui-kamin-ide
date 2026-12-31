@@ -133,3 +133,16 @@ pub(crate) async fn put_away(
         pause(std::time::Duration::from_millis(20)).await;
     }
 }
+
+/// The click on the tab of `tool` is over. It is handled a moment later, and the
+/// letters that come before wait for it: the answer has to be told to `decided`.
+pub(crate) fn tool_clicked(
+    tool: &str,
+    window: &mut gpui::Window,
+    cx: &mut gpui::App,
+) -> Option<u64> {
+    crate::host::webview_documents::page_of_tool(tool)?;
+    let press = expect();
+    crate::web::give_back_keys(window, cx);
+    Some(press)
+}
