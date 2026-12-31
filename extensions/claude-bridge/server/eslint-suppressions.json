@@ -134,11 +134,6 @@
       "count": 4
     }
   },
-  "src/core/hooks/codex-tool-hooks.ts": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
   "src/core/hooks/message-display.test.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 1

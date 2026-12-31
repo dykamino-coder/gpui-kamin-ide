@@ -4,7 +4,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { PtySession } from '../types/pty'
 import { listSession, clearSession } from './registry'
-import { antigravityUserHooks, registerAntigravityHooks } from './antigravity-hooks'
+import { antigravityUserHooks, invalidateAntigravityHookPolicy, registerAntigravityHooks } from './antigravity-hooks'
 import { restartAntigravityHooks } from './antigravity-restarts'
 import { clearHookNotices, hookNoticeEntries } from './hook-notices'
 import { applyBasePromptUpdate } from '../pty/instruction-note'
@@ -288,4 +288,30 @@ it('does not run again a post hook the client already ran on the result (PP-1)',
   expect(state.dispatch).not.toHaveBeenCalled()
   await antigravityUserHooks(own, 'PostToolUse', tool)
   expect(state.dispatch).toHaveBeenCalledOnce()
+})
+
+it('a plugin removed during a turn neither stops the turn nor the call its hook was checking', async () => {
+  const plugin = (id: string) => ({
+    id: `${id}@local`,
+    sourceRoot: id,
+    hooks: { PreToolUse: [{ matcher: 'Read', hooks: [command(id)] }] },
+  })
+  const own = session()
+  write('user/plugins.json', [plugin('gone'), plugin('stays')])
+  registerAntigravityHooks(own)
+  const failed = { exitCode: 1, outcome: 'error', stdout: '', stderr: 'its files are gone' }
+  state.dispatch.mockImplementationOnce(async () => {
+    write('user/plugins.json', [plugin('stays')])
+    invalidateAntigravityHookPolicy(own)
+    return failed
+  })
+  const result = { ...tool, result: 'text' }
+  expect(await antigravityUserHooks(own, 'PreToolUse', tool)).toEqual({})
+  expect(await antigravityUserHooks(own, 'PostToolUse', result)).toEqual({})
+  expect(await antigravityUserHooks(own, 'PreToolUse', tool)).toEqual({})
+  expect(state.dispatch).toHaveBeenCalledTimes(3)
+  // A hook that comes is another policy: the calls wait for it, as before.
+  write('user/plugins.json', [plugin('stays'), plugin('new')])
+  invalidateAntigravityHookPolicy(own)
+  expect(await antigravityUserHooks(own, 'PreToolUse', tool)).toMatchObject({ decision: 'deny' })
 })

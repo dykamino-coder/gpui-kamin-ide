@@ -78,6 +78,33 @@ export function selectPluginNamespaceWinners(
   return winners.sort((a, b) => a.key.localeCompare(b.key))
 }
 
+/** The person's switches with those of the project in `cwd`. */
+function switchesIn(cwd: string | undefined): Map<string, boolean> {
+  const enabled = pluginSwitches()
+  const project = cwd ? projectClaudeDir(cwd) : null
+  if (project) {
+    for (const file of ['settings.json', 'settings.local.json']) {
+      const overrides = readPluginJson(path.join(project, file))?.enabledPlugins
+      for (const [id, value] of Object.entries(overrides ?? {})) {
+        if (typeof value !== 'boolean') continue
+        if (value === false || !enabled.has(id)) enabled.set(id, value)
+      }
+    }
+  }
+  return enabled
+}
+
+/** Removed or turned off by the person for a chat in `cwd`. A list that cannot be
+ *  read, or a plugin whose files are gone while it is listed, is not that. */
+export function pluginTakenAway(id: string, cwd?: string): boolean {
+  if (switchesIn(cwd).get(id) === false) return true
+  const list = readPluginJson(bridgeHome().installedPlugins)
+  if ((list?.version ?? 2) !== 2 || !list?.plugins || typeof list.plugins !== 'object' || Array.isArray(list.plugins)) return false
+  if (!Object.hasOwn(list.plugins, id)) return true
+  const rows = installedPluginRows()[id]
+  return !!rows?.every(row => row.installPath) && !installFor(rows, cwd)
+}
+
 /** List plugins that are BOTH installed (listed in Bridge's folder
  *  with a valid `installPath` on disk) AND enabled (not switched off).
  *
@@ -88,17 +115,7 @@ export function selectPluginNamespaceWinners(
  *  helper normalises over all of them by trusting `installPath`. */
 export async function listEnabledInstalledPlugins(workspace?: { cwd?: string }, catalog?: PluginCatalog | PluginScan): Promise<InstalledPlugin[]> {
   const installedMap = installedPluginPaths(workspace)
-  const enabled = pluginSwitches()
-  const project = workspace?.cwd ? projectClaudeDir(workspace.cwd) : null
-  if (project) {
-    for (const file of ['settings.json', 'settings.local.json']) {
-      const overrides = readPluginJson(path.join(project, file))?.enabledPlugins
-      for (const [id, value] of Object.entries(overrides ?? {})) {
-        if (typeof value !== 'boolean') continue
-        if (value === false || !enabled.has(id)) enabled.set(id, value)
-      }
-    }
-  }
+  const enabled = switchesIn(workspace?.cwd)
   const signal = catalog instanceof PluginScan ? catalog.signal : undefined
   const rows = await catalogRows([...installedMap], async ([key, installPath]) => {
     signal?.throwIfAborted()

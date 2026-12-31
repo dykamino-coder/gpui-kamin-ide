@@ -9,8 +9,9 @@ import { relayCondition } from './hook-condition'
 import { antigravityToolRules } from './antigravity-rules'
 import { userConfigSnapshot, type UserConfigRoots } from '../pty/user-config-snapshot'
 import type { PtySession } from '../types/pty'
-import type { HookEvent, HookInputPayload, HookExecutionResult } from './types'
-import { hookBlockedReason, hookCapability, runsInBackground, selectEngineHooks } from './hook-capabilities'
+import type { HookEvent, HookInputPayload, HookExecutionResult, RegisteredHook } from './types'
+import { declarationOf, declarationsOf, onlyRemoved, takenAway } from './removed-hooks'
+import { hookCapability, runsInBackground, selectEngineHooks } from './hook-capabilities'
 import { queueHookNotices, flushHookNotices } from './hook-notices'
 import { stopped } from './antigravity-stopped-event'
 import { peekInstructionUpdate } from '../pty/instruction-note'
@@ -50,36 +51,22 @@ export function invalidateAntigravityHookPolicy(
 ): void {
   if (!session.bearerHash) return
   const merged = prepared ?? prepareAntigravityHooks(session.bearerHash, session.cwd)
-  const next = JSON.stringify(declarations(merged))
+  const next = JSON.stringify(declarationsOf(merged))
   const current = JSON.stringify(currentDeclarations(session))
   if (next === current) {
     if (pendingPolicies.delete(session)) policyVersions.set(session, (policyVersions.get(session) ?? 0) + 1)
     return
   }
+  const gone =
+    !pendingPolicies.has(session) && onlyRemoved(listSession(session.id).filter(ofAntigravity), declarationsOf(merged))
+  if (gone) return removeSessionHooks(session.id, (hook) => gone.has(hook))
   if (pendingPolicies.get(session) === next) return
   policyVersions.set(session, (policyVersions.get(session) ?? 0) + 1)
   pendingPolicies.set(session, next)
 }
 
-function declarations(merged: ReturnType<typeof prepareAntigravityHooks>) {
-  return Object.entries(merged.hooks).flatMap(([event, groups]) =>
-    (groups ?? []).flatMap((group) =>
-      group.hooks.map((handler) => [
-        event,
-        group.matcher,
-        handler,
-        merged.sourceByMatcher.get(group),
-        hookBlockedReason(handler),
-      ]),
-    ),
-  )
-}
-
-function currentDeclarations(session: PtySession) {
-  return listSession(session.id)
-    .filter((hook) => hook.antigravityHook)
-    .map((hook) => [hook.event, hook.matcher, hook.handler, hook.source, hook.blockedReason])
-}
+const ofAntigravity = (hook: RegisteredHook) => hook.antigravityHook === true
+const currentDeclarations = (session: PtySession) => listSession(session.id).filter(ofAntigravity).map(declarationOf)
 
 export function prepareAntigravityHooks(tokenHash: string, cwd: string, roots?: UserConfigRoots) {
   const snapshot = userConfigSnapshot(tokenHash, cwd, roots)
@@ -100,10 +87,9 @@ export function registerAntigravityHooks(
     const merged = prepared ?? prepareAntigravityHooks(session.bearerHash, session.cwd)
     queueHookNotices(session.id, 'antigravity', withClientGaps('antigravity', merged, session, session.id))
     flushHookNotices(session)
-    const next = declarations(merged)
-    const existing = listSession(session.id).filter((hook) => hook.antigravityHook)
-    const identity = (hook: (typeof existing)[number]) =>
-      JSON.stringify([hook.event, hook.matcher, hook.handler, hook.source, hook.blockedReason])
+    const next = declarationsOf(merged)
+    const existing = listSession(session.id).filter(ofAntigravity)
+    const identity = (hook: RegisteredHook) => JSON.stringify(declarationOf(hook))
     const current = currentDeclarations(session)
     configurationErrors.delete(session)
     pendingPolicies.delete(session)
@@ -214,6 +200,7 @@ async function runHooks(
     contexts.push(...antigravityToolRules(session.settingsDir, session.cwd, bareName, call.args, native.result))
   for (const hook of listSession(session.id)) {
     if (!hook.antigravityHook || hook.event !== event) continue
+    if (takenAway(hook) && version === (policyVersions.get(session) ?? 0)) continue
     const toolEvent = event === 'PreToolUse' || event === 'PostToolUse' || event === 'PostToolUseFailure'
     if (toolEvent && !callNames(rawName, bareName).some((name) => matcherAccepts(hook.matcher, name))) continue
     const matchValue = event === 'SessionStart' ? payload.source : end?.event === 'StopFailure' ? end.error : undefined
@@ -257,6 +244,7 @@ async function runHooks(
     if (event === 'StopFailure') continue // output and exit code are ignored, as in Claude Code
     if (event === 'SessionStart') reportMissingStartupFile(session, hook, result)
     const decision = parseHookDecision(event, result) // the shared reading; what follows is agy's adapter
+    if (decision.failed && takenAway(hook)) continue
     if (decision.failed && toolEvent) noticeStoppedCall(session, hook, result)
     const blocked = decision.verdict === 'deny'
     const reason = decision.reason ?? (result.stderr || 'Hook blocked')
