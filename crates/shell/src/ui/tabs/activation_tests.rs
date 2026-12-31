@@ -153,6 +153,21 @@ fn nested_actions_do_not_choose_the_chat_on_release(cx: &mut TestAppContext) {
         }
         assert!(took, "{target}");
     }
+    // Pressed by mistake, the button lets the person move away.
+    let at = cx.debug_bounds("tabdc-a").unwrap().center();
+    let away = cx.debug_bounds("chat-tab:b").unwrap().center();
+    cx.simulate_mouse_down(at, MouseButton::Left, Default::default());
+    cx.simulate_mouse_move(away, Some(MouseButton::Left), Default::default());
+    cx.simulate_mouse_up(away, MouseButton::Left, Default::default());
+    assert!(!std::iter::from_fn(|| rx.try_recv().ok()).any(|event| {
+        matches!(
+            event,
+            ShellEvent::LocalSessionClosed(_)
+                | ShellEvent::ChipPress(..)
+                | ShellEvent::Chosen(_)
+                | ShellEvent::ActivateSession(_)
+        )
+    }));
     let at = cx.debug_bounds("chat-tab:b").unwrap().center();
     cx.simulate_mouse_down(at, MouseButton::Right, Default::default());
     cx.simulate_mouse_up(at, MouseButton::Right, Default::default());
