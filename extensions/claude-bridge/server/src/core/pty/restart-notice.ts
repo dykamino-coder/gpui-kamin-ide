@@ -18,7 +18,7 @@ import { warnLog } from '../logging'
 import { lifecycleLog } from '../logging/lifecycle'
 import { readHistoryPage } from './jsonl-page'
 import { declineWords, displayedNotice, saveWords } from './interrupted-preview'
-import { hasNativeStream, interruptedWords } from './stream-delivery'
+import { hasNativeStream, holdInterruptedWords } from './stream-delivery'
 import { sessionWork } from './session-work'
 import { sendToClient } from './session-io'
 import { latestTurnMessage } from './submission-receipts'
@@ -113,9 +113,10 @@ export function interruptedTurn(
 ): (() => void) | undefined {
   if (!works) return undefined
   const retry = latestTurnMessage(session)
-  const held = interruptedWords(session)
+  const collect = holdInterruptedWords(session)
   const nativeStream = hasNativeStream(session)
   return () => {
+    const held = collect?.()
     const transcript = session.jsonlWatcher?.getFilePath()
     if (!transcript) {
       if (held) declineWords(session.id, 'no-journal')

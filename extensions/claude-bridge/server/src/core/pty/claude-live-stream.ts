@@ -92,7 +92,7 @@ export class LiveAnswerFrames {
     if (!entry.__streaming) {
       if (waiting) clearTimeout(waiting.timer)
       this.waiting.delete(id)
-      return streamEntry(this.session(), entry)
+      return streamEntry(this.session(), entry, false, origin)
     }
     if (waiting) {
       streamEntry(this.session(), entry, true, origin)

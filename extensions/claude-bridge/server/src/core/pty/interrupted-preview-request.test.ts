@@ -5,7 +5,7 @@ import { line, prompt, prose, read, start, visible } from './interrupted-preview
 import { publishSubmission } from './submission-receipts'
 import { repairJsonlTail } from './jsonl-repair'
 import { interruptedTurn } from './restart-notice'
-import { interruptedWords } from './stream-delivery'
+import { holdInterruptedWords } from './stream-delivery'
 
 const tag = '<system-reminder>context</system-reminder>'
 const wrapped = tag + '\nONE'
@@ -119,7 +119,7 @@ for (const protocol of [0, 1]) {
     send('content_block_delta', { index: 0, delta: { type: 'text_delta', text: 'reply to ONE' } })
     expect(reader.events).toBe(3)
     const eligible = ['same', 'blocks', 'system tail', 'merged', 'wrapped blocks'].includes(mode)
-    if (eligible) expect(interruptedWords(s)?.text).toBe('reply to ONE')
+    if (eligible) expect(holdInterruptedWords(s)?.()?.text).toBe('reply to ONE')
     const before = fs.readFileSync(file)
     interruptedTurn(s, 'app_closed', true)!()
     reader.abort('cancel', true)

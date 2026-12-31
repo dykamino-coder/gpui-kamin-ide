@@ -13,6 +13,7 @@ interface LiveEntry {
 }
 type Cursor = {
   origin?: Origin
+  closing?: { entry: LiveEntry }
   entry: LiveEntry
   last: number
   socket?: PtySession['ws']
@@ -70,15 +71,23 @@ export function streamEntry<T extends LiveEntry>(session: PtySession, entry: T, 
   // A replacement may be shorter. The prior size belongs to the old entry.
   if (reuse) cursor.required = undefined
   if (!defer && !reuse) snapshot(session, cursor)
-  if (!entry.__streaming) return
   // The synthesizer mutates its next block before notifying us of a delta.
-  cursor.entry = {
-    ...entry,
-    message: {
-      ...entry.message,
-      content: entry.message.content.map((block) => (typeof block === 'object' && block ? { ...block } : block)),
-    },
+  cursor.entry = !entry.__streaming
+    ? entry
+    : {
+        ...entry,
+        message: {
+          ...entry.message,
+          content: entry.message.content.map((block) => (typeof block === 'object' && block ? { ...block } : block)),
+        },
+      }
+  // The final frame retires the cursor. Keep its words for the pending
+  // disconnect, but never follow a different request that recycled the id.
+  if (pending?.closing && pending.origin === cursor.origin && !conflict) {
+    cursor.closing = pending.closing
+    cursor.closing.entry = cursor.entry
   }
+  if (!entry.__streaming) return
   // Every active block needs a base for its deltas until the driver ends it.
   entries.set(id, cursor)
 }
@@ -128,15 +137,23 @@ export function hasNativeStream(session: PtySession): boolean {
   return false
 }
 
-export function interruptedWords(session: PtySession) {
+export function holdInterruptedWords(session: PtySession) {
   const streams = live.get(session)
   if (!streams?.size) return session.streamingProxy && declineWords(session.id, 'no-live-stream')
   if (streams.size !== 1) {
     if (hasNativeStream(session)) return declineWords(session.id, 'multiple-streams')
     return
   }
-  const { entry, origin } = streams.values().next().value!
+  const cursor = streams.values().next().value!
+  const { entry, origin } = cursor
   if (!origin || entry.isSidechain) return session.streamingProxy && declineWords(session.id, 'unbound-stream')
+  if ('reason' in origin) return declineWords(session.id, origin.reason)
+  // Deltas extend this very entry until a new snapshot replaces it.
+  const closing = (cursor.closing ??= { entry })
+  return () => words(session, closing.entry, origin)
+}
+
+function words(session: PtySession, entry: LiveEntry, origin: Exclude<Origin, { reason: string }>) {
   const parts: string[] = []
   let length = 0
   for (const value of entry.message.content) {
@@ -149,6 +166,5 @@ export function interruptedWords(session: PtySession) {
   }
   const text = parts.join('')
   if (!text.trim()) return declineWords(session.id, 'no-text')
-  if ('reason' in origin) return declineWords(session.id, origin.reason)
   return { ...origin, streamParent: entry.parentUuid, id: entry.message.id, text, engine: session.engine }
 }
