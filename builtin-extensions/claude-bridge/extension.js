@@ -55928,6 +55928,8 @@ var STABLE_RESET_MS = 1e4;
 var SESSION_ESTABLISH_TIMEOUT_MS = 25e3;
 var HEARTBEAT_INTERVAL_MS = 1e4;
 var HEARTBEAT_DEAD_MS = 25e3;
+var HEARTBEAT_QUIET_MS = 3e3;
+var HEARTBEAT_ANSWER_MS = 4e3;
 var PING_FRAME = { type: "session:ping" };
 var PONG_TYPE = "session:pong";
 function reconnectStep(attempt) {
@@ -55997,6 +55999,123 @@ var ReconnectSchedule = class {
     this.cancel();
     this.clearStability();
     this.attempt = 0;
+  }
+};
+
+// ../packages/client/transport/socket.ts
+var SOCKET_CONNECTING = 0;
+var SOCKET_OPEN = 1;
+
+// ../packages/client/transport/liveness.ts
+var Liveness = class {
+  constructor(timing = { intervalMs: HEARTBEAT_INTERVAL_MS, deadMs: HEARTBEAT_DEAD_MS }) {
+    this.timing = timing;
+  }
+  timing;
+  /** Last proof of life: a readable frame, a pong, a protocol ping or pong. */
+  lastHeardAt = 0;
+  watch = null;
+  timer = null;
+  /** The question after a stream stopped. */
+  next = null;
+  /** The open question. */
+  question = null;
+  isSilent = false;
+  /** What is heard now is only the answer to a question. */
+  answer = false;
+  /** The peer of this socket answers the application ping: it sent a pong. */
+  answersPing = false;
+  /** A socket opened: watch it, and ask once whether its peer answers pings. */
+  start(watch) {
+    this.stop();
+    this.watch = watch;
+    this.answersPing = false;
+    this.lastHeardAt = Date.now();
+    this.timer = setInterval(() => this.check(watch), this.timing.intervalMs);
+    watch.ping();
+  }
+  stop() {
+    this.watch = null;
+    if (this.timer) clearInterval(this.timer);
+    if (this.next) clearTimeout(this.next);
+    if (this.question) clearTimeout(this.question);
+    this.timer = this.next = this.question = null;
+    this.isSilent = this.answer = false;
+  }
+  /** The frame about to be reported by heard() is the pong this watch asked for. */
+  pong() {
+    this.answersPing = this.answer = true;
+  }
+  heard() {
+    this.lastHeardAt = Date.now();
+    const answer2 = this.answer;
+    this.answer = false;
+    if (!this.watch) return;
+    if (this.question) clearTimeout(this.question);
+    this.question = null;
+    if (this.isSilent) {
+      this.isSilent = false;
+      this.watch.silent?.(false);
+    }
+    if (!answer2) this.follow(HEARTBEAT_QUIET_MS);
+  }
+  /** A protocol ping or pong: proof of life, but no part of a stream. */
+  alive() {
+    this.answer = true;
+    this.heard();
+  }
+  /** Something was sent that the person waits for. */
+  sent() {
+    const quiet = Date.now() - this.lastHeardAt;
+    if (quiet >= HEARTBEAT_QUIET_MS) this.ask();
+    else this.follow(HEARTBEAT_QUIET_MS - quiet);
+  }
+  /** Ask now, unless a question is open. */
+  ask() {
+    const { watch } = this;
+    const socket = watch?.socket();
+    if (!watch || !socket || socket.readyState !== SOCKET_OPEN || this.question) return;
+    if (!this.answersPing && !socket.ping) return;
+    this.wait(watch, socket);
+    if (this.answersPing) watch.ping();
+    else
+      try {
+        socket.ping();
+      } catch {
+      }
+  }
+  /** A stream that stops, or a message without a reply, is asked about soon. */
+  follow(delay3) {
+    this.next ??= setTimeout(() => {
+      this.next = null;
+      const quiet = Date.now() - this.lastHeardAt;
+      if (quiet < HEARTBEAT_QUIET_MS) this.follow(HEARTBEAT_QUIET_MS - quiet);
+      else this.ask();
+    }, delay3);
+  }
+  wait(watch, socket) {
+    const due = Date.now() + HEARTBEAT_ANSWER_MS;
+    const buffered = socket.bufferedAmount ?? 0;
+    this.question = setTimeout(() => {
+      this.question = null;
+      const slept = Date.now() - due > HEARTBEAT_ANSWER_MS / 2;
+      if (slept || (socket.bufferedAmount ?? 0) < buffered) return this.wait(watch, socket);
+      if (this.isSilent) return;
+      this.isSilent = true;
+      watch.silent?.(true);
+    }, HEARTBEAT_ANSWER_MS);
+  }
+  check(watch) {
+    const socket = watch.socket();
+    if (!socket || socket.readyState !== SOCKET_OPEN) return;
+    watch.tick?.();
+    if (!this.answersPing && !socket.ping) return;
+    const quiet = Date.now() - this.lastHeardAt;
+    if (quiet > this.timing.deadMs) {
+      watch.dead();
+      return;
+    }
+    if (quiet >= this.timing.intervalMs / 2) this.ask();
   }
 };
 
@@ -56571,10 +56690,6 @@ function sessionEndpoint(serverUrl) {
   return `${base}/ws/session`;
 }
 
-// ../packages/client/transport/socket.ts
-var SOCKET_CONNECTING = 0;
-var SOCKET_OPEN = 1;
-
 // ../packages/client/transport/frames.ts
 init_submission_contract();
 function encodeFrame(frame, peer = 1) {
@@ -56693,58 +56808,6 @@ function admits(frame, gate) {
   return !(HISTORY_FRAMES.has(msg.type) && gate.holdsHistory(frame));
 }
 
-// ../packages/client/transport/liveness.ts
-var Liveness = class {
-  constructor(timing = { intervalMs: HEARTBEAT_INTERVAL_MS, deadMs: HEARTBEAT_DEAD_MS }) {
-    this.timing = timing;
-  }
-  timing;
-  /** Last proof of life: a readable frame, a pong, a protocol ping or pong. */
-  lastHeardAt = 0;
-  timer = null;
-  /** The server of this socket answers `session:ping`: it sent a pong. */
-  answersPing = false;
-  /** A socket opened: watch it, and ask once whether its server answers pings. */
-  start(watch) {
-    this.stop();
-    this.answersPing = false;
-    this.heard();
-    this.timer = setInterval(() => this.check(watch), this.timing.intervalMs);
-    watch.send(PING_FRAME);
-  }
-  stop() {
-    if (this.timer) clearInterval(this.timer);
-    this.timer = null;
-  }
-  heard() {
-    this.lastHeardAt = Date.now();
-  }
-  /** True when `type` is the pong this watch asked for (not the owner's business). */
-  pong(type) {
-    if (type !== PONG_TYPE) return false;
-    this.answersPing = true;
-    return true;
-  }
-  check(watch) {
-    const socket = watch.socket();
-    if (!socket || socket.readyState !== SOCKET_OPEN) return;
-    watch.tick?.();
-    if (!this.answersPing && !socket.ping) return;
-    const quiet = Date.now() - this.lastHeardAt;
-    if (quiet > this.timing.deadMs) {
-      watch.dead();
-      return;
-    }
-    if (quiet < this.timing.intervalMs / 2) return;
-    if (this.answersPing) watch.send(PING_FRAME);
-    else
-      try {
-        socket.ping();
-      } catch {
-      }
-  }
-};
-
 // ../packages/client/transport/link.ts
 var SessionLink = class {
   constructor(factory, host, timing) {
@@ -56835,13 +56898,14 @@ var SessionLink = class {
         if (this.socket !== socket || !current3()) return;
         this.liveness.start({
           socket: () => this.socket,
-          send: (frame) => this.send(frame),
+          ping: () => void this.send(PING_FRAME),
           tick: () => this.host.tick?.(),
+          silent: (silent) => this.host.silent?.(silent),
           dead: () => this.terminate()
         });
       },
       message: (raw) => this.receive(raw),
-      alive: () => this.liveness.heard(),
+      alive: () => this.liveness.alive(),
       close: (code, reason2) => this.closed(code, reason2),
       error: (error) => this.host.failed(error)
     };
@@ -56889,6 +56953,7 @@ var SessionLink = class {
     const socket = this.socket;
     if (socket?.readyState !== SOCKET_OPEN) throw new Error("The session socket is not open");
     writeFrame(socket, frame, this.peerWire);
+    if (frame !== PING_FRAME) this.liveness.sent();
   }
   /** Best effort: false when the frame did not reach an open socket. */
   send(frame) {
@@ -56915,7 +56980,7 @@ var SessionLink = class {
   }
   /** A pong is the link's own business; everything else goes to the owner. */
   deliver(msg) {
-    if (this.liveness.pong(msg.type)) return;
+    if (msg.type === PONG_TYPE) return this.liveness.pong();
     this.peerWire = statedSubmissionWire(msg, this.peerWire);
     this.host.dispatch(msg);
   }
@@ -57697,7 +57762,8 @@ var CoreBase = class {
       establishTimedOut: (failures4) => {
         if (this.identity.establishTimedOut(failures4)) this.offer("establish");
       },
-      tick: () => host.tick?.()
+      tick: () => host.tick?.(),
+      silent: (silent) => host.silent?.(silent)
     };
   }
 };
@@ -62238,6 +62304,8 @@ function tabCoreHost(tab) {
     mayRedial: () => !!tab.config.token,
     terminal: terminalClose,
     tick: () => tab.tools.mcp.announce(),
+    // The session is what it was: only nothing gets through now.
+    silent: (silent) => tab.setState({ ...connection.state, transportFailure: silent ? "timeout" : void 0 }),
     showHeld: (error, code) => tab.setState({
       status: "error",
       error,
@@ -65013,8 +65081,9 @@ var SessionTab = class {
   hasConsole() {
     return this.session.engine.hasConsole();
   }
+  /** Not while the server does not answer either: nobody can tell whether the keys would arrive. */
   consoleTakesText() {
-    return this.session.engine.consoleTakesText();
+    return !this.session.connection.state.transportFailure && this.session.engine.consoleTakesText();
   }
   changeEffort(effort) {
     return this.session.engine.changeEffort(effort);
@@ -75704,11 +75773,7 @@ function registerSessionHistoryIpc(ctx) {
 // ../packages/host/main/ipc/session-input.ts
 init_host_compat();
 
-// ../packages/host/main/typed-text.ts
-var import_node_crypto37 = require("node:crypto");
-var LATER = "What you typed for this chat could not be saved in its draft yet. It is tried again.";
-var TOGETHER_MS = 300;
-var AGAIN_MS = 2e3;
+// ../packages/contracts/typed-keys.ts
 function written2(before, keys) {
   const sequence2 = /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[PX^_][^\x1b]*\x1b\\|O?[ -~])/g;
   let line = Array.from(before);
@@ -75718,6 +75783,12 @@ function written2(before, keys) {
   }
   return line.join("");
 }
+
+// ../packages/host/main/typed-text.ts
+var import_node_crypto37 = require("node:crypto");
+var LATER = "What you typed for this chat could not be saved in its draft yet. It is tried again.";
+var TOGETHER_MS = 300;
+var AGAIN_MS = 2e3;
 var TypedText = class _TypedText {
   constructor(drafts) {
     this.drafts = drafts;
