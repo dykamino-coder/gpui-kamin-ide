@@ -4,7 +4,8 @@ import { canSuspend } from './can-suspend'
 import { draftOperations, draftOwner, startDraftOperation } from './draft-owner'
 import { composing, noteEarly } from './early-draft'
 import { keepInput } from './kept-answers'
-import { activeWidgets, showQuestion } from '../signals/widgets'
+import { formDraft } from '../components/widgets/question-draft'
+import { activeWidgets, markAnswered, settleQuestion, showQuestion } from '../signals/widgets'
 import { noteSend, sendAnswered } from './unanswered-sends'
 import { onUndelivered } from './undelivered'
 import { submissions } from '../signals/submissions'
@@ -64,6 +65,19 @@ it('keeps a private answer without persisting it or retaining a replaced card', 
   expect(canSuspend()).toBe(true)
   keepInput(card, { response: 'words' }, 'words')
   activeWidgets.value = []
+  expect(canSuspend()).toBe(true)
+})
+
+it('releases a connector form only when the question can no longer reopen', () => {
+  const request = { requestId: 'q', toolName: 'elicitation', message: 'Value', connector: { name: 'Demo', message: 'Value' } }
+  const card = { tabId: 'chat', request }
+  showQuestion('chat', 'elicitation', 'q', card)
+  formDraft(card).simpleResponse.value = 'answer'
+  expect(canSuspend()).toBe(false)
+  markAnswered('chat', 'elicitation', 'q')
+  expect(canSuspend()).toBe(false)
+  settleQuestion('chat', 'q', 'elicitation', { requestId: 'q', closed: 'connection-lost' })
+  expect(activeWidgets.peek()[0]?.closed).toBe('connection-lost')
   expect(canSuspend()).toBe(true)
 })
 

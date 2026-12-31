@@ -15,6 +15,6 @@ export function canSuspend(): boolean {
   if (draftOperations.peek().length || hasUnfinishedText() || hasUnsavedChoice()) return false
   for (const failure of draftSaveFailures.peek().values()) if (failure.kind === 'save') return false
   if (hasHeldSend() || hasUnansweredSend() || hasLocalRetry()) return false
-  if (activeWidgets.peek().some(card => hasAnswer(card.data))) return false
+  if (activeWidgets.peek().some(card => !card.closed && hasAnswer(card.data))) return false
   return savePlace()
 }
