@@ -36,7 +36,7 @@ function recent(tabId: string, entries: JsonlEntryData[]) {
     if (!text) continue
     const time = Date.parse(row.timestamp ?? '')
     out.push({ user: row.type === 'user', engine: row.engine, text: text.length > left ? '…' + text.slice(-left) : text,
-      clock: Number.isFinite(time) ? new Date(time).toISOString().slice(11, 19) : '' })
+      clock: Number.isFinite(time) ? new Date(time).toTimeString().slice(0, 8) : '' })
     left -= text.length
   }
   return out.reverse()
