@@ -441,7 +441,7 @@ impl WindowsWindow {
                 .unwrap_or(""),
         );
 
-        let (mut dwexstyle, dwstyle) = if params.kind == WindowKind::PopUp {
+        let (mut dwexstyle, mut dwstyle) = if params.kind == WindowKind::PopUp {
             // KaminIDE patch: with no style at all Windows makes it an overlapped
             // window, with a frame of its own around the content and round
             // corners that are not those of the content.
@@ -514,14 +514,27 @@ impl WindowsWindow {
             draw_coordinator,
             parent_hwnd,
         };
+        // KaminIDE patch: a cloaked window can still receive keyboard input.
+        // SW_SHOWMAXIMIZED activates even a disabled window, so create it
+        // maximized on the chosen monitor and show without activating.
+        let deferred = params.show.then(first_frame::take).flatten();
+        let mut origin = (CW_USEDEFAULT, CW_USEDEFAULT);
+        if deferred.is_some() {
+            dwstyle |= WS_DISABLED;
+            if params.maximized {
+                dwstyle |= WS_MAXIMIZE;
+                let point = display.physical_bounds().origin;
+                origin = (point.x.0, point.y.0);
+            }
+        }
         let creation_result = unsafe {
             CreateWindowExW(
                 dwexstyle,
                 WINDOW_CLASS_NAME,
                 &window_name,
                 dwstyle,
-                CW_USEDEFAULT,
-                CW_USEDEFAULT,
+                origin.0,
+                origin.1,
                 CW_USEDEFAULT,
                 CW_USEDEFAULT,
                 parent_hwnd,
@@ -547,12 +560,14 @@ impl WindowsWindow {
             let mut placement = placement;
             // KaminIDE patch: a later `ShowWindowAsync` waits behind every
             // posted message, so the first frames had the restored size.
-            if params.maximized {
+            if let Some(first) = deferred {
+                first.attach(&this);
+                placement.showCmd = SW_SHOWNA.0 as u32;
+            } else if params.maximized {
                 placement.showCmd = SW_SHOWMAXIMIZED.0 as u32;
             } else if !params.focus {
                 placement.showCmd = SW_SHOWNOACTIVATE.0 as u32;
             }
-            first_frame::attach(&this);
             unsafe { SetWindowPlacement(hwnd, &placement)? };
         } else {
             this.state.initial_placement.set(Some(WindowOpenStatus {
@@ -901,6 +916,10 @@ impl PlatformWindow for WindowsWindow {
 
     fn activate(&self) {
         let hwnd = self.0.hwnd;
+        // KaminIDE patch: explicit activation would bypass SW_SHOWNA.
+        if !unsafe { IsWindowEnabled(hwnd) }.as_bool() {
+            return;
+        }
         let this = self.0.clone();
         self.0
             .executor

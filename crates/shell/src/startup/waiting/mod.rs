@@ -16,6 +16,8 @@ mod window;
 mod words;
 
 pub(crate) use place::device;
+#[cfg(windows)]
+pub(crate) use window::focus_main;
 
 #[cfg(not(windows))]
 mod window {
@@ -78,8 +80,6 @@ impl Stage {
 /// What the program tells the window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Tell {
-    #[cfg(windows)]
-    Opened,
     Changed,
     Over,
 }
@@ -130,24 +130,35 @@ pub(crate) fn opens() -> Option<gpui_windows::FirstFrame> {
     if !window::shown() {
         return None;
     }
-    window::tell(Tell::Opened);
     Some(gpui_windows::FirstFrame::defer())
 }
 
 #[cfg(windows)]
 pub(crate) fn opened(first: gpui_windows::FirstFrame, cx: &gpui::AsyncApp) {
     cx.spawn(async move |cx| {
-        // A lost device must not leave the window invisible.
-        let started = std::time::Instant::now();
-        while !first.ready() && started.elapsed() < Duration::from_secs(4) {
-            cx.background_executor()
-                .timer(Duration::from_millis(8))
-                .await;
-        }
-        drop(first);
+        let focus = super::focus();
+        until_visible(
+            || first.reveal(focus),
+            |delay| cx.background_executor().timer(delay),
+        )
+        .await;
         over();
     })
     .detach();
+}
+
+/// A timeout cannot confirm a picture. Keep the independent notice through
+/// a blocked draw or a failed reveal and retry at a lower rate.
+#[cfg(any(windows, test))]
+async fn until_visible<F: Future<Output = ()>>(
+    mut reveal: impl FnMut() -> bool,
+    wait: impl Fn(Duration) -> F,
+) {
+    let mut delay = Duration::from_millis(8);
+    while !reveal() {
+        wait(delay).await;
+        delay = (delay * 2).min(Duration::from_millis(250));
+    }
 }
 
 pub(crate) fn over() {
@@ -161,6 +172,24 @@ pub(crate) fn over() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_notice_outlasts_a_slow_draw_and_a_failed_reveal() {
+        let elapsed = std::cell::Cell::new(Duration::ZERO);
+        let mut failed_once = false;
+        smol::block_on(until_visible(
+            || {
+                elapsed.get() >= Duration::from_secs(10)
+                    && std::mem::replace(&mut failed_once, true)
+            },
+            |delay| {
+                assert!(delay <= Duration::from_millis(250));
+                elapsed.set(elapsed.get() + delay);
+                std::future::ready(())
+            },
+        ));
+        assert!(failed_once && elapsed.get() >= Duration::from_millis(10_250));
+    }
 
     #[test]
     fn closing_the_notice_only_cancels_a_wait() {

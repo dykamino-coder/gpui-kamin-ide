@@ -12,14 +12,12 @@ use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::{Dwm::*, Gdi::*};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::*;
+use windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, PCWSTR, w};
 
-const TOLD_OPENED: u32 = WM_APP;
 const TOLD_OVER: u32 = WM_APP + 1;
 const TOLD_CHANGED: u32 = WM_APP + 2;
-/// The first picture of the program does not come: the window goes all the same.
-const LATE: u32 = 5_000;
 
 static SHOWN: AtomicIsize = AtomicIsize::new(0);
 
@@ -33,7 +31,6 @@ pub(super) fn shown() -> bool {
 
 pub(super) fn tell(what: Tell) {
     let message = match what {
-        Tell::Opened => TOLD_OPENED,
         Tell::Over => TOLD_OVER,
         Tell::Changed => TOLD_CHANGED,
     };
@@ -84,6 +81,27 @@ pub(super) fn come_forward() {
         {
             let _ = ShowWindow(hwnd, SW_RESTORE);
             let _ = SetForegroundWindow(hwnd);
+        }
+    }
+}
+
+/// A forwarded launch or a toast click belongs to our visible window.
+/// The person may already have dismissed the notice during startup.
+pub(crate) fn focus_main() {
+    let notice = SHOWN.load(Ordering::Acquire);
+    let main = crate::overlay::main_hwnd_isize();
+    // SAFETY: these calls only use handles published by our two UI threads.
+    unsafe {
+        for raw in [notice, main] {
+            let hwnd = HWND(raw as *mut _);
+            if raw != 0 && IsWindowVisible(hwnd).as_bool() && IsWindowEnabled(hwnd).as_bool() {
+                if IsIconic(hwnd).as_bool() {
+                    let _ = ShowWindow(hwnd, SW_RESTORE);
+                }
+                if SetForegroundWindow(hwnd).as_bool() {
+                    return;
+                }
+            }
         }
     }
 }
@@ -157,10 +175,7 @@ unsafe extern "system" fn answer(hwnd: HWND, message: u32, w: WPARAM, l: LPARAM)
             TOLD_CHANGED => {
                 let _ = InvalidateRect(Some(hwnd), None, false);
             }
-            TOLD_OPENED => {
-                SetTimer(Some(hwnd), 1, LATE, None);
-            }
-            TOLD_OVER | WM_TIMER => {
+            TOLD_OVER => {
                 let _ = DestroyWindow(hwnd);
             }
             WM_DESTROY => PostQuitMessage(0),

@@ -11,7 +11,7 @@ thread_local! {
     static NEXT: Cell<Weak<Target>> = Cell::default();
 }
 
-/// Dropping this guard reveals the window, including on an early return.
+/// Handoff from a startup notice to a window on this UI thread.
 pub struct FirstFrame(Rc<Target>);
 
 impl FirstFrame {
@@ -22,35 +22,60 @@ impl FirstFrame {
         Self(target)
     }
 
-    /// The compositor has taken the first frame from the queue.
-    pub fn ready(&self) -> bool {
+    pub(super) fn attach(&self, window: &Rc<WindowsWindowInner>) {
+        let _ = self.0.set(Rc::downgrade(window));
+        cloak(window.hwnd, true).log_err();
+    }
+
+    /// True only when a frame has retired and Windows shows the surface.
+    /// The caller keeps its notice and retries on a failed handoff.
+    pub fn reveal(&self, focus: bool) -> bool {
         let Some(window) = self.0.get().and_then(Weak::upgrade) else {
-            return true;
+            return false;
         };
-        window
+        let ready = window
             .state
             .renderer
             .try_borrow()
-            .is_ok_and(|renderer| renderer.frame_retired())
-    }
-}
-
-pub(super) fn attach(window: &Rc<WindowsWindowInner>) {
-    if let Some(target) = NEXT.take().upgrade() {
-        let _ = target.set(Rc::downgrade(window));
-        cloak(window.hwnd, true);
-    }
-}
-
-impl Drop for FirstFrame {
-    fn drop(&mut self) {
-        if let Some(window) = self.0.get().and_then(Weak::upgrade) {
-            cloak(window.hwnd, false);
+            .is_ok_and(|renderer| renderer.frame_retired());
+        let hwnd = window.hwnd;
+        if !ready || cloak(hwnd, false).is_err() || !visible(hwnd) {
+            return false;
         }
+        // SAFETY: this thread owns the window. No renderer borrow crosses
+        // these calls, which may deliver messages synchronously.
+        unsafe {
+            let _ = EnableWindow(hwnd, true);
+            if focus {
+                let _ = SetForegroundWindow(hwnd);
+            }
+        }
+        true
     }
 }
 
-fn cloak(hwnd: HWND, hidden: bool) {
+pub(super) fn take() -> Option<FirstFrame> {
+    NEXT.take().upgrade().map(FirstFrame)
+}
+
+fn visible(hwnd: HWND) -> bool {
+    let mut hidden = 0u32;
+    // SAFETY: DWM writes one DWORD to the supplied buffer.
+    unsafe {
+        IsWindowVisible(hwnd).as_bool()
+            && !IsIconic(hwnd).as_bool()
+            && DwmGetWindowAttribute(
+                hwnd,
+                DWMWA_CLOAKED,
+                std::ptr::from_mut(&mut hidden).cast(),
+                size_of_val(&hidden) as u32,
+            )
+            .is_ok()
+            && hidden == 0
+    }
+}
+
+fn cloak(hwnd: HWND, hidden: bool) -> windows::core::Result<()> {
     let value = BOOL::from(hidden);
     // SAFETY: the UI thread owns this window and DWM copies the BOOL.
     unsafe {
@@ -61,5 +86,4 @@ fn cloak(hwnd: HWND, hidden: bool) {
             size_of_val(&value) as u32,
         )
     }
-    .log_err();
 }
