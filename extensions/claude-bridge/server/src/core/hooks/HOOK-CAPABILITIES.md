@@ -313,7 +313,7 @@ Generated from the capability table; `hook-table.test.ts` fails when it differs.
 ### SessionStart
 
 - **Claude** — native. Source: Claude Code CLI. Fields: source. Decides: cannot block; adds context. Checked: run by the CLI; Bridge only relays the declaration.
-- **ChatGPT** — bridge. Source: thread start, resume, clear or completed compaction. Fields: source (startup, resume, clear or compact). Decides: cannot block. Successful foreground hooks add additionalContext or plain stdout once to the next accepted turn in declaration order. Checked: unit and simulated app-server. Limit: parallel within each hook timeout and the 30 s startup budget. Background hooks keep their normal delivery.
+- **ChatGPT** — bridge. Source: thread start, resume, clear or completed compaction. Fields: source (startup, resume, clear or compact). Decides: cannot block. Successful foreground hooks add additionalContext or plain stdout once to the next accepted turn in declaration order. Checked: unit and simulated app-server. Limit: the first turn waits up to 5 s from SessionStart. Hooks keep their own timeouts. Late rules accompany the next turn.
 - **Antigravity** — native. Source: agy SessionStart or the next PreInvocation after an observed reset (additionalContext via injectSteps). Fields: conversationId as session_id, cwd, source (startup, resume, clear or compact). Decides: agy's own output schema: decision and reason, updatedInput, injectSteps, overwriteResult, terminationBehavior. Checked: unit; live not recorded in this table.
 
 ### SessionEnd

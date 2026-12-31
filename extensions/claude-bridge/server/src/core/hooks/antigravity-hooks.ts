@@ -1,4 +1,3 @@
-import { SESSION_STARTUP_MS } from '../pty/session-startup'
 import { sessionOnce } from './session-once'
 import { callHook } from './background-hooks'
 import { takeWake } from './hook-wake'
@@ -140,7 +139,7 @@ async function runHooks(
   nativeEvent: string,
   native: Record<string, unknown>,
   source?: Restart,
-  defer = false,
+  onStart?: (text: string) => void,
 ): Promise<Record<string, unknown>> {
   const configError = configurationErrors.get(session)
   if (pendingPolicies.has(session) && nativeEvent === 'PreToolUse')
@@ -213,7 +212,6 @@ async function runHooks(
   if (update) contexts.push(update.text) // Deliver updated instructions with the hook context.
   if (nativeEvent === 'PostToolUse' && rawName.startsWith('mcp_bridge_'))
     contexts.push(...antigravityToolRules(session.settingsDir, session.cwd, bareName, call.args, native.result))
-  const deadline = defer ? Date.now() + SESSION_STARTUP_MS : undefined
   for (const hook of listSession(session.id)) {
     if (!hook.antigravityHook || hook.event !== event) continue
     const toolEvent = event === 'PreToolUse' || event === 'PostToolUse' || event === 'PostToolUseFailure'
@@ -242,17 +240,7 @@ async function runHooks(
       if (version !== (policyVersions.get(session) ?? 0)) return stopped(event, 'Hook policy changed; retry the call')
       if (executedOnce.has(hook)) continue
     }
-    const remaining = deadline === undefined ? undefined : deadline - Date.now()
-    if (remaining !== undefined && remaining <= 0) break
-    const execution = callHook(
-      session.id,
-      hook.id,
-      payload,
-      () => session.ws,
-      session.tokenId,
-      { cwd: session.cwd },
-      { timeoutMs: remaining },
-    )
+    const execution = callHook(session.id, hook.id, payload, () => session.ws, session.tokenId, { cwd: session.cwd })
       .then((result) => {
         if (sessionOnce(hook) && result.outcome === 'success' && version === (policyVersions.get(session) ?? 0))
           executedOnce.add(hook)
@@ -313,8 +301,8 @@ async function runHooks(
   if (end && answer.decision !== 'continue') prompts.delete(conversation)
   if (contexts.length) {
     const text = contexts.join('\n\n')
-    if (!defer && (event === 'SessionStart' || event === 'UserPromptSubmit'))
-      answer.injectSteps = [{ systemMessage: { systemMessage: text } }]
+    if (onStart) onStart(text)
+    else if (event === 'UserPromptSubmit') answer.injectSteps = [{ systemMessage: { systemMessage: text } }]
     else pending.set(conversation, [...(pending.get(conversation) ?? []), text])
   }
   update?.accepted()

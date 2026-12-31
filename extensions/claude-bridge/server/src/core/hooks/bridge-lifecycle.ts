@@ -1,4 +1,4 @@
-import { SESSION_STARTUP_MS } from '../pty/session-startup'
+import { observeStart, startDeadline } from './start-context'
 import { sessionOnce } from './session-once'
 // Lifecycle events Bridge observes itself for an engine without the native
 // callback (hook-capabilities.ts: mode 'bridge'). The driver reports what it
@@ -104,22 +104,7 @@ function eventInput(observed: ObservedLifecycle, woken: boolean): Record<string,
 // Reserve once handlers before the first await, including simultaneous child notifications.
 const observedOnce = new WeakSet<RegisteredHook>()
 
-// A new start replaces even an unfinished one. Only a turn accepted by
-// the engine consumes its context. Commands and blocked prompts do not.
-const starts = new WeakMap<PtySession, Promise<string[]>>()
-
-export async function pendingStart(session: PtySession): Promise<{ context: string[]; delivered(): void } | undefined> {
-  const start = starts.get(session)
-  if (!start) return
-  const context = await start
-  if (starts.get(session) !== start) return pendingStart(session)
-  return {
-    context,
-    delivered: () => {
-      if (starts.get(session) === start) starts.delete(session)
-    },
-  }
-}
+export { pendingStart } from './start-context'
 
 /** Observations never block the event. SessionStart can add context to the
  * next turn, MessageDisplay can replace the displayed text. */
@@ -131,35 +116,27 @@ export function runObservedLifecycle(
   if (!observed) return Promise.resolve()
   const woken = (observed.event === 'Stop' || observed.event === 'StopFailure') && takeWake(session)
   const hooks = bridgeHooks(session, observed.event, matchValue(observed))
-  if (observed.event === 'SessionStart') starts.delete(session)
-  if (!hooks.length) return Promise.resolve()
+  if (!hooks.length && observed.event !== 'SessionStart') return Promise.resolve()
+  const deadline = observed.event === 'SessionStart' ? startDeadline(hooks) : undefined
   const payload: HookInputPayload = { ...basePayload(session, observed.event), ...eventInput(observed, woken) }
-  const answers = Promise.all(
-    hooks.map(async (hook) => {
-      if (sessionOnce(hook)) {
-        if (observedOnce.has(hook)) return
-        observedOnce.add(hook)
-      }
-      const budget = observed.event === 'SessionStart' ? SESSION_STARTUP_MS : undefined
-      const result = await run(session, hook, payload, budget)
-      if (result.outcome !== 'success' || result.exitCode !== 0) observedOnce.delete(hook)
-      noticeFailure(session, hook, result)
-      if (result.outcome !== 'success' || result.exitCode !== 0) return
-      if (observed.event === 'SessionStart') return hookContext(result, hook)
-      if (observed.event !== 'MessageDisplay' || !display) return
-      const output = jsonOutput(result)?.hookSpecificOutput
-      if (!record(output) || (output.hookEventName && output.hookEventName !== observed.event)) return
-      const text = output.displayContent
-      if (typeof text === 'string' && text.length <= 256 * 1024) return text
-    }),
-  )
-  if (observed.event === 'SessionStart') {
-    starts.set(
-      session,
-      answers.then((results) => results.filter((text): text is string => !!text)),
-    )
-  }
-  return answers.then((results) => {
+  const answers = hooks.map(async (hook) => {
+    if (sessionOnce(hook)) {
+      if (observedOnce.has(hook)) return
+      observedOnce.add(hook)
+    }
+    const result = await run(session, hook, payload)
+    if (result.outcome !== 'success' || result.exitCode !== 0) observedOnce.delete(hook)
+    noticeFailure(session, hook, result)
+    if (result.outcome !== 'success' || result.exitCode !== 0) return
+    if (observed.event === 'SessionStart') return hookContext(result, hook)
+    if (observed.event !== 'MessageDisplay' || !display) return
+    const output = jsonOutput(result)?.hookSpecificOutput
+    if (!record(output) || (output.hookEventName && output.hookEventName !== observed.event)) return
+    const text = output.displayContent
+    if (typeof text === 'string' && text.length <= 256 * 1024) return text
+  })
+  if (deadline !== undefined) return observeStart(session, deadline, answers)
+  return Promise.all(answers).then((results) => {
     // Declaration order, regardless of the order in which handlers finish.
     const text = results.find((result) => result !== undefined)
     if (observed.event === 'MessageDisplay' && text !== undefined) display?.(text)

@@ -29,18 +29,9 @@ export async function runBridgeHook(
   session: PtySession,
   hook: RegisteredHook,
   payload: HookInputPayload,
-  timeoutMs?: number,
 ): Promise<HookExecutionResult> {
   try {
-    return await callHook(
-      session.id,
-      hook.id,
-      payload,
-      () => session.ws,
-      session.tokenId,
-      { cwd: session.cwd },
-      { timeoutMs },
-    )
+    return await callHook(session.id, hook.id, payload, () => session.ws, session.tokenId, { cwd: session.cwd })
   } catch (error) {
     return { stdout: '', stderr: String(error), exitCode: -1, outcome: 'error', durationMs: 0 }
   }

@@ -43,7 +43,7 @@ export const CODEX_CLI_CELLS: Record<CliHookEvent, HookCell> = {
     'source (startup, resume, clear or compact)',
     'cannot block. Successful foreground hooks add additionalContext or plain stdout once to the next accepted turn in declaration order',
     'unit and simulated app-server',
-    'parallel within each hook timeout and the 30 s startup budget. Background hooks keep their normal delivery',
+    'the first turn waits up to 5 s from SessionStart. Hooks keep their own timeouts. Late rules accompany the next turn',
   ),
   SessionEnd: bridge("Bridge's session teardown", 'reason', 'no', UNIT),
   Stop: bridge('codex turn/completed', 'stop_hook_active (false)', 'no', UNIT, 'a block cannot continue the turn'),

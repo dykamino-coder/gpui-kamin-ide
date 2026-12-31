@@ -111,12 +111,9 @@ export function nextTurnContext(
 /** Only an accepted turn consumes the start rules and the settings together. */
 export async function modelTurnContext(...args: Parameters<typeof nextTurnContext>): Promise<TurnContext | null> {
   const start = await pendingStart(args[0])
+  if (args[0].teardown) throw new Error('Session ended while waiting for start rules')
   const settings = nextTurnContext(...args)
   if (!start) return settings
-  if (!start.context.length) {
-    start.delivered()
-    return settings
-  }
   return {
     text: [settings?.text, SESSION_CONTEXT_OPEN, ...start.context, '</bridge_session_context>']
       .filter(Boolean)

@@ -85,6 +85,33 @@ describe('lifecycle events Bridge observes for an engine without the callback', 
     expect(await pendingStart(session)).toBeUndefined()
   })
 
+  it('uses just the time left since start and keeps late rules through an earlier receipt', async () => {
+    register('codex')
+    vi.useFakeTimers()
+    try {
+      const late = Promise.withResolvers<typeof ok>()
+      state.dispatch.mockReturnValueOnce(late.promise)
+      state.dispatch.mockResolvedValueOnce({ ...ok, stdout: 'ready' })
+      const work = runObservedLifecycle(session, { event: 'SessionStart', source: 'resume' })
+      await vi.advanceTimersByTimeAsync(4200)
+      const waiting = pendingStart(session)
+      await vi.advanceTimersByTimeAsync(799)
+      expect(vi.getTimerCount()).toBe(1)
+      await vi.advanceTimersByTimeAsync(1)
+      const first = await waiting
+      expect(first?.context).toEqual(['ready'])
+      late.resolve({ ...ok, stdout: 'late' })
+      await work
+      first!.delivered()
+      const next = await pendingStart(session)
+      expect(next?.context).toEqual(['late'])
+      next!.delivered()
+      expect(await pendingStart(session)).toBeUndefined()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('ChatGPT: the Stop hooks of a turn a hook asked for are told so, once', async () => {
     register('codex')
     state.dispatch.mockResolvedValue(ok)
