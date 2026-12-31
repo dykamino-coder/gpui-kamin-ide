@@ -7,6 +7,20 @@ import { showToast } from '../../../signals/toasts'
 import styles from './PluginCardActions.module.css'
 import type { ExtensionChange } from '@kamin/bridge-contracts/extension-item'
 import { errorText, ownErrors } from '../../../lib/own-errors'
+import { ENGINE_CAPABILITIES } from '@kamin/bridge-contracts/engine-capabilities'
+import { engineName } from '../../../lib/engine-icon'
+
+/** Agents of a plugin belong to the start of a chat on these engines. */
+const agentsAtStart = Object.entries(ENGINE_CAPABILITIES)
+  .filter(([, { extensionPickup }]) => extensionPickup.agent === 'next-start').map(([engine]) => engineName(engine))
+
+/** When the chats that are open work with the change. */
+function openChats({ item, server }: ExtensionChange): string {
+  if (server.state === 'off') return server.reason ?? 'The chats do not get this change.'
+  const agents = item?.contents?.agents && agentsAtStart.length
+    ? ` Its agents change in ${agentsAtStart.join(' and ')} chats after "Reconnect session".` : ''
+  return `Open chats take the change once they are idle.${agents}`
+}
 
 interface Props {
   name: string
@@ -23,8 +37,7 @@ export function PluginCardActions({ name, marketplace, isCached, hasOptions, ena
   const [updating, setUpdating] = useState(false)
   const [showOptions, setShowOptions] = useState(false)
   const [toggling, setToggling] = useState(false)
-  const [restartNotice, setRestartNotice] = useState(false)
-  const [updated, setUpdated] = useState('')
+  const [outcome, setOutcome] = useState('')
 
   const pluginId = `${name}@${marketplace}`
   const extension = `plugin/${pluginId}`
@@ -38,12 +51,12 @@ export function PluginCardActions({ name, marketplace, isCached, hasOptions, ena
 
   async function handleCache(): Promise<void> {
     setUpdating(true)
-    setUpdated('')
+    setOutcome('')
     try {
       const change = await ownErrors(bridge).updateExtension(extension)
       tellUnsent(change)
       const version = change.item?.version
-      setUpdated(change.unchanged ? `This is the latest version${version ? `, ${version}` : ''}.` : version ? `Updated: ${version}.` : 'Updated.')
+      setOutcome(change.unchanged ? `This is the latest version${version ? `, ${version}` : ''}.` : version ? `Updated: ${version}.` : 'Updated.')
       await onRefresh()
     } catch (err) {
       showToast({ type: 'error', title: `${name} was not updated`, message: errorText(err) })
@@ -54,15 +67,10 @@ export function PluginCardActions({ name, marketplace, isCached, hasOptions, ena
 
   async function handleToggle(): Promise<void> {
     setToggling(true)
+    setOutcome('')
     try {
       const change = await (enabled ? ownErrors(bridge).disableExtension(extension) : ownErrors(bridge).enableExtension(extension))
-      setRestartNotice(true)
-      if (!tellUnsent(change)) showToast({
-        type: 'info',
-        title: `${name}: restart required`,
-        message: 'Existing chats can still use the previous plugin commands and hooks. Close and reopen those chats to apply the change.',
-        duration: 12_000,
-      })
+      if (!tellUnsent(change)) setOutcome(openChats(change))
       await onRefresh()
     } catch (err) {
       showToast({ type: 'error', title: name, message: errorText(err) })
@@ -78,7 +86,7 @@ export function PluginCardActions({ name, marketplace, isCached, hasOptions, ena
           title={isCached ? 'Check for updates and install the latest version' : 'Download the plugin files to the local cache'}>
           {updating ? 'Updating…' : isCached ? 'Update' : 'Cache'}
         </Button>
-        {enabled !== undefined && <Button size="compact" onClick={handleToggle} disabled={toggling} title="Restart the session after changing plugin state">
+        {enabled !== undefined && <Button size="compact" onClick={handleToggle} disabled={toggling}>
           {enabled ? 'Disable' : 'Enable'}
         </Button>}
         <div class={styles.settings}>
@@ -89,12 +97,7 @@ export function PluginCardActions({ name, marketplace, isCached, hasOptions, ena
         </div>
         {uninstall}
       </div>
-      {updated && <div class={styles.outcome} role="status">{updated}</div>}
-      {restartNotice && (
-        <div style="margin-top:6px;color:var(--accent-yellow);font-size:var(--fs-xs);line-height:var(--lh-base)">
-          Existing chats still have the previous plugin commands and hooks. Close and reopen them to apply this change.
-        </div>
-      )}
+      {outcome && <div class={styles.outcome} role="status">{outcome}</div>}
       {showOptions && (
         <PluginOptionsModal
           pluginId={pluginId}

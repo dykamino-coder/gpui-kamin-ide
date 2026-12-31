@@ -216,3 +216,16 @@ it('follows connector revisions in an open preview and after reopening', async (
   await act(async () => toggle())
   expect(bridge.getCatalogIcon).toHaveBeenLastCalledWith('server:three')
 })
+
+it.each([
+  ['a plugin of commands', { commands: 1 }, { state: 'accepted' }, 'Open chats take the change once they are idle.'],
+  ['a plugin with agents', { agents: 1 }, { state: 'accepted' }, 'Its agents change in ChatGPT chats after "Reconnect session".'],
+  ['a change that is not sent', {}, { state: 'off', reason: 'Plugins are not sent.' }, 'Plugins are not sent.'],
+] as const)('tells when open chats take %s that was turned off', async (_, contents, server, expected) => {
+  bridge.disableExtension.mockResolvedValueOnce({ item: { contents }, server })
+  act(() => render(<PluginCard name="sample" marketplace="demo" pluginPath="/here" isInstalled enabled counts={{}} onRefresh={vi.fn()} />, root))
+  await act(async () => button('Disable').click())
+  expect(root.querySelector('[role=status]')!.textContent).toContain(expected)
+  expect(root.textContent).not.toMatch(/reopen|restart/i)
+  expect(toasts.value).toEqual([])
+})

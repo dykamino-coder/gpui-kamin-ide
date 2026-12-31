@@ -209,3 +209,17 @@ it('shows no caption for a delivered message and keeps one while it waits', () =
   act(() => render(<SubmissionBadge entry={{ submissionId: 'pending' } as JsonlEntryData} />, root))
   expect(root.querySelector('[data-state="queued"]')!.textContent).toContain('Queued')
 })
+it('takes a place under the bubble only while the person can do something about the message', () => {
+  activeTabId.value = 'tab'
+  receiveSubmission('tab', { id: 'way', text: 'question', state: 'queued', actions: ['cancel'] })
+  act(() => render(<SubmissionBadge entry={{ submissionId: 'way' } as JsonlEntryData} />, root))
+  const passing = () => /passing/.test(root.querySelector('.submission-status')!.className)
+  expect(passing()).toBe(false)
+  act(() => receiveSubmission('tab', { id: 'way', state: 'sending', warning: 'Waiting for the prompt.', actions: ['cancel'] }))
+  expect(passing()).toBe(true)
+  expect(root.textContent).toContain('Waiting for the prompt.')
+  act(() => receiveSubmission('tab', { id: 'way', state: 'sending', cutIn: true, actions: [] }))
+  expect(passing()).toBe(false)
+  act(() => receiveSubmission('tab', { id: 'way', state: 'uncertain', actions: ['dismiss'] }))
+  expect(passing()).toBe(false)
+})
