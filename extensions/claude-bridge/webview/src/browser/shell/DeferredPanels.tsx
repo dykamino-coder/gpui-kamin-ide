@@ -1,6 +1,7 @@
 import { Button } from '../../components/ui/Button'
 import { useEffect, useLayoutEffect, useState } from 'preact/hooks'
 import { LoadingCue } from '../../components/common/LoadingCue'
+import { lostLink } from '../../signals/lost-link'
 import { activeTabId } from '../../signals/tabs'
 import { initializing, initFailure } from '../../signals/ui'
 import { hostConsoles } from '../../signals/terminal-cold'
@@ -15,6 +16,9 @@ const loadSettings = () => import('./SettingsPanels')
 function usePanel<T extends object>(requested: boolean, load: () => Promise<T>) {
   const [panel, setPanel] = useState<T | null>(null)
   const [failed, setFailed] = useState(false)
+  // What could not be loaded without a connection is loaded when it is back.
+  const lost = lostLink.value?.to === 'workspace'
+  useEffect(() => { if (!lost) setFailed(false) }, [lost])
   useEffect(() => {
     if (!requested || panel || failed) return
     let active = true
