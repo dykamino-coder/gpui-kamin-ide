@@ -11,7 +11,9 @@ import { appendRecord } from '../conversation/journal-record'
 import { randomUUID } from 'node:crypto'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import type { PtySession } from '../types/pty'
-import { lastUuidIn } from '../conversation/log-read'
+import { isPromptRow, type ChatRow } from '@kamin/bridge-client/chat-view'
+import { readIfPresent } from '../utils/file-state'
+import { lastUuidIn, visitLinesBackwards } from '../conversation/log-read'
 import { warnLog } from '../logging'
 import { lifecycleLog } from '../logging/lifecycle'
 import { readHistoryPage } from './jsonl-page'
@@ -30,11 +32,12 @@ const CAUSES = {
   computer_away: 'Your computer was not connected for over a minute, so this turn was interrupted.',
 }
 
-function noticesOf(transcript: string): JsonlEntry[] {
+function noticesOf(transcript: string, strict = false): JsonlEntry[] {
   let raw: string
   try {
-    raw = fs.readFileSync(transcript + SUFFIX, 'utf8')
-  } catch {
+    raw = readIfPresent(() => fs.readFileSync(transcript + SUFFIX, 'utf8')) ?? ''
+  } catch (error) {
+    if (strict) throw error
     return []
   }
   const out: JsonlEntry[] = []
@@ -43,10 +46,34 @@ function noticesOf(transcript: string): JsonlEntry[] {
       const entry = line.trim() ? (JSON.parse(line) as JsonlEntry) : null
       if (entry?.type === 'system' && typeof entry.uuid === 'string') out.push(entry)
     } catch {
-      /* a torn line */
+      if (strict) throw new Error('Incomplete interruption record')
     }
   }
   return out
+}
+
+// A second request can be in flight before its question reaches disk.
+// Even an empty notice on the previous turn would hide its saved answer.
+// A notice may follow the prompt itself or a later attachment in that turn.
+function closedTurn(file: string) {
+  const closed = new Set(
+    noticesOf(file, true)
+      .filter((row) => row.subtype === TURN_INTERRUPTED)
+      .map((row) => row.parentUuid),
+  )
+  if (!closed.size) return false
+  let found = false
+  visitLinesBackwards(
+    file,
+    (line) => {
+      if (!line.trim()) return false
+      const row: ChatRow = JSON.parse(line)
+      if (row.uuid && closed.has(row.uuid)) found = true
+      return found || (!row.isSidechain && isPromptRow(row))
+    },
+    true,
+  )
+  return found
 }
 
 /** The chat's rows with its service notices after the record each follows;
@@ -87,11 +114,19 @@ export function interruptedTurn(
   if (!works) return undefined
   const retry = latestTurnMessage(session)
   const held = interruptedWords(session)
+  const nativeStream = held || session.streamingProxy
   return () => {
     const transcript = session.jsonlWatcher?.getFilePath()
     if (!transcript) {
       if (held) declineWords(session.id, 'no-journal')
       return
+    }
+    if (nativeStream) {
+      try {
+        if (closedTurn(transcript)) return declineWords(session.id, 'question-closed')
+      } catch {
+        return declineWords(session.id, 'notices-unreadable')
+      }
     }
     const extra = saveWords(transcript, session.id, held)
     const entry = {

@@ -68,6 +68,8 @@ export const PREVIEW_REASONS = [
   'answer-id-present',
   'invalid-question',
   'ambiguous-question',
+  'question-closed',
+  'notices-unreadable',
   'new-question',
   'late-question',
   'assistant-present',
