@@ -95,6 +95,7 @@
     "./main/ws/kaminide-tab": "./main/ws/kaminide-tab.ts",
     "./message-ledgers": "./message-ledgers.ts",
     "./one-chat": "./one-chat.ts",
+    "./page-host": "./page-host.ts",
     "./process-tree": "./process-tree.ts",
     "./pty-sessions": "./pty-sessions.ts",
     "./session-activation": "./session-activation.ts",
