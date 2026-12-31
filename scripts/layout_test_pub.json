@@ -20,7 +20,6 @@
   "crates/html/src/layout/cx/position.rs::PositioningContext": "private_interfaces",
   "crates/html/src/layout/cx/ruby.rs::RubyContext": "private_interfaces",
   "crates/html/src/layout/cx/run_faces.rs::RunFaces": "private_interfaces",
-  "crates/html/src/layout/cx/scope.rs::Depth": "private_interfaces",
   "crates/html/src/layout/cx/scroll.rs::ScrollContext": "private_interfaces",
   "crates/html/src/layout/cx/subtree/preparation.rs::Preparation": "private_interfaces",
   "crates/html/src/layout/cx/subtree/preparation.rs::PreparationCache": "private_interfaces",

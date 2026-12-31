@@ -85,23 +85,20 @@ pub(super) fn prepare(
         )
         && (!inherited.wm().block_rl() || inherited.wm().vertical());
     let collapsed = replaced_used_style::inline_nodes(collapsed, || opts.cx.constraints.avail_w());
-    let collapsed = by_layer(
-        wrap_floats(
-            collapsed,
-            inherited,
-            cb_top_open,
-            match inherited.inh.font.font_size {
-                Some(Len::Px(v)) => v,
-                _ => opts.base_size(),
-            },
-            measured_ok,
-            own_context_style(inherited) || inherited.reset_flex.flex_item,
-            cell_bfc,
-            || opts.cx.constraints.cb_width(),
-            opts.cx.constraints.avail_h,
-            vcx,
-        ),
-        flex_ctx,
+    let collapsed = wrap_floats(
+        collapsed,
+        inherited,
+        cb_top_open,
+        match inherited.inh.font.font_size {
+            Some(Len::Px(v)) => v,
+            _ => opts.base_size(),
+        },
+        measured_ok,
+        own_context_style(inherited) || inherited.reset_flex.flex_item,
+        cell_bfc,
+        || opts.cx.constraints.cb_width(),
+        opts.cx.constraints.avail_h,
+        vcx,
     );
     // We render a block as a flex column whose children shrink by default; normal flow has no
     // such thing: a child taller than its parent must overflow, not shrink. So in flow the
@@ -111,6 +108,11 @@ pub(super) fn prepare(
         Some(Display::Flex) | Some(Display::InlineFlex)
     );
     let collapsed = flow_children(collapsed, ordered_context, inherited, opts, flex_context);
+    let collapsed = if ordered_context {
+        collapsed
+    } else {
+        inline_runs::whole(collapsed, inherited)
+    };
     // CSS 2.1 §9.9 step 8: a positioned box paints OVER the flow content, and our paint order
     // is the order of children. In normal flow the top layer does it; in a grid or flex
     // container it is off (`!ordered_context` below), so an absolute child went under its
@@ -127,11 +129,6 @@ pub(super) fn prepare(
             Node::Element(e) => {
                 e.style.used().reset_positioned.position
                     != Some(crate::style::computed::Position::Absolute)
-                    || e.style
-                        .used()
-                        .reset_positioned
-                        .z_index
-                        .is_some_and(|z| z < 0)
             }
             Node::Text(_) => true,
         };

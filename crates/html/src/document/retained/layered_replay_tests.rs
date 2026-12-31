@@ -1,8 +1,8 @@
 //! Replay of root-flow blocks with positioned boxes and own layers
 //! (`layout::reuse::layered`): a block whose out-of-flow boxes have their
-//! containing block inside it replays, one whose boxes go to a layer outside
-//! it is built; either way the frame equals a fresh document's, layer order
-//! included.
+//! containing block inside it replays, also when the context outside it paints
+//! them; one with a box placed outside it is built. Either way the frame
+//! equals a fresh document's, layer order included.
 
 use super::reuse_tests::{settled, update};
 use super::tests::{View, frame, open};
@@ -83,10 +83,10 @@ fn a_block_holding_its_positioned_layers_replays_in_layer_order(cx: &mut TestApp
 }
 
 #[gpui::test]
-fn a_block_whose_layers_paint_in_the_context_outside_it_is_built(cx: &mut TestAppContext) {
+fn a_block_whose_layers_paint_in_the_context_outside_it_replays(cx: &mut TestAppContext) {
     let (count, _, after, fresh) = edit(cx, LOOSE, &page("", LOOSE, "one"));
-    assert_eq!(count, 1, "only the witness replays");
-    assert_eq!(after, fresh);
+    assert_eq!(count, 2, "the block and the witness replay");
+    assert_eq!(after, fresh, "the boxes keep their places in the context");
 }
 
 #[gpui::test]

@@ -1,8 +1,7 @@
-//! A root scroll step replays a frame whose boxes paint in GPUI's deferred
-//! pass (a positive `z-index`, a sticky box above the flow) next to a
-//! viewport-fixed box: the deferred draws belong to the root scroll node
-//! (`gpui::Deferred::in_scroll_node`) and move with it, so the step builds
-//! nothing, and the frame, its paint order and its hit areas are those of a
+//! A root scroll step replays a frame whose boxes paint above the flow (a
+//! positive `z-index`, a sticky box) next to a viewport-fixed box: the queue
+//! of the root stacking context paints them in the root scroll node, and they
+//! move with it, so the step builds nothing, and the frame, its paint order and its hit areas are those of a
 //! fresh tree built at the new offset.
 
 use super::*;
@@ -41,13 +40,13 @@ fn hit_areas(cx: &mut VisualTestContext) -> (Vec<String>, usize) {
 }
 
 #[gpui::test]
-fn wheel_steps_replay_deferred_draws_with_their_scroll_node(cx: &mut TestAppContext) {
+fn wheel_steps_replay_boxes_above_the_flow_with_their_scroll_node(cx: &mut TestAppContext) {
     let html = page();
     let mut app = cx.clone();
     let (view, vcx) = open(&mut app, &html);
     frame(vcx);
     vcx.update(|_, cx| view.read(cx).document.take_frame_misses());
-    assert!(hit_areas(vcx).1 >= 2, "the page paints deferred draws");
+    assert_eq!(hit_areas(vcx).1, 0, "the levels need no deferred draw");
     // Down past a sticky header's section and back.
     for (i, dy) in [-120., -120., -120., -120., -120., 120., 120.]
         .into_iter()
@@ -70,8 +69,8 @@ fn wheel_steps_replay_deferred_draws_with_their_scroll_node(cx: &mut TestAppCont
     }
 }
 
-/// A positioned box with a `z-index` paints in a deferred draw, its blended
-/// child in a composition group of that draw. Its retained interest area
+/// A positioned box with a `z-index` paints above the flow, its blended
+/// child in a composition group. Its retained interest area
 /// moves with the content and continues to cover the visible composite.
 #[gpui::test]
 fn a_deferred_spilling_composition_group_replays_scrolled(cx: &mut TestAppContext) {

@@ -12,14 +12,14 @@ mod placement;
 pub(crate) use placement::place_element;
 
 mod position;
-pub(crate) mod step8;
 pub(crate) use position::position_element;
 
-use super::BelowRun;
 use crate::interactive::scroll_box::{resizable, scrollable};
 use crate::layout::atom::pct_resolved_for_wrapper;
+use crate::layout::cx::scope::Context;
+use crate::layout::order::queue_key;
 use crate::layout::replaced::limits::content_limit_swapped;
-use crate::paint::stacking::{defers, layered, stacking_context};
+use crate::paint::stacking::{paint_last, window_box};
 use crate::style::cascade::materialize::box_style;
 use crate::style::computed::{BoxStyle, Display};
 use crate::style::values::value::Len;
@@ -37,44 +37,36 @@ pub(crate) async fn paint_element(
     under_tf: bool,
     frame: &crate::interactive::sticky::element::StickyCell,
     out: &mut Vec<AnyElement>,
-    below: &mut BelowRun,
 ) {
     let vcx = opts.cx.vcx();
     if let Some(reuse) = &opts.cx.contracts.reuse {
         reuse.observe(e, &opts.cx);
     }
-    // Ключ краски шага 8 — до сборки детей (см. `next_paint_key`).
-    let paint_key = opts.cx.paint_key_for(e);
-    // CSS2 Appendix E: descendants paint within their nearest stacking context.
-    let layer_ok = !opts.cx.deferred.depth.inside();
-    let geometry_layer_ok = !opts.cx.deferred.depth.deferred();
-    let defers = defers(&e.style.used(), inherited, under_tf);
-    let stacking = stacking_context(&e.style.used());
-    let entered = opts.inner_if(defers || stacking, |cx| {
-        cx.deferred.depth = cx.deferred.depth.enter(defers, stacking);
+    // CSS 2.1 Appendix E: the box is painted in the context around it, its
+    // descendants in their nearest one.
+    let key = queue_key(e, inherited, opts.cx.paint_order(e));
+    let outer = opts.cx.deferred.context;
+    let context = Context::of(e, inherited);
+    let entered = opts.inner_if(context.is_some(), |cx| {
+        cx.deferred.context = context.unwrap_or_default();
     });
     let opts = &*entered;
-    if let Some(el) = scrollable(e, inherited, opts) {
+    let own_scroller = scrollable(e, inherited, opts).map(|el| {
         // CSS Transforms 1: transform the viewport and its bars together;
         // preserve the parent 3D context, backface and plane as for other boxes.
-        let el = crate::paint::effects::transform::transformed(
+        crate::paint::effects::transform::transformed(
             el,
             &crate::style::computed::BoxStyle::shared(e.style.used()),
             inherited,
             opts.cx.frame(),
-        );
-        out.push(layered(
-            el,
-            &e.style.used(),
-            inherited,
-            layer_ok,
-            under_tf,
-            &opts.cx,
-        ));
-        return;
-    }
-    if let Some(el) = resizable(e, inherited, opts) {
-        out.push(el);
+        )
+    });
+    if let Some(el) = own_scroller.or_else(|| resizable(e, inherited, opts)) {
+        let el = window_box(el, &e.style.used(), under_tf);
+        out.push(match key {
+            Some(key) => paint_last(el, key),
+            None => el,
+        });
         return;
     }
     // `display: contents` — своей коробки у элемента нет: дети
@@ -216,15 +208,13 @@ pub(crate) async fn paint_element(
         inherited,
         opts,
         frame,
-        layer_ok,
+        outer,
         under_tf,
         ordered_context,
-        geometry_layer_ok,
         nodes,
         idx,
-        paint_key,
+        key,
         out,
-        below,
         hoist_margins,
         placement,
         record_root,

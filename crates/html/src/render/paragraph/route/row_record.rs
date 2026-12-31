@@ -97,6 +97,10 @@ impl Wrap for Piece {
         false
     }
 
+    fn paint_metadata(&self) -> Option<&dyn std::any::Any> {
+        self.child.paint_metadata()
+    }
+
     fn child(&mut self) -> &mut AnyElement {
         &mut self.child
     }

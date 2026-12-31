@@ -158,6 +158,15 @@ pub(crate) fn band_kids(
         );
         let own_flow = own_opts.frag.watch.as_ref().map(|w| w.flow.clone());
         let opts = &own_opts;
+        let group = if c.marks.anon {
+            None
+        } else {
+            crate::layout::float::band_nest::group_of(c, float, inherited, &opts.cx)
+        };
+        let entered = opts.inner_if(group.is_some(), |cx| {
+            crate::layout::float::band_nest::enter_group(c, inherited, cx);
+        });
+        let opts = &*entered;
         let kind = match band_kid_kind(inherited, opts, em, wm, vert, n, c, float, &mut nest) {
             Some(value) => value,
             None => continue,
@@ -171,14 +180,15 @@ pub(crate) fn band_kids(
         let pagination_offset = opts.frag.float_struts.get(&c.node_id).map_or(0.0, |s| s.by);
         let shape_values = opts.cx.vcx().keep();
         let is_nest = nest.is_some();
+        let is_group = group.as_ref().is_some_and(|g| g.wrap.is_some());
         let vertical = vert.is_some();
         let cb_height = inherited.reset_box_layout.height;
         let cb_block_w = inherited.reset_box_layout.width;
         let intrinsic = intrinsic::sizes(&node, &inherited, opts, em, vertical);
         let build = deferred(opts, !is_nest, move |opts, cb, avail, shapes, height| {
             build_band_kid(
-                float, &node, &inherited, opts, is_nest, vertical, cb_height, cb_block_w, cb,
-                avail, shapes, height,
+                float, &node, &inherited, opts, is_nest, is_group, vertical, cb_height, cb_block_w,
+                cb, avail, shapes, height,
             )
         });
         let clear = if float {
@@ -210,6 +220,7 @@ pub(crate) fn band_kids(
             margin,
             build,
             nest,
+            group,
             anon: c.marks.anon,
             lead: if float { lead_for(idx) } else { None },
             lead_base: if float { base_for(idx) } else { None },
@@ -222,7 +233,9 @@ pub(crate) fn band_kids(
             start_open,
             shape,
             rtl: rtl_cb,
-            cull: !is_nest && crate::layout::reuse::layered::contained(c),
+            cull: !is_nest
+                && !crate::layout::float::band_nest::displaced(&c.style.used())
+                && crate::layout::reuse::layered::contained(c),
         });
     }
     kids

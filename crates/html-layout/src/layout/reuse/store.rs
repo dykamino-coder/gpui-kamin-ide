@@ -96,6 +96,7 @@ impl Store {
     pub fn draw(&self, continued: bool) -> u64 {
         let epoch = self.epoch.get() + if continued { 1 } else { 2 };
         self.epoch.set(epoch);
+        self.late_ink().clear();
         epoch
     }
 

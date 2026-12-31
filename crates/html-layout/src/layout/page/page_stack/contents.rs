@@ -5,6 +5,55 @@ use crate::layout::fragment::types::Frag;
 use gpui::{App, Bounds, Pixels, Window};
 
 impl PageStack {
+    /// The background, canvas and border of the turned sheets, before the root
+    /// context, as in `paint_boxes`.
+    pub(super) fn paint_turned_boxes(
+        &self,
+        bounds: Bounds<Pixels>,
+        window: &mut Window,
+        pages: usize,
+        k: f32,
+        rect: impl Fn(f32, f32, f32, f32) -> Bounds<Pixels>,
+    ) {
+        for i in 0..pages {
+            let g = self.geom(i);
+            if self.slot(i).is_none() || g.turn.is_multiple_of(2) {
+                continue;
+            }
+            let (sx, sy) = self.sheet_origin(i);
+            // The sheet matrix (logical) in device pixels, as with_transformation.
+            let sheet = self.sheet_matrix(bounds, i);
+            let m = gpui::TransformationMatrix {
+                rotation_scale: sheet.rotation_scale,
+                translation: [sheet.translation[0] * k, sheet.translation[1] * k],
+            };
+            window.with_transformation_masked(m, |window| {
+                window.paint_quad(gpui::fill(rect(sx, sy, g.size.0, g.size.1), g.bg));
+                let bx = sx + g.margin[3];
+                let by = sy + g.margin[0];
+                let bw = (g.size.0 - g.margin[1] - g.margin[3]).max(0.0);
+                let bh = (g.size.1 - g.margin[0] - g.margin[2]).max(0.0);
+                if let Some(c) = g.canvas {
+                    let (cx0, cy0) = (bx.max(sx), by.max(sy));
+                    let cw = ((bx + bw).min(sx + g.size.0) - cx0).max(0.0);
+                    let ch = ((by + bh).min(sy + g.size.1) - cy0).max(0.0);
+                    window.paint_quad(gpui::fill(rect(cx0, cy0, cw, ch), c));
+                }
+                let (bt, bc) = g.border;
+                if bt > 0.0 {
+                    for r in [
+                        (bx, by, bw, bt),
+                        (bx, by + bh - bt, bw, bt),
+                        (bx, by, bt, bh),
+                        (bx + bw - bt, by, bt, bh),
+                    ] {
+                        window.paint_quad(gpui::fill(rect(r.0, r.1, r.2, r.3), bc));
+                    }
+                }
+            });
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(super) fn paint_page_contents(
         &mut self,
@@ -31,28 +80,6 @@ impl PageStack {
             let records = self.copy_records();
             let plan_i: Vec<Frag> = plan.iter().copied().filter(|f| f.col == i).collect();
             window.with_transformation_masked(m, |window| {
-                window.paint_quad(gpui::fill(rect(sx, sy, g.size.0, g.size.1), g.bg));
-                let bx = sx + g.margin[3];
-                let by = sy + g.margin[0];
-                let bw = (g.size.0 - g.margin[1] - g.margin[3]).max(0.0);
-                let bh = (g.size.1 - g.margin[0] - g.margin[2]).max(0.0);
-                if let Some(c) = g.canvas {
-                    let (cx0, cy0) = (bx.max(sx), by.max(sy));
-                    let cw = ((bx + bw).min(sx + g.size.0) - cx0).max(0.0);
-                    let ch = ((by + bh).min(sy + g.size.1) - cy0).max(0.0);
-                    window.paint_quad(gpui::fill(rect(cx0, cy0, cw, ch), c));
-                }
-                let (bt, bc) = g.border;
-                if bt > 0.0 {
-                    for r in [
-                        (bx, by, bw, bt),
-                        (bx, by + bh - bt, bw, bt),
-                        (bx, by, bt, bh),
-                        (bx + bw - bt, by, bt, bh),
-                    ] {
-                        window.paint_quad(gpui::fill(rect(r.0, r.1, r.2, r.3), bc));
-                    }
-                }
                 let (ax, ay) = g.area_origin();
                 let area = rect(sx + ax, sy + ay, g.area.0, g.area.1);
                 for f in plan_i {

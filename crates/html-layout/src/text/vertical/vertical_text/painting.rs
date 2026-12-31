@@ -60,7 +60,9 @@ impl VerticalText {
         // видно, и градиент соседа красился ПОВЕРХ глифа
         // (table-cell-align-005: с третьей ячейки текст пропадал под фоном).
         window.paint_layer(bounds, |window| {
-            window.with_transformation(matrix, |window| child.paint(window, cx));
+            window.with_transformation(matrix, |window| {
+                crate::hooks::paint_reopen(window, |window| child.paint(window, cx));
+            });
         });
     }
 }

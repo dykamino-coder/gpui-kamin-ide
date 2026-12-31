@@ -2,6 +2,7 @@
 
 use super::{
     CssPaintPass,
+    below::Contexts,
     queue::{Frame, Inline, Positioned},
 };
 use gpui::{PaintPassId, PaintScopeId};
@@ -73,7 +74,8 @@ impl PaintJobQueue {
     pub(crate) fn reopen(&self) -> (bool, usize) {
         self.update(|state| {
             let previous = state.open;
-            state.open = state.saved.last().copied().unwrap_or(false);
+            // Nothing closed the queue since its frame opened: it stays open.
+            state.open |= state.saved.last().copied().unwrap_or(false);
             (previous, state.saved.len())
         })
     }
@@ -163,9 +165,14 @@ impl PaintJobQueue {
 
 /// Соседние прозрачные корни разделяют один живой проход окна.
 #[derive(Default)]
-pub(super) struct PassOwner(RefCell<Option<Rc<CssPaintPass>>>);
+pub(super) struct PassOwner(RefCell<Option<Rc<CssPaintPass>>>, Rc<Contexts>);
 
 impl PassOwner {
+    /// The stacking contexts these roots prepaint in.
+    pub(super) fn contexts(&self) -> Rc<Contexts> {
+        self.1.clone()
+    }
+
     pub fn select(&self, id: PaintPassId, outer: Option<&Rc<CssPaintPass>>) -> Rc<CssPaintPass> {
         let mut owned = self.0.borrow_mut();
         if owned

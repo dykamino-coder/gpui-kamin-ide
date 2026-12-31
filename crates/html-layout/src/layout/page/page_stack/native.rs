@@ -22,7 +22,14 @@ use std::{collections::HashMap, rc::Rc};
 #[derive(Default)]
 pub(super) struct Records {
     orphans: HashMap<usize, Vec<PaintRecord>>,
-    pub(super) bare: BareRecords,
+    bare: BareRecords,
+}
+
+impl Records {
+    /// Own root records for the copies, if any.
+    pub(super) fn bare(&self) -> Option<BareRecords> {
+        (!self.bare.is_empty()).then(|| self.bare.clone())
+    }
 }
 
 impl PageStack {
@@ -206,8 +213,7 @@ impl PageStack {
 
     /// Own root records for the legacy copies (`paint::continuation`).
     pub(super) fn copy_records(&self) -> Option<BareRecords> {
-        let records = self.oof.records.borrow();
-        (!records.bare.is_empty()).then(|| records.bare.clone())
+        self.oof.records.borrow().bare()
     }
 
     /// Replay sheet `i`'s source records under its presentation matrix.

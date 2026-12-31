@@ -1,11 +1,9 @@
 //! Построитель ребёнка полос: раскладка узла при заданной ширине и вырезах.
 
-use crate::dom::{Element, Node};
-use crate::hooks::IntoHooked;
+use crate::dom::Element;
 use crate::layout::box_kind::replaced_tag;
 use crate::layout::build_contracts::Effect;
 use crate::layout::float::band_nest::cont_indent;
-use crate::layout::float::float_atom::band_atom;
 use crate::layout::options::RenderOpts;
 use crate::layout::writing_mode::native_vertical;
 use crate::style::computed::{BoxStyle, Display};
@@ -19,6 +17,7 @@ pub(super) fn build_band_kid(
     inherited: &BoxStyle,
     opts: &RenderOpts,
     is_nest: bool,
+    is_group: bool,
     vertical: bool,
     cb_height: Option<Len>,
     cb_block_w: Option<Len>,
@@ -70,34 +69,33 @@ pub(super) fn build_band_kid(
         copy.style.used_mut().reset_context.flow_root = Some(true);
         native_vertical::claim_float_inline_size(copy.style.used_mut(), inherited, &copy.children);
     }
+    // A paint group's opacity and transform belong to the group around the
+    // box and its descendants (`Kid::group`), not to the box alone.
+    if is_group {
+        copy.style.used_mut().project_group_shell();
+    }
+    // Percentages of the inline size refer to the CONTAINING BLOCK (section
+    // 10.2), and the frame of the probe is as wide as the window beside the
+    // floats. `Pct(1.0)` is `100%` and `stretch` alike (`value.rs`): `stretch`
+    // fills the window (css-sizing-4 section 4.1, Blink's
+    // `child_available_inline_size` of `block_layout_algorithm.cc`), so it is
+    // left to the frame (`bfc-next-to-float-1`); `100%` beside a float would
+    // fit no window, and below the floats the window is the containing block.
+    if cb > 0.0 {
+        let used = copy.style.used_mut();
+        used.project_inline_sizes(cb, !vertical, vcx);
+        if float && !vertical && used.reset_box_layout.width == Some(Len::Pct(1.0)) {
+            used.reset_box_layout.width = Some(Len::Px(cb));
+        }
+    }
     if is_nest {
         // Коробка `Kind::Nest` — без детей (их кладут полосы) и
         // высотой содержимого из плана.
         copy.children.clear();
-        copy.style.used_mut().reset_box_layout.height = height.map(Len::Px);
-        copy.style.used_mut().reset_border.border_box = None;
-        // A paint group's opacity and transform belong to the group around
-        // the box and its descendants (`Nest::group`), not to the box alone.
-        if crate::layout::float::band_nest::paint_group(&copy.style.used()) {
-            crate::layout::float::band_nest::group_shell(copy.style.used_mut());
-        }
+        let used = copy.style.used_mut();
+        used.reset_box_layout.height = height.map(Len::Px);
+        used.reset_border.border_box = None;
         return opts.cx.contracts.build.element(&copy, inherited, opts);
-    }
-    // Доля ширины — от СОДЕРЖАЩЕГО БЛОКА (§10.2), а каркас пробы
-    // шириной в окно: решаем её здесь.
-    // `Pct(1.0)` — это и `100%`, и `stretch` (`value.rs` пишет
-    // ключевое слово долей): `stretch` заполняет ОКНО рядом с
-    // флоатом (css-sizing-4 §4.1, Blink — доступный размер из
-    // возможности, `block_layout_algorithm.cc`
-    // `child_available_inline_size`), и его оставляем каркасу
-    // (`bfc-next-to-float-1`); `100%` рядом с флоатом не влез бы
-    // ни в какое окно, а ниже флоатов окно и есть содержащий блок.
-    if let Some(Len::Pct(k)) = copy.style.used().reset_box_layout.width
-        && cb > 0.0
-        && (float || k != 1.0)
-        && !vertical
-    {
-        copy.style.used_mut().reset_box_layout.width = Some(Len::Px(k * cb));
     }
     // Доля ВЫСОТЫ — от высоты содержащего блока, когда она задана
     // точками (§10.5). Ребёнок хоста раскладывается своим корнем
@@ -152,41 +150,7 @@ pub(super) fn build_band_kid(
             Some(Display::Table) | Some(Display::InlineTable)
         );
     if copy.marks.atoms {
-        // Прогон атомов: `FlowRow` режет строки вырезами полос.
-        let atoms: Vec<crate::layout::fragment::types::FlowChild> = copy
-            .children
-            .iter()
-            .filter_map(|n| match n {
-                Node::Element(a) => band_atom(a, inherited, opts),
-                Node::Text(_) => None,
-            })
-            .collect();
-        let shapes = copy
-            .style
-            .used()
-            .reset_shapes
-            .flow_shapes
-            .clone()
-            .unwrap_or_else(|| std::sync::Arc::new((Vec::new(), Vec::new())));
-        let row = crate::layout::fragment::types::FlowRow::new(atoms, shapes, inherited.wm().rtl());
-        if !vertical {
-            return row.hooked();
-        }
-        // Vertical host: the atoms stack along the physical vertical (the
-        // inline axis) within the window's inline size, lines advancing from
-        // block-start — the right edge, or the left one in `vertical-lr`.
-        let row = row.vertical_rl().inline_limit(avail);
-        let row = if inherited.wm().block_rl() {
-            row
-        } else {
-            row.block_lr()
-        };
-        let row = if inherited.wm().sideways_lr() {
-            row.inline_up()
-        } else {
-            row
-        };
-        return row.hooked();
+        return super::atom_row::atom_row(&copy, inherited, opts, vertical, avail);
     }
     // Замещаемый флоат, кроме `<img>` (`embed`, `object`,
     // `video`…), — своей веткой `element` ниже: каркас блока со
@@ -221,8 +185,7 @@ pub(super) fn build_band_kid(
     let multicol = crate::layout::multicol::spanner::multicol_container(&copy.style.used());
     if float && !table && !replaced && !vertical && !own_vertical && !list_item && !multicol {
         // Флоат — блочная коробка (§9.7) каким бы ни был тег.
-        // Таблица — своей веткой `element` ниже: каркас блока её
-        // не соберёт.
+        // A table takes the `element` branch below: this frame cannot build it.
         super::float_box::float_box(&copy, node, cb, inherited, opts)
     } else {
         // Общий путь отрисовки узла — тот же, что в потоке:

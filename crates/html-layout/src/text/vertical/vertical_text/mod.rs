@@ -64,6 +64,10 @@ pub struct VerticalText {
 }
 
 impl Wrap for VerticalText {
+    fn paint_boundary(&self) -> bool {
+        true
+    }
+
     fn child(&mut self) -> &mut AnyElement {
         &mut self.child
     }

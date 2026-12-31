@@ -9,7 +9,7 @@ use crate::layout::cx::LayoutCx;
 use crate::paint::apply;
 use crate::paint::box_tree::{content_wrapper, styled::styled_div_with_dimensions};
 use crate::paint::decorations::outline_phase;
-use crate::paint::effects::{grouped, transform, underlay::Underlay};
+use crate::paint::effects::{grouped, transform};
 use crate::paint::gap_rules::painter::GapRulePainter;
 use crate::paint::stacking;
 use crate::paint::table::{self, CellBgPainter, CellsClipped, EdgePainter};
@@ -104,7 +104,6 @@ fn effects(child: AnyElement, effect: Effect<'_>) -> AnyElement {
             ref_box,
             frame,
         } => transform::transformed_with(child, style, parent, ref_box, frame),
-        Effect::Underlay => Underlay::new(child).hooked(),
         Effect::PaintLast(key) => stacking::paint_last(child, key),
     }
 }

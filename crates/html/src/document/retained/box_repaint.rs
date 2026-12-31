@@ -99,10 +99,12 @@ impl Builder {
         // No layer holding the paragraph's runs is refused too: a layer can
         // hold its text without them (an open question, see the journal).
         for repaint in &decor {
-            let painted = match self.store.host_layer(repaint.owner()) {
-                Ok(Some(layer)) => repaint.paint(&layer, window, cx),
-                Ok(None) => Err("no layer holds its runs"),
-                Err(why) => Err(why),
+            let painted = match self.store.scene_layer() {
+                Some(layer) if !layer.host_keys(repaint.owner()).is_empty() => {
+                    repaint.paint(&layer, window, cx)
+                }
+                Some(_) => Err("the layer holds no runs of it"),
+                None => Err("no scene layer"),
             };
             match painted {
                 Ok(shifted) => moved |= shifted,
@@ -124,7 +126,7 @@ impl Builder {
         }
         let mut last = None;
         for (path, id) in &ids {
-            let Some(layer) = self.store.owner_layer(*id) else {
+            let Some(layer) = self.store.scene_layer() else {
                 return false;
             };
             // The box at its path, without a walk of the tree.

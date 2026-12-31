@@ -4,6 +4,7 @@
 use super::slot::{same, within};
 use super::{PendingReplay, ReplaySlot, plain_environment};
 use crate::hooks::{Hooks, Wrap, paint_capturing, replay_deferred_moved};
+use crate::paint::coordinator::{self, Left};
 use gpui::{AnyElement, App, Bounds, LayoutId, Pixels, Point, Window};
 use std::rc::Rc;
 /// Прозрачная обёртка блока: снимает узлы раскладки, диапазоны prepaint и
@@ -11,13 +12,19 @@ use std::rc::Rc;
 pub(in crate::layout::reuse) struct ReplayRecorder {
     child: AnyElement,
     pending: Rc<PendingReplay>,
+    /// The boxes the block left below the flow of its context.
+    below: Option<Rc<Left>>,
 }
 
 impl ReplayRecorder {
     pub(in crate::layout::reuse) fn new(child: AnyElement, pending: Rc<PendingReplay>) -> Self {
         // The wrapper lays out as its child: no node of its own.
         gpui::note_layoutless_element();
-        Self { child, pending }
+        Self {
+            child,
+            pending,
+            below: None,
+        }
     }
 }
 
@@ -42,9 +49,11 @@ impl Wrap for ReplayRecorder {
     fn prepaint(&mut self, _: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
         let callbacks = window.next_frame_callback_count();
         let plain = plain_environment(window);
+        let mark = coordinator::mark_left(window);
         let (_, range) = window.record_retained_prepaint(|window| {
             let _ = self.child.prepaint(window, cx);
         });
+        self.below = coordinator::left(window, &mark);
         let quiet =
             range.quiet(window).is_some() && callbacks == window.next_frame_callback_count();
         let Some(id) = self
@@ -73,6 +82,7 @@ impl Wrap for ReplayRecorder {
                 window.record_retained_paint(|window| self.child.paint(window, cx))
             })
         });
+        lines.set_below(self.below.take());
         let prepaint = self
             .pending
             .captured(|c| c.prepaint.as_ref().map(|(p, _, _)| p.clone()));
@@ -115,11 +125,12 @@ impl Wrap for ReplayRecorder {
 /// Заместитель блока: занятые узлы раскладки, повтор prepaint и краски.
 pub(in crate::layout::reuse) struct Replay {
     slot: Rc<ReplaySlot>,
+    below: Option<Rc<Left>>,
 }
 
 impl Replay {
     pub(in crate::layout::reuse) fn new(slot: Rc<ReplaySlot>) -> Self {
-        Self { slot }
+        Self { slot, below: None }
     }
 }
 
@@ -173,6 +184,7 @@ impl Hooks for Replay {
             r.mask = mask;
             self.slot.cut.set(cut);
             r.prepaint = window.replay_retained_prepaint_clipped(&r.prepaint, offset, cut);
+            self.below = coordinator::leave_again(window, &r.lines);
         });
     }
 
@@ -195,6 +207,7 @@ impl Hooks for Replay {
                 }
                 replay_deferred_moved(window, &r.lines, offset, cut)
             });
+            lines.set_below(self.below.take());
             r.paint = paint;
             r.lines = lines;
             r.origin += offset;

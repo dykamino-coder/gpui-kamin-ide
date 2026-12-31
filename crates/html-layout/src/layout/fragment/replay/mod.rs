@@ -10,12 +10,14 @@ use crate::layout::fragment::effect_fragment::pieces::{self, Piece, Pieces};
 use crate::layout::fragment::paginate::watch::Watched;
 use crate::layout::fragment::replay_pieces::ReplayPiece;
 use crate::layout::fragment::types::Frag;
+use crate::paint::coordinator::copy::Content;
 use gpui::{
     App, Bounds, PaintRecordError, PaintSegment, PaintSegmentId, PaintSegmentRecords,
     PaintSegmentSlice, Pixels, Point, Window, point, px, size,
 };
 use std::rc::Rc;
 mod admission;
+mod placed;
 mod play;
 mod scopes;
 mod slots;
@@ -171,12 +173,12 @@ impl Routes {
         })
     }
 
-    /// Запись краски главной копии `el` по сегментам кусков; `owner` — хозяин кусков
-    /// художников фрагмента, `records` — нативные записи стопки для слотов.
+    /// Record the paint of `content`, the main copy, by the segments of its pieces; `owner`
+    /// owns the pieces of the fragment painters, `records` are the native records for slots.
     pub(crate) fn record(
         &self,
-        (el, owner, records): (
-            &mut gpui::AnyElement,
+        (content, owner, records): (
+            Content<'_>,
             Option<&Deferred>,
             Option<crate::hooks::BareRecords>,
         ),
@@ -188,9 +190,9 @@ impl Routes {
         self.admit(true);
         let recorded = match owner {
             Some(owner) => pieces::with(owner, fx.clone(), || {
-                self.record_scopes(records, window, |w| self.paint_into(el, w, cx))
+                self.record_scopes(records, window, |w| self.paint_into(content, w, cx))
             }),
-            None => self.record_scopes(records, window, |w| self.paint_into(el, w, cx)),
+            None => self.record_scopes(records, window, |w| self.paint_into(content, w, cx)),
         };
         self.admit(false);
         let ((painted, records), lines) = (recorded.0?, recorded.1);
@@ -202,13 +204,13 @@ impl Routes {
     #[allow(clippy::type_complexity)]
     fn paint_into(
         &self,
-        el: &mut gpui::AnyElement,
+        content: Content<'_>,
         window: &mut Window,
         cx: &mut App,
     ) -> Result<(Result<(), PaintRecordError>, PaintSegmentRecords), PaintRecordError> {
         let slices = self.slices.clone();
         window.record_paint_segments(self.extent, self.routes.clone(), cx, |window, cx| {
-            window.with_paint_segment_slices(slices, |window| el.paint(window, cx))
+            window.with_paint_segment_slices(slices, |window| content(window, cx))
         })
     }
 

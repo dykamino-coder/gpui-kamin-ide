@@ -15,12 +15,25 @@ pub struct ChildPaintContext<'a> {
     pub metadata: Option<&'a dyn Any>,
 }
 
-type ChildrenCallback = dyn Fn(
-    &ChildPaintContext<'_>,
-    &mut dyn Iterator<Item = &mut AnyElement>,
-    &mut Window,
-    &mut App,
-);
+/// The host's walk of the children of a box.
+pub trait PaintChildren {
+    /// Paint the children, each at most once, without prepainting them again.
+    fn paint(
+        &self,
+        context: &ChildPaintContext<'_>,
+        children: &mut dyn Iterator<Item = &mut AnyElement>,
+        window: &mut Window,
+        cx: &mut App,
+    );
+
+    /// The children are about to prepaint, under the box's clip and scroll
+    /// offset; `leave_prepaint` follows. Calls and not a guard: nothing stays
+    /// in the frame each level of a deep document prepaints through.
+    fn enter_prepaint(self: Rc<Self>, _window: &mut Window) {}
+
+    /// The children have prepainted.
+    fn leave_prepaint(&self, _window: &mut Window) {}
+}
 type BoundaryCallback = dyn Fn(&mut Window) -> Box<dyn Any>;
 type FillBoundsCallback = dyn Fn(&Style, Bounds<Pixels>, &Window) -> Bounds<Pixels>;
 
@@ -38,7 +51,7 @@ pub struct PaintRecording {
 
 /// Обход детей в обычной точке paint, не более раза, без повторного prepaint.
 #[derive(Clone)]
-pub struct ChildPainter(pub Rc<ChildrenCallback>);
+pub struct ChildPainter(pub Rc<dyn PaintChildren>);
 
 /// Правила хозяина, установленные через `Window::with_render_context`.
 pub struct PaintTraversal {

@@ -40,19 +40,16 @@ pub(crate) fn child_paint_policy(d: Div, c: &BoxStyle) -> Div {
             c.reset_box_layout.display,
             Some(Display::InlineBlock) | Some(Display::InlineFlex) | Some(Display::InlineGrid)
         );
-    // An integer `z-index` on a positioned box (or a flex/grid item, css-flexbox-1
-    // §5.4) makes it a stacking context (CSS 2.1 §9.9.1): its line content stays
-    // inside it — a `z-index: -1` box's text no longer paints above later flow
-    // backgrounds (`line-breaking-ic-001`).
-    let stacking = c.reset_positioned.z_index.is_some()
-        && (c.context.parent_flex_grid
-            || matches!(
-                c.reset_positioned.position,
-                Some(Position::Relative)
-                    | Some(Position::Absolute)
-                    | Some(Position::Fixed)
-                    | Some(Position::Sticky)
-            ));
+    // A stacking context (CSS 2.1 Appendix E; css-flexbox-1 §5.4 for flex and
+    // grid items, css-position-3 §3 for fixed and sticky boxes) paints its
+    // descendants in a queue of its own: neither its line content nor its
+    // positioned boxes leave it (`line-breaking-ic-001`).
+    let stacking = crate::paint::stacking::stacking_context(c)
+        || (c.reset_positioned.z_index.is_some() && c.context.parent_flex_grid)
+        || matches!(
+            c.reset_positioned.position,
+            Some(Position::Fixed) | Some(Position::Sticky)
+        );
     crate::paint::coordinator::box_policy(d, atomic, stacking)
 }
 

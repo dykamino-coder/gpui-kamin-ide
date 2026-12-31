@@ -1,5 +1,6 @@
 //! CSS wrappers переносят только paint, сохраняя layout/prepaint ребёнка.
 
+use super::below::Shared;
 use super::*;
 use crate::hooks::{Hooked, Hooks, IntoHooked};
 use gpui::{AnyElement, App, Bounds, IntoElement, LayoutId, Pixels};
@@ -18,23 +19,73 @@ pub(super) fn positioned(tag: &dyn std::any::Any) -> bool {
     tag.is::<PositionedTag>() || tag.is::<ReplayTag>()
 }
 
+/// Place of a positioned box among those of its stacking context (CSS 2.1
+/// Appendix E steps 3, 8 and 9): its stack level, then the tree order.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub struct PaintKey {
+    pub level: i32,
+    pub order: u64,
+}
+
+/// Level zero: `z-index: auto | 0`.
+impl From<u64> for PaintKey {
+    fn from(order: u64) -> Self {
+        Self { level: 0, order }
+    }
+}
+
 pub struct PaintLast {
     child: Option<AnyElement>,
-    key: u64,
+    key: PaintKey,
+    /// The box left itself to the context in prepaint: a negative level.
+    below: Option<Shared>,
 }
 pub struct PaintInline {
     child: Option<AnyElement>,
 }
 
 impl PaintLast {
+    /// Take the box back from the context: its tree is laid out or
+    /// prepainted again.
+    #[inline(never)]
+    fn enter(&mut self) {
+        if let Some(left) = self.below.take() {
+            self.child = left.take();
+        }
+    }
+
+    #[inline(never)]
+    fn leave(&mut self, window: &Window) {
+        if self.key.level >= 0 {
+            return;
+        }
+        let Some(child) = self.child.take() else {
+            return;
+        };
+        let child = Shared::new(Some(child).into());
+        if below::leave(&child, self.key, window) {
+            self.below = Some(child);
+        } else {
+            self.child = child.take();
+        }
+    }
+}
+
+impl PaintInline {
+    fn enter(&mut self) {}
+    fn leave(&mut self, _: &Window) {}
+}
+
+impl PaintLast {
     pub fn new(child: AnyElement) -> Self {
         Self {
             child: Some(child),
-            key: 0,
+            key: PaintKey::default(),
+            below: None,
         }
     }
-    pub fn key(mut self, key: u64) -> Self {
-        self.key = key;
+    pub fn key(mut self, key: impl Into<PaintKey>) -> Self {
+        self.key = key.into();
         self
     }
 }
@@ -56,6 +107,7 @@ macro_rules! deferred {
                 $tag
             }
             fn request_layout(&mut self, window: &mut Window, cx: &mut App) -> (LayoutId, ()) {
+                self.enter();
                 (
                     self.child
                         .as_mut()
@@ -71,9 +123,11 @@ macro_rules! deferred {
                 window: &mut Window,
                 cx: &mut App,
             ) {
+                self.enter();
                 if let Some(child) = self.child.as_mut() {
                     child.prepaint(window, cx);
                 }
+                self.leave(window);
             }
             fn paint(
                 &mut self,
@@ -112,7 +166,7 @@ deferred!(
         pass.jobs.admit(Positioned {
             captures,
             record,
-            ..Positioned::element(this.key, child, window.paint_ctx())
+            ..Positioned::element(this.key, child, window.raster_paint_ctx(&pass.raster))
         });
     },
     |this: &PaintLast, child: AnyElement, window: &Window| {
@@ -124,7 +178,7 @@ deferred!(
         let Some(pass) = current(window).filter(|_| replayed) else {
             return Some(child);
         };
-        let job = Positioned::element(this.key, child, window.paint_ctx());
+        let job = Positioned::element(this.key, child, window.raster_paint_ctx(&pass.raster));
         pass.jobs
             .admit_in(&window.paint_scope_id(), job)
             .map(|job| match job.paint {

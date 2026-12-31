@@ -44,6 +44,7 @@ impl FlowCx {
         if !paintable || !(same || width()) {
             return None;
         }
+        opts.cx.stand_before(e);
         let end = record.end_at(Counters::read(&opts.cx), same && !repaint)?;
         // The block's paint changed here: its record now compares with this
         // tree and holds no recorded paint, so it keeps neither the previous

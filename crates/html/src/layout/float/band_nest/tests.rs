@@ -156,10 +156,17 @@ fn paint_group_nests_unless_an_absolute_descendant_needs_it() {
         Default::default(),
         vec![],
     );
-    assert!(!band_nest_block(
-        &group(vec![Node::Element(absolute)]),
-        16.,
-        wm
-    ));
+    // A relative block shares the bands as well, unless it may be the
+    // containing block of an absolute descendant.
+    let relative = |children| {
+        let mut block = group(children);
+        block.style.used_mut().reset_positioned.position =
+            Some(crate::style::computed::Position::Relative);
+        block
+    };
+    assert!(band_nest_block(&relative(vec![]), 16., wm));
+    let with = vec![Node::Element(absolute)];
+    assert!(!band_nest_block(&relative(with.clone()), 16., wm));
+    assert!(!band_nest_block(&group(with), 16., wm));
     assert!(!paint_group(&Computed::default()));
 }

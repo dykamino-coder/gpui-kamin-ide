@@ -8,8 +8,9 @@
 mod jobs;
 
 pub(crate) use jobs::JobCapture;
-pub(super) use jobs::{claim as claim_job, lost as job_lost, paint as paint_job};
+pub(super) use jobs::{claim as claim_job, lost as job_lost, paint as paint_job, paint_below};
 
+use super::below::Left;
 use super::*;
 use gpui::RetainedPaint;
 use std::{
@@ -31,6 +32,11 @@ pub struct LineCapture {
     lines: RefCell<Vec<RetainedPaint>>,
     /// Позиционированные задания блока в порядке прихода (`jobs`).
     jobs: RefCell<Vec<Rc<JobCapture>>>,
+    /// Paint that the line jobs of the block put off themselves: atoms of the
+    /// line with a stack level of their own.
+    nested: RefCell<Vec<Rc<LineCapture>>>,
+    /// The boxes the block left below the flow of its context in prepaint.
+    below: RefCell<Option<Rc<Left>>>,
     /// Вложенность: 0 — запись блока, выше — запись отложенного заданием.
     level: u8,
 }
@@ -46,6 +52,8 @@ impl LineCapture {
             lost: Cell::new(false),
             lines: RefCell::default(),
             jobs: RefCell::default(),
+            nested: RefCell::default(),
+            below: RefCell::default(),
             level,
         }
     }
@@ -57,11 +65,32 @@ impl LineCapture {
             && !self.open.get()
             && self.pending.get() == 0
             && self.jobs.borrow().iter().all(|job| job.complete())
+            && self.nested.borrow().iter().all(|nested| nested.complete())
+            && self.below.borrow().as_ref().is_none_or(|b| b.complete())
+    }
+
+    /// The boxes the block left below the flow while it prepainted.
+    pub(crate) fn set_below(&self, left: Option<Rc<Left>>) {
+        self.below.replace(left);
+    }
+
+    pub(super) fn below(&self) -> Option<Rc<Left>> {
+        self.below.borrow().clone()
+    }
+
+    /// The block left a box below the flow of its context.
+    pub(crate) fn has_below(&self) -> bool {
+        self.below.borrow().is_some()
     }
 
     /// Блок ничего не отложил за свой вывод, и запись полна.
     pub(crate) fn nothing(&self) -> bool {
-        self.complete() && self.lines.borrow().is_empty() && self.jobs.borrow().is_empty()
+        self.complete() && self.lines.borrow().is_empty() && self.lines_only()
+    }
+
+    /// The block put off nothing but its lines.
+    fn lines_only(&self) -> bool {
+        self.jobs.borrow().is_empty() && self.nested.borrow().is_empty() && !self.has_below()
     }
 
     /// Позиционированное задание ушло из вывода блока: его запись.
@@ -90,11 +119,14 @@ impl LineCapture {
         self.jobs.borrow().len()
     }
 
-    /// Задание строк блока нарисовано выводом `range`; `own` — только им.
-    pub(super) fn painted(&self, range: RetainedPaint, own: bool) {
+    /// The job of the block's lines was painted by the draw `range` and deferred `nested`.
+    fn painted(&self, range: RetainedPaint, nested: Option<&Rc<LineCapture>>) {
         self.pending.set(self.pending.get().saturating_sub(1));
-        if !own || !range.replayable() {
+        if !range.replayable() {
             self.lost.set(true);
+        }
+        if let Some(nested) = nested {
+            self.nested.borrow_mut().push(nested.clone());
         }
         // Задания строк блока рисуются подряд в конце кадра стопки: их вывод
         // обычно — один непрерывный диапазон, и повтор берёт его целиком.
@@ -173,7 +205,7 @@ pub(crate) fn replay_moved(
 ) -> Rc<LineCapture> {
     debug_assert!(record.complete(), "incomplete deferred paint record");
     debug_assert!(
-        offset == gpui::Point::default() || record.jobs.borrow().is_empty(),
+        offset == gpui::Point::default() || record.lines_only(),
         "a moved replay with positioned jobs"
     );
     capture(window, |window| jobs::readmit(window, record, offset, clip)).1
@@ -182,5 +214,25 @@ pub(crate) fn replay_moved(
 /// The deferred paint of `record` moves with its block (`replay_moved`).
 #[test_pub]
 pub(crate) fn movable(record: &LineCapture) -> bool {
-    record.jobs.borrow().is_empty()
+    record.lines_only()
+}
+
+/// Paint `f`, a line job of the blocks that `owners` record: its output, and
+/// the positioned jobs of its atoms, which leave it for the queue of the frame.
+pub(super) fn paint_line(
+    owners: &[Rc<LineCapture>],
+    window: &mut Window,
+    f: impl FnOnce(&mut Window),
+) {
+    let record = |window: &mut Window| window.record_retained_paint(f).1;
+    if owners.is_empty() {
+        record(window);
+        return;
+    }
+    let level = owners.iter().map(|owner| owner.level).max().unwrap_or(0) + 1;
+    let (range, nested) = capture_in(window, None, level, record);
+    let nested = (!nested.nothing()).then_some(nested);
+    for owner in owners {
+        owner.painted(range.clone(), nested.as_ref());
+    }
 }

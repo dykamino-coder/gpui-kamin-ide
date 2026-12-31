@@ -17,11 +17,11 @@ use crate::dom::Node;
 use crate::interactive::sticky::sticky_probe;
 use crate::layout::block::sizing::BoxDimensions;
 mod context;
+mod inline_runs;
 use crate::layout::block::struts::zero_len;
 use crate::layout::float::initial_letter::initial_letter_float;
 use crate::layout::float::wrap::wrap_floats;
 use crate::layout::replaced::replaced_used_style;
-use crate::paint::stacking::by_layer;
 use crate::style::computed::{BoxStyle, Display};
 use crate::style::values::value::Len;
 pub(crate) use context::{blocks, blocks_stack, blocks_stack_with_dimensions};
@@ -89,15 +89,6 @@ async fn build(
         None => std::rc::Rc::new(make()),
     };
     let mut out = vec![];
-    // Порядок краски подслоя (§9.9 шаг 3): соседние распорки отрицательного
-    // `z-index` стоят в порядке разметки, а рисоваться обязаны по z. Высота у
-    // них нулевая и y общий, поэтому перестановка СОСЕДЕЙ раскладку не меняет
-    // — в отличие от перестановки в общем списке детей, которая ломает
-    // наложение. Прогон рвётся сам, как только между распорками встаёт что-то
-    // ещё.
-    let below_run_start = 0usize;
-    let below_run_end = usize::MAX;
-    let below_zs: Vec<i32> = vec![];
     // Липкому ребёнку нужны две вещи, которых он сам не видит: коробка
     // родителя и видимая часть ленты. Их снимает распорка — она идёт первой,
     // потому что готовит замер до отрисовки детей.
@@ -118,9 +109,6 @@ async fn build(
         plan.ordered_context,
         plan.under_tf,
         frame,
-        below_run_end,
-        below_run_start,
-        below_zs,
     )
     .await
 }

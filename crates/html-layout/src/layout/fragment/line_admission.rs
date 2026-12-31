@@ -20,6 +20,14 @@ pub(crate) struct Lines {
     extra: RefCell<Vec<(u64, Bounds<Pixels>)>>,
 }
 
+/// The piece holding the line being painted and its slice, continued to the
+/// end of the line. A box of the line that leaves it for the queue of its
+/// stacking context stays in that piece (`held`).
+struct Held {
+    piece: usize,
+    slice: PaintSegmentSlice,
+}
+
 impl Lines {
     pub(crate) fn new(
         pieces: Rc<[(PaintSegmentSlice, (f32, f32))]>,
@@ -42,28 +50,54 @@ impl Lines {
     /// Срез куска начала строки `[top, bottom)` выше фрагмента этого куска, перешедшей его
     /// конец, продлённый вниз. Обычная строка у разреза не допускается: её место решила
     /// раскладка куска. Внутри допущенного узла (монолит, окно элемента) действует его срез.
-    fn admit(&self, top: f32, bottom: f32) -> Option<PaintSegmentSlice> {
+    fn admit(&self, top: f32, bottom: f32) -> Option<Held> {
         if (self.watched.as_ref()).is_some_and(|w| w.current_admitted().is_some()) {
             return None;
         }
-        let (s, _) = self.pieces.iter().find(|(_, (from, end))| {
+        let piece = self.pieces.iter().position(|(_, (from, end))| {
             (from - COORD_EPS..end - COORD_EPS).contains(&top)
                 && bottom > end + COORD_EPS
                 && bottom - top > end - from + COORD_EPS
         })?;
+        let s = &self.pieces[piece].0;
         let clip = s.source_clip;
         let source_clip = Bounds::from_corners(
             clip.origin,
             point(clip.right(), Pixels::from(bottom) + self.spill),
         );
-        let delta = s.placement.destination - s.placement.source;
-        let placed = Bounds::new(source_clip.origin + delta, source_clip.size);
-        self.extra.borrow_mut().push((s.placement.id.0, placed));
-        Some(PaintSegmentSlice {
+        let slice = PaintSegmentSlice {
             placement: s.placement,
             source_clip,
-        })
+        };
+        self.extend(slice);
+        Some(Held { piece, slice })
     }
+
+    /// Extend the mask of a cut's segment up to the cut itself.
+    fn extend(&self, slice: PaintSegmentSlice) {
+        let delta = slice.placement.destination - slice.placement.source;
+        let placed = Bounds::new(slice.source_clip.origin + delta, slice.source_clip.size);
+        self.extra.borrow_mut().push((slice.placement.id.0, placed));
+    }
+}
+
+/// The slice for a queued box that left a line held by one piece: that of the
+/// line, or in the segment of `late` for the same piece.
+pub(crate) fn held(
+    window: &Window,
+    late: Option<&[PaintSegmentSlice]>,
+) -> Option<PaintSegmentSlice> {
+    let held = window.render_context::<Held>()?;
+    let lines = window.render_context::<Lines>()?;
+    let Some(late) = late else {
+        return Some(held.slice);
+    };
+    let slice = PaintSegmentSlice {
+        placement: late.get(held.piece)?.placement,
+        source_clip: held.slice.source_clip,
+    };
+    lines.extend(slice);
+    Some(slice)
 }
 
 /// Запись `record` главной копии, чьи строки допускаются по кускам `lines`.
@@ -87,16 +121,29 @@ pub(crate) fn paint<R>(
     (top, bottom): (Pixels, Pixels),
     paint: impl FnOnce(&mut Window) -> R,
 ) -> R {
-    let slice = (window.render_context::<Lines>())
+    let held = (window.render_context::<Lines>())
         .and_then(|lines| lines.admit(f32::from(top), f32::from(bottom)));
-    let Some(slice) = slice else {
+    let Some(held) = held else {
+        return paint(window);
+    };
+    let slice = held.slice;
+    window.with_render_context(Some(Rc::new(held)), |window| {
+        within(window, Some(Rc::from([slice])), paint)
+    })
+}
+
+/// `paint` in the cuts `slices`; the cuts of another record (or `None`) leave it in place.
+pub(crate) fn within<R>(
+    window: &mut Window,
+    slices: Option<Rc<[PaintSegmentSlice]>>,
+    paint: impl FnOnce(&mut Window) -> R,
+) -> R {
+    let Some(slices) = slices else {
         return paint(window);
     };
     let mut paint = Some(paint);
-    match window.with_paint_segment_slices(Rc::from([slice]), |w| (paint.take().expect("line"))(w))
-    {
+    match window.with_paint_segment_slices(slices, |w| (paint.take().expect("sliced paint"))(w)) {
         Ok(result) => result,
-        // Сегменты чужой записи: строка на своём месте.
-        Err(_) => (paint.take().expect("unpainted line"))(window),
+        Err(_) => (paint.take().expect("unpainted slice"))(window),
     }
 }

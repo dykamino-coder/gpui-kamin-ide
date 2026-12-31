@@ -2,13 +2,16 @@
 
 use super::capture::{JobCapture, LineCapture};
 use super::*;
-use gpui::{AnyElement, App, PaintCtx, PaintScopeId, RasterPaintCtx, RetainedPaint};
+use crate::layout::fragment::line_admission;
+use gpui::{AnyElement, App, PaintScopeId, RasterPaintCtx, RetainedPaint};
 use std::collections::{BTreeMap, VecDeque};
 
 pub(super) struct Positioned {
-    pub key: u64,
+    pub key: PaintKey,
     pub paint: PositionedPaint,
-    pub context: PaintCtx,
+    /// The environment of the box in its place in the tree, shared with its
+    /// neighbours, the background under its text included.
+    pub context: RasterPaintCtx,
     /// Записи блоков, из вывода которых ушло это задание, и его запись у
     /// них (`capture::jobs`). Почти всегда пусто.
     pub captures: Box<[Rc<LineCapture>]>,
@@ -23,7 +26,7 @@ pub(super) enum PositionedPaint {
 
 impl Positioned {
     /// Задание собранного элемента вне записей блоков.
-    pub fn element(key: u64, child: AnyElement, context: PaintCtx) -> Self {
+    pub fn element(key: PaintKey, child: AnyElement, context: RasterPaintCtx) -> Self {
         Self {
             key,
             paint: PositionedPaint::Element(child),
@@ -60,7 +63,7 @@ pub(super) struct Frame {
     // Упорядоченный индекс вместо повторного квадратичного поиска minimum.
     // Новые задания во время replay входят в ту же CSS-фазу; одинаковые
     // ключи сохраняют приход. Каждый AnyElement изымается ровно один раз.
-    pub positioned: BTreeMap<u64, VecDeque<Positioned>>,
+    pub positioned: BTreeMap<PaintKey, VecDeque<Positioned>>,
     /// Заданий, принятых кадром: запись блока под ним видит, ушли ли её
     /// задания за её вывод (`capture`).
     pub admitted: u64,
@@ -125,29 +128,21 @@ impl CssPaintPass {
             // Строки сохраняют glyph/background origin, заливка наследуется
             // от текущего места flush, как и в исходном CSS consumer.
             context.set_fill_transform(window.raster_frame().fill_transform);
-            let admitted = self.jobs.admitted_below(depth + 1);
-            let range = window
+            window
                 .with_raster_paint_ctx(context, &self.raster, |window| {
-                    window
-                        .record_retained_paint(|window| match paint {
-                            InlinePaint::Element(mut child) => child.paint(window, cx),
-                            InlinePaint::Replay(record) => {
-                                let (record, offset, clip) = *record;
-                                if clip {
-                                    window.replay_retained_paint_clipped(&record, offset);
-                                } else {
-                                    window.replay_retained_paint_moved(&record, offset);
-                                }
+                    super::capture::paint_line(&captures, window, |window| match paint {
+                        InlinePaint::Element(mut child) => child.paint(window, cx),
+                        InlinePaint::Replay(record) => {
+                            let (record, offset, clip) = *record;
+                            if clip {
+                                window.replay_retained_paint_clipped(&record, offset);
+                            } else {
+                                window.replay_retained_paint_moved(&record, offset);
                             }
-                        })
-                        .1
+                        }
+                    });
                 })
                 .expect("CSS inline job stays in its live GPUI scope");
-            // Задание, отдавшее свои задания, рисуется не только своим выводом.
-            let own = self.jobs.admitted_below(depth + 1) == admitted;
-            for capture in captures.iter() {
-                capture.painted(range.clone(), own);
-            }
         }
     }
 
@@ -159,14 +154,18 @@ impl CssPaintPass {
             };
             let Positioned {
                 paint,
-                context,
+                mut context,
                 captures,
                 record,
                 ..
             } = job;
+            context.set_fill_transform(window.raster_frame().fill_transform);
             window
-                .with_paint_ctx(context, |window| {
-                    super::capture::paint_job(paint, &captures, record, window, cx)
+                .with_raster_paint_ctx(context, &self.raster, |window| {
+                    let slice = line_admission::held(window, None).map(|s| Rc::from([s]));
+                    line_admission::within(window, slice, |window| {
+                        super::capture::paint_job(paint, &captures, record, window, cx)
+                    });
                 })
                 .expect("CSS positioned job stays in its live GPUI scope");
         }
@@ -188,15 +187,16 @@ impl CssPaintPass {
             };
             // Вывод в чужих сегментах запись блока не повторит.
             super::capture::job_lost(&job);
-            let Positioned { paint, context, .. } = job;
+            let Positioned {
+                paint, mut context, ..
+            } = job;
+            context.set_fill_transform(window.raster_frame().fill_transform);
             window
-                .with_paint_ctx(context, |window| match paint {
+                .with_raster_paint_ctx(context, &self.raster, |window| match paint {
                     PositionedPaint::Element(mut child) => {
-                        let moved =
-                            window.with_paint_segment_slices(late.clone(), |w| child.paint(w, cx));
-                        if moved.is_err() {
-                            child.paint(window, cx);
-                        }
+                        let slices = line_admission::held(window, Some(late))
+                            .map_or_else(|| late.clone(), |s| Rc::from([s]));
+                        line_admission::within(window, Some(slices), |w| child.paint(w, cx));
                     }
                     // A replayed job keeps the place its record was painted at.
                     paint => super::capture::paint_job(paint, &[], None, window, cx),

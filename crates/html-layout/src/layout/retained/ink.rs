@@ -13,6 +13,10 @@
 //! with its border box (`nsIFrame::InkOverflowRect`), Blink the visual
 //! overflow of every layout object; here only such paragraphs pay for it.
 //!
+//! A box of the paragraph with a stack level leaves it for the queue of its
+//! stacking context and paints later, still into the paragraph's sink: such a
+//! measure is read when the frame has painted (`LateInk`).
+//!
 //! A sink's taint (state read, listeners) unfits a measure for replay, not
 //! for bounds: the primitives are offered all the same. A paragraph painted
 //! outside the root environment has no box in window space: it keeps none.
@@ -20,7 +24,7 @@
 use super::FragmentTarget;
 use crate::hooks::{IntoHooked, Wrap};
 use gpui::{AnyElement, App, Bounds, InkSinkList, Pixels, ScaledPixels, Window};
-use std::rc::Rc;
+use std::{cell::Cell, rc::Rc};
 
 /// `el`, a paragraph of the flow of `target`'s box that places no
 /// fragments, measuring its ink into the box's slot when it paints.
@@ -54,14 +58,57 @@ impl Wrap for Measured {
 
     fn paint(&mut self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
         let root = window.retained_root_environment();
+        let left = crate::hooks::paint_left(window);
         window.with_ink_sink((&self.sinks, self.at), |window| {
             self.child.paint(window, cx);
             // The paragraph's box holds its lines and their inline boxes but
             // for their padding and border, painted or not.
             window.offer_ink(bounds);
         });
+        if root && crate::hooks::paint_left(window) != left {
+            if let Some(store) = self.target.store.upgrade() {
+                store.late_ink().push(Measure {
+                    target: self.target.clone(),
+                    sinks: self.sinks.clone(),
+                    at: self.at,
+                });
+            }
+            return;
+        }
         let ink = self.sinks.with(self.at, |sink| sink.bounds()).flatten();
         self.target.write_ink(ink.filter(|_| root));
+    }
+}
+
+/// The ink one paragraph offers and the box that keeps it.
+struct Measure {
+    target: FragmentTarget,
+    sinks: Rc<InkSinkList>,
+    at: u32,
+}
+
+/// The measures of the frame being painted that wait for boxes in a queue.
+#[derive(Default)]
+pub(crate) struct LateInk(Cell<Vec<Measure>>);
+
+impl LateInk {
+    fn push(&self, measure: Measure) {
+        let mut waiting = self.0.take();
+        waiting.push(measure);
+        self.0.set(waiting);
+    }
+
+    /// Every queue of the frame is empty: the measures are whole.
+    pub(crate) fn settle(&self) {
+        for measure in self.0.take() {
+            let ink = measure.sinks.with(measure.at, |sink| sink.bounds());
+            measure.target.write_ink(ink.flatten());
+        }
+    }
+
+    /// A new frame: the measures of the last one are void.
+    pub(crate) fn clear(&self) {
+        self.0.take();
     }
 }
 

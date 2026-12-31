@@ -1,5 +1,6 @@
 //! Отложенная отрисовка: общие владельцы Deferred и paint-order текущего дерева.
 
+use crate::paint::coordinator::PaintKey;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -9,15 +10,12 @@ pub struct DeferredPaintContext {
     /// Traversal state captured by this render tree's deferred painters.
     pub paint: Rc<Deferred>,
     pub vertical_paint: Rc<crate::text::vertical::VerticalPaint>,
-    /// Paint-order and deferred-geometry boundaries of the box being built.
-    pub depth: crate::layout::cx::scope::Depth,
-    /// Paint keys of CSS 2.1 Appendix E step 8 (`PaintLast`), in build
-    /// order: an ancestor gets a smaller key than its descendants. Shared by
-    /// everything that paints into one collector, nested documents included.
+    /// The stacking context around the box being built.
+    pub context: crate::layout::cx::scope::Context,
+    /// The last place asked for (`LayoutCx::paint_order`).
     pub(crate) keys: Rc<std::cell::Cell<u64>>,
-    /// Positions of the document's nodes in a forward walk and of the LAST
-    /// positioned node that keeps no paint key (`unkeyed_positions`).
-    pub unkeyed: Rc<crate::layout::order::Unkeyed>,
+    /// Places of the boxes of the nodes being built in tree order.
+    pub tree_order: Rc<crate::layout::order::TreeOrder>,
     /// Nearest gap-decorated container collecting child bounds.
     pub gap_items: Option<crate::layout::multicol::gap_rules::GapItems>,
     /// Keep scrollbar hover and drag at rest for a static host capture.
@@ -55,13 +53,13 @@ pub(crate) enum HeldPaintLast {
     Asked(u64),
     /// The node's build left the wrapper with this paint key, for its element
     /// at this index of the flow's output.
-    Held(u64, u64, usize),
+    Held(u64, PaintKey, usize),
 }
 
 /// The build of node `node` would wrap its element, pushed at `at`, in
 /// `PaintLast` with `key`: true if the flow asked for the wrapper, which
 /// then holds the key.
-pub fn hold_paint_last(paint: &Deferred, node: u64, key: u64, at: usize) -> bool {
+pub fn hold_paint_last(paint: &Deferred, node: u64, key: PaintKey, at: usize) -> bool {
     let asked = paint.held_paint_last.get() == HeldPaintLast::Asked(node);
     if asked {
         paint

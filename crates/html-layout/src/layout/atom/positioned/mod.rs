@@ -40,8 +40,7 @@ pub(super) fn absolute_atom(
         && (edge_set(e.style.used().reset_positioned.inset.left)
             || edge_set(e.style.used().reset_positioned.inset.right))
         && (edge_set(e.style.used().reset_positioned.inset.top)
-            || edge_set(e.style.used().reset_positioned.inset.bottom))
-        && e.style.used().reset_positioned.z_index.unwrap_or(0) >= 0;
+            || edge_set(e.style.used().reset_positioned.inset.bottom));
     if inline_cb && let Some(o) = offer {
         o.note_taken();
     }
@@ -91,6 +90,7 @@ pub(super) fn absolute_atom(
     if anchor::trials::inline::is_root(e, opts) {
         return Some(inner);
     }
+    let inner = inline_abs_paint_last(e, inner, inherited, &opts.cx);
     // Незамещаемая коробка с РОВНО ОДНОЙ заданной осью — тем же щупом, что
     // и замещаемая выше: без этого `<span>` с одним краем падал в нулевой
     // держатель, и край считался от него (`abs-pos-non-replaced-vlr-017`:
@@ -99,7 +99,7 @@ pub(super) fn absolute_atom(
         || edge_set(e.style.used().reset_positioned.inset.right);
     let y_set = edge_set(e.style.used().reset_positioned.inset.top)
         || edge_set(e.style.used().reset_positioned.inset.bottom);
-    if x_set != y_set && e.style.used().reset_positioned.z_index.unwrap_or(0) >= 0 {
+    if x_set != y_set {
         let spot: crate::layout::positioned::containing_block::SpotCell = Default::default();
         // A block-level box keeps the block-level static position on its free
         // axis (line start, next line after in-flow content) and aligns in
@@ -141,12 +141,7 @@ pub(super) fn absolute_atom(
             opts.cx.position.line_box.clone(),
             &opts.cx,
         );
-        return match opts
-            .cx
-            .position
-            .state
-            .late_push(spot, inline_abs_paint_last(e, inner, &opts.cx))
-        {
+        return match opts.cx.position.state.late_push(spot, inner) {
             None => Some(probe),
             Some(kept) => {
                 let mut hole = div().relative().w_0().h_0().flex_shrink_0();

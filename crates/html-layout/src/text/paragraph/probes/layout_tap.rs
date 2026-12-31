@@ -16,6 +16,16 @@ pub(crate) struct LayoutTap {
 }
 
 impl Wrap for LayoutTap {
+    /// Transparent for the paint queue: an atom with a stack level is a job
+    /// of the stacking context around its paragraph.
+    fn paint_boundary(&self) -> bool {
+        false
+    }
+
+    fn paint_metadata(&self) -> Option<&dyn std::any::Any> {
+        self.child.paint_metadata()
+    }
+
     fn child(&mut self) -> &mut AnyElement {
         &mut self.child
     }

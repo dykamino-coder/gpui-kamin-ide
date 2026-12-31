@@ -1,6 +1,7 @@
 //! Один CSS paint pass: Appendix E, atomic export и непрозрачные границы.
 //! GPUI хранит только окружение и вызывает обход внутри прежних scopes.
 
+mod below;
 test_pub_mod! { mod capture; }
 mod children;
 mod collector;
@@ -11,6 +12,10 @@ mod root;
 pub mod segments;
 mod state;
 
+pub use below::canvas;
+pub(crate) use below::{
+    Below, Left, any_left, copy, left, mark as mark_left, outside, replay as leave_again,
+};
 #[test_pub]
 pub(crate) use capture::LineCapture;
 pub use capture::capture;
@@ -20,11 +25,11 @@ pub(crate) use capture::replay_moved;
 pub use children::{atomic, box_policy};
 pub use collector::PaintCollect;
 pub(crate) use deferred::REPLAY;
-pub use deferred::{PaintInline, PaintLast};
+pub use deferred::{PaintInline, PaintKey, PaintLast};
 pub(crate) use recording::with_late_jobs;
 pub use root::roots;
 
-use gpui::{PaintPassId, Window};
+use gpui::{AnyElement, App, PaintPassId, Window};
 use recording::recording;
 use state::PaintJobQueue;
 use std::{
@@ -140,11 +145,34 @@ fn boundary(window: &mut Window) -> Box<dyn std::any::Any> {
     })
 }
 
+/// Jobs the frames of the open pass have taken.
+pub(crate) fn taken(window: &Window) -> u64 {
+    current(window).map_or(0, |pass| pass.jobs.admitted_below(pass.jobs.depth()))
+}
+
 /// Место очередей строк кадров открытого прохода, от внешнего к внутреннему.
 #[cfg(feature = "engine-test-support")]
 #[test_pub]
 pub(crate) fn inline_capacities(window: &Window) -> Vec<usize> {
     current(window).map_or_else(Vec::new, |pass| pass.jobs.inline_capacities())
+}
+
+/// Paint `child`, an atom of a line or a box anchored in one, from inside its
+/// paragraph. Its line content is painted with it (CSS 2.1 Appendix E step
+/// 7.2.1.4); a box with a stack level joins the queue of the stacking context
+/// around the paragraph.
+pub(crate) fn paint_in_line(child: &mut AnyElement, window: &mut Window, cx: &mut App) {
+    reopen(window, |window| {
+        let queued = child.paint_metadata().is_some_and(deferred::positioned);
+        let pass = current(window).filter(|pass| !queued && pass.is_open(window));
+        let Some(pass) = pass else {
+            child.paint(window, cx);
+            return;
+        };
+        let guard = pass.open(window);
+        child.paint(window, cx);
+        pass.finish_atomic(guard.depth(), window, cx);
+    });
 }
 
 /// Явный адаптер восстанавливает collector через непрозрачного GPUI consumer.

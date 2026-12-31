@@ -22,7 +22,7 @@ mod inner;
 mod position;
 mod ruby;
 pub(crate) mod run_faces;
-pub(crate) mod scope;
+pub mod scope;
 mod scroll;
 pub mod subtree;
 mod values;
@@ -162,14 +162,6 @@ impl LayoutCx {
             paint: Some(&self.deferred.paint),
             layout: self.layout(),
         }
-    }
-
-    /// The next step-8 paint key: taken on entering an element, before its
-    /// children are built.
-    pub(crate) fn next_paint_key(&self) -> u64 {
-        let v = self.deferred.keys.get().wrapping_add(1);
-        self.deferred.keys.set(v);
-        v
     }
 }
 

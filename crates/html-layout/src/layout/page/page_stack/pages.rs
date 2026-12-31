@@ -2,7 +2,9 @@
 
 use super::{PageGeom, PageStack};
 use crate::layout::fragment::types::{Frag, Kid};
+use crate::paint::coordinator::copy as below;
 use gpui::{App, Bounds, Pixels, Window, point, px, size};
+use std::rc::Rc;
 
 impl PageStack {
     #[allow(clippy::too_many_arguments)]
@@ -81,10 +83,9 @@ impl PageStack {
             let segment = gpui::PaintSegmentId(f.col as u64);
             let scopes = self.oof.slot_scopes.clone();
             // A child replayed from its main copy lays out and prepaints only that copy.
-            let replay = self.page_routes(f.kid, plan, bounds, window);
-            let kid = &mut self.kids[f.kid];
-            if let Some(r) = kid.repeat.as_mut() {
-                r.place_bands(f, |el, at| {
+            let replay = self.page_routes(f.kid, plan, bounds, window).map(Rc::new);
+            if let Some(mut r) = self.kids[f.kid].repeat.take() {
+                r.place_bands(f, |el, at, band| {
                     el.layout_as_root(
                         size(
                             gpui::AvailableSpace::Definite(px(w)),
@@ -93,6 +94,8 @@ impl PageStack {
                         window,
                         cx,
                     );
+                    let copy = below::enter(window, || self.band_in_copy(bounds, f, band));
+                    below::begin(copy.as_ref(), window);
                     el.prepaint_at(
                         point(
                             bounds.origin.x + px(sx + ax),
@@ -101,14 +104,23 @@ impl PageStack {
                         window,
                         cx,
                     );
+                    below::leave(copy, window);
                 });
+                self.kids[f.kid].repeat = Some(r);
             }
             if replay.is_some() && f.copy != 0 {
                 continue;
             }
+            let scale = window.scale_factor();
+            let copy = below::enter(window, || match &replay {
+                Some(routes) => self.record_in_copy(bounds, plan, f.kid, routes.clone(), scale),
+                None => self.piece_in_copy(bounds, f, scale),
+            });
+            let kid = &mut self.kids[f.kid];
             let Some(el) =
                 crate::layout::fragment::types::frag_copy(&mut kid.el, &mut kid.frags, f.copy)
             else {
+                below::leave(copy, window);
                 continue;
             };
             el.layout_as_root(
@@ -125,15 +137,18 @@ impl PageStack {
                     match &replay {
                         Some(routes) => {
                             let _ = routes.prepaint(window, cx, |window, cx| {
+                                below::begin(copy.as_ref(), window);
                                 el.prepaint_at(at, window, cx);
                             });
                         }
                         None => {
+                            below::begin(copy.as_ref(), window);
                             el.prepaint_at(at, window, cx);
                         }
                     }
                 })
             });
+            below::leave(copy, window);
         }
         // Слой ICB поднят на сумму предшествующих area: непрерывный поток
         // абсолютов разрезается страницами с их действительными размерами.
@@ -143,6 +158,8 @@ impl PageStack {
             let (ax, ay) = geoms[p].area_origin();
             let sheet = self.sheet_matrix(bounds, p);
             let scopes = self.oof.slot_scopes.clone();
+            let copy = below::enter(window, || self.layer_in_copy(bounds, p));
+            below::begin(copy.as_ref(), window);
             for el in &mut self.icb[p] {
                 window.with_hitbox_transform(sheet, |window| {
                     let segment = gpui::PaintSegmentId(p as u64);
@@ -158,6 +175,7 @@ impl PageStack {
                     })
                 });
             }
+            below::leave(copy, window);
             lift += self.area_logical(&geoms[p]).1;
         }
         // Слой `fixed` — копия `p` на листе `p` без сдвига: page area каждого
@@ -171,6 +189,8 @@ impl PageStack {
             let (ax, ay) = geoms[p].area_origin();
             let sheet = self.sheet_matrix(bounds, p);
             let scopes = self.oof.slot_scopes.clone();
+            let copy = below::enter(window, || self.layer_in_copy(bounds, p));
+            below::begin(copy.as_ref(), window);
             for el in &mut self.fixed[p] {
                 window.with_hitbox_transform(sheet, |window| {
                     let segment = gpui::PaintSegmentId(p as u64);
@@ -183,6 +203,7 @@ impl PageStack {
                     })
                 });
             }
+            below::leave(copy, window);
         }
     }
 }

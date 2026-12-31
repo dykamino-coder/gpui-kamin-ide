@@ -2253,6 +2253,9 @@ impl Element for Div {
                         if let Some(traversal) = window.render_context::<crate::PrepaintTraversal>() {
                             (traversal.enter_children)(window);
                         }
+                        if let Some(painter) = &self.child_painter {
+                            painter.0.clone().enter_prepaint(window);
+                        }
                         if let Some(order_fn) = &self.prepaint_order_fn {
                             let order = order_fn(window, cx);
                             for idx in order {
@@ -2264,6 +2267,9 @@ impl Element for Div {
                             for child in &mut self.children {
                                 child.prepaint(window, cx);
                             }
+                        }
+                        if let Some(painter) = &self.child_painter {
+                            painter.0.leave_prepaint(window);
                         }
                     });
                     window.end_scroll_node_prepaint(open);
@@ -2337,7 +2343,7 @@ impl Element for Div {
                     });
                     let open = window.begin_scroll_node_paint(scroll_node);
                     if let Some(painter) = painter {
-                        (painter.0)(
+                        painter.0.paint(
                             &crate::ChildPaintContext {
                                 style,
                                 bounds,

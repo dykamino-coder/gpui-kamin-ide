@@ -4,7 +4,7 @@ use crate::layout::options::RenderOpts;
 use crate::render::paragraph::route::paint_inline_step7;
 use crate::style::computed::BoxStyle;
 mod inline_node;
-pub(super) use inline_node::inline_node;
+pub(super) use inline_node::{inline_node, pinned};
 
 mod element;
 mod leaf;
@@ -12,7 +12,6 @@ mod trim;
 pub(super) use element::paint_element;
 
 use crate::dom::Node;
-use crate::paint::effects::containment_paint;
 use gpui::AnyElement;
 
 #[allow(clippy::too_many_arguments)]
@@ -27,9 +26,6 @@ pub(super) async fn blocks_flow(
     ordered_context: bool,
     under_tf: bool,
     frame: std::rc::Rc<std::cell::Cell<crate::interactive::sticky::element::StickyFrame>>,
-    below_run_end: usize,
-    below_run_start: usize,
-    below_zs: Vec<i32>,
 ) -> Vec<AnyElement> {
     let vcx = opts.cx.vcx();
     // "Is there such a sibling later" answered for the whole list at once.
@@ -70,11 +66,6 @@ pub(super) async fn blocks_flow(
     let mut late_layer =
         crate::layout::positioned::layer_scope::LayerScope::late(&opts.cx.position.state);
     let mut first_para = true;
-    let mut below = BelowRun {
-        start: below_run_start,
-        end: below_run_end,
-        zs: below_zs,
-    };
     // The open inline run is always `nodes[start..idx]`: its nodes are not
     // cloned into a separate list, the paragraph gets a slice of the children.
     let mut start = 0;
@@ -89,6 +80,7 @@ pub(super) async fn blocks_flow(
                     inherited,
                     &opts.inner_value(|cx| cx.inline.trim_para = Some((owner, t))),
                 ),
+                taken,
                 opts,
             ));
         }
@@ -113,20 +105,21 @@ pub(super) async fn blocks_flow(
                     inherited,
                     &opts.inner_value(|cx| cx.inline.trim_para = Some((owner, t))),
                 ),
+                taken,
                 opts,
             ));
         }
-        // Позиционированные с `z-index: auto` красятся В ПОРЯДКЕ ДЕРЕВА
-        // (CSS 2.1 прил. E, шаг 8; Blink `paint_layer_paint_order_iterator.h`
-        // — один список). Абсолют на статической позиции живёт в верхнем слое
-        // (`late_push`), и тот выпускался только в конце контейнера — ПОВЕРХ
-        // позиционированных соседей, идущих в дереве позже
-        // (`position-sticky-stacking-context-002`: `#overlapped-red` накрывал
-        // липкий и `relative`-брата). Перед таким соседом слой выпускается:
-        // пустые заместители нулевой высоты раскладку не трогают, а щупы
-        // накопленных абсолютов стоят раньше по списку — дырки к подготовке
-        // их заместителей уже известны. Отрицательный `z-index` не трогаем:
-        // у него своя сортировка прогона (`below_run_*`).
+        // Positioned boxes with `z-index: auto` paint IN TREE ORDER (CSS 2.1
+        // Appendix E step 8; one list in Blink's
+        // `paint_layer_paint_order_iterator.h`). An absolute box at its static
+        // position lives in the top layer (`late_push`), which was released
+        // only at the end of the container, OVER the positioned siblings later
+        // in the tree (`position-sticky-stacking-context-002`:
+        // `#overlapped-red` covered the sticky and the `relative` one). The
+        // layer is released before such a sibling: its empty stand-ins of zero
+        // height do not touch the layout, and the probes of the boxes in it
+        // stand earlier in the list, so their holes are known by then. A
+        // negative `z-index` paints before the flow: the layer is no concern.
         if let Node::Element(e) = n
             && opts.cx.position.state.late_pending()
             && e.style
@@ -168,15 +161,7 @@ pub(super) async fn blocks_flow(
                 continue;
             }
             if let Some(flow) = &reuse
-                && let Some(el) = flow.replay(e, opts, || {
-                    element::step8::paints_at_step8(
-                        e,
-                        nodes.after(idx),
-                        inherited,
-                        under_tf,
-                        &opts.cx,
-                    )
-                })
+                && let Some(el) = flow.replay(e, opts)
             {
                 out.push(el);
                 flow.built(n);
@@ -198,7 +183,6 @@ pub(super) async fn blocks_flow(
                 under_tf,
                 &frame,
                 &mut out,
-                &mut below,
             )
             .await;
             if let (Some(flow), Some(mark)) = (&reuse, mark) {
@@ -216,6 +200,7 @@ pub(super) async fn blocks_flow(
                 inherited,
                 &opts.inner_value(|cx| cx.inline.trim_para = Some((owner, t))),
             ),
+            &nodes[start..],
             opts,
         ));
     }
@@ -228,11 +213,5 @@ pub(super) async fn blocks_flow(
     // Верхний слой: то, что обязано рисоваться поверх соседей, идёт последним
     // и возвращается на своё место замеренным сдвигом.
     out.extend(late_layer.finish());
-    containment_paint::collect(out, inherited)
-}
-
-pub(super) struct BelowRun {
-    start: usize,
-    end: usize,
-    zs: Vec<i32>,
+    out
 }

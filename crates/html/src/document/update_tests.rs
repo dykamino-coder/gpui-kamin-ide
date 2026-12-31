@@ -167,7 +167,13 @@ fn a_clean_revision_keeps_its_state_and_a_preparation_equal_to_a_fresh_one(
     assert_ne!(tree, doc.tree, "a new tree number");
     let (kept, _) = prepared(cx, &doc);
     let fresh = crate::layout::cx::subtree::Preparation::fresh(doc.nodes());
-    assert_eq!(kept.unkeyed.0, fresh.unkeyed.0);
-    assert_eq!(kept.unkeyed.1, fresh.unkeyed.1);
+    let place = |e| (kept.order.place(e), fresh.order.place(e));
+    for node in doc.nodes() {
+        if let crate::dom::Node::Element(e) = node {
+            let (kept, fresh) = place(e);
+            assert!(kept.is_some());
+            assert_eq!(kept, fresh);
+        }
+    }
     assert_eq!(kept.clearance_possible, fresh.clearance_possible);
 }

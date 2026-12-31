@@ -29,6 +29,7 @@ impl Plan {
                     overflow: s.overflow,
                     x: s.x,
                     y: s.y,
+                    cb: s.cb,
                     avail: s.avail,
                     shapes: s.shapes.clone(),
                     float_margins: s.float_margins,

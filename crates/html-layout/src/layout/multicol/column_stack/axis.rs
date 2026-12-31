@@ -1,9 +1,8 @@
 //! Стопка колонок по оси: предраскладка и краска при произвольной оси стопки.
 
 use super::ColumnStack;
-use crate::layout::fragment::fragment_mask;
 use crate::layout::fragment::types::{StackAxis, axis_box};
-use crate::tolerance::COORD_EPS;
+use crate::paint::coordinator::copy as below;
 use gpui::{App, Bounds, IntoElement, Pixels, Window, point, px, size};
 
 impl ColumnStack {
@@ -35,6 +34,7 @@ impl ColumnStack {
         if self.prepaint_native(bounds, &plan, window, cx).is_err() {
             plan.failure = Some(crate::layout::fragment::token::Error::InvalidGeometry);
             plan.incomplete();
+            self.oof.records.fail();
         }
         let step = col_w + self.gap;
         let rl = axis == StackAxis::VerticalRl;
@@ -53,6 +53,9 @@ impl ColumnStack {
                 ry + f.y - f.from,
                 full_h,
             );
+            let copy = below::enter(window, || {
+                self.axis_copy(f, &plan, bounds, window).in_copy()
+            });
             let kid = &mut self.children[f.kid];
             let measured = kid.measure.is_some()
                 || matches!(
@@ -62,6 +65,7 @@ impl ColumnStack {
             let Some(el) =
                 crate::layout::fragment::types::frag_copy(&mut kid.el, &mut kid.frags, f.copy)
             else {
+                below::leave(copy, window);
                 continue;
             };
             // Строчный размер блока `auto` — во всю колонку (CSS 2.1 §10.3.3
@@ -99,7 +103,9 @@ impl ColumnStack {
                 window,
                 cx,
             );
+            below::begin(copy.as_ref(), window);
             el.prepaint_at(point(px(0.0), px(0.0)), window, cx);
+            below::leave(copy, window);
         }
         // Спаннер — во всю СТРОЧНУЮ сторону коробки.
         for &(kid, sy) in &spans {
@@ -124,88 +130,17 @@ impl ColumnStack {
 
     /// Отрисовка вертикальной стопки (пара к `prepaint_axis`).
     pub(crate) fn paint_axis(&mut self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
-        if self.oof.plan.borrow().failure.is_some() || self.record_native(window, cx).is_err() {
+        if self.oof.plan.borrow().failure.is_some() || self.oof.records.paint(window, cx).is_err() {
             return;
         }
-        let axis = self.axis;
-        let (_, block_avail) = self.axis_sizes(bounds);
-        let col_w = self.col_w.get();
-        let step = col_w + self.gap;
         let plan = self.plan.borrow().clone();
-        let plan_all = plan.clone();
-        let mut parts = vec![0usize; self.children.len()];
         for f in &plan {
-            parts[f.kid] += 1;
-        }
-        let nested_frag = crate::layout::fragment::effect_fragment::active(&self.paint);
-        let records = self.copy_records();
-        for f in plan {
-            let (c, ry) = self.place(f.col);
-            let rel = self.children[f.kid].rel;
-            let split = parts[f.kid] > 1;
-            // Срез поперёк БЛОЧНОЙ оси; вдоль строчной колонка переполнение
-            // не режет (css-multicol-1 §8.1 «visibly overflows and is not
-            // clipped to the column box») — вылет на высоту окна, как у
-            // горизонтальной стопки на его ширину. Кроме вложенного
-            // многоколоночника (`nested_cols`).
-            let win_h = f32::from(window.viewport_size().height);
-            let spill = if self.children[f.kid].nested_cols {
-                0.0
-            } else {
-                win_h.max(f32::from(bounds.size.height))
-            };
-            // Чернильное переполнение над первым и под последним фрагментом
-            // видно — как у горизонтальной стопки (`paint_frags`).
-            let continued = plan_all
-                .iter()
-                .any(|g| g.kid == f.kid && g.copy == f.copy + 1);
-            let line_h = self.lines_plan.borrow().first().map_or(0.0, |l| l.1);
-            let k0 = &self.children[f.kid];
-            // Измерение размера не обрезает чернильное переполнение краёв
-            // без разрыва (css-break-3 §5.4). Свой clip задаёт вложенная стопка.
-            let keep = spill == 0.0 || nested_frag;
-            let up = if !keep && f.copy == 0 && f.from <= COORD_EPS {
-                spill
-            } else {
-                0.0
-            };
-            let down = if keep || continued || f.from + f.h < k0.over - COORD_EPS {
-                0.0
-            } else {
-                (line_h - f.y - f.h).max(0.0)
-            };
-            let b = axis_box(
-                axis,
-                bounds.origin,
-                block_avail,
-                c as f32 * step - spill,
-                col_w + spill + spill,
-                ry + f.y - up,
-                f.h + up + down,
-            );
-            let mask = fragment_mask::snap(
-                Bounds {
-                    origin: point(b.origin.x + px(rel.0), b.origin.y + px(rel.1)),
-                    size: b.size,
-                },
-                window.scale_factor(),
-            );
+            let copy = self.axis_copy(f, &plan, bounds, window);
             let kid = &mut self.children[f.kid];
-            let Some(el) =
+            if let Some(el) =
                 crate::layout::fragment::types::frag_copy(&mut kid.el, &mut kid.frags, f.copy)
-            else {
-                continue;
-            };
-            let segment = gpui::PaintSegmentId(f.col as u64);
-            let mut paint = |window: &mut Window| {
-                crate::hooks::with_copy_segment(segment, records.as_ref(), window, |window| {
-                    el.paint(window, cx)
-                })
-            };
-            if split {
-                window.with_content_mask(Some(mask), paint);
-            } else {
-                paint(window);
+            {
+                copy.paint(&mut |window, cx| el.paint(window, cx), window, cx);
             }
         }
         let spans = self.spans_plan.borrow().clone();

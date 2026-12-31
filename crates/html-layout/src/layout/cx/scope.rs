@@ -1,57 +1,95 @@
-//! Неизменяемые границы покраски, которые `LayoutCx` передаёт поддереву коробки: контекст
-//! наложения лишь ограничивает порядок покраски (CSS 2 Приложение E), а отложенная отрисовка
-//! GPUI вдобавок ограничивает перенос позиционированных потомков (CSS 2 §10.1, CSS
-//! Containment 2 §3.2). Значение копируется, поэтому ленивое поддерево хранит обе границы.
+//! The stacking context that a box under construction belongs to (CSS 2.1
+//! Appendix E), and whether it lies inside the containing block of the box.
+//! The value is copied, so a subtree built later keeps it.
 
+use crate::dom::Element;
+use crate::style::computed::BoxStyle;
+use crate::style::computed::stacking::{fixed_cb_layer_box, holds_levels};
+
+/// The nearest box around that holds stack levels; none is the root context.
 #[derive(Clone, Copy, Default)]
-pub struct Depth {
-    paint: usize,
-    deferred: usize,
+pub struct Context(Option<Holder>);
+
+#[derive(Clone, Copy)]
+struct Holder {
+    /// The containing block around the holder (`nearest_cb_index`); none when
+    /// the holder is a containing block itself.
+    within: Option<u16>,
+    contains_fixed: bool,
 }
 
-impl Depth {
-    pub fn inside(self) -> bool {
-        self.paint > 0
+/// The containing block of an out-of-flow box.
+#[derive(Clone, Copy)]
+pub enum Container {
+    Initial,
+    /// The nearest ancestor that contains `position: fixed`.
+    Fixed,
+    /// The nearest positioned ancestor, by `nearest_cb_index`.
+    Nearest(u16),
+}
+
+impl Context {
+    /// Inside a stacking context other than the root one.
+    pub fn nested(self) -> bool {
+        self.0.is_some()
     }
 
-    pub fn deferred(self) -> bool {
-        self.deferred > 0
+    /// The context of the descendants of `e`, a child of `parent`, if `e` holds
+    /// their stack levels; otherwise they belong to the context around it.
+    pub fn of(e: &Element, parent: &BoxStyle) -> Option<Self> {
+        let own = BoxStyle::shared(e.style.used());
+        holds_levels(&own, parent).then(|| Self::enter(&own, parent))
     }
 
-    pub fn enter(self, deferred: bool, stacking: bool) -> Self {
-        // CSS2 Appendix E limits paint ordering at a stacking context;
-        // only deferred GPUI drawing also limits geometry relocation.
-        Self {
-            paint: self.paint + usize::from(deferred || stacking),
-            deferred: self.deferred + usize::from(deferred),
-        }
+    fn enter(own: &BoxStyle, parent: &BoxStyle) -> Self {
+        let contains = crate::text::inline::establishes_cb(own);
+        Self(Some(Holder {
+            within: (!contains)
+                .then(|| crate::layout::positioned::containing_block::nearest_cb_index(parent)),
+            contains_fixed: fixed_cb_layer_box(own),
+        }))
+    }
+
+    /// The context lies inside `container`: the boxes of the context that are
+    /// laid out there are still painted in it, not where the container paints.
+    pub fn inside(self, container: Container) -> bool {
+        self.0.is_some_and(|holder| match container {
+            Container::Initial => true,
+            Container::Fixed => !holder.contains_fixed,
+            Container::Nearest(index) => holder.within == Some(index),
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use crate::layout::cx::LayoutCx;
+    use super::*;
+    use crate::style::computed::{Computed, Position};
+
+    fn style(edit: impl FnOnce(&mut Computed)) -> BoxStyle {
+        let mut computed = Computed::default();
+        edit(&mut computed);
+        BoxStyle::new(computed)
+    }
 
     #[test]
-    fn stacking_and_deferred_boundaries_are_independent() {
-        let outer = LayoutCx::default();
-        let mut stacking = outer.clone();
-        stacking.deferred.depth = stacking.deferred.depth.enter(false, true);
-        assert!(stacking.deferred.depth.inside());
-        assert!(!stacking.deferred.depth.deferred());
-        let mut deferred = stacking.clone();
-        deferred.deferred.depth = deferred.deferred.depth.enter(true, false);
-        assert!(deferred.deferred.depth.inside());
-        assert!(deferred.deferred.depth.deferred());
-        assert!(!outer.deferred.depth.inside());
-        assert!(!stacking.deferred.depth.deferred());
-
-        let captured = deferred;
-        let lazy = move || captured.deferred.depth;
-        let mut sibling = outer;
-        sibling.deferred.depth = sibling.deferred.depth.enter(false, false);
-        assert!(!sibling.deferred.depth.inside());
-        assert!(lazy().deferred());
-        assert!(!LayoutCx::default().deferred.depth.inside());
+    fn a_context_that_contains_a_box_is_not_inside_its_container() {
+        let parent = style(|_| {});
+        let isolated = style(|c| c.reset_effects.isolate = Some(true));
+        let layered = style(|c| {
+            c.reset_positioned.position = Some(Position::Relative);
+            c.reset_positioned.z_index = Some(0);
+        });
+        let around = crate::layout::positioned::containing_block::nearest_cb_index(&parent);
+        let root = Context::default();
+        assert!(!root.nested() && !root.inside(Container::Initial));
+        let isolated = Context::enter(&isolated, &parent);
+        assert!(isolated.inside(Container::Nearest(around)));
+        assert!(isolated.inside(Container::Fixed) && isolated.inside(Container::Initial));
+        // The box between the two is the container itself.
+        assert!(!isolated.inside(Container::Nearest(around + 1)));
+        let layered = Context::enter(&layered, &parent);
+        assert!(!layered.inside(Container::Nearest(around + 1)));
+        assert!(layered.inside(Container::Fixed));
     }
 }

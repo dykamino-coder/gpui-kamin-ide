@@ -155,6 +155,10 @@ impl Phase {
 }
 
 impl Wrap for Phase {
+    fn paint_boundary(&self) -> bool {
+        true
+    }
+
     fn child(&mut self) -> &mut AnyElement {
         &mut self.child
     }

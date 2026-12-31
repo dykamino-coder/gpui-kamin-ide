@@ -8,7 +8,10 @@ pub fn paint_root(child: AnyElement) -> AnyElement {
         .expect("один корень")
 }
 
-pub fn paint_last(child: AnyElement, key: u64) -> AnyElement {
+pub fn paint_last(
+    child: AnyElement,
+    key: impl Into<crate::paint::coordinator::PaintKey>,
+) -> AnyElement {
     crate::paint::coordinator::PaintLast::new(child)
         .key(key)
         .into_any_element()
@@ -42,6 +45,16 @@ pub(crate) fn replay_deferred_moved(
 /// The deferred paint of `record` moves with its block.
 pub(crate) fn deferred_movable(record: &LineCapture) -> bool {
     crate::paint::coordinator::movable(record)
+}
+
+/// Paint an atom of a line, or a box anchored in it, from inside its paragraph.
+pub(crate) fn paint_in_line(child: &mut AnyElement, window: &mut Window, cx: &mut gpui::App) {
+    crate::paint::coordinator::paint_in_line(child, window, cx);
+}
+
+/// How many boxes and lines the open queues have taken so far.
+pub(crate) fn paint_left(window: &Window) -> u64 {
+    crate::paint::coordinator::taken(window)
 }
 
 pub fn paint_reopen<R>(window: &mut Window, f: impl FnOnce(&mut Window) -> R) -> R {

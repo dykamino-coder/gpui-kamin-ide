@@ -168,9 +168,44 @@ fn push_cell_wrapped(
             },
         );
     }
+    built = queued(built, geom, row_state, cell, opts);
     if layers.paint_layers && cell_paints_over(&cell.children, 24) {
         out.cells_over.push(built);
     } else {
         out.cells.push(built);
+    }
+}
+
+/// The cell in the queue of its stacking context (CSS 2.1 Appendix E steps 8
+/// and 9): a row and a row group have no box of their own, so their level is
+/// that of their cells. A cell inside a row that is a context has its level
+/// there; the row's one orders both.
+fn queued(
+    built: AnyElement,
+    geom: &TableGeom<'_>,
+    row_state: &RowState<'_>,
+    cell: &Element,
+    opts: &RenderOpts,
+) -> AnyElement {
+    let mut key = None;
+    let parts = [
+        row_state.carry.group.map(|group| (group, geom.inherited)),
+        Some((row_state.row, row_state.inherited)),
+        Some((cell, &row_state.row_style)),
+    ];
+    for (part, parent) in parts.into_iter().flatten() {
+        let order = opts.cx.paint_order(part);
+        key = crate::layout::order::queue_key(part, parent, order).or(key);
+        if crate::layout::cx::scope::Context::of(part, parent).is_some() {
+            break;
+        }
+    }
+    match key {
+        Some(key) => opts
+            .cx
+            .contracts
+            .build
+            .effects(built, Effect::PaintLast(key)),
+        None => built,
     }
 }

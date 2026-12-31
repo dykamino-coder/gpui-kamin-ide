@@ -10,14 +10,6 @@ use crate::layout::positioned::containing_block::metrics::fragmentation::paint::
 use gpui::{PaintPlacement, PaintPlan, PaintRecordError, PaintSegmentId};
 
 impl ColumnStack {
-    /// Legacy copies of a column carry the slots of its continued roots.
-    pub(crate) fn copy_records(&self) -> Option<crate::hooks::BareRecords> {
-        self.oof
-            .geometry
-            .native_along(self.axis.is_vertical())
-            .map(|_| self.oof.records.borrow().1.clone())
-    }
-
     pub(crate) fn prepaint_native(
         &mut self,
         bounds: Bounds<Pixels>,
@@ -25,12 +17,14 @@ impl ColumnStack {
         window: &mut Window,
         cx: &mut App,
     ) -> Result<(), PaintRecordError> {
-        let Some(native) = self
+        let native = self
             .oof
             .geometry
             .native_along(self.axis.is_vertical())
-            .cloned()
-        else {
+            .cloned();
+        let source = native.clone().map(|n| (n, self.oof.slot_scopes.clone()));
+        self.oof.records.begin(source);
+        let Some(native) = native else {
             return Ok(());
         };
         let snapshot = self.oof.geometry.clone();
@@ -174,34 +168,14 @@ impl ColumnStack {
             .is_some_and(|kid| plan.iter().any(|f| f.kid == kid && f.col == col))
     }
 
-    /// Paint the source once; its own records wait for the column copies.
-    pub(crate) fn record_native(
-        &self,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> Result<(), PaintRecordError> {
-        let Some(native) = self.oof.geometry.native_along(self.axis.is_vertical()) else {
-            return Ok(());
-        };
-        let (records, bare) = native.record(window, cx)?;
-        let bare = bare.with_natives(self.oof.slot_scopes.natives());
-        *self.oof.records.borrow_mut() = (records.into_records(), bare);
-        Ok(())
-    }
-
     /// Columns without a copy of the ancestors: the source record's single
     /// instance of their effects, after the column's normal flow.
     pub(crate) fn paint_orphans(&self, window: &mut Window) -> Result<(), PaintRecordError> {
-        let records = self.oof.records.borrow();
-        if records.0.is_empty() {
+        let records = self.oof.records.orphans();
+        if records.is_empty() {
             return Ok(());
         }
-        let plan = PaintPlan::sequence(
-            records
-                .0
-                .iter()
-                .map(|(_, record)| PaintPlan::record(record.clone())),
-        );
+        let plan = PaintPlan::sequence(records.into_iter().map(PaintPlan::record));
         window.paint_plan(
             &plan,
             PaintPlacement {
