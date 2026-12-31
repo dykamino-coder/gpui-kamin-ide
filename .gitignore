@@ -43,7 +43,9 @@ extensions/claude-bridge/server/.claude/
 *.log
 *.log.[0-9]*
 /logs/
-# Diagnostic intake belongs outside public worktrees (CONTRIBUTING.md).
+# Seats, builds, cache and diagnostics of the project (CONTRIBUTING.md, one work folder).
+/.work/
+# Diagnostic intake belongs in .work/diagnostics, never beside the code.
 /crash-logs/
 /crsh-logs/
 *.dmp
