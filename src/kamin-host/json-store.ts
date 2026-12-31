@@ -37,6 +37,8 @@ export class JsonStore<T extends object> {
   private static closingUntil = 0
   private retryMs = FLUSH_DEBOUNCE_MS
   private flushTimer: ReturnType<typeof setTimeout> | null = null
+  /** The write in progress, until it is on the disk or refused. */
+  private turn: Promise<void> | undefined
   private active: { tmp: string; renaming: boolean; superseded: boolean } | null = null
 
   // Stores with an unflushed write, flushed synchronously on process exit.
@@ -127,9 +129,26 @@ export class JsonStore<T extends object> {
     for (const store of JsonStore.pending) if (!store.memoryOnly) void store.flush()
   }
 
-  /** One writer per destination, including close. Recheck all stores after the
-   * slowest one settles, since another may have been edited in the meantime. */
+  /** What was set before the call is on the disk. Edits may go on without an
+   * end, so it takes no more than the write in progress and the one after it. */
+  private async settle(): Promise<boolean> {
+    if (this.memoryOnly) return false
+    for (let turns = 0; turns < 2 && (this.turn || this.dirty); turns++) {
+      // The last write is just ending: the next one starts after it.
+      if (!this.turn) await this.writing
+      void this.flush()
+      if (!this.turn) return !this.dirty
+      await this.turn
+      if (this.warned) return false
+    }
+    return true
+  }
+
+  /** One writer per destination, including close. A live save asks each store
+   * once. The last one of the process rechecks all stores after the slowest one
+   * settles, since another may have been edited in the meantime. */
   static async flushAll(closing = false): Promise<boolean> {
+    if (!closing) return await confirmWrites([...JsonStore.pending].map(async store => await store.settle()))
     while (JsonStore.pending.size) {
       const saved = await confirmWrites([...JsonStore.pending].map(async store => {
         if (store.memoryOnly) return false
@@ -144,6 +163,8 @@ export class JsonStore<T extends object> {
   private async publish(): Promise<void> {
     while (this.dirty) {
       const write = { tmp: `${this.path}.${randomUUID()}.tmp`, renaming: false, superseded: false }
+      let done!: () => void
+      this.turn = new Promise(resolve => { done = resolve })
       this.active = write
       this.dirty = false
       const tmp = write.tmp
@@ -174,6 +195,8 @@ export class JsonStore<T extends object> {
         }
       } finally {
         this.active = null
+        this.turn = undefined
+        done()
       }
     }
     if (this.dirty) this.scheduleFlush(true)
