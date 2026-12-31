@@ -80742,6 +80742,8 @@ function consoleTail(tabs2, id, send) {
   if (rows3.length) return deliver2(rows3);
   void tab.replayFromMirror(80, (channel, _, entries4) => {
     if (channel === "jsonl-entries" && Array.isArray(entries4)) deliver2(entries4);
+  }).then((given3) => {
+    if (!given3) deliver2(tab.getChatEntries(80));
   }).catch(() => {
   });
 }
