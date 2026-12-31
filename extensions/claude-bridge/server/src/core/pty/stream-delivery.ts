@@ -122,13 +122,14 @@ export function previewStream(
 
 export function interruptedWords(session: PtySession) {
   const streams = live.get(session)
-  if (!streams?.size) return
+  if (!streams?.size) return session.streamingProxy && declineWords(session.id, 'no-live-stream')
   if (streams.size !== 1) {
-    if ([...streams.values()].some((stream) => stream.origin)) return declineWords(session.id, 'multiple-streams')
+    if (session.streamingProxy || [...streams.values()].some((stream) => stream.origin))
+      return declineWords(session.id, 'multiple-streams')
     return
   }
   const { entry, origin } = streams.values().next().value!
-  if (!origin || entry.isSidechain) return
+  if (!origin || entry.isSidechain) return session.streamingProxy && declineWords(session.id, 'unbound-stream')
   const parts: string[] = []
   let length = 0
   for (const value of entry.message.content) {
@@ -140,7 +141,7 @@ export function interruptedWords(session: PtySession) {
     }
   }
   const text = parts.join('')
-  if (!text.trim()) return
+  if (!text.trim()) return declineWords(session.id, 'no-text')
   if ('reason' in origin) return declineWords(session.id, origin.reason)
   return { ...origin, streamParent: entry.parentUuid, id: entry.message.id, text, engine: session.engine }
 }

@@ -122,7 +122,11 @@ it.each(['future', 'undated', 'intervening', 'repeated', 'other', 'reused uuid']
     const { file, s } = start()
     s.streamProtocol = 1
     const content = mode === 'repeated' ? 'prior' : 'wanted'
-    await upload(s, JSON.stringify({ messages: [{ role: 'user', content }] }))
+    const frames: string[] = []
+    s.ws!.send = (raw: string) => {
+      frames.push(raw)
+    }
+    await upload(s, JSON.stringify({ messages: [{ role: 'user', content }] }), 'haiku')
     const reader = wire.readers.shift()!
     const timestamp =
       mode === 'undated' ? undefined : new Date(Date.now() + (mode === 'future' ? 60_000 : -60_000)).toISOString()
@@ -130,6 +134,7 @@ it.each(['future', 'undated', 'intervening', 'repeated', 'other', 'reused uuid']
     const row = prompt(mode === 'reused uuid' ? 'q' : 'new', 'q', mode === 'other' ? 'other' : content)
     fs.appendFileSync(file, line({ ...row, timestamp }))
     writeAnswer(reader, 3)
+    expect(frames.some((raw) => raw.includes('part '))).toBe(true)
     interruptedTurn(s, 'chat_closed', true)!()
     reader.abort('cancel', true)
     expect(read(file + '.bridge-notices.jsonl')[0]).not.toHaveProperty('interruptedPreview')

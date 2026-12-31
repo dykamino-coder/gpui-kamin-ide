@@ -1,5 +1,6 @@
 import 'reflect-metadata'
 import fs from 'node:fs'
+import { dirname, join } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import { RenderModels, type ChatRow } from '@kamin/bridge-client/chat-view'
 import * as logging from '../logging'
@@ -162,5 +163,32 @@ it.each(['changed', 'missing', 'wrong parent', 'torn'])('reports a failed replay
     expect(JSON.stringify(log.mock.calls)).not.toMatch(/ONE|TWO|first |native\.jsonl/)
   } finally {
     log.mockRestore()
+  }
+})
+
+it('keeps only reasons and pseudonymous ids in the ordinary lifecycle journal', () => {
+  const { s, file } = start()
+  vi.stubEnv('BRIDGE_LIFECYCLE_LOG_DIR', dirname(file))
+  try {
+    streamEntry(s, frame, 'NOT SENT')
+    interruptedTurn(s, 'chat_closed', true)!()
+    forgetStream(s, 'msg_live')
+    streamEntry(s, frame, 'ONE')
+    interruptedTurn(s, 'chat_closed', true)!()
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('ONE', 'TWO'))
+    visible(file)
+    const raw = fs.readFileSync(join(dirname(file), 'lifecycle.jsonl'), 'utf8')
+    expect(raw).not.toMatch(/NOT SENT|ONE|TWO|first |native\.jsonl|"session":"session"/)
+    const events = raw
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line))
+    expect(events).toMatchObject([
+      { event: 'interrupted_preview_declined', reason: 'request-mismatch' },
+      { event: 'interrupted_preview_saved' },
+      { event: 'interrupted_preview_hidden', reason: 'journal-rewritten' },
+    ])
+  } finally {
+    vi.unstubAllEnvs()
   }
 })

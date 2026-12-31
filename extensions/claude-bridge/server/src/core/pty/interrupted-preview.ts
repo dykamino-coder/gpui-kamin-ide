@@ -3,6 +3,8 @@ import { isUtf8 } from 'node:buffer'
 import { hash } from 'node:crypto'
 import { isInterruptUserEntry, isPromptRow, type ChatRow } from '@kamin/bridge-client/chat-view'
 import { infoLog, warnLog } from '../logging'
+import { lifecycleLog } from '../logging/lifecycle'
+import type { PreviewReason } from '../logging/lifecycle-events'
 import { offChain } from '../conversation/log-read'
 import { readRange, withLog } from '../conversation/log-lines'
 import type { PtySession } from '../types/pty'
@@ -12,7 +14,7 @@ const LIMIT = 16 * 1024 * 1024
 type Proof = { key: string; size: number; digest: string }
 const TAIL = 256 * 1024
 type Dispatch = Proof & { file: string; stamp: string; sentAt: number }
-type Refusal = { reason: string }
+type Refusal = { reason: PreviewReason }
 type Question = Dispatch & { matches(text: string, retry?: boolean): boolean }
 export type Origin = Question | Refusal
 type Preview = NonNullable<ChatRow['interruptedPreview']>
@@ -116,7 +118,7 @@ function placeholder(row: ChatRow) {
 // Find one exact request in the journal, or locate the proven UUID on
 // replay. A newly flushed question must have existed when the call left.
 // Never step over another human question to find a match in the append.
-function checkTurn(bytes: Buffer, target: Preview | Held): { question: string } | string {
+function checkTurn(bytes: Buffer, target: Preview | Held): { question: string } | PreviewReason {
   const held = 'matches' in target ? target : undefined
   const chain = new Set<string>()
   const questions = new Set<string>()
@@ -170,7 +172,11 @@ function checkTurn(bytes: Buffer, target: Preview | Held): { question: string } 
 
 // At shutdown prove that the read tail is intact and seal the whole prefix.
 // Later turns can follow that prefix, but an official answer id wins anywhere.
-function verify(file: string, target: Held | Preview, saved?: Proof): { question: string; proof: Proof } | string {
+function verify(
+  file: string,
+  target: Held | Preview,
+  saved?: Proof,
+): { question: string; proof: Proof } | PreviewReason {
   try {
     return withLog(file, (fd) => {
       const stat = fs.fstatSync(fd, { bigint: true })
@@ -195,7 +201,8 @@ function verify(file: string, target: Held | Preview, saved?: Proof): { question
   }
 }
 
-export function declineWords(sessionId: string, reason: string): undefined {
+export function declineWords(sessionId: string, reason: PreviewReason): undefined {
+  lifecycleLog('interrupted_preview_declined', { sessionId, reason })
   warnLog('Interrupted reply preview was not saved', { sessionId, reason })
 }
 
@@ -217,6 +224,7 @@ export function displayedNotice(file: string, saved: Saved): JsonlEntry {
       ? 'wrong-parent'
       : verify(file, interruptedPreview, proof)
   if (typeof result !== 'string') return { ...base, interruptedPreview } as Saved
+  lifecycleLog('interrupted_preview_hidden', { sessionId: saved.sessionId, reason: result })
   const log = result === 'answer-id-present' || result === 'assistant-present' ? infoLog : warnLog
   log('Interrupted reply preview was not restored', { sessionId: saved.sessionId, reason: result })
   return base

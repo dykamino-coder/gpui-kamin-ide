@@ -13,6 +13,7 @@ import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import type { PtySession } from '../types/pty'
 import { lastUuidIn } from '../conversation/log-read'
 import { warnLog } from '../logging'
+import { lifecycleLog } from '../logging/lifecycle'
 import { readHistoryPage } from './jsonl-page'
 import { declineWords, displayedNotice, saveWords } from './interrupted-preview'
 import { interruptedWords } from './stream-delivery'
@@ -110,7 +111,9 @@ export function interruptedTurn(
     } as unknown as JsonlEntry
     try {
       appendRecord(transcript + SUFFIX, extra ? { ...entry, proof: extra.proof } : entry)
+      if (extra) lifecycleLog('interrupted_preview_saved', { sessionId: session.id })
     } catch (error) {
+      if (extra) declineWords(session.id, 'notice-write-failed')
       warnLog('The interrupted-turn notice was not saved', {
         sessionId: session.id,
         code: (error as NodeJS.ErrnoException)?.code,
