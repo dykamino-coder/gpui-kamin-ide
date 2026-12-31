@@ -26,10 +26,6 @@ thread_local! {
     static READY: RefCell<Option<Picture>> = const { RefCell::new(None) };
 }
 
-pub(super) fn shown() -> bool {
-    SHOWN.load(Ordering::Acquire) != 0
-}
-
 pub(super) fn tell(what: Tell) {
     let message = match what {
         Tell::Over => TOLD_OVER,

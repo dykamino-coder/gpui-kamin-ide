@@ -169,8 +169,9 @@ fn main() {
                 window_min_size: Some(size(px(m::WINDOW_MIN_WIDTH), px(m::WINDOW_MIN_HEIGHT))),
                 ..Default::default()
             };
+            // Even a fast launch may cross the notice threshold inside open_window.
             #[cfg(windows)]
-            let reveal = startup::waiting::opens();
+            let first_frame = gpui_windows::FirstFrame::defer();
             let mut view_slot = None;
             let view_tx = tx.clone();
             cx.open_window(options, |window, cx| {
@@ -212,9 +213,7 @@ fn main() {
             })?;
 
             #[cfg(windows)]
-            if let Some(first) = reveal {
-                startup::waiting::opened(first, cx);
-            }
+            startup::waiting::opened(first_frame, cx);
             // Насос событий host_link → RootView (foreground)
             if let Some(view) = view_slot {
                 for event in first {

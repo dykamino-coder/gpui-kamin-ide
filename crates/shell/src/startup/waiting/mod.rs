@@ -1,10 +1,6 @@
-//! The program is started while the one before is still closing. A person who
-//! sees nothing presses the icon again and again, so a wait that is longer than
-//! a moment has a window. It can read the last placement before taking ownership.
-//! It goes when the program has painted its own window.
-//!
-//! It is a plain window of its own thread. The program itself cannot open one
-//! yet: the web runtime has to start before it, and that waits for the profile.
+//! One wait from launch to the first visible frame. Acquiring the profile
+//! changes the message, but the web runtime and the first draw can still
+//! take time. The notice runs on its own thread through both.
 
 mod picture;
 #[cfg(windows)]
@@ -22,9 +18,6 @@ mod window {
     pub(super) fn run(_over: std::sync::mpsc::Receiver<()>) {}
     pub(super) fn tell(_what: super::Tell) {}
     pub(super) fn come_forward() {}
-    pub(super) fn shown() -> bool {
-        false
-    }
 }
 
 use std::sync::{Mutex, PoisonError, mpsc};
@@ -84,8 +77,11 @@ enum Tell {
 
 static WAITS: Mutex<Option<mpsc::Sender<()>>> = Mutex::new(None);
 
-/// The program before still holds what this one needs.
 pub(crate) fn begin() {
+    // A non-activating debug launch must not take focus through the notice.
+    if !cfg!(windows) || !super::focus() {
+        return;
+    }
     let mut waits = WAITS.lock().unwrap_or_else(PoisonError::into_inner);
     if waits.is_some() {
         return;
@@ -113,23 +109,6 @@ fn lasts(over: &mpsc::Receiver<()>, moment: Duration) -> bool {
     over.recv_timeout(moment) == Err(mpsc::RecvTimeoutError::Timeout)
 }
 
-/// There is nothing to wait for any more. A window that is on the screen stays
-/// until the one of the program is there; one that is not does not come.
-pub(crate) fn settled() {
-    if !window::shown() {
-        over();
-    }
-}
-
-/// Keep the empty surface out of the compositor until the first picture.
-#[cfg(windows)]
-pub(crate) fn opens() -> Option<gpui_windows::FirstFrame> {
-    if !window::shown() {
-        return None;
-    }
-    Some(gpui_windows::FirstFrame::defer())
-}
-
 #[cfg(windows)]
 pub(crate) fn opened(first: gpui_windows::FirstFrame, cx: &gpui::AsyncApp) {
     cx.spawn(async move |cx| {
@@ -152,9 +131,13 @@ async fn until_visible<F: Future<Output = ()>>(
     wait: impl Fn(Duration) -> F,
 ) {
     let mut delay = Duration::from_millis(8);
+    let mut elapsed = Duration::ZERO;
     while !reveal() {
         wait(delay).await;
-        delay = (delay * 2).min(Duration::from_millis(250));
+        elapsed += delay;
+        if elapsed >= SILENT {
+            delay = (delay * 2).min(Duration::from_millis(250));
+        }
     }
 }
 
@@ -169,6 +152,21 @@ pub(crate) fn over() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_quick_first_picture_does_not_wait_for_the_notice() {
+        for ready in [Duration::ZERO, Duration::from_millis(170)] {
+            let elapsed = std::cell::Cell::new(Duration::ZERO);
+            smol::block_on(until_visible(
+                || elapsed.get() >= ready,
+                |delay| {
+                    elapsed.set(elapsed.get() + delay);
+                    std::future::ready(())
+                },
+            ));
+            assert!(elapsed.get() < ready + Duration::from_millis(8));
+        }
+    }
 
     #[test]
     fn the_notice_outlasts_a_slow_draw_and_a_failed_reveal() {
