@@ -56,7 +56,7 @@ export class PageHost<Tabs extends PageTabs = TabManager> {
     this.event = { sender: webContents }
     this.sink = { webContents, isDestroyed: () => this.disposed }
     this.transport = new ViewTransport(this.views, !!options.partedPosts)
-    this.feed = new ViewFeed(this.views, this.transport, view => this.tabManager.acts.forgetTerminalView(view))
+    this.feed = new ViewFeed(this.views, this.transport, (view, hidden) => this.tabManager.acts.forgetTerminalView(view, hidden))
     this.invokes = new PageInvokes({
       send: (view, frame) => this.transport.send(view, frame), event: this.event, record: options.recordInvoke,
       instead: (view, msg) => refusedToChat(this.views.get(view), msg.channel),
@@ -208,9 +208,8 @@ export class PageHost<Tabs extends PageTabs = TabManager> {
   }
 
   private onSend(msg: InboundMessage, args: unknown[], source: vscode.Webview): void | Promise<void> {
-    // A hidden page, or one refusing delivery, is sent no console output; a
-    // late report from its terminal must not make a CLI wait for it again.
     if (!this.views.acceptsTerminal(source, msg.channel, args)) return
+    if (msg.channel === 'pty-visible' && args[1] === true && !this.feed.isVisible(source)) return
     if (msg.channel === 'pty-drawn' && args[1] !== null && !this.feed.takesOutput(source)) return
     if (msg.channel === 'jsonl:request-replay' && !this.needsTranscript(source)) {
       if (this.views.get(source)?.console && this.feed.takesOutput(source))
@@ -250,6 +249,7 @@ export class PageHost<Tabs extends PageTabs = TabManager> {
 
   private answer(view: vscode.Webview, channel: string | undefined, result: unknown): { result: unknown; after?: () => void } {
     if (channel !== 'view:start') return { result }
+    this.tabManager.acts.forgetTerminalView(view, true)
     this.feed.restarted(view)
     const event = this.viewEvent(view, true)
     return startReply({

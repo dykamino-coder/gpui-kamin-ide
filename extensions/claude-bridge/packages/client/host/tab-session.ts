@@ -231,10 +231,10 @@ export class TabSession<S extends TabSocket = TabSocket> {
     if (this.start.hooks.receive(msg as Parameters<TabStart<S>['hooks']['receive']>[0])) return
     if (msg.type === 'session:created' || msg.type === 'session:started') {
       this.endsWithReceipt = msg.sessionEndProtocol === 1
-      this.console.started(msg)
     }
     if (msg.type === 'session:created' || msg.type === 'session:restarted' || msg.type === 'session:started') {
       this.start.opened(msg)
+      this.console.started(msg)
       this.tools.mcp.owner = msg.mcpTaskOwner
     }
     if (msg.type === 'session:activity' && msg.hibernation) this.start.sleepChanged(msg.hibernation)

@@ -49,7 +49,7 @@ export class ViewFeed {
   constructor(
     private readonly views: AttachedViews,
     private readonly transport: ViewTransport,
-    private readonly consoleGone: (view: vscode.Webview) => void,
+    private readonly consoleGone: (view: vscode.Webview, hidden: boolean) => void,
   ) {}
 
   attach(view: vscode.Webview): void {
@@ -67,7 +67,7 @@ export class ViewFeed {
     // A torn-down page left behind as "hidden" would keep going stale forever.
     this.resync.forget(view)
     this.resyncs.forget(view)
-    this.consoleGone(view)
+    this.consoleGone(view, true)
   }
 
   isVisible(view: vscode.Webview): boolean {
@@ -97,7 +97,7 @@ export class ViewFeed {
     this.refusing.delete(view)
     this.frames.forget(view)
     // A hidden page is sent no console output: no CLI waits for it to draw.
-    if (!visible) this.consoleGone(view)
+    if (!visible) this.consoleGone(view, true)
     // Its resync bookkeeping starts over: a panel reported as not responding is tried again.
     if (this.resync.isHidden(view) !== !visible) {
       const gap = this.resyncs.reset(view)
@@ -205,7 +205,7 @@ export class ViewFeed {
           this.transport.stream(view, this.views.shown(view, frame), accepted => {
             this.frames[accepted ? 'took' : 'miss'](view, frame)
             if (!run.current()) return
-            if (!accepted) this.consoleGone(view)
+            if (!accepted) this.consoleGone(view, false)
             run.settled(accepted)
           }, run.current)
         }
@@ -241,7 +241,7 @@ export class ViewFeed {
     this.refusing.add(view)
     this.missedBy(view, frame)
     // The page missed output: no CLI waits for it until it reports again.
-    this.consoleGone(view)
+    this.consoleGone(view, false)
     // A panel reported as not responding keeps the mark for its next reveal.
     if (this.resync.isHidden(view) || this.resyncs.stalled(view)) return
     // This resync consumes the stale mark (or the one under way, told of more).

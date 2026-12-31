@@ -35,6 +35,12 @@ export function useConsoleSession(tab: TabInfo | undefined, visible: boolean) {
     : undefined
   const connected = tab?.status === 'connected'
   const live = !reason && connected && !sleep && !tab?.dormant
+  const watching = visible && !reason && connected
+  useLayoutEffect(() => {
+    if (!watching || !id || !canRead()) return
+    askHost(() => bridge?.showConsole?.(id, true))
+    return () => askHost(() => bridge?.showConsole?.(id, false))
+  }, [watching, id])
   const asked = useRef<{ id: string; key: string } | undefined>(undefined)
   useLayoutEffect(() => {
     if (!visible || !id || reason) {

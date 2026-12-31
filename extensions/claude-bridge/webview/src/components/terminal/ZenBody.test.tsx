@@ -8,7 +8,7 @@ import { jsonlEntriesByTab } from '../../signals/jsonl-store'
 import { onePage, setTabHibernation } from '../../signals/ui'
 import { ZenBody } from './ZenBody'
 
-const h = vi.hoisted(() => ({ reportTerminalDrawn: vi.fn(), warmSession: vi.fn(), submitText: vi.fn() }))
+const h = vi.hoisted(() => ({ showConsole: vi.fn(), reportTerminalDrawn: vi.fn(), warmSession: vi.fn(), submitText: vi.fn() }))
 vi.mock('../../hooks/useBridge', () => ({ useBridge: () => h }))
 vi.mock('./TerminalContainer', () => ({
   TerminalContainer: ({ tabId, onReady }: { tabId: string; onReady: (ok: boolean) => void }) =>
@@ -134,4 +134,16 @@ it('starts a server-side idle chat once on reveal, never while hidden or after a
   act(() => { tabs.value = [{ id: 'ours', status: 'disconnected', manuallyDisconnected: true } as never] })
   flip(true)
   expect(h.warmSession).toHaveBeenCalledTimes(1)
+})
+
+it('releases the console as a Zen card leaves the viewport and waits for the next look', () => {
+  start(true)
+  flip(true)
+  flip(false)
+  h.warmSession.mockClear()
+  act(() => setTabHibernation('ours', 'asleep'))
+  expect(h.warmSession).not.toHaveBeenCalled()
+  flip(true)
+  expect(h.warmSession).toHaveBeenCalledTimes(1)
+  expect(h.showConsole.mock.calls).toEqual([['ours', true], ['ours', false], ['ours', true]])
 })

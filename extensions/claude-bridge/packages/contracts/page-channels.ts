@@ -181,6 +181,7 @@ export const SEND = {
   resize: 'pty-resize',
   reportTerminalDrawn: 'pty-drawn',
   attachConsole: 'pty-attach',
+  showConsole: 'pty-visible',
   respondPermission: 'permission-response',
   requestJsonlReplay: 'jsonl:request-replay',
   loadOlderPage: 'jsonl:load-older',

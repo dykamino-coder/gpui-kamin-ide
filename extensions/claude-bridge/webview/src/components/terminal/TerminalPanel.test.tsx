@@ -9,7 +9,7 @@ import { activeTabId, tabs } from '../../signals/tabs'
 import { consolesHosted, warmTerminalTabs } from '../../signals/terminal-cold'
 import { TerminalPanel } from './TerminalPanel'
 
-const api = vi.hoisted(() => ({ warmSession: vi.fn(), submitText: vi.fn() }))
+const api = vi.hoisted(() => ({ showConsole: vi.fn(), warmSession: vi.fn(), submitText: vi.fn() }))
 vi.mock('../../hooks/useBridge', () => ({ useBridge: () => api }))
 const mounted = vi.hoisted(() => new Set<string>())
 vi.mock('./TerminalContainer', async () => {
@@ -79,4 +79,26 @@ it('sends from the output-only dock to its own chat and keeps each draft through
   expect(field().value).toBe('')
   act(() => { activeTabId.value = 'b' })
   expect(field().value).toBe('other')
+})
+
+it('counts only the front console and releases it behind another panel or in a minimized window', () => {
+  const root = document.createElement('div')
+  document.body.append(root)
+  roots.push(root)
+  tabs.value = ['a', 'b'].map(id => ({ id, status: 'connected' }) as TabInfo)
+  activeTabId.value = 'a'
+  act(() => render(<TerminalPanel visible fill />, root))
+  act(() => { activeTabId.value = 'b' })
+  const hide = (hidden: boolean) => act(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: hidden })
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  try {
+    hide(true)
+    hide(false)
+    act(() => render(<TerminalPanel visible={false} fill />, root))
+    expect(api.showConsole.mock.calls).toEqual([
+      ['a', true], ['a', false], ['b', true], ['b', false], ['b', true], ['b', false],
+    ])
+  } finally { Reflect.deleteProperty(document, 'hidden') }
 })
