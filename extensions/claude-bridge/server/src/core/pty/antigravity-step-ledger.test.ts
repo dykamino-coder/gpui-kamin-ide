@@ -236,14 +236,22 @@ it('discards a partial output suffix when cursor publication failed', () => {
 it('retries the same observation after the disk refused it', () => {
   fs.writeFileSync(input, history(1))
   const mapper = project()
-  const write = vi.spyOn(fs, 'appendFileSync').mockImplementationOnce(() => {
-    throw new Error('ENOSPC')
+  const before = fs.readFileSync(output, 'utf8')
+  const write = vi.spyOn(fs, 'writeFileSync').mockImplementationOnce((fd, line) => {
+    // Refuse the journal entry itself, before the separate cursor write.
+    expect(fd).toBeTypeOf('number')
+    expect(JSON.parse(String(line))).toMatchObject({ type: 'ai-title', aiTitle: 'retry title' })
+    throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' })
   })
   try {
     expect(() => mapper.title('retry title')).toThrow('ENOSPC')
   } finally {
     write.mockRestore()
   }
+  expect(fs.readFileSync(output, 'utf8')).toBe(before)
   mapper.title('retry title')
-  expect(fs.readFileSync(output, 'utf8')).toContain('retry title')
+  const saved = fs.readFileSync(output, 'utf8')
+  expect(JSON.parse(saved.slice(before.length))).toMatchObject({ type: 'ai-title', aiTitle: 'retry title' })
+  project().title('retry title')
+  expect(fs.readFileSync(output, 'utf8')).toBe(saved)
 })
