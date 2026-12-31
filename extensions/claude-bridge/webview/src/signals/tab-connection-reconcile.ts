@@ -17,25 +17,6 @@ export function isClosedTab(id: string): boolean {
   return closed.has(id)
 }
 
-/** Orders asynchronous host snapshots within one mounted renderer. A response
- * from an older reconnect must not apply after a later reconnect already began. */
-export class ConnectionSnapshotRequestGate {
-  private current = 0
-
-  begin(): number {
-    this.current += 1
-    return this.current
-  }
-
-  isCurrent(request: number): boolean {
-    return request === this.current
-  }
-
-  invalidate(request: number): void {
-    if (request === this.current) this.current += 1
-  }
-}
-
 function revision(state: ConnectionState): number {
   return state.revision
 }

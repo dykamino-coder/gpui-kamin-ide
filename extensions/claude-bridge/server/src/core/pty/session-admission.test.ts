@@ -160,7 +160,10 @@ describe('INC-2026-0012 actual core admission', () => {
         bearerHash: 'synthetic-hash',
       }),
     ).rejects.toThrow('Server session limit reached')
-    expect(core.isConversationOpening('token', 'conv-refused')).toBe(false)
+    const { holdDeletion } = await import('./conversation-gate')
+    const release = holdDeletion('token', ['conv-refused'])
+    expect(release).not.toBeNull()
+    release!()
     expect(h.room).not.toHaveBeenCalled()
   })
   it('reattaches a live session at full quota without admission', async () => {

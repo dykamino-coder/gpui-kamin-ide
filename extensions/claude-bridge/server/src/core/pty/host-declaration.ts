@@ -61,18 +61,6 @@ export function normalizeHostDeclaration(raw: unknown): HostDeclaration | undefi
   }
 }
 
-export function sameHostDeclaration(a?: HostDeclaration, b?: HostDeclaration): boolean {
-  if (!a || !b) return a === b
-  return (
-    a.taskCreationProtocol === b.taskCreationProtocol &&
-    a.taskCompletionProtocol === b.taskCompletionProtocol &&
-    a.hookOperations?.join('\n') === b.hookOperations?.join('\n') &&
-    a.platform === b.platform &&
-    a.place === b.place &&
-    a.tools.join('\n') === b.tools.join('\n')
-  )
-}
-
 export function hostPlatformLabel(host: HostDeclaration): string {
   return Object.hasOwn(PLATFORM_LABELS, host.platform) ? (PLATFORM_LABELS[host.platform] ?? '') : ''
 }

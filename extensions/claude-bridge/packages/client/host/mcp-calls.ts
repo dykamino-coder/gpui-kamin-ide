@@ -155,15 +155,6 @@ export class TabMcpCalls<C extends McpCall, O extends McpOutcome, D = string> {
     this.permissions.get(requestId)?.('cancelled')
   }
 
-  /** End every open question of the running calls (a permission change, a disconnect). */
-  withdrawAsks(reason: string, decision: 'cancelled' | 'disconnected'): void {
-    for (const call of this.calls.values()) {
-      call.finishPermissionHook?.(false, reason)
-      call.finishTaskHook?.(false, reason)
-    }
-    for (const resolve of [...this.permissions.values()]) resolve(decision)
-  }
-
   /** The session is confirmed: calls of a replaced session end, results flow to this one. */
   confirmed(sessionId: string): void {
     if (this.sessionId && this.sessionId !== sessionId) {

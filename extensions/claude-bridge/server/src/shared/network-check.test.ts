@@ -1,7 +1,6 @@
 import { expect, it } from 'vitest'
 import {
   networkRowsByPriority,
-  networkAddressLabel,
   networkRowsByHost,
   networkProxyLabel,
   networkErrorDetail,
@@ -68,17 +67,6 @@ it('puts failed required addresses before optional addresses without mutating re
   expect(rows[0]!.id).toBe('optional-failed')
 })
 
-it('distinguishes visible and accessible device authorization operations', () => {
-  const labels = ['Sign-in code', 'Token polling', 'Token exchange'].map((displayLabel) =>
-    networkAddressLabel({ ...row('auth', true), url: 'https://auth.openai.com/oauth/token', displayLabel }),
-  )
-  expect(new Set(labels).size).toBe(3)
-  expect(labels).toEqual([
-    'auth.openai.com · Sign-in code',
-    'auth.openai.com · Token polling',
-    'auth.openai.com · Token exchange',
-  ])
-})
 it('derives unchecked, running and completed headings from the run state', () => {
   const snapshot = { id: null, running: false, currentProxy: route }
   expect(networkProxyLabel(snapshot)).toBe('Not checked')

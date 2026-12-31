@@ -15,7 +15,7 @@ import {
 } from './submissions'
 
 import type { JsonlEntryData } from '../types/jsonl'
-import { clearLocalQueue, enqueueLocal, localQueue, reconcileQueueWithEntries, sweepStaleQueue } from './queue'
+import { clearLocalQueue, enqueueLocal, localQueue, reconcileQueueWithEntries } from './queue'
 import { storage } from '../lib/storage'
 import { KNOWN_ENGINES, type TabInfo } from '@kamin/bridge-contracts/types'
 import { tabs } from './tabs'
@@ -645,7 +645,6 @@ describe('submission transcript identity', () => {
       fallbackQueue: { afterOrd: 10, enqueuedAt: 124 },
     })
     reconcileQueueWithEntries('tab')
-    sweepStaleQueue()
     expect(localQueue.value.get('tab')?.map((item) => item.id)).toEqual(['second'])
   })
 

@@ -278,10 +278,6 @@ export class SessionCliControl {
     return submitToEngine(this.session, this.mod, text, prepare)
   }
 
-  replaySubmission(id: string): boolean {
-    return this.submissions?.replayId(id) ?? false
-  }
-
   /** Ends what the CLI does (turn-interrupt.ts) or stops the message on its way (submission-stop.ts).
    *  False: nothing to interrupt. */
   interrupt(): boolean {

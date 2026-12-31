@@ -83,8 +83,8 @@ function commandAccepted(queue: SubmissionQueue, item: Submission, boundary?: In
         item.warning = outcome.warning
       } else {
         item.state = 'cancelled'
-        item.rejected = 'rejected' in outcome || undefined
-        item.warning = 'warning' in outcome ? outcome.warning : undefined
+        item.rejected = true
+        item.warning = outcome.warning
       }
       queue.letGo(item)
       queue.stopAwaiting(item)

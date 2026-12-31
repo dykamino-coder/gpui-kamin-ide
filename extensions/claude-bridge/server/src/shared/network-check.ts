@@ -109,11 +109,6 @@ export function networkErrorDetail(result: NetworkResult): string {
     .join(' · ')
 }
 
-export function networkAddressLabel(row: NetworkEndpoint): string {
-  const host = row.notice || new URL(row.url).host
-  return row.displayLabel ? `${host} · ${row.displayLabel}` : host
-}
-
 export function networkProxyLabel(snapshot: Pick<NetworkSnapshot, 'id' | 'running' | 'currentProxy'>): string {
   if (snapshot.running) return 'Checking routes…'
   if (snapshot.id === null) return 'Not checked'
