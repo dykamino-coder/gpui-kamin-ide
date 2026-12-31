@@ -15,7 +15,8 @@ import { queueHookNotices, flushHookNotices } from './hook-notices'
 import { stopped } from './antigravity-stopped-event'
 import { peekInstructionUpdate } from '../pty/instruction-note'
 import { antigravityTurnEnd, stopFailureInput, type TurnEndHook } from './turn-end'
-import { basePayload } from './bridge-hook-run'
+import { type Restart, withRestarts, invocationState } from './antigravity-restarts'
+import { basePayload, hookJsonOutput } from './bridge-hook-run'
 import { noticeEndedPrompt, noticeStoppedCall } from './stopped-call-notice'
 import { typedPrompt } from './hook-context'
 import { parseHookDecision } from '@kamin/bridge-contracts/hook-decision'
@@ -127,32 +128,18 @@ export function registerAntigravityHooks(
   }
 }
 
-const promptKeys = new WeakMap<PtySession, Map<string, string>>()
-// PostToolUse has no injectSteps field in agy: keep the tool result, deliver context at the next invocation.
-const pendingContexts = new WeakMap<PtySession, Map<string, string[]>>()
-
-function conversationState<T>(map: WeakMap<PtySession, Map<string, T>>, session: PtySession): Map<string, T> {
-  let value = map.get(session)
-  if (!value) map.set(session, (value = new Map()))
-  return value
-}
-
-function output(result: HookExecutionResult): Record<string, unknown> {
-  if (result.jsonOutput) return result.jsonOutput
-  try {
-    const parsed: unknown = JSON.parse(result.stdout)
-    return record(parsed) ? parsed : {}
-  } catch {
-    return {}
-  }
-}
-
 /** Aggregate all declarations once behind the fixed, session-authenticated relay.
  * No user command or hook id is ever written to the account's shared hooks.json. */
-export async function antigravityUserHooks(
+export function antigravityUserHooks(session: PtySession, event: string, native: Record<string, unknown>) {
+  return withRestarts(runHooks, session, event, native)
+}
+
+async function runHooks(
   session: PtySession,
   nativeEvent: string,
   native: Record<string, unknown>,
+  source?: Restart,
+  onStart?: (text: string) => void,
 ): Promise<Record<string, unknown>> {
   const configError = configurationErrors.get(session)
   if (pendingPolicies.has(session) && nativeEvent === 'PreToolUse')
@@ -164,8 +151,7 @@ export async function antigravityUserHooks(
   if (configError && nativeEvent === 'PreInvocation') return { terminationBehavior: 'terminate' }
   const version = policyVersions.get(session) ?? 0
   const conversation = String(native.conversationId ?? native.conversation_id ?? session.id)
-  const prompts = conversationState(promptKeys, session)
-  const pending = conversationState(pendingContexts, session)
+  const { prompts, pending } = invocationState(session)
   const queued = nativeEvent === 'PreInvocation' ? (pending.get(conversation) ?? []) : []
   if (queued.length) pending.delete(conversation)
   let event: HookEvent
@@ -208,7 +194,9 @@ export async function antigravityUserHooks(
     ...basePayload(session, event, native.conversationId),
     transcript_path: typeof transcript === 'string' ? transcript : undefined,
     permission_mode: session.launchConfig?.permissionMode ?? 'default',
-    ...(event === 'SessionStart' ? { source: session.launchConfig?.resumeConversationId ? 'resume' : 'startup' } : {}),
+    ...(event === 'SessionStart'
+      ? { source: source ?? (session.launchConfig?.resumeConversationId ? 'resume' : 'startup') }
+      : {}),
     ...(event === 'UserPromptSubmit' ? { prompt: typedPrompt(String(native.lastUserInput ?? '')) } : {}),
     ...(event === 'Stop' ? { stop_hook_active: woken || native.continuationActive === true } : {}),
     ...(event === 'PostToolUse' ? { tool_response: native.result } : {}),
@@ -252,9 +240,7 @@ export async function antigravityUserHooks(
       if (version !== (policyVersions.get(session) ?? 0)) return stopped(event, 'Hook policy changed; retry the call')
       if (executedOnce.has(hook)) continue
     }
-    const execution = callHook(session.id, hook.id, payload, () => session.ws, session.tokenId, {
-      cwd: session.cwd,
-    })
+    const execution = callHook(session.id, hook.id, payload, () => session.ws, session.tokenId, { cwd: session.cwd })
       .then((result) => {
         if (sessionOnce(hook) && result.outcome === 'success' && version === (policyVersions.get(session) ?? 0))
           executedOnce.add(hook)
@@ -303,7 +289,7 @@ export async function antigravityUserHooks(
       (event === 'SessionStart' || event === 'UserPromptSubmit') &&
       result.exitCode === 0 &&
       result.stdout.trim() &&
-      Object.keys(output(result)).length === 0
+      Object.keys(hookJsonOutput(result) ?? {}).length === 0
     )
       contexts.push(result.stdout)
     const updated = decision.updatedOutput
@@ -315,8 +301,8 @@ export async function antigravityUserHooks(
   if (end && answer.decision !== 'continue') prompts.delete(conversation)
   if (contexts.length) {
     const text = contexts.join('\n\n')
-    if (event === 'SessionStart' || event === 'UserPromptSubmit')
-      answer.injectSteps = [{ systemMessage: { systemMessage: text } }]
+    if (onStart) onStart(text)
+    else if (event === 'UserPromptSubmit') answer.injectSteps = [{ systemMessage: { systemMessage: text } }]
     else pending.set(conversation, [...(pending.get(conversation) ?? []), text])
   }
   update?.accepted()

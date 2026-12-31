@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { PtySession } from '../types/pty'
 import { listSession, clearSession } from './registry'
 import { antigravityUserHooks, registerAntigravityHooks } from './antigravity-hooks'
+import { restartAntigravityHooks } from './antigravity-restarts'
 import { clearHookNotices, hookNoticeEntries } from './hook-notices'
 import { applyBasePromptUpdate } from '../pty/instruction-note'
 import { hookOffer, noteClientRan } from './call-offer'
@@ -44,6 +45,72 @@ afterEach(() => {
   clearHookNotices('alice')
   clearHookNotices('bob')
   fs.rmSync(state.root, { recursive: true, force: true })
+})
+
+it('adds rules once on startup and after an observed reset with or without a native start', async () => {
+  write('user/settings.json', { hooks: { SessionStart: [{ hooks: [command('rules')] }] } })
+  const own = session()
+  registerAntigravityHooks(own)
+  state.dispatch.mockImplementation(async (_session, _hook, payload) => ({
+    exitCode: 0,
+    outcome: 'success',
+    stdout: '',
+    stderr: '',
+    jsonOutput: { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: 'rules-' + payload.source } },
+  }))
+  const prompt = { conversationId: 'native-a', lastUserInput: 'hello' }
+  const rules = (source: string) => ({ injectSteps: [{ systemMessage: { systemMessage: 'rules-' + source } }] })
+  expect(await antigravityUserHooks(own, 'SessionStart', prompt)).toEqual(rules('startup'))
+  restartAntigravityHooks(own, 'native-a', 'compact')
+  expect(await antigravityUserHooks(own, 'PreInvocation', { conversationId: 'child' })).toEqual({})
+  expect(await antigravityUserHooks(own, 'PreInvocation', prompt)).toEqual(rules('compact'))
+  expect(await antigravityUserHooks(own, 'PreInvocation', prompt)).toEqual({})
+  restartAntigravityHooks(own, 'native-a', 'resume')
+  expect(await antigravityUserHooks(own, 'SessionStart', prompt)).toEqual(rules('resume'))
+  expect(await antigravityUserHooks(own, 'PreInvocation', prompt)).toEqual({})
+  restartAntigravityHooks(own, 'native-b', 'clear')
+  expect(await antigravityUserHooks(own, 'PreInvocation', { conversationId: 'native-b' })).toEqual(rules('clear'))
+  expect(state.dispatch).toHaveBeenCalledTimes(4)
+})
+
+it.each(['before', 'after'])('injects one set of rules for a native start %s the reset observation', async (order) => {
+  write('user/settings.json', { hooks: { SessionStart: [{ hooks: [command('rules')] }] } })
+  const own = session()
+  registerAntigravityHooks(own)
+  state.dispatch.mockResolvedValue({ exitCode: 0, outcome: 'success', stdout: 'RULE-X', stderr: '' })
+  const run = (event: string) => antigravityUserHooks(own, event, { conversationId: 'new', lastUserInput: 'hi' })
+  const frames = []
+  if (order === 'before') frames.push(await run('SessionStart'))
+  restartAntigravityHooks(own, 'new', 'clear')
+  frames.push(await run('PreInvocation'))
+  if (order === 'after') frames.push(await run('SessionStart'))
+  frames.push(await run('PreInvocation'))
+  expect(state.dispatch).toHaveBeenCalledOnce()
+  expect(JSON.stringify(frames).match(/RULE-X/g)).toHaveLength(1)
+})
+
+it('defers slow startup rules to the same conversation without cancelling the hook', async () => {
+  write('user/settings.json', { hooks: { SessionStart: [{ hooks: [command('rules')] }] } })
+  const own = session()
+  registerAntigravityHooks(own)
+  const hook = Promise.withResolvers<unknown>()
+  state.dispatch.mockReturnValueOnce(hook.promise)
+  vi.useFakeTimers()
+  try {
+    const run = (id: string) => antigravityUserHooks(own, 'PreInvocation', { conversationId: id })
+    restartAntigravityHooks(own, 'main', 'clear')
+    await vi.advanceTimersByTimeAsync(4800)
+    const first = run('main')
+    await vi.advanceTimersByTimeAsync(200)
+    expect(await first).toEqual({})
+    hook.resolve({ exitCode: 0, outcome: 'success', stdout: 'later', stderr: '' })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(await run('child')).toEqual({})
+    expect(await run('main')).toEqual({ injectSteps: [{ systemMessage: { systemMessage: 'later' } }] })
+    expect(await run('main')).toEqual({})
+  } finally {
+    vi.useRealTimers()
+  }
 })
 
 it('passes the final tool result to a relayed post hook', async () => {

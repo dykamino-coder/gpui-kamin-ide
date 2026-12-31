@@ -41,7 +41,7 @@ Evidence, checked against installed clients on 2026-12-05:
   USER_CANCELED the interrupted one.
 - **[B]** Bridge implementation: `antigravity-hooks.ts` (native wire adaptation),
   `codex-tool-hooks.ts` (MCP boundaries), `bridge-lifecycle.ts` (Codex thread start
-  and `turn/completed`: SessionStart with source startup/resume, Stop with
+  and `turn/completed`: SessionStart with source startup/resume/clear/compact and context for the next turn, Stop with
   stop_hook_active=false; a Stop decision cannot continue the turn and is not
   applied), `turn-end.ts` (one turn-end mapping for every engine, as Claude Code
   does it: a finished turn runs Stop, an API error runs StopFailure instead with
@@ -176,7 +176,7 @@ Evidence, checked against installed clients on 2026-12-05:
 | Notification           | Native `Notification` [C]                                         | Bridge (question card, plan approval) [B]                                                      | Bridge (question card, plan approval) [B]                                        |
 | UserPromptSubmit       | Native `UserPromptSubmit` [C]                                     | Bridge (before the prompt goes to codex; block and context applied) [B]                        | Native `PreInvocation` [A,B]                                                     |
 | UserPromptExpansion    | Native `UserPromptExpansion` [C]                                  | Bridge (typed user command, block and additionalContext) [B]                                   | Bridge (typed user command, block and additionalContext) [B]                     |
-| SessionStart           | Native `SessionStart` [C]                                         | Bridge (thread started/resumed) [B]                                                            | Native `SessionStart` [A,B]                                                      |
+| SessionStart           | Native `SessionStart` [C]                                         | Bridge (next turn context) [B]                                                                | Native `SessionStart` [A,B]                                                      |
 | SessionEnd             | Native `SessionEnd` [C]                                           | Bridge [B]                                                                                     | Bridge [B]                                                                       |
 | Stop                   | Native `Stop` [C]                                                 | Bridge (`turn/completed`; decision not applied) [B]                                            | Native `Stop` [A,B]                                                              |
 | StopFailure            | Native `StopFailure` [C]                                          | Bridge (`turn/completed` failed) [B]                                                           | Native `Stop` (ERROR) [A,B]                                                      |
@@ -313,8 +313,8 @@ Generated from the capability table; `hook-table.test.ts` fails when it differs.
 ### SessionStart
 
 - **Claude** — native. Source: Claude Code CLI. Fields: source. Decides: cannot block; adds context. Checked: run by the CLI; Bridge only relays the declaration.
-- **ChatGPT** — bridge. Source: codex thread started or resumed. Fields: source (startup, resume or clear). Decides: no. Checked: unit; live not recorded in this table. Limit: Bridge observes it after codex: the output is not applied.
-- **Antigravity** — native. Source: agy SessionStart. Fields: conversationId as session_id, cwd. Decides: agy's own output schema: decision and reason, updatedInput, injectSteps, overwriteResult, terminationBehavior. Checked: unit; live not recorded in this table.
+- **ChatGPT** — bridge. Source: thread start, resume, clear or completed compaction. Fields: source (startup, resume, clear or compact). Decides: cannot block. Successful foreground hooks add additionalContext or plain stdout once to the next accepted turn in declaration order. Checked: unit and simulated app-server. Limit: the first turn waits up to 5 s from SessionStart. Hooks keep their own timeouts. Late rules accompany the next turn.
+- **Antigravity** — native. Source: agy SessionStart or the next PreInvocation after an observed reset (additionalContext via injectSteps). Fields: conversationId as session_id, cwd, source (startup, resume, clear or compact). Decides: agy's own output schema: decision and reason, updatedInput, injectSteps, overwriteResult, terminationBehavior. Checked: unit; live not recorded in this table.
 
 ### SessionEnd
 

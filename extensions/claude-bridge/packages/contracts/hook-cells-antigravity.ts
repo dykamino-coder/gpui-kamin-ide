@@ -40,7 +40,10 @@ export const ANTIGRAVITY_CLI_CELLS: Record<CliHookEvent, HookCell> = {
     c.UNIT_PENDING,
     c.EXPANSION_LIMIT,
   ),
-  SessionStart: native('agy SessionStart', 'conversationId as session_id, cwd'),
+  SessionStart: native(
+    'agy SessionStart or the next PreInvocation after an observed reset (additionalContext via injectSteps)',
+    'conversationId as session_id, cwd, source (startup, resume, clear or compact)',
+  ),
   SessionEnd: bridge("Bridge's session teardown", 'reason', 'no', UNIT),
   Stop: native('agy Stop', 'terminationReason'),
   StopFailure: native('agy Stop with terminationReason ERROR', 'error, error_details, last_assistant_message'),

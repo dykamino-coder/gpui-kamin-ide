@@ -16,7 +16,7 @@ import { textInput, type RequestId, type ThreadStartResponse } from './protocol'
 import type { CodexSessionOptions } from './session-options'
 import { ThreadCompaction } from './thread-compaction'
 import { revertThread, threadTurn, threadTurns, type HistoryPage, type HistoryTurn } from './thread-history'
-import { TurnSender, type TurnContext } from './turn-sender'
+import { TurnSender, type TurnContextSource } from './turn-sender'
 import { TurnSettings } from './turn-settings'
 
 export class CodexAgentSession implements AgentSession, ThreadSink {
@@ -181,7 +181,7 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
   }
 
   /** A running turn is steered; otherwise a new turn starts. */
-  send(text: CodexPrompt, submissionId?: string, context?: () => TurnContext | null): Promise<void> {
+  send(text: CodexPrompt, submissionId?: string, context?: TurnContextSource): Promise<void> {
     return this.queued(async () => {
       this.requireThread()
       return this.sender.deliver(typeof text === 'string' ? textInput(text) : await text(), submissionId, context)

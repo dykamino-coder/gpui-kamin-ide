@@ -443,6 +443,21 @@ describe('CodexAgentSession', () => {
     expect(proc.requests('turn/start').map((p) => p.input[0].text)).toEqual(['first', 'late'])
   })
 
+  it('never starts a turn after shutdown while preparing context', async () => {
+    const { proc, session } = await started()
+    const entered = Promise.withResolvers<void>()
+    const rules = Promise.withResolvers<null>()
+    const send = session.send('late', undefined, () => {
+      entered.resolve()
+      return rules.promise
+    })
+    await entered.promise
+    await session.stop()
+    rules.resolve(null)
+    await expect(send).rejects.toThrow('not running')
+    expect(proc.requests('turn/start')).toHaveLength(0)
+  })
+
   it('does not adopt a turn that already completed before turn/start answered', async () => {
     let proc!: FakeCodexProcess
     const ctx = await started({
