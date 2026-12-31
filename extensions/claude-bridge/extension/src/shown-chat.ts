@@ -11,7 +11,7 @@ const ANSWER_MS = 5000
  *  surfaces of the program, and answered when the program asks. It holds what
  *  the person types for a chosen chat until the page has this chat. */
 export class ShownChat {
-  private asked: { sessionId: string; answer: (shown: boolean) => void } | undefined
+  private asked: { sessionId: string; result: Promise<boolean>; answer: (shown: boolean) => void } | undefined
   private readonly gap = new DisplayGap((kid, showing) => {
     void kaminide.sessions.updateSession(kid, { metadata: { bridgeShowing: showing } })
   })
@@ -35,18 +35,22 @@ export class ShownChat {
   /** Answers `true` once the page shows the chat of this session and nothing
    *  can take it to another one but a later choice. */
   shows(sessionId: string): Promise<boolean> {
+    // The cover and the keyboard can both be waiting for this switch.
+    // Neither may cancel the other or extend the host's deadline.
+    if (this.asked?.sessionId === sessionId) return this.asked.result
     this.asked?.answer(false)
-    return new Promise((resolve) => {
-      const answer = (shown: boolean) => {
-        clearTimeout(timer)
-        if (this.asked?.answer === answer) this.asked = undefined
-        resolve(shown)
-      }
-      const timer = setTimeout(answer, ANSWER_MS, false)
-      this.asked = { sessionId, answer }
-      const now = this.now()
-      if (now.shown && now.sessionId === sessionId) answer(true)
-    })
+    const now = this.now()
+    if (now.shown && now.sessionId === sessionId) return Promise.resolve(true)
+    let finish!: (shown: boolean) => void
+    const result = new Promise<boolean>((resolve) => { finish = resolve })
+    const answer = (shown: boolean) => {
+      clearTimeout(timer)
+      if (this.asked?.answer === answer) this.asked = undefined
+      finish(shown)
+    }
+    const timer = setTimeout(answer, ANSWER_MS, false)
+    this.asked = { sessionId, result, answer }
+    return result
   }
 
   private now(): { sessionId?: string; shown: boolean } {
