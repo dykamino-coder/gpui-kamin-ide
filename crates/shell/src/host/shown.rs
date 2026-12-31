@@ -22,6 +22,7 @@ enum Source {
 #[derive(Debug, Clone)]
 pub(crate) struct Confirmation {
     session: String,
+    pub(crate) tab: Option<String>,
     source: Source,
     renderer: u64,
     page: String,
@@ -34,6 +35,7 @@ impl Confirmation {
         }
         Some(Self {
             session: shown["session"].as_str()?.into(),
+            tab: shown["tab"].as_str().map(str::to_owned),
             source: Source::Page(shown["choice"].as_u64()?),
             renderer: envelope["document"].as_u64()?,
             page: envelope["page"].as_str()?.into(),
@@ -44,6 +46,7 @@ impl Confirmation {
         let owner = webview_owner::key(CHAT_VIEW_ID);
         Some(Self {
             session: session.into(),
+            tab: None,
             source: Source::Query(Instant::now()),
             renderer: webview_state::document(&owner)?,
             page: webview_page::document_of(&owner)?,

@@ -21,6 +21,7 @@ pub(super) struct Held<K> {
     /// The Bridge may be asked about it, and has said that the page has the chat.
     asked: bool,
     pub(super) there: bool,
+    pub(super) tab: Option<String>,
     /// Another chat stood under the pointer: a click is not for this one.
     clicks: bool,
 }
@@ -86,6 +87,7 @@ impl<K: Written> State<K> {
             asked: false,
             // Its own page shows no other chat.
             there: view != CHAT_VIEW_ID,
+            tab: None,
             clicks,
         });
         Some(number)

@@ -15,7 +15,7 @@ impl RootView {
     pub(crate) fn apply_sessions(&mut self, event: ShellEvent, cx: &mut Context<Self>) {
         if self.session_select.store.waiting && super::super::session_store::mutation(&event) {
             // Reconnecting with a live page still permits a local choice.
-            if !matches!(&event, ShellEvent::ActivateSession(id) if self.sessions.as_ref()
+            if !matches!(&event, ShellEvent::ActivateSession(id) | ShellEvent::ChipPress(id, ..) if self.sessions.as_ref()
                 .is_some_and(|snap| snap.sessions.iter().any(|s| s.id == *id && s.open)))
             {
                 return;

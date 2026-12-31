@@ -22,8 +22,8 @@ fn command(name: &str, args: &[&str]) -> Result<serde_json::Value, String> {
 }
 
 /// The page answers with `answered` when its caret stands in a line, or cannot.
-pub(super) fn ask_page(view: &str, number: u64) {
-    let js = format!("window.__kaminTakes&&__kaminTakes({number})");
+pub(super) fn ask_page(view: &str, number: u64, tab: Option<&str>) {
+    let js = format!("window.__kaminTakes&&__kaminTakes({number},{})", json!(tab));
     crate::web::execute_script(view, &js);
 }
 
@@ -42,18 +42,31 @@ pub(super) fn wait_for(number: u64, view: &str, chat: &str) {
     thread::spawn(move || {
         let (mut began, mut pause) = (Instant::now(), SOON);
         loop {
-            let there = state().waiting(number).map(|held| held.there);
-            let Some(mut there) = there else { return };
-            // Its answer comes after every earlier choice has passed the
-            // Bridge: none of them can take the page away again.
-            if !there && command("claude-bridge.showsSession", &[&chat]) == Ok(json!(true)) {
-                there = true;
-                if let Some(held) = state().waiting(number) {
+            let Some(there) = state().waiting(number).map(|held| held.there) else {
+                return;
+            };
+            if !there && let Ok(value) = command("claude-bridge.showsSession", &[&chat, "tab"]) {
+                let mut state = state();
+                let Some(held) = state.waiting(number) else {
+                    return;
+                };
+                if let Some(tab) = value.as_str() {
+                    held.tab = Some(tab.to_owned());
                     held.there = true;
+                } else if value == true {
+                    // An older extension can confirm the display only. Return text as a draft.
+                    state.leave();
+                    drop(state);
+                    settle();
+                    return;
                 }
             }
-            if there {
-                ask_page(&view, number);
+            let target = state()
+                .waiting(number)
+                .filter(|held| held.there)
+                .map(|held| held.tab.clone());
+            if let Some(tab) = target {
+                ask_page(&view, number, tab.as_deref());
             }
             if began.elapsed() > PATIENCE {
                 let mut state = state();

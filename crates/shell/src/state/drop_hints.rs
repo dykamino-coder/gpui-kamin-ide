@@ -71,11 +71,11 @@ impl RootView {
     /// выбранный чат: он выбран уже сейчас, не следующим событием.
     pub(crate) fn commit_chip_drag(&mut self) -> Option<String> {
         let cd = self.chip_drag.take()?;
-        if self.session_select.store.waiting {
-            return None;
-        }
         if !cd.started {
             return Some(cd.src);
+        }
+        if self.session_select.store.waiting {
+            return None;
         }
         if let Some(over) = cd.over
             && over != cd.src

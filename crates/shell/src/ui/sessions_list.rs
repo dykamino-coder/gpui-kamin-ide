@@ -195,8 +195,9 @@ pub fn sessions_sidebar(
     }
     let content = content.child(crate::ui::sessions::row::CHATS.layer());
     root.child(list.child(content))
-        .when(view.message.is_some(), |el| {
-            el.opacity(0.55).child(div().absolute().inset_0().occlude())
-        })
+        .when(
+            view.message.is_some() && !snap.sessions.iter().any(|s| s.open),
+            |el| el.opacity(0.55).child(div().absolute().inset_0().occlude()),
+        )
         .into_any_element()
 }

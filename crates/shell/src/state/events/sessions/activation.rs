@@ -118,7 +118,7 @@ impl RootView {
         self.cover_expect_fresh = false;
         self.chat_is_there();
         if let Some(chat) = self.cover_target.as_deref() {
-            crate::web::held::shown(chat);
+            crate::web::held::shown(chat, proof.tab);
         }
     }
 }

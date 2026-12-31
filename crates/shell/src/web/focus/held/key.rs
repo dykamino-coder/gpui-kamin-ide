@@ -21,6 +21,10 @@ pub(in crate::web) enum Said {
 }
 
 impl Key {
+    pub(super) fn submits(&self) -> bool {
+        matches!(self, Self::Event(e) if e.windows_key_code == 13 && e.type_ != cef::KeyEventType::KEYUP)
+    }
+
     pub(super) fn press(self, host: &cef::BrowserHost) {
         match self {
             Self::Event(event) => host.send_key_event(Some(&event)),

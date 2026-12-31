@@ -88,7 +88,7 @@ fn choose(view: &str, chat: &str, clicks: bool) {
 }
 
 /// The window accepted the current document. Only the caret remains.
-pub(crate) fn shown(chat: &str) {
+pub(crate) fn shown(chat: &str, tab: Option<String>) {
     let mut state = state();
     let Some(held) = state
         .held
@@ -97,7 +97,8 @@ pub(crate) fn shown(chat: &str) {
     else {
         return;
     };
-    held.there = true;
+    held.there = tab.is_some();
+    held.tab = tab;
     drop(state);
     ask();
 }
@@ -127,7 +128,7 @@ pub(crate) fn nudge(view: &str) {
     let state = state();
     let held = state.held.as_ref();
     if let Some(held) = held.filter(|held| held.there && held.view == view) {
-        errands::ask_page(view, held.number);
+        errands::ask_page(view, held.number, held.tab.as_deref());
     }
 }
 
@@ -145,7 +146,11 @@ pub(crate) fn answered(view: &str, document: u64, number: u64, line: bool) {
     if !state.waiting(number).is_some_and(ready) {
         return;
     }
-    if line {
+    // Enter pressed before this field was available must not submit later.
+    let submit = state
+        .waiting(number)
+        .is_some_and(|h| h.keys.iter().any(Key::submits));
+    if line && !submit {
         let keys = state
             .released(number, page)
             .map_or(Vec::new(), |it| it.keys);

@@ -251,6 +251,18 @@ fn shown_chat_bypasses_pending_posts_only_for_the_delivered_switch() {
     assert_eq!(
         receipt,
         json!([{"__view":id, "owner":id, "document":17, "page":"child",
-        "__kaminShown":{"session":"session-A", "choice":29}}])
+        "__kaminShown":{"session":"session-A", "choice":29, "tab":"tab-A"}}])
     );
+}
+
+#[test]
+fn caret_of_another_chat_or_an_old_bundle_cannot_take_the_keys() {
+    let transport = include_str!("../host/webview_transport.js")
+        .replace("/*__TAKES__*/", include_str!("../host/webview_takes.js"));
+    let answers = renderer(json!({
+        "id":crate::host::webview_documents::CHAT_VIEW_ID, "caret":true,
+        "bootstrap":"window.__kaminDocument=17;window.__kaminTarget={owner:'claudeBridgeChat',document:'child'}",
+        "transport":transport
+    }));
+    assert_eq!(answers, json!([false, true, false]));
 }

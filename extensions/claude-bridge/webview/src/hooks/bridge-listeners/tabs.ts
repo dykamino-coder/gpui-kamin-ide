@@ -1,3 +1,4 @@
+import { shownTabId } from '../../signals/session-binding'
 import { forgetSubmissions } from '../../signals/submissions'
 import { askHost } from '../../lib/page-shown'
 import { setGeneratingImage } from '../../signals/image-generation'
@@ -132,8 +133,14 @@ export function listenToTabs({ bridge, panel }: ListenerPage, { cancelPrompt, fo
     releaseTab(tabId, closedTab, remaining)
   })
 
-  const shell = typeof window === 'undefined' ? undefined : window as Window & { __kaminPick?: typeof previewChat }
-  if (shell && ownsPins) shell.__kaminPick = previewChat
+  const shell = typeof window === 'undefined' ? undefined : window as Window & {
+    __kaminPick?: typeof previewChat
+    __kaminDisplayed?: () => string | null
+  }
+  if (shell && ownsPins) {
+    shell.__kaminPick = previewChat
+    shell.__kaminDisplayed = () => shownTabId.peek()
+  }
   const unsubTabSwitched = bridge.onTabSwitched((tabId, seq, generation, receipt) => {
     // Reject a switch the user has already moved past (see applyTabSwitch).
     // A stale one must not touch recency or trigger an eviction sweep either.
@@ -206,7 +213,10 @@ export function listenToTabs({ bridge, panel }: ListenerPage, { cancelPrompt, fo
     hasSnapshot: () => hasTabSnapshot,
     pull: () => tabList.pull(),
     dispose: () => {
-      if (shell?.__kaminPick === previewChat) delete shell.__kaminPick
+      if (shell?.__kaminPick === previewChat) {
+        delete shell.__kaminPick
+        delete shell.__kaminDisplayed
+      }
       tabList.dispose()
       unsubTabCreated()
       unsubTabClosed()

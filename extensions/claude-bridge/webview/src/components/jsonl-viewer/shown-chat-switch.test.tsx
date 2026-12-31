@@ -43,7 +43,7 @@ it('paints a warm chat before the host answers and ignores the earlier click', (
   bridge.reportBoundTab.mockClear()
   act(() => previewChat('key-b', 'session-b', 6))
   expect(root.textContent).toContain('words of b')
-  expect(painted).toHaveBeenCalledWith('session-b', 6)
+  expect(painted).toHaveBeenCalledWith('session-b', 6, 'b')
   expect(bridge.reportBoundTab).not.toHaveBeenCalled()
   act(() => previewChat('key-a', 'session-a', 7))
   expect(applyTabSwitch('b', 6, 4, { choice: 6 })).toBe(false)

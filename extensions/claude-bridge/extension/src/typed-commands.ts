@@ -10,8 +10,10 @@ import type { SessionsBridge } from './sessions-bridge'
 export function typedCommands(host: Pick<BridgeHost, 'getDrafts'>, sessions: Pick<SessionsBridge, 'shown' | 'chatOf'>): vscode.Disposable[] {
   const typed = new TypedText(() => host.getDrafts())
   return [
-    vscode.commands.registerCommand('claude-bridge.showsSession', (kaminId: unknown) =>
-      typeof kaminId === 'string' && sessions.shown.shows(kaminId)),
+    vscode.commands.registerCommand('claude-bridge.showsSession', (kaminId: unknown, detail?: unknown) => {
+      if (typeof kaminId !== 'string' || !sessions.shown.shows(kaminId)) return false
+      return detail === 'tab' ? sessions.chatOf(kaminId) ?? false : true
+    }),
     // A closed session still owns its draft. Do not wake it to store text.
     vscode.commands.registerCommand('claude-bridge.keepTyped', (kaminId: unknown, id: unknown, text: unknown) => {
       if (typeof kaminId !== 'string' || typeof id !== 'string' || typeof text !== 'string' || !id || !text) return false

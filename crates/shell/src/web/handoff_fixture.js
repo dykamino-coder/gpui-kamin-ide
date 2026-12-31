@@ -18,6 +18,18 @@ const { readFileSync } = require('node:fs');
   runInNewContext(input.transport.replaceAll('__VIEW__', JSON.stringify(input.id))
     .replaceAll('__STATE_LIMIT__', '1048576').replaceAll(/<\/?script>/g, ''), context);
   const api = window.acquireVsCodeApi();
+  if (input.caret) {
+    window.__kaminDisplayed = () => 'b';
+    context.document.getElementById = () => null;
+    context.document.activeElement = { tagName: 'TEXTAREA', closest: () => null };
+    context.document.querySelector = () => context.document.activeElement;
+    window.__kaminTakes(11, 'a');
+    window.__kaminTakes(12, 'b');
+    delete window.__kaminDisplayed;
+    window.__kaminTakes(13, 'b');
+    process.stdout.write(JSON.stringify(requests.filter(r => r.body.__kaminTakes).map(r => r.body.line)));
+    return;
+  }
   if (input.choice) {
     // A blocked ordinary POST must not hold up the visual receipt.
     window.dispatchEvent = () => {};

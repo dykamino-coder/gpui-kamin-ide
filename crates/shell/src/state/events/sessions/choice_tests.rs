@@ -137,3 +137,22 @@ fn no_neighbour_offers_the_unsent_text_without_logging_it(cx: &mut TestAppContex
         assert!(held::drafts().is_empty());
     });
 }
+
+#[gpui::test]
+fn a_warm_tab_is_selectable_from_mouse_down_to_up_during_reconnect(cx: &mut TestAppContext) {
+    use crate::events::ShellEvent;
+    with_root(cx, |root, cx| {
+        active(root, "a", cx);
+        root.wait_for_session_list();
+        root.apply_sessions(ShellEvent::ChipPress("b".into(), 1., 1.), cx);
+        root.wait_for_session_list();
+        root.apply_sessions(ShellEvent::PressReleased, cx);
+        assert_eq!(
+            root.sessions.as_ref().unwrap().active_session_id.as_deref(),
+            Some("b")
+        );
+        assert_eq!(root.session_select.pending(), Some((1, "b".into())));
+        held::type_in(CHAT_VIEW_ID, "for b");
+        assert_eq!(held::waiting(), "for b");
+    });
+}
