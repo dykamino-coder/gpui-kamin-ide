@@ -32,6 +32,22 @@ pub(crate) trait Activate: StatefulInteractiveElement + Sized {
         })
     }
 
+    /// The mouse acts when it is released over the button it went down on: the
+    /// person can still move away. The keyboard acts as in `on_press`.
+    fn on_release(self, callback: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        let callback = Rc::new(callback);
+        self.on_keyboard_activate({
+            let callback = callback.clone();
+            move |window, cx| callback(window, cx)
+        })
+        .on_pointer_press(gpui::MouseButton::Left, |_, _, _| {})
+        .on_click(move |event, window, cx| {
+            if !matches!(event, gpui::ClickEvent::Keyboard(_)) {
+                cx.stop_propagation();
+                callback(window, cx);
+            }
+        })
+    }
     /// A button inside another target owns the press, including a secondary
     /// action. Keep the position for menus without repeating event routing.
     fn on_pointer_press(
@@ -62,3 +78,6 @@ mod menu_tests;
 
 #[cfg(test)]
 mod slot_tests;
+
+#[cfg(test)]
+mod release_tests;

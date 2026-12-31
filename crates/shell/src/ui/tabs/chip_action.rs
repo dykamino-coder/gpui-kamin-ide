@@ -2,10 +2,10 @@
 
 use crate::colors::{rgba, tint};
 use crate::host_link::ShellEvent;
-use crate::ui::focus_ring::focusable;
+use crate::ui::ds::buttons;
 use crate::ui::session_tabs::Tx;
 use gpui::prelude::*;
-use gpui::{AnyElement, MouseButton, SharedString, div, px};
+use gpui::{AnyElement, SharedString, div, px};
 use kamin_metrics::controls::CHAT_TILE_RADIUS;
 use kamin_theme::Palette;
 
@@ -67,14 +67,11 @@ pub(super) fn disconnect(
         .child(icon);
     // The chat goes when the mouse is released here: until then the person can
     // still move away. The tab below neither opens nor starts a drag.
-    let button = crate::ui::sessions::row::shortcut(button)
-        .cursor_pointer()
-        .active(|s| s.opacity(0.82))
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .on_click(move |_, _, cx| {
-            cx.stop_propagation();
-            put_to_sleep(&tx, &session);
-        });
-    let accent = rgba(p.accent_primary);
-    focusable(button, &format!("chipact:{id}"), CHAT_TILE_RADIUS, accent).into_any_element()
+    buttons::release(
+        crate::ui::sessions::row::shortcut(button),
+        &format!("chipact:{id}"),
+        CHAT_TILE_RADIUS,
+        p,
+        move |_, _| put_to_sleep(&tx, &session),
+    )
 }
