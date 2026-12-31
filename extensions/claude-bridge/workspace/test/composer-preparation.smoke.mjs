@@ -32,7 +32,7 @@ for (const engine of ['claude', 'codex', 'antigravity']) {
         return { async receive(frame) {
           // The page can release a queued send only after the host identifies its destination.
           if (frame.kind === 'send' && frame.channel === 'workspace:sync') {
-            await view.postMessage({ kind: 'event', channel: 'workspace:snapshot-start', args: [] })
+            await view.postMessage({ kind: 'event', channel: 'workspace:snapshot-start', args: [[tab], tab.id] })
             await view.postMessage({ kind: 'event', channel: 'tab:list-changed', args: [[tab]] })
             await view.postMessage({ kind: 'event', channel: 'workspace:snapshot-end', args: [] })
             return
