@@ -102,7 +102,7 @@ export function bindRequest(origin: Dispatch | Refusal, message: unknown): Origi
   }
 }
 
-type Held = Question & Omit<Preview, 'question'> & { streamParent?: string | null }
+type Held = Question & Omit<Preview, 'question'> & { streamParent?: string | null; closed?: ReadonlySet<string> }
 
 // Find one exact request in the journal, or locate the proven UUID on
 // replay. A newly flushed question must have existed when the call left.
@@ -135,6 +135,9 @@ function checkTurn(
       if ('question' in target) {
         if (row.uuid !== target.question) continue
       } else {
+        // A prior cut already owns this question, even if its words recur.
+        // Never skip a prompt that arrived after this request left.
+        if (end <= target.size && row.uuid && target.closed?.has(row.uuid)) continue
         const text = row.type === 'user' && userText(row.message)
         if (!text || !target.matches(text)) {
           if (text && target.matches(text, true)) return 'ambiguous-question'

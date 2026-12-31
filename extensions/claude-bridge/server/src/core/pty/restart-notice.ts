@@ -55,13 +55,13 @@ function noticesOf(transcript: string, strict = false): JsonlEntry[] {
 // A second request can be in flight before its question reaches disk.
 // Even an empty notice on the previous turn would hide its saved answer.
 // A notice may follow the prompt itself or a later attachment in that turn.
-function closedTurn(file: string) {
+function priorInterruptions(file: string) {
   const closed = new Set(
-    noticesOf(file, true)
-      .filter((row) => row.subtype === TURN_INTERRUPTED)
-      .map((row) => row.parentUuid),
+    noticesOf(file, true).flatMap((row) =>
+      row.subtype === TURN_INTERRUPTED && row.parentUuid ? [row.parentUuid] : [],
+    ),
   )
-  if (!closed.size) return false
+  if (!closed.size) return closed
   let found = false
   visitLinesBackwards(
     file,
@@ -73,7 +73,7 @@ function closedTurn(file: string) {
     },
     true,
   )
-  return found
+  return found ? undefined : closed
 }
 
 /** The chat's rows with its service notices after the record each follows;
@@ -122,14 +122,16 @@ export function interruptedTurn(
       if (held) declineWords(session.id, 'no-journal')
       return
     }
+    let closed: Set<string> | undefined
     if (nativeStream) {
       try {
-        if (closedTurn(transcript)) return declineWords(session.id, 'question-closed')
+        closed = priorInterruptions(transcript)
+        if (!closed) return declineWords(session.id, 'question-closed')
       } catch {
         return declineWords(session.id, 'notices-unreadable')
       }
     }
-    const extra = saveWords(transcript, session.id, held)
+    const extra = saveWords(transcript, session.id, held && { ...held, closed })
     const entry = {
       type: 'system',
       subtype: TURN_INTERRUPTED,
