@@ -37,6 +37,7 @@ pub(crate) fn delivery(ch: char) -> Delivery {
 
 /// Доставить печатный символ в страницу `id` тем путём, что выбрал [`delivery`].
 pub(crate) fn send(id: &str, ch: char, mods: u32) {
+    super::page_frame::typed(id);
     match delivery(ch) {
         Delivery::Char => send_char(id, ch, mods),
         Delivery::Composition => commit_composition(id, ch),

@@ -174,6 +174,7 @@ pub(crate) fn wheel(id: &str, x: f32, y: f32, dx: f32, dy: f32, mods: u32) {
 
 /// Фокус клавиатуры у вью.
 pub(crate) fn set_focus(id: &str, focus: bool) {
+    if !focus { super::page_frame::blur(id); }
     on_browser(id, move |host| host.set_focus(focus as i32));
 }
 

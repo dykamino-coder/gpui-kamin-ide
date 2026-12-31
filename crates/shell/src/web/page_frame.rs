@@ -19,13 +19,91 @@
 use super::shared_texture::FrameKey;
 use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant};
 
 /// What a web view painted last: the frame it sampled and the physical size
 /// it asked for. `None` means its paint depends on more than the frame.
 static PAINTED: LazyLock<Mutex<HashMap<String, Painted>>> = LazyLock::new(Default::default);
 
 /// Views that received a page frame since the pump last looked.
-static PENDING: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
+static PENDING: LazyLock<Mutex<Pending>> = LazyLock::new(Default::default);
+
+#[derive(Default)]
+struct Pending {
+    views: HashSet<String>,
+    typing: Option<Burst>,
+}
+
+struct Burst {
+    view: String,
+    last: Instant,
+    first: First,
+}
+
+#[derive(PartialEq)]
+enum First {
+    Waiting,
+    Ready,
+    Taken,
+}
+
+// A key repeat must never defeat the pause that gives Windows time to paint.
+const QUIET: Duration = Duration::from_millis(300);
+
+impl Pending {
+    fn typed(&mut self, id: &str, now: Instant) {
+        if let Some(burst) = &mut self.typing
+            && burst.view == id && now.duration_since(burst.last) < QUIET
+        {
+            burst.last = now;
+            return;
+        }
+        self.typing = Some(Burst { view: id.into(), last: now, first: First::Waiting });
+    }
+
+    fn arrive(&mut self, id: &str, now: Instant) -> bool {
+        self.views.insert(id.into());
+        let Some(burst) = &mut self.typing else { return false };
+        if burst.first != First::Waiting || burst.view != id || now.duration_since(burst.last) >= QUIET {
+            return false;
+        }
+        burst.first = First::Ready;
+        true
+    }
+
+    fn take(&mut self) -> (Vec<String>, bool) {
+        let first = self.typing.as_mut().is_some_and(|burst| {
+            if burst.first != First::Ready { return false; }
+            burst.first = First::Taken;
+            true
+        });
+        (self.views.drain().collect(), first)
+    }
+}
+
+// A bell for the pump only while it is delaying a batch. The pending frame
+// itself is the source of truth, even if it arrived before the wait started.
+use smol::channel::{Receiver, Sender};
+static FIRST: LazyLock<(Sender<()>, Receiver<()>)> = LazyLock::new(|| smol::channel::bounded(1));
+
+pub(super) async fn pause(timer: impl Future<Output = ()>) {
+    smol::future::or(timer, async { let _ = FIRST.1.recv().await; }).await;
+}
+
+pub(super) fn typed(id: &str) {
+    if !super::gpu_mode::software_render() && super::focus::owns_focus(id)
+        && let Ok(mut pending) = PENDING.lock() {
+        pending.typed(id, Instant::now());
+    }
+}
+
+pub(super) fn blur(id: &str) {
+    if let Ok(mut pending) = PENDING.lock()
+        && pending.typing.as_ref().is_some_and(|burst| burst.view == id) {
+        pending.typing = None;
+        let _ = FIRST.1.try_recv();
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Painted {
@@ -36,7 +114,9 @@ struct Painted {
 /// CEF delivered a page frame of view `id` (any thread).
 pub(crate) fn arrived(id: &str) {
     if let Ok(mut pending) = PENDING.lock() {
-        pending.insert(id.to_string());
+        if pending.arrive(id, Instant::now()) {
+            let _ = FIRST.0.try_send(());
+        }
     }
     super::diag_why::tick("wake/page-frame");
     super::wake_pump();
@@ -63,15 +143,16 @@ pub(crate) fn forget(id: &str) {
         painted.remove(id);
     }
     if let Ok(mut pending) = PENDING.lock() {
-        pending.remove(id);
+        pending.views.remove(id);
     }
+    blur(id);
 }
 
 /// Take the views with new page frames.
-pub(crate) fn take_pending() -> Vec<String> {
+pub(crate) fn take_pending() -> (Vec<String>, bool) {
     PENDING
         .lock()
-        .map(|mut pending| pending.drain().collect())
+        .map(|mut pending| {let _ = FIRST.1.try_recv(); pending.take()})
         .unwrap_or_default()
 }
 
@@ -105,7 +186,7 @@ mod tests {
     fn pending_views_are_taken_once() {
         arrived("page-frame-test-a");
         arrived("page-frame-test-a");
-        let taken = take_pending();
+        let (taken, _) = take_pending();
         assert_eq!(
             taken
                 .iter()
@@ -113,7 +194,7 @@ mod tests {
                 .count(),
             1
         );
-        assert!(!take_pending().iter().any(|id| id == "page-frame-test-a"));
+        assert!(!take_pending().0.iter().any(|id| id == "page-frame-test-a"));
     }
 
     #[test]
