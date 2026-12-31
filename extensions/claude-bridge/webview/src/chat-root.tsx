@@ -17,6 +17,7 @@ import { ChatRoot } from './roots/ChatRoot'
 import { installCommandApi } from './lib/command-api'
 import { connectDrafts, DraftNotice } from './browser/drafts'
 import { keepChoicesIn } from './browser/draft-choices'
+import { canSuspend } from './lib/can-suspend'
 import { settleShownChat } from './lib/unanswered-sends'
 import { holdUntilFirstScreen } from './lib/first-screen'
 
@@ -34,6 +35,7 @@ holdUntilFirstScreen(window.kaminBridge as unknown as Record<string, unknown>, [
 // What the host does not have yet outlives the browser of this page as well.
 keepChoicesIn(() => localStorage)
 connectDrafts()
+Object.assign(window, { __kaminCanSuspend: canSuspend })
 applyInitialTheme()
 installExternalLinkHandler()
 // `window.bridgeCmd` — scripted access to the same functions the buttons call.

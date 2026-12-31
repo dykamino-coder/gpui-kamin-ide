@@ -158,10 +158,16 @@
   var pending=null,busy=false,retry=null,sealed=null,stateJson=JSON.stringify(s);
   // Seal on the renderer thread before native may replace the document. This bypasses
   // an outstanding state POST; its higher sequence makes that older POST harmless.
-  window.__kaminHandoff=function(token){
+  window.__kaminHandoff=function(token,evict){
+    // A cache eviction can wait. Leave the page live if its last edit or
+    // reading place cannot be put away. A silent handoff retains the renderer.
+    if(evict && sealed===null && window.__kaminCanSuspend){
+      leaving();
+      if(!window.__kaminCanSuspend())return;
+    }
     // A lost final POST is asked for again: the same sealed snapshot, never another.
     if(sealed!==null&&sealed!==token)return;
-    if(sealed===null){sealed=token;++n;leaving()}
+    if(sealed===null){sealed=token;++n;if(!evict||!window.__kaminCanSuspend)leaving()}
     if(retry){clearTimeout(retry);retry=null}
     var body=JSON.stringify({token:token,document:d,sequence:n,state:stateJson===undefined?undefined:JSON.parse(stateJson)});
     fetch('/__handoff',{method:'POST',body:body}).catch(function(e){console.error('KaminIDE state handoff failed',e)});

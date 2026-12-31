@@ -55,6 +55,7 @@ impl RootView {
         self.zen.scroll_within(laid.height - h);
         let top = self.zen.scrolled();
         if comes {
+            self.zen.resume_arrivals();
             let seen = |id: &String| {
                 let mut stand = self.zen.stand.iter();
                 stand.any(|(chat, place)| chat == id && place.seen(top, h))
@@ -70,7 +71,7 @@ impl RootView {
             Some(Held::Chat(chat)) => Some((chat.id.clone(), self.held_spot(chat))),
             _ => None,
         };
-        self.zen.seen.clear();
+        let mut seen = Vec::new();
         let (mut shown, mut above) = (Vec::new(), None);
         for (id, place) in self.zen.stand.clone() {
             let Some(session) = open.iter().find(|session| session.id == id) else {
@@ -81,8 +82,8 @@ impl RootView {
             if let Some((_, spot)) = held.as_ref().filter(|(chat, _)| *chat == id) {
                 (at.x, at.y) = *spot;
                 crate::web::page_head::console(&view, self.zen.console);
-                self.zen.seen.push(view);
-                above = Some(self.zen_chat(session, at, true, 0.0, p, cx));
+                seen.push(view);
+                above = Some((session, at));
                 continue;
             }
             let off = self.zen.slides.off(&id, now);
@@ -96,9 +97,13 @@ impl RootView {
                 continue;
             }
             shown.push((view.clone(), session, at));
-            self.zen.seen.push(view);
+            seen.push(view);
         }
-        if let Some(view) = self.zen.advance_arrivals(comes, now) {
+        if self.zen.seen != seen {
+            self.zen.scroll_pages(seen);
+            self.sync_web_visibility();
+        }
+        if let Some(view) = self.zen.advance_arrivals(now) {
             self.pending_keyboard_view = Some(view);
             window.request_animation_frame();
         } else if self.zen.keys_wait() {
@@ -114,6 +119,10 @@ impl RootView {
         if waiting {
             self.schedule_loader_tick(cx);
         }
+        let above = above.map(|(session, at)| {
+            let veil = self.zen.veil(&chat_view_of(&session.id), now);
+            self.zen_chat(session, at, true, veil, p, cx)
+        });
         let canvas = div()
             .relative()
             .w_full()
@@ -147,29 +156,6 @@ impl RootView {
             .into_any_element()
     }
 
-    fn zen_kept(&self, active: Option<String>) -> Option<String> {
-        let (top, height) = (self.zen.scrolled(), self.zen.size.1);
-        let seen = |place: &Place| place.y + place.h > top && place.y < top + height;
-        let mut seen = self.zen.stand.iter().filter(|(_, place)| seen(place));
-        let first = seen.clone().next();
-        seen.find(|(id, _)| Some(id) == active.as_ref())
-            .or(first)
-            .map(|(id, _)| id.clone())
-    }
-
-    fn zen_reveal(&mut self, height: f32, whole: f32) {
-        let Some(id) = self.zen.reveal.take() else {
-            return;
-        };
-        let at = self.zen.scrolled();
-        if let Some((_, place)) = self.zen.stand.iter().find(|(chat, _)| *chat == id)
-            && !place.seen(at, height)
-        {
-            self.zen
-                .scroll_to(place.reveal(at, height, m::gap()).min(whole - height));
-        }
-    }
-
     fn zen_chat(
         &mut self,
         session: &Session,
@@ -181,7 +167,7 @@ impl RootView {
     ) -> AnyElement {
         let view = chat_view_of(&session.id);
         let name = self.zen_name_field(&session.id, p);
-        let page = (!self.zen.waits_to_start(&view) || held).then(|| {
+        let page = (!self.zen.waits_to_start(&view)).then(|| {
             crate::host::connect::register_dynamic_webview(&view);
             self.contributed_webview_section(
                 &DynView {

@@ -4,6 +4,7 @@
 //! another. The canvas moves finished pictures of the pages.
 
 mod arrivals;
+mod budget;
 mod canvas;
 mod head;
 mod hold;
@@ -11,6 +12,7 @@ mod lane;
 mod order;
 mod places;
 mod rename;
+mod reveal;
 mod stay;
 mod wheel;
 
@@ -40,6 +42,10 @@ pub(crate) struct Zen {
     /// The views of the chats on the screen, and of all of them.
     seen: Vec<String>,
     all: Vec<String>,
+    /// Nearest offscreen renderers. Other open chats keep just their state.
+    warm: Vec<String>,
+    budget: budget::Budget,
+    expiry: Option<gpui::Task<()>>,
     slides: Slides,
     /// The head of a chat or the lane under the pressed button.
     held: Option<Held>,
@@ -74,11 +80,6 @@ impl Zen {
             order: crate::layout_store::load_string_list("zenOrder"),
             ..Default::default()
         }
-    }
-
-    fn stands(&self, view: &str) -> bool {
-        let page = self.there.get(view);
-        page.is_some() && page == held::page(view).as_ref()
     }
 
     fn scrolled(&self) -> f32 {
@@ -141,7 +142,8 @@ impl RootView {
             }
             ZenEvent::Wheel(down) => self.zen_wheel(down),
             ZenEvent::Stands(view, document) => {
-                if let Some(page) = held::page(&view).filter(|page| page.1 == document) {
+                let page = held::page(&view).filter(|page| page.1 == document);
+                if let Some(page) = page.filter(|_| self.zen.all.contains(&view)) {
                     self.zen.there.insert(view, page);
                 }
             }
@@ -195,7 +197,7 @@ impl RootView {
         }
         self.zen.on = on;
         self.zen.held = None;
-        self.zen.left = (!on).then(Instant::now);
+        self.zen_grace(on, cx);
         if on {
             self.zen.comes = true;
             self.zen.reveal = None;

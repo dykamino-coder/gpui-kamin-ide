@@ -104,6 +104,9 @@ fn acquire(
         Err(_) if probe() => return Ok(Launch::Forwarded),
         Err(error) => return Err(error),
     };
+    // From here on the cross must never kill a writer, even halfway
+    // through arming the warning before the host starts.
+    waiting::show(waiting::Stage::Starting);
     note::begin(&owner)?;
     Ok(Launch::Start { ticket, owner })
 }
@@ -113,9 +116,7 @@ pub(crate) fn forward(port: u16, mut probe: impl FnMut() -> bool) -> bool {
     let dir = crate::host_link::data_dirs().1;
     let mut reported = false;
     loop {
-        let step = attempt(&dir, port, &mut probe);
-        waiting::legacy(matches!(step, Ok(Launch::Wait)));
-        match step {
+        match attempt(&dir, port, &mut probe) {
             Ok(Launch::Start { ticket, owner }) => {
                 OWNER.set(owner).expect("one launch per process");
                 #[cfg(windows)]
@@ -130,12 +131,15 @@ pub(crate) fn forward(port: u16, mut probe: impl FnMut() -> bool) -> bool {
                 waiting::over();
                 return true;
             }
-            Err(error) if !reported => {
-                reported = true;
-                waiting::again();
-                eprintln!("[launch] waiting for the profile: {error}");
+            Err(error) => {
+                waiting::show(waiting::Stage::Waiting);
+                if !reported {
+                    reported = true;
+                    waiting::again();
+                    eprintln!("[launch] waiting for the profile: {error}");
+                }
             }
-            _ => {}
+            Ok(Launch::Wait) => waiting::show(waiting::Stage::Legacy),
         }
         std::thread::sleep(Duration::from_millis(250));
     }

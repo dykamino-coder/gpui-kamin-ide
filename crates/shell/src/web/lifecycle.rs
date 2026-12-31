@@ -45,7 +45,14 @@ pub(super) fn reap_hidden_at(
             let Ok(mut m) = HIDDEN_AT.lock() else {
                 continue;
             };
-            let attempt = m.entry(id.clone()).or_insert(Some(now + HIDDEN_TTL));
+            // Zen already retains a row behind the reader. A second grace
+            // here would allow a fast scroll to fill memory with every page.
+            let deadline = if crate::host::webview_documents::chat_of(&id).is_some() {
+                now
+            } else {
+                now + HIDDEN_TTL
+            };
+            let attempt = m.entry(id.clone()).or_insert(Some(deadline));
             let Some(deadline) = *attempt else { continue };
             if deadline > now {
                 respawn::REAP.at(deadline);
@@ -60,10 +67,7 @@ pub(super) fn reap_hidden_at(
                 if visible.contains(&id) || retained.contains(&id) {
                     return false;
                 }
-                println!(
-                    "[cef] вью {id} скрыт дольше {}s — выгружаю renderer",
-                    HIDDEN_TTL.as_secs()
-                );
+                println!("[cef] suspending hidden renderer {id}");
                 HIDDEN_AT.lock().unwrap().remove(&id);
                 visibility::notify_view_state(&id, false);
                 true
