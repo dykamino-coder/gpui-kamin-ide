@@ -54,10 +54,10 @@ function foldToolResultDelta(map: ToolResultMap, entries: ChatRow[], from: numbe
     for (const block of content as ChatBlock[]) {
       if (block.type !== 'tool_result' || !block.tool_use_id) continue
       const recorded = resultContent(block.content)
-      const unfinished = typeof recorded === 'string' ? unfinishedCall(recorded) : undefined
+      const isError = block.is_error === true
+      const unfinished = typeof recorded === 'string' ? unfinishedCall(recorded, isError) : undefined
       const value = unfinished ?? recorded
       const prev = map.get(block.tool_use_id)
-      const isError = block.is_error === true
       if (!prev || prev.content !== value || prev.isError !== isError || prev.fullLen !== block._fullLen) {
         map.set(block.tool_use_id, { content: value, isError, fullLen: block._fullLen, ...(unfinished ? { unfinished: true } : {}) })
         delta = (delta ?? 0) + resultChars(value) - (prev ? resultChars(prev.content) : 0)

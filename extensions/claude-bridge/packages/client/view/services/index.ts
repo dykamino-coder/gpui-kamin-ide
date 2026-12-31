@@ -9,6 +9,7 @@ import { appContext, appEnvelope, appFailure, appNotice } from './codex.js'
 import { attachmentNotice, contextOnly, mailboxNotice } from './claude.js'
 import { plainNotice, tokenNotice, words } from './plain.js'
 import { reloadNotice } from '../cli-command-merge.js'
+import { stoppedCallNotice } from '../unfinished-calls.js'
 import { hookWarning } from './hook-warning.js'
 
 export { plainNotice }
@@ -67,6 +68,10 @@ export function serviceLabel(row: ChatRow): string {
   const line = singleLineNotice(row)
   if (line) return line
   const text = textOf(row)
+  if (row.type === 'system' || row.isMeta || row.attachment?.isMeta) {
+    const stopped = stoppedCallNotice(text)
+    if (stopped) return stopped
+  }
   if (row.type === 'system' && row.level === 'warning') {
     const warning = hookWarning(text)
     if (warning) return warning

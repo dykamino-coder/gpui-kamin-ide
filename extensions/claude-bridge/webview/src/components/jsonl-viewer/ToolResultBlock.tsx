@@ -1,3 +1,4 @@
+import { unfinishedCall } from '@kamin/bridge-client/chat-view'
 import { hasImageDataPrefix } from '@kamin/bridge-contracts/workspace-draft'
 import { HistoryImage } from './HistoryImage'
 import type { JSX } from 'preact'
@@ -89,7 +90,7 @@ export function ToolResultBlock({ block, opened = false }: { block: ContentBlock
   // Derive text/images/attachments once per content value — parsing reads the
   // full string (a multi-MB JSON tool result), and this component re-runs on
   // every JsonlViewer render (scroll/stream ticks) for up to renderCap blocks.
-  const { text, images, attachments, toolRefs } = useMemo(() => {
+  const { text: raw, images, attachments, toolRefs } = useMemo(() => {
     let text = ''
     let images: string[] = []
     let attachments: AttachmentSummary[] = []
@@ -119,6 +120,7 @@ export function ToolResultBlock({ block, opened = false }: { block: ContentBlock
     }
     return { text, images, attachments, toolRefs }
   }, [block.content])
+  const text = unfinishedCall(raw, block.is_error) ?? raw
 
   return (
     <>

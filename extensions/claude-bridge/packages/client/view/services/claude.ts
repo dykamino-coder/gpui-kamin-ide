@@ -21,10 +21,11 @@ export function attachmentNotice(type: string, filename?: string, decision?: unk
     case 'edited_text_file': return plainNotice(typeof filename === 'string' && filename.split(/[\\/]/).pop(), 'A file') + ' changed outside the chat'
     case 'hook_blocking_error': return 'A hook blocked the action'
     case 'hook_non_blocking_error': return 'A hook failed'
+    // The same relay records replies from the permission card and automatic decisions.
     case 'hook_permission_decision':
-      if (decision === 'allow') return 'A hook allowed the action'
-      if (decision === 'deny') return 'A hook denied the action'
-      return 'A hook decided a permission request'
+      if (decision === 'allow') return 'Action allowed'
+      if (decision === 'deny') return 'Action denied'
+      return 'Permission request answered'
     case 'output_limit_note': return 'The reply reached its output limit'
     case 'tool_results_cut': return 'Tool output was shortened'
     case 'agent_ask_notice': return 'An agent has a question'
