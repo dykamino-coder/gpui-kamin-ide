@@ -15,7 +15,7 @@ function question(id: string, parent: string, content: string) {
   }
 }
 
-async function dispatch(file: string, content: string, n: number) {
+async function dispatch(file: string, content: string | object[], n: number) {
   const s = sessionAt(dirname(file), file)
   s.engine = 'claude'
   s.streamProtocol = 1
@@ -43,7 +43,7 @@ async function dispatch(file: string, content: string, n: number) {
   }
 }
 
-it.each(['late', 'late with service', 'absent', 'different', 'before cut', 'during stop'])(
+it.each(['late', 'late with service', 'absent', 'different', 'opaque', 'before cut', 'during stop'])(
   'never reuses the previous interrupted question when the next row is %s',
   async (mode) => {
     const { file } = start()
@@ -62,7 +62,14 @@ it.each(['late', 'late with service', 'absent', 'different', 'before cut', 'duri
               uuid: 't' + n,
             }),
         )
-      const cut = await dispatch(file, body, n)
+      const content =
+        mode === 'opaque' && n === 2
+          ? [
+              { type: 'text', text: 'extra' },
+              { type: 'text', text: body },
+            ]
+          : body
+      const cut = await dispatch(file, content, n)
       if (service) fs.appendFileSync(file, line(placeholder('t1')))
       if (n === 1 || mode === 'before cut') write()
       const stop = cut()
@@ -78,7 +85,7 @@ it.each(['late', 'late with service', 'absent', 'different', 'before cut', 'duri
     await issue(1, 'Continue')
     expect(shown()).toEqual(['p', 'q1', 'msg_1@q1'])
     await issue(2, mode === 'different' ? 'Explain' : 'Continue')
-    expect(shown()).toEqual(['p', 'q1', 'msg_1@q1', ...(mode === 'absent' ? [] : ['q2'])])
+    expect(shown()).toEqual(['p', 'q1', 'msg_1@q1', ...(mode === 'absent' || mode === 'opaque' ? [] : ['q2'])])
     expect(read(file + '.bridge-notices.jsonl').filter((r) => r.parentUuid === 'q1')).toHaveLength(1)
   },
 )

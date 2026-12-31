@@ -18,7 +18,7 @@ import { warnLog } from '../logging'
 import { lifecycleLog } from '../logging/lifecycle'
 import { readHistoryPage } from './jsonl-page'
 import { declineWords, displayedNotice, saveWords } from './interrupted-preview'
-import { interruptedWords } from './stream-delivery'
+import { hasNativeStream, interruptedWords } from './stream-delivery'
 import { sessionWork } from './session-work'
 import { sendToClient } from './session-io'
 import { latestTurnMessage } from './submission-receipts'
@@ -46,7 +46,7 @@ function noticesOf(transcript: string, strict = false): JsonlEntry[] {
       const entry = line.trim() ? (JSON.parse(line) as JsonlEntry) : null
       if (entry?.type === 'system' && typeof entry.uuid === 'string') out.push(entry)
     } catch {
-      if (strict) throw new Error('Incomplete interruption record')
+      // A torn append has no usable parent. Keep all complete notices.
     }
   }
   return out
@@ -114,7 +114,7 @@ export function interruptedTurn(
   if (!works) return undefined
   const retry = latestTurnMessage(session)
   const held = interruptedWords(session)
-  const nativeStream = held || session.streamingProxy
+  const nativeStream = hasNativeStream(session)
   return () => {
     const transcript = session.jsonlWatcher?.getFilePath()
     if (!transcript) {

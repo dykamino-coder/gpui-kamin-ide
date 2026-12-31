@@ -120,12 +120,19 @@ export function previewStream(
   return () => forgetStream(session, id)
 }
 
+// A declined request still belongs to the native stream. It must not
+// leave a second notice on a turn that is already closed.
+export function hasNativeStream(session: PtySession): boolean {
+  if (session.streamingProxy) return true
+  for (const stream of live.get(session)?.values() ?? []) if (stream.origin) return true
+  return false
+}
+
 export function interruptedWords(session: PtySession) {
   const streams = live.get(session)
   if (!streams?.size) return session.streamingProxy && declineWords(session.id, 'no-live-stream')
   if (streams.size !== 1) {
-    if (session.streamingProxy || [...streams.values()].some((stream) => stream.origin))
-      return declineWords(session.id, 'multiple-streams')
+    if (hasNativeStream(session)) return declineWords(session.id, 'multiple-streams')
     return
   }
   const { entry, origin } = streams.values().next().value!
