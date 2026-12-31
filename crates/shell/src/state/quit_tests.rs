@@ -98,7 +98,8 @@ fn missing_session_or_missing_ack_cannot_confirm_save() {
         vec![(FLUSH, json!(false)), (FLUSH, json!(false))],
         PATIENCE
     ));
-    assert_eq!(save_warning().default_button(), "modal-cancel");
+    assert_eq!(save_warning(false).default_button(), "modal-cancel");
+    assert_eq!(save_warning(true).default_button(), "modal-cancel");
 }
 
 #[test]
@@ -116,6 +117,42 @@ fn unsaved_edits_ask_before_the_window_closes() {
     assert_eq!(one.default_button(), "modal-cancel");
     let two = unsaved_warning(&["C:/w/a.rs", "C:/w/b.rs"]).unwrap();
     assert!(two.body.contains("2 files"));
+}
+
+#[gpui::test]
+fn a_refused_recipient_during_quit_offers_copy_and_one_warning(cx: &mut gpui::TestAppContext) {
+    use crate::web::held;
+    use gpui::AppContext as _;
+    cx.update(gpui_component::init);
+    let (tx, rx) = smol::channel::unbounded();
+    let view = cx.new(|cx| RootView::initial_state(tx, cx));
+    let n = held::await_recipient();
+    held::type_in("", "my last line");
+    view.update(cx, |root, cx| root.request_quit(false, cx));
+    cx.run_until_parked();
+    view.update(cx, |root, _| {
+        assert!(root.saving_for_quit.is_some());
+        root.accept_recipient(n, None);
+    });
+    // The writer answers on its own thread, the poll timer uses GPUI time.
+    let until = Instant::now() + PATIENCE;
+    while view.update(cx, |root, _| root.saving_for_quit.is_some()) {
+        assert!(Instant::now() < until);
+        cx.background_executor
+            .advance_clock(Duration::from_millis(20));
+        cx.run_until_parked();
+        std::thread::yield_now();
+    }
+    let mut warnings = vec![];
+    while let Ok(event) = rx.try_recv() {
+        if let ShellEvent::OpenModal(warning) = event {
+            warnings.push(warning);
+        }
+    }
+    assert_eq!(warnings.len(), 1);
+    assert!(warnings[0].body.contains("lose text"));
+    assert_eq!(warnings[0].default_button(), "modal-cancel");
+    assert_eq!(held::take_uncopied().as_deref(), Some("my last line"));
 }
 
 #[gpui::test]

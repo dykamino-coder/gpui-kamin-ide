@@ -25,7 +25,7 @@ mod line;
 mod owed;
 mod recipient;
 mod rules;
-pub(crate) use recipient::{await_recipient, recipient};
+pub(crate) use recipient::{await_recipient, preview, recipient, take_uncopied, unsaved};
 
 pub(crate) use super::nobody;
 #[cfg(test)]
@@ -172,7 +172,7 @@ pub(crate) fn answered(view: &str, document: u64, number: u64, line: bool) {
 /// The program closes: every text that waits goes where the person finds it.
 pub(crate) async fn put_away(deadline: Instant, pause: &impl AsyncFn(Duration)) {
     leave();
-    while !state().owed.settled() && Instant::now() < deadline {
+    while state().saving() && Instant::now() < deadline {
         pause(Duration::from_millis(20)).await;
     }
 }

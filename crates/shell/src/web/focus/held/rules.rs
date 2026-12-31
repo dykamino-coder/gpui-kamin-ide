@@ -30,6 +30,7 @@ pub(super) struct State<K> {
     pub(super) held: Option<Held<K>>,
     pub(super) owed: Owed,
     pub(super) pending: Vec<(u64, String)>,
+    pub(super) uncopied: String,
     numbers: u64,
     /// The chat of the page all chats share.
     usual: Option<String>,
@@ -51,6 +52,7 @@ impl<K: Written> State<K> {
             held: None,
             owed: Owed::new(),
             pending: Vec::new(),
+            uncopied: String::new(),
             numbers: 0,
             usual: None,
             handed: None,
@@ -171,6 +173,19 @@ impl<K: Written> State<K> {
         } else {
             self.owed.write(held.chat.clone(), text);
         }
+    }
+
+    /// A recipient reply can still turn a line into a draft. The draft worker
+    /// alone cannot tell the window when it is safe to quit.
+    pub(super) fn saving(&self) -> bool {
+        !self.pending.is_empty() || !self.early.is_empty() || !self.owed.settled()
+    }
+
+    pub(super) fn return_text(&mut self, text: &str) {
+        if !self.uncopied.is_empty() {
+            self.uncopied.push('\n');
+        }
+        self.uncopied.push_str(text);
     }
 
     /// Nothing is chosen: the chat this page shows.

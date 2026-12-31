@@ -22,27 +22,14 @@ impl RootView {
     }
 
     pub(crate) fn accept_recipient(&mut self, number: u64, chat: Option<&str>) {
-        let Some(text) = held::recipient(number, chat) else {
-            return;
-        };
-        self.return_unsent(text);
+        held::recipient(number, chat);
+        self.offer_unsent();
     }
 
-    pub(super) fn return_unsent(&mut self, text: String) {
-        let kept = &mut self.session_select.uncopied;
-        if !kept.is_empty() {
-            kept.push('\n');
-        }
-        kept.push_str(&text);
-        let mut chars = kept.chars();
-        let mut preview: String = chars
-            .by_ref()
-            .take(60)
-            .map(|c| if c.is_control() { ' ' } else { c })
-            .collect();
-        if chars.next().is_some() {
-            preview.push_str("...");
-        }
+    pub(crate) fn offer_unsent(&mut self) {
+        let Some(preview) = held::preview() else {
+            return;
+        };
         self.push_toast(Toast {
             id: Toast::UNSENT_ID.into(),
             sticky: true,

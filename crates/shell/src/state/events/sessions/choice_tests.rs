@@ -131,7 +131,7 @@ fn no_neighbour_offers_the_unsent_text_without_logging_it(cx: &mut TestAppContex
             .unwrap();
         held::type_in("", "private words\r");
         root.accept_recipient(close, None);
-        assert_eq!(root.session_select.uncopied, "private words");
+        assert!(held::unsaved());
         let toast = root.toasts.last().unwrap();
         assert!(toast.sticky && toast.message.contains("private words"));
         assert!(toast.message.starts_with("No chat was open for this text."));
@@ -152,7 +152,7 @@ fn no_neighbour_offers_the_unsent_text_without_logging_it(cx: &mut TestAppContex
                 .as_deref(),
             Some("private words")
         );
-        assert!(root.session_select.uncopied.is_empty());
+        assert!(!held::unsaved());
         assert!(held::drafts().is_empty());
     });
 }

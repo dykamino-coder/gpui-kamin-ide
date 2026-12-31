@@ -191,7 +191,9 @@ impl RootView {
                     }
                     return;
                 }
+                let typed = crate::web::held::unsaved();
                 if saved
+                    && !typed
                     && local
                     && current == generation
                     && active.as_deref() == this.quit_session()
@@ -210,7 +212,8 @@ impl RootView {
                     "[quit] save not confirmed, host={saved} layout={local} handoff={handoff}"
                 ));
                 if !this.abort_update() && this.modal.is_none() {
-                    let _ = this.tx.try_send(ShellEvent::OpenModal(save_warning()));
+                    this.offer_unsent();
+                    let _ = this.tx.try_send(ShellEvent::OpenModal(save_warning(typed)));
                 }
             });
         })

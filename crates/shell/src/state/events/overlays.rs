@@ -144,11 +144,9 @@ impl RootView {
             ShellEvent::ToastAction(id, label) => {
                 if id == crate::ui::toasts::Toast::UNSENT_ID
                     && label == "Copy text"
-                    && !self.session_select.uncopied.is_empty()
+                    && let Some(text) = crate::web::held::take_uncopied()
                 {
-                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(std::mem::take(
-                        &mut self.session_select.uncopied,
-                    )));
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
                 }
                 if let Some(req_id) = pending_shell_reply(&id, false) {
                     self.answered_toasts.insert(id.clone());

@@ -8,7 +8,6 @@
 #[derive(Debug, Default)]
 pub(crate) struct SessionSelection {
     pub(super) store: super::session_store::Store,
-    pub(super) uncopied: String,
     pub(super) generation: u64,
     selected_at: Option<std::time::Instant>,
     /// The last one the host has answered.
