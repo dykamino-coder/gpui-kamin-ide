@@ -38,3 +38,16 @@ it('a click with no unique record releases the preview before its real switch', 
   expect(applyTabSwitch('2', 5, 3)).toBe(true)
   expect(activeTabId.value).toBe('2')
 })
+
+it('a refusal restores the shown tab and an already answered preview cannot arrive late', async () => {
+  const { activeTabId, applyTabSwitch, previewChat, tabs, pendingPick } = await import('./tabs')
+  tabs.value = [{ id: 'a', chatKey: 'first' }, { id: 'b', chatKey: 'second' }] as never
+  applyTabSwitch('a', 1, 3)
+  previewChat('second','session-b',2)
+  previewChat(null,null,2)
+  expect(activeTabId.value).toBe('a')
+  applyTabSwitch('a', 2, 3, { choice: 3 })
+  previewChat('second','session-b',2)
+  expect(activeTabId.value).toBe('a')
+  expect(pendingPick.value).toBeNull()
+})

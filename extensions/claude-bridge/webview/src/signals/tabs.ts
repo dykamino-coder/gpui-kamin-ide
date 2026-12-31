@@ -1,3 +1,4 @@
+import { mintTabId, TabSwitchOrder } from '@kamin/bridge-browser-client/tab-open'
 import { computed, signal } from '@preact/signals'
 import type { KaminBridgeApi, TabInfo, PersistedTabState } from '@kamin/bridge-contracts/types'
 
@@ -23,8 +24,8 @@ export const activeSessionTitle = computed<string | undefined>(() => {
 // has already moved past — arriving late across the fork-IPC boundary — and is
 // dropped instead of clobbering activeTabId (the overtake bug: "went back to A,
 // the iframe finished loading B").
-let lastSwitchSeq = -1
-let lastSwitchGeneration = 0
+const order = new TabSwitchOrder()
+let lastChoice = 0
 /** The switch of the host the page has applied last. What the page reports with
  *  it answers this switch and none before it. */
 export const appliedSwitch = signal<{ tabId: string | null; seq: number; generation: number } | null>(null)
@@ -39,7 +40,16 @@ export function switchTabLocal(tab: string | null): void {
 
 /** An open native chat already has a stable key in both the strip and the page.
  *  Never guess by title or folder, or use a record with two possible owners. */
-export function previewChat(key: string | null, session: string, choice: number): void {
+export function previewChat(key: string | null, session: string | null, choice: number): void {
+  if (choice <= lastChoice) return
+  if (!session) {
+    if (pendingPick.peek()?.choice === choice) {
+      pendingPick.value = null
+      activeTabId.value = appliedSwitch.peek()?.tabId ?? null
+    }
+    lastChoice = choice
+    return
+  }
   const matches = key ? tabs.peek().filter(t => t.chatKey === key) : []
   if (matches.length !== 1) {
     if ((pendingPick.peek()?.choice ?? Infinity) <= choice) pendingPick.value = null
@@ -52,7 +62,7 @@ export function previewChat(key: string | null, session: string, choice: number)
 }
 
 export function selectChatTab(bridge: Pick<KaminBridgeApi, 'switchTab'>, id: string): void {
-  const request = crypto.getRandomValues(new Uint32Array(4)).join('-')
+  const request = mintTabId()
   pendingPick.value = { tab: id, request }
   activeTabId.value = id
   bridge.switchTab(id, request)
@@ -61,22 +71,16 @@ export function selectChatTab(bridge: Pick<KaminBridgeApi, 'switchTab'>, id: str
 type Receipt = { choice?: number; request?: string }
 /** Only the answer to this action settles it. Older peers echo only the tab. */
 export function applyTabSwitch(tabId: string | null, seq?: number, generation = 0, receipt?: Receipt): boolean {
-  if (generation < lastSwitchGeneration) return false
-  if (generation > lastSwitchGeneration) {
-    lastSwitchGeneration = generation
-    lastSwitchSeq = -1
-    pendingPick.value = null
-  }
-  if (typeof seq === 'number' && seq <= lastSwitchSeq) return false
-  const pick = pendingPick.peek()
+  const pick = generation > order.generation ? null : pendingPick.peek()
   if (pick?.choice && receipt?.choice) {
     if (receipt.choice < pick.choice) return false
   } else if (pick?.request && receipt?.request) {
     if (receipt.request !== pick.request) return false
   } else if (pick && pick.tab !== tabId) return false
+  if (!order.take(seq, generation)) return false
+  if (receipt?.choice) lastChoice = Math.max(lastChoice, receipt.choice)
   pendingPick.value = null
   if (typeof seq === 'number') {
-    lastSwitchSeq = seq
     appliedSwitch.value = { tabId, seq, generation }
   }
   activeTabId.value = tabId
