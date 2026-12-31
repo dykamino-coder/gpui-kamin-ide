@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import type { McpServerState } from '../mcp/transports/context'
 import { localImage, localSource, skillSource, type LocalIcon } from './local'
 import { digest, serverImage, serverSource, type ServerIcon } from './server'
+import { keepLatest } from '@kamin/bridge-contracts/keep-latest'
 
 // Не зависит от наличия логотипа у плагина. Символ сохраняется при копировании
 // конфигурации в хосте, но не попадает в JSON сервера и страницы.
@@ -14,12 +15,7 @@ const connectors = new Map<string, string>()
 const servers = new Map<string, WeakRef<ServerIcon>>()
 const connections = new WeakMap<McpServerState, ServerIcon>()
 const pending = new Map<string, Promise<string | null>>()
-
-function index<T>(map: Map<string, T>, id: string, value: T) {
-  map.delete(id)
-  map.set(id, value)
-  if (map.size > 8192) map.delete(map.keys().next().value!)
-}
+const INDEX_MAX = 8192
 
 export function previewKeys(root: string, names: string[]) {
   const plugin = plugins.get(root)
@@ -32,7 +28,7 @@ function remember(source?: LocalIcon | null) {
   if (!source) return
   // Skill folders have no file stat until visible. Each discovery gets a new key.
   const key = 'folder' in source ? randomUUID() : digest(generation + JSON.stringify(source))
-  index(locals, key, source)
+  keepLatest(locals, key, source, INDEX_MAX)
   return key
 }
 
@@ -42,7 +38,7 @@ export async function pluginIcon(root: string, icon: unknown, base = root) {
   const local = await localSource(base, root, declared)
   if (local === null) return
   const iconKey = remember(local)
-  index(plugins, root, { base, iconKey })
+  keepLatest(plugins, root, { base, iconKey }, INDEX_MAX)
   return iconKey
 }
 
@@ -76,10 +72,10 @@ export function serverIcon(state: McpServerState) {
     connections.set(state, source)
   }
   const key = state.iconKey ??= 'server:' + randomUUID()
-  index(servers, key, new WeakRef(source))
+  keepLatest(servers, key, new WeakRef(source), INDEX_MAX)
   const config: typeof state.config & { [connectorRoot]?: string } = state.config
   const root = config[connectorRoot]
-  if (root && config.pluginServerName) index(connectors, root + ':' + config.pluginServerName, key)
+  if (root && config.pluginServerName) keepLatest(connectors, root + ':' + config.pluginServerName, key, INDEX_MAX)
   return key
 }
 

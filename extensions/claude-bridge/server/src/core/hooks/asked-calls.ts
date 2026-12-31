@@ -10,13 +10,9 @@ import type { PtySession } from '../types/pty'
 import type { HookExecutionResult, HookInputPayload } from './types'
 import { callKey } from './call-key'
 import { getHook } from './registry'
+import { keepLatest } from '@kamin/bridge-contracts/keep-latest'
 
 const KEPT_MAX = 256
-function keep<V>(map: Map<string, V>, key: string, value: V): void {
-  map.delete(key)
-  map.set(key, value)
-  if (map.size > KEPT_MAX) map.delete(map.keys().next().value!)
-}
 function of<V>(all: WeakMap<PtySession, Map<string, V>>, session: PtySession): Map<string, V> {
   let own = all.get(session)
   if (!own) all.set(session, (own = new Map()))
@@ -42,7 +38,7 @@ export function noteHookAsk(
   own.get(callKey(tool, payload.tool_input))?.delete(hookId)
   if (decision.verdict !== 'ask') return
   const key = callKey(tool, decision.updatedInput ?? payload.tool_input)
-  keep(own, key, (own.get(key) ?? new Map()).set(hookId, decision.reason))
+  keepLatest(own, key, (own.get(key) ?? new Map()).set(hookId, decision.reason), KEPT_MAX)
 }
 
 /** The hooks' `ask` on this call: their reasons, or undefined when no hook asked. It stays: calls alike may run at once. */
@@ -64,7 +60,7 @@ const taken = new WeakMap<PtySession, Map<string, true>>()
 export function noteConfirmed(session: PtySession, tool: string, input: unknown): void {
   const own = of(allowed, session)
   const key = callKey(tool, input)
-  keep(own, key, [...(own.get(key) ?? []), Date.now() + ALLOWED_FOR_MS])
+  keepLatest(own, key, [...(own.get(key) ?? []), Date.now() + ALLOWED_FOR_MS], KEPT_MAX)
 }
 
 /** What request `id` tells the client about this call: the person already allowed it on the hook's card. */
@@ -76,6 +72,6 @@ export function confirmedOffer(session: PtySession, id: string, tool: string, in
   if (!own || !left.length) return {}
   if (left.length > 1) own.set(key, left.slice(1))
   else own.delete(key)
-  keep(of(taken, session), id, true)
+  keepLatest(of(taken, session), id, true, KEPT_MAX)
   return { confirmed: true }
 }

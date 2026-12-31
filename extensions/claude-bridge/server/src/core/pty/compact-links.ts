@@ -7,6 +7,7 @@ import { ownConversationId, projectsDir } from '../conversation/native-paths'
 import { warnLog } from '../logging'
 import { runtimeCounter } from '../utils/runtime-counters'
 import { branchedOff, startedByClear, transcriptFolder } from './transcript-ancestry'
+import { keepLatest } from '@kamin/bridge-contracts/keep-latest'
 
 const CAP = 500
 const MAX_FILE_BYTES = 1024 * 1024
@@ -24,9 +25,7 @@ export function createCompactLinkStore(file: string) {
     // The newest record names the tip. A link leading back from it would make the
     // answer depend on how many times the chain was followed.
     if (follow(newId) === oldId) links.delete(newId)
-    links.delete(oldId)
-    links.set(oldId, newId)
-    if (links.size > CAP) links.delete(links.keys().next().value!)
+    keepLatest(links, oldId, newId, CAP)
   }
   async function load(): Promise<void> {
     await readMap()

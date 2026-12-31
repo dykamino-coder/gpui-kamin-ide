@@ -6,6 +6,7 @@ import { segmentIndexByTab, activeSegmentTsByTab, segCache, type CompactSegment 
 import { BranchSegments } from '@kamin/bridge-client/transcript'
 import { countConversationMessages } from '@kamin/bridge-contracts/conversation-messages'
 import type { JsonlEntryData } from '../types/jsonl'
+import { keepLatest } from '@kamin/bridge-contracts/keep-latest'
 
 export { activeSegmentTsByTab }
 
@@ -66,9 +67,7 @@ export function compactSegmentsFor(id: string | null): CompactSegment[] {
     return { from, to, ...(next?.ts && { ts: next.ts }), visibleCount, ...(gone.size && { left: gone }) }
   })
   const shown = segs.length > 1 || segs[0]?.left ? segs : []
-  segCache.delete(id)
-  segCache.set(id, { version, length: entries.length, segs: shown, branch, answer: answerOf(entries.at(-1)), left })
-  if (segCache.size > 8) segCache.delete(segCache.keys().next().value!)
+  keepLatest(segCache, id, { version, length: entries.length, segs: shown, branch, answer: answerOf(entries.at(-1)), left }, 8)
   return shown
 }
 export const compactSegments = computed(() => compactSegmentsFor(activeTabId.value))

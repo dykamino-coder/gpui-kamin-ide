@@ -11,6 +11,7 @@
 
 import { warnLog } from '../../logging'
 import { registeredTimers } from '../../utils/registered-timers'
+import { keepLatest } from '@kamin/bridge-contracts/keep-latest'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.stats.database.revision-cache')
 
@@ -49,9 +50,7 @@ export function createRevisionCache<T>(opts: {
         .then((data) => {
           const e = { revision, at: Date.now(), data }
           if (inflight.get(key) !== p) return e
-          entries.delete(key)
-          entries.set(key, e)
-          while (entries.size > opts.max) entries.delete(entries.keys().next().value!)
+          keepLatest(entries, key, e, opts.max)
           return e
         })
         .finally(() => {

@@ -10,6 +10,7 @@ import { stripMcpPrefix } from '@kamin/bridge-client/transcript'
 import type { TaskHistory } from '@kamin/bridge-client/chat-view'
 import type { JsonlEntry } from './jsonl-types'
 import { parseTodos } from './todos'
+import { keepLatest } from './keep-latest'
 
 export type { TaskHistory }
 
@@ -98,8 +99,7 @@ export class TaskHistoryIndex {
     if (name === 'TodoWrite') {
       const todos = parseTodos(input.todos)
       if (typeof todos === 'string') return
-      if (this.lists.size === MAX_OPEN) this.lists.delete(this.lists.keys().next().value!)
-      this.lists.set(id, { ...call, input: { todos } })
+      keepLatest(this.lists, id, { ...call, input: { todos } }, MAX_OPEN)
     } else if (name === 'TaskCreate') {
       if (this.tasks.size === MAX_TASKS) this.remove(this.tasks.values().next().value!)
       this.tasks.set(id, { ...call, input: taskFields(input) })

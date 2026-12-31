@@ -3,6 +3,7 @@ import { bridgeHome, projectClaudeDir } from '../bridge-home'
 import { bareToolName } from './bridge-tool-name'
 import type { FileAccessKind } from './user-deny-shell-files'
 import fs from 'node:fs'
+import { keepLatest } from '@kamin/bridge-contracts/keep-latest'
 
 interface Entry {
   stat: fs.Stats
@@ -29,8 +30,7 @@ export function readDenyRulesFromFile(file: string): readonly string[] {
     const parsed = JSON.parse(fs.readFileSync(file, 'utf8')) as { permissions?: { deny?: unknown } }
     const deny = parsed?.permissions?.deny
     const rules = Array.isArray(deny) ? deny.filter((r): r is string => typeof r === 'string' && r.trim().length > 0) : []
-    files.set(file, { stat, rules })
-    if (files.size > MAX_SETTINGS_FILES) files.delete(files.keys().next().value!)
+    keepLatest(files, file, { stat, rules }, MAX_SETTINGS_FILES)
     return rules
   } catch {
     // A partial write or a transient read error must not replace good rules.

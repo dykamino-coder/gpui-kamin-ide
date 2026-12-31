@@ -22,6 +22,7 @@ import { noticeEndedPrompt, noticeStoppedCall } from './stopped-call-notice'
 import { typedPrompt } from './hook-context'
 import { parseHookDecision } from '@kamin/bridge-contracts/hook-decision'
 import { ranForCall, withClientGaps } from './client-post-hooks'
+import { keepLatest } from '@kamin/bridge-contracts/keep-latest'
 
 const record = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value)
@@ -163,8 +164,7 @@ async function runHooks(
   let calls = toolPolicies.get(session)
   if (!calls) toolPolicies.set(session, (calls = new Map()))
   if (nativeEvent === 'PreToolUse') {
-    calls.set(callIdentity, version)
-    if (calls.size > 1024) calls.delete(calls.keys().next().value!)
+    keepLatest(calls, callIdentity, version, 1024)
   } else if (nativeEvent === 'PostToolUse') {
     const authorized = calls.get(callIdentity)
     calls.delete(callIdentity)

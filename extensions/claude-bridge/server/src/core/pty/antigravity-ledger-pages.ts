@@ -1,4 +1,5 @@
 import type { StepRecord } from './antigravity-step-ledger'
+import { keepLatest } from '@kamin/bridge-contracts/keep-latest'
 
 const PAGE = 256
 type Page = { min: number; max: number; offset: number; end: number }
@@ -45,8 +46,7 @@ export class LedgerPages {
       if (!records) {
         const page = this.pages[low]!
         records = load(page.offset, page.end)
-        if (this.cache.size === 2) this.cache.delete(this.cache.keys().next().value!)
-        this.cache.set(low, records)
+        keepLatest(this.cache, low, records, 2)
       }
       const hit = records.get(index)
       if (hit) return hit

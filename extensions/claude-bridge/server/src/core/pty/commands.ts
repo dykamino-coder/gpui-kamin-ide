@@ -7,6 +7,7 @@ import { taskPending } from './mcp-task-record'
 import { sendToClient } from './session-io'
 import type { PtySession } from '../types/pty'
 import { shellCommand, type CommandReport, type CommandSnapshot } from '@kamin/bridge-contracts/commands'
+import { keepLatest } from '@kamin/bridge-contracts/keep-latest'
 
 const reports = new Map<string, { shells: CommandReport['shells']; ws: WeakRef<PtySession['ws']> }>()
 const output = new Map<string, string>()
@@ -20,9 +21,7 @@ function outputKey(session: PtySession, id: string): string {
 }
 function retain(session: PtySession, id: string, text: string): void {
   const key = outputKey(session, id)
-  output.delete(key)
-  output.set(key, text.slice(-OUTPUT_CAP))
-  while (output.size > MAX_RETAINED) output.delete(output.keys().next().value!)
+  keepLatest(output, key, text.slice(-OUTPUT_CAP), MAX_RETAINED)
 }
 export function rememberCommandResult(session: PtySession, id: string, result: unknown): void {
   const content = result && typeof result === 'object' ? (result as { content?: unknown }).content : undefined
@@ -79,11 +78,9 @@ export async function acceptCommandReport(session: PtySession, report: CommandRe
   // Cached metadata outlives its executor, not the socket and its chat listeners.
   const latest = { shells, ws: new WeakRef(session.ws) }
   const wasRunning = reports.get(key)?.shells.some((shell) => shell.running) ?? false
-  reports.delete(key)
-  reports.set(key, latest)
-  if (wasRunning !== shells.some((shell) => shell.running)) sessionPolicyChanged(session.id)
   // Bounded metadata, refreshed when the execution owner changes.
-  while (reports.size > MAX_RETAINED) reports.delete(reports.keys().next().value!)
+  keepLatest(reports, key, latest, MAX_RETAINED)
+  if (wasRunning !== shells.some((shell) => shell.running)) sessionPolicyChanged(session.id)
   for (const shell of shells) {
     retain(session, shell.id, shell.output)
     shell.output = '' // Only the bounded output cache serves preview reads.

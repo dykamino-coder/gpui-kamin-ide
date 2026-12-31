@@ -51,7 +51,7 @@ Files that are not listed are internal.
 | Plugins, skills, agents, commands and connectors as one list | `extension-item` |
 | What the person sees before an agent changes one of them | `extension-review` |
 | Dashboard | `chat-disk`, `dashboard-engines`, `dashboard-wire` |
-| Files, logs and small parts | `bridge-log`, `circular-buffer`, `download-mirror`, `folder-transfer`, `monitor-log`, `number-format`, `voice` |
+| Files, logs and small parts | `bridge-log`, `circular-buffer`, `download-mirror`, `folder-transfer`, `keep-latest`, `monitor-log`, `number-format`, `voice` |
 
 ## Changing one
 

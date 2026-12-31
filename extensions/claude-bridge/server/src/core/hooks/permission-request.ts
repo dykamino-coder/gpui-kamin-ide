@@ -7,6 +7,7 @@ import { matcherAccepts, toolNames } from './tool-names'
 import { nativeConversationIdentity } from '../pty/session-conversation-identity'
 import type { PtySession } from '../types/pty'
 import type { HookExecutionResult, RegisteredHook } from './types'
+import { keepLatest } from '@kamin/bridge-contracts/keep-latest'
 
 const consumed = new WeakSet<RegisteredHook>()
 const runningOnce = new WeakSet<RegisteredHook>()
@@ -53,8 +54,7 @@ export function offerTaskPermission(session: PtySession, id: string, tool: strin
   if (offer.permissionHook) {
     let ids = offers.get(session.ws)
     if (!ids) offers.set(session.ws, (ids = new Map()))
-    if (!ids.has(id)) ids.set(id, 'pending')
-    if (ids.size > 256) ids.delete(ids.keys().next().value!)
+    if (!ids.has(id)) keepLatest(ids, id, 'pending', 256)
   }
   return offer
 }

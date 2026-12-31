@@ -1,6 +1,7 @@
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { readAgentBinding, type AgentBinding } from '../project-sessions/agent-metadata'
+import { keepLatest } from '@kamin/bridge-contracts/keep-latest'
 
 const META_SUFFIX = '.meta.json'
 const MAX_BINDINGS = 512
@@ -53,9 +54,7 @@ export class SubagentFiles {
           continue
         }
         if (meta === this.bindings.get(base) && meta.toolUseId !== selected) continue
-        this.bindings.delete(base)
-        if (this.bindings.size >= MAX_BINDINGS) this.bindings.delete(this.bindings.keys().next().value!)
-        this.bindings.set(base, meta)
+        keepLatest(this.bindings, base, meta, MAX_BINDINGS)
         if (meta.toolUseId === selected) return base
       }
       batch.length = 0

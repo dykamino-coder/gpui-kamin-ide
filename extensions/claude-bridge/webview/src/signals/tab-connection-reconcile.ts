@@ -1,4 +1,5 @@
 import type { ConnectionState, TabInfo } from '@kamin/bridge-contracts/types'
+import { addLatest } from '@kamin/bridge-contracts/keep-latest'
 
 /** Latest connection event per tab, including events that arrive before the
  * initial listTabs response has materialised that tab in the renderer. */
@@ -213,9 +214,7 @@ export function reconcileCreatedTab(tab: TabInfo): TabInfo {
 export function forgetTabConnection(tabId: string): void {
   latest.delete(tabId)
   retiredAuthorities.delete(tabId)
-  closed.delete(tabId)
-  closed.add(tabId)
-  if (closed.size > CLOSED_TABS_REMEMBERED) closed.delete(closed.values().next().value as string)
+  addLatest(closed, tabId, CLOSED_TABS_REMEMBERED)
 }
 
 /** Test-only reset for module-scoped ordering state. */
