@@ -46,6 +46,7 @@ Files that are not listed are internal.
 | Pages and their host: channels, events, limits | `api-app`, `api-prompts`, `browser-file-limits`, `chat-preview`, `file-panel-state`, `invoke-policy`, `page-channels`, `page-events`, `renderer-sample`, `socket-limits`, `tab-types`, `terminal-colors`, `workspace-draft`, `workspace-protocol`, `workspace-shell` |
 | Commands and menus of a chat | `antigravity-chat-commands`, `attention`, `bridge-prompt-commands`, `chat-menu`, `claude-chat-commands`, `codex-chat-commands`, `commands`, `session-commands`, `session-menu`, `session-settings`, `skill-item` |
 | Bringing things from other programs | `extension-source` |
+| Import and plugin approval dialogs | `program-question` |
 | Plugins | `plugin-contents`, `plugin-manifest` |
 | Plugins, skills, agents, commands and connectors as one list | `extension-item` |
 | What the person sees before an agent changes one of them | `extension-review` |
