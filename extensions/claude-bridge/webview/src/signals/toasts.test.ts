@@ -8,7 +8,7 @@ vi.mock('./connection.js', () => ({ reconnectNonce: { value: 0 } }))
 afterEach(() => { vi.unstubAllGlobals(); vi.clearAllMocks(); vi.resetModules() })
 
 it('preserves a requested 6000ms countdown in the actual notification bridge frame', async () => {
-  vi.stubGlobal('window', {})
+  vi.stubGlobal('window', new EventTarget())
   await import('../bridge-shim')
   const { showToast, toasts } = await import('./toasts')
   showToast({ type: 'info', title: 'Busy', message: 'Try again', duration: 6000 })
@@ -17,7 +17,7 @@ it('preserves a requested 6000ms countdown in the actual notification bridge fra
 })
 
 it('keeps errors persistent even when a caller supplies a countdown', async () => {
-  vi.stubGlobal('window', {})
+  vi.stubGlobal('window', new EventTarget())
   await import('../bridge-shim')
   const { showToast } = await import('./toasts')
   showToast({ type: 'error', title: 'PowerShell', message: 'Exit code 1', duration: 1000 })
