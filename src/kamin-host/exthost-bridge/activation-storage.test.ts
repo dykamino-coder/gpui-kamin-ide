@@ -16,11 +16,11 @@ vi.mock("./child-crash.js", () => ({ installChildCrashContainment: () => vi.fn()
 vi.mock("./compiled-code.js", () => ({ keepCompiledCode: vi.fn(), flushCompiledCode: vi.fn() }))
 const tmp = testDirectories()
 const fs = await vi.importActual<{ readFileSync: typeof readFileSync }>("node:fs")
-afterEach(() => {
-  disposeServices()
+afterEach(async () => {
+  vi.useRealTimers()
+  await disposeServices()
   vi.mocked(readFileSync).mockReset()
   vi.unstubAllEnvs()
-  vi.useRealTimers()
 })
 
 it("waits for busy sessions and secrets before activating exactly once", async () => {

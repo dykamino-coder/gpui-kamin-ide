@@ -49,6 +49,7 @@ export type { InboundMessage } from './page-invokes'
 
 /** How an embedder sets up the host. */
 export interface BridgeHostOptions extends Pick<PageHostOptions, 'partedPosts'> {
+  openedConfig?: ConfigStore
   persistConnectionToken?: boolean
   afterOpening?: () => Promise<void>
   sessionInstructions?: (cwd?: string) => string
@@ -104,7 +105,7 @@ export class BridgeHost extends PageHost {
     installIncidentDiagnostics(storageDir, (listener) => {
       ipcMain.on('diag:renderer-sample', (_event, sample: unknown) => listener(sample))
     })
-    const config = this.configStore = new ConfigStore(storageDir, opts.persistConnectionToken)
+    const config = this.configStore = opts.openedConfig ?? new ConfigStore(storageDir, opts.persistConnectionToken)
     opts.prepareConfig?.(config)
     setHookEmitConfigStore(config)
     const connectors = this.connectors = new SessionConnectors(window, tabs)

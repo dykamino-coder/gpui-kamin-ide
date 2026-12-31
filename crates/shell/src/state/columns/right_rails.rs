@@ -26,6 +26,7 @@ impl RootView {
         };
         div()
             .id("right-rail")
+            .debug_selector(|| "right-rail".into())
             .relative()
             .flex_shrink_0()
             // Half of the gap is the margin of the panel beside it

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { withContextBlock, withoutContextBlocks } from './context-block'
-import { buildHandoff, HANDOFF_BUDGET_BYTES, readHandoff } from './handoff'
+import { buildHandoff, handoffFromRows, HANDOFF_BUDGET_BYTES, readHandoff } from './handoff'
 import { HISTORY_TOOLS } from './history-note'
 import { HANDOFF_TOOL_PREVIEW_CHARS } from './transcript-pieces'
 import { TurnDigest } from './turn-digest'
@@ -218,7 +218,16 @@ describe('history note at the end of the block', () => {
     const entries: JsonlEntry[] = []
     for (let i = 0; i < 400; i++)
       entries.push(user(`вопрос ${i} ${'ж'.repeat(300)}`), assistant(`ответ ${i} ${'щ'.repeat(300)}`))
+    async function* rows() {
+      // Reading the next row releases the previous one.
+      const slot = { entry: entries[0]! }
+      for (const entry of entries) {
+        slot.entry = entry
+        yield slot
+      }
+    }
     const handoff = buildHandoff(entries, source)!
+    expect(await handoffFromRows(rows(), source)).toEqual(handoff)
     expect(Buffer.byteLength(handoff.text)).toBeLessThanOrEqual(HANDOFF_BUDGET_BYTES)
     expect(handoff.text).toContain('ответ 399')
     const fs = await import('node:fs')

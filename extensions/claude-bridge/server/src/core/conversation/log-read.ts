@@ -119,7 +119,8 @@ export function cutTornTail(file: string): { last: string | null; size: number }
     const keep = wholeLinesEndOf(fd, size)
     if (keep < size) {
       const tail = readRange(fd, keep, size)
-      if (tail.length !== size - keep || fs.fstatSync(fd).size !== size) throw new Error('Journal changed during repair')
+      if (tail.length !== size - keep || fs.fstatSync(fd).size !== size)
+        throw new Error('Journal changed during repair')
       if (finalRecord(tail)) {
         if (fs.writeSync(fd, '\n', size) !== 1) throw new Error('Cannot terminate journal record')
         return { last: lastParent(fd, size + 1), size: size + 1 }

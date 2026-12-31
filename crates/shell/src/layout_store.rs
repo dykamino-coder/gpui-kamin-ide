@@ -107,7 +107,15 @@ pub(crate) fn load_default_preset() -> Option<LayoutSnapshot> {
         .into_iter()
         .filter(|preset| preset.default)
         .find_map(|preset| serde_json::from_value(preset.snapshot).ok())
-        .map(LayoutSnapshot::chosen)
+        .map(LayoutSnapshot::in_this_look)
+}
+
+/// Preserve the keys outside LayoutSnapshot when applying an older preset.
+pub(crate) fn preset_patch(mut patch: Value) -> Option<(LayoutSnapshot, Value)> {
+    let saved: LayoutSnapshot = serde_json::from_value(patch.clone()).ok()?;
+    let layout = saved.in_this_look();
+    kamin_model::merge_shallow(&mut patch, &serde_json::to_value(&layout).ok()?);
+    Some((layout, patch))
 }
 
 /// Единый startup-приоритет: выбор пользователя сильнее состояния сессии,
@@ -142,6 +150,49 @@ pub fn load() -> LayoutSnapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Written by the 1.1.12 serializer for a synthetic profile.
+    const OLD: &str = include_str!("../../model/tests/fixtures/layout-1.1.12.json");
+
+    #[test]
+    fn two_saves_keep_custom_sizes_and_clear_the_old_reference() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("layout.json");
+        std::fs::write(&file, OLD).unwrap();
+        for _ in 0..2 {
+            let loaded: LayoutSnapshot =
+                serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+            let patch = serde_json::to_value(loaded.in_this_look()).unwrap();
+            file_writer::queue(file.clone(), Change::Merge(patch), Keep::UntilWritten);
+            assert!(file_writer::flush_now());
+            let disk: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+            assert_eq!(disk["sidebarWidthPx"], 469.0);
+            assert_eq!(disk["rightPanelWidthPx"], 641.0);
+            assert_eq!(disk["filePanelWidthRatio"], 0.61);
+            assert_eq!(disk["filePanelBottomHeightRatio"], 0.71);
+            assert!(disk["panelViewportWidthPx"].is_null());
+            assert_eq!(disk["treeExpanded"][0], "one");
+            assert_eq!(disk["sessionOrder"][0], "xyz");
+        }
+    }
+
+    #[test]
+    fn preset_and_session_take_the_same_sizes() {
+        let mut saved: Value = serde_json::from_str(OLD).unwrap();
+        saved["rightPanelWidthPx"] = 415.into();
+        let session = serde_json::from_value::<LayoutSnapshot>(saved.clone())
+            .unwrap()
+            .in_this_look();
+        let (layout, patch) = preset_patch(saved).unwrap();
+        assert_eq!(layout, session);
+        assert_eq!(
+            patch["rightPanelWidthPx"],
+            LayoutSnapshot::default().right_panel_width_px
+        );
+        assert_eq!(patch["sidebarWidthPx"], 469.0);
+        assert!(patch["panelViewportWidthPx"].is_null());
+        assert_eq!(patch["sessionOrder"][0], "xyz");
+    }
 
     fn marked(width: f64) -> LayoutSnapshot {
         LayoutSnapshot {

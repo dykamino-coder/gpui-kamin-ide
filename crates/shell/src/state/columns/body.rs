@@ -81,13 +81,10 @@ impl RootView {
     }
 
     /// The panels: [chat][file][right], then the strip of the right tools. Arguments are the built columns.
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn body_row(
         &mut self,
         p: &'static Palette,
-        main_wrap: AnyElement,
-        file_wrap: AnyElement,
-        right_wrap: AnyElement,
+        columns: [Option<AnyElement>; 3],
         log_filter_focused: bool,
         design_input_focused: bool,
         no_sessions: bool,
@@ -106,22 +103,9 @@ impl RootView {
             .overflow_hidden()
             .child(probe_area("body"))
             .map(|body| self.with_customize_area(body, p, log_filter_focused, design_input_focused))
-            .when(!self.cz.customize_open, {
-                // Panels follow the layout toggles (Layout panels popover);
-                // welcome lives inside the main card (chat without a session)
-                let (mv, fv, rv) = (
-                    self.layout.main_visible,
-                    crate::layout_visibility::file_column_visible(&self.layout) && !no_sessions,
-                    crate::layout_visibility::right_column_visible(&self.layout_on_screen())
-                        && !no_sessions,
-                );
-                let rail = (!no_sessions).then(|| self.right_rail(p));
-                move |body| {
-                    body.when(mv, |b| b.child(main_wrap))
-                        .when(fv, |b| b.child(file_wrap))
-                        .when(rv, |b| b.child(right_wrap))
-                        .children(rail)
-                }
+            .when(!self.cz.customize_open, |body| {
+                body.children(columns.into_iter().flatten())
+                    .when(!no_sessions, |row| row.child(self.right_rail(p)))
             })
             .into_any_element()
     }

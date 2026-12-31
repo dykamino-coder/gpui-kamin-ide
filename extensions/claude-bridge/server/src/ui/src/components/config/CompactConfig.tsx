@@ -7,8 +7,6 @@ import { useSignal } from '@preact/signals'
 import { api } from '../../services/api-client'
 import type { ProxySettings } from '../../services/api-client'
 import { Card } from '../shared'
-import { messageOf } from '../../utils/formatters'
-import { serverStatus } from '../../signals/server'
 import type { ServerConfig } from '../../types'
 import styles from './CompactConfig.module.css'
 import { CaCertificateField } from './CaCertificateField'
@@ -77,33 +75,34 @@ export function CompactConfig() {
     saving.value = true
     saved.value = false
     error.value = ''
+    let attempted = false
     try {
       const current = await api.getProxySettings()
       if (hasConflict(base, current, reset ? null : changed)) {
         error.value = 'Settings changed in another session. Reload this page and review the new values before saving.'
         return
       }
+      attempted = true
       const result = reset ? await api.resetProxySettings() : await api.updateProxySettings(changed)
       if (networkChanged(current, result)) restart.value = true
       settingsForm.value = savedSettings.value = result
       saved.value = true
-      const notRead = (failure: unknown) => (error.value = `Saved, but not read again: ${messageOf(failure)}`)
-      api
-        .getConfig()
-        .then((value) => {
-          config.value = value
-        })
-        .catch(notRead)
-      api
-        .getStatus()
-        .then((value) => {
-          serverStatus.value = value
-        })
-        .catch(notRead)
     } catch {
-      error.value = reset
-        ? 'Could not confirm the reset. Reload and check the current settings.'
-        : 'Could not confirm the save. Check your connection and reload to verify the settings.'
+      if (!attempted) {
+        error.value = 'Could not check the current settings. No changes were sent.'
+        return
+      }
+      // A save can apply only some fields or lose its reply. Keep unfinished edits marked.
+      const current = await api.getProxySettings().catch(() => null)
+      const warning = reset ? 'Reset not confirmed.' : 'Save not confirmed.'
+      if (!current) {
+        error.value = `${warning} Reload to check the current settings.`
+        return
+      }
+      if (networkChanged(base, current)) restart.value = true
+      savedSettings.value = current
+      settingsForm.value = reset ? current : { ...current, ...changed }
+      error.value = `${warning} Settings were read again. Review any remaining edits before saving.`
     } finally {
       saving.value = false
     }
@@ -145,16 +144,6 @@ export function CompactConfig() {
                 options={['error', 'warn', 'info', 'debug', 'verbose']}
                 onEdit={(logLevel) => updateForm({ logLevel })}
               />
-              <FormField
-                id="config-maxRequests"
-                type="number"
-                label="DB Max Requests"
-                min={100}
-                step={100}
-                value={String(form.maxRequests)}
-                dirty={'maxRequests' in changed}
-                onEdit={(value) => updateForm({ maxRequests: parseInt(value) || 1000 })}
-              />
             </div>
 
             {/* Network / Proxy */}
@@ -175,12 +164,16 @@ export function CompactConfig() {
               ))}
               <CaCertificateField
                 caCert={form.caCert}
-                onStored={(result) => {
-                  const caCert = result.caCert
+                busy={saving}
+                onStart={() => {
+                  saved.value = false
+                  error.value = ''
+                }}
+                onStored={(caCert, warning) => {
+                  error.value = warning ?? ''
                   settingsForm.value = { ...settingsForm.value!, caCert }
                   savedSettings.value = { ...savedSettings.value!, caCert }
                   restart.value = true
-                  saved.value = false
                 }}
                 onClear={() => updateForm({ caCert: null })}
               />
@@ -193,7 +186,7 @@ export function CompactConfig() {
             />
           </fieldset>
           <p role="status" class={restart.value ? styles.restartNotice : field.hint}>
-            {restart.value ? 'Network settings saved. ' : ''}
+            {restart.value ? 'Network settings changed. ' : ''}
             Running sessions can keep their previous proxy. Restart Bridge to apply proxy changes to everyone. This
             interrupts active sessions.
           </p>

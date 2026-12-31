@@ -13,7 +13,7 @@ describe('engine sign-in in the model selector', () => {
     const client = await Client.open(port)
     const reply = await createChat(client, { engine: 'claude', model: 'opus', effort: 'high' })
     expect(reply).toMatchObject({ type: 'session:error', engineRefusal: 'sign-in' })
-    expect(client.frames.some(f => f.type === 'session:created')).toBe(false)
+    expect(client.frames.some((f) => f.type === 'session:created')).toBe(false)
     client.close()
   }, 30_000)
 

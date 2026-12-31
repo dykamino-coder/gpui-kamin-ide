@@ -50,8 +50,10 @@ it('bundles the entry and both examples for the browser without a Node built-in'
   // Receipt-window validation and ordering across a reconnect add about 2 kB.
   // The mark of a message the person took back is about 0.1 kB.
   // Ordering a repaired transcript across gaps adds less than 0.5 kB to
-  // this unminified entry. Release tarball and gzip limits are checked separately.
-  expect(entry.text.length).toBeLessThan(122_000)
+  // this unminified entry. Keeping queued asks with their conversation and
+  // withdrawing abandoned asks adds about 1,700 characters. Release tarball
+  // and gzip limits are checked separately.
+  expect(entry.text.length).toBeLessThan(123_500)
 }, 30_000)
 
 it('type-checks with neither Node nor DOM types', () => {

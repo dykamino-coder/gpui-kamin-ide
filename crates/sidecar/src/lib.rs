@@ -43,6 +43,8 @@ pub enum HostPhase {
 /// (ре)спавн: порт эфемерный, токен свежий.
 #[derive(Default, Clone)]
 pub struct HostState {
+    #[cfg(windows)]
+    profile: Option<&'static std::fs::File>,
     endpoint: Arc<Mutex<Option<HostEndpoint>>>,
     phase: Arc<Mutex<HostPhase>>,
     stdin: Arc<Mutex<stop::HostStdin>>,
@@ -50,6 +52,12 @@ pub struct HostState {
 }
 
 impl HostState {
+    /// Keep the shell's writer handle alive until the host itself has exited.
+    #[cfg(windows)]
+    pub fn hold_profile(&mut self, file: &'static std::fs::File) {
+        self.profile = Some(file);
+    }
+
     pub fn set(&self, endpoint: HostEndpoint) {
         *self.endpoint.lock().unwrap() = Some(endpoint);
     }

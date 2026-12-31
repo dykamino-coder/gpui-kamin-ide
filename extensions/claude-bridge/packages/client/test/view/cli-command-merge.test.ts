@@ -18,6 +18,41 @@ const textOf = (e: ChatRow): string => {
 }
 
 describe('CLI command rows in the chat', () => {
+  it('leaves no step for six Bridge reloads, including at a page break', () => {
+    const automatic = Array.from({ length: 6 }, (_, index) => [
+      user('echo' + index, '<command-name>/reload-skills</command-name>', index, { bridgeMaintenance: true }),
+      user('result' + index, '<local-command-stdout>Reloaded skills: 8 skills available</local-command-stdout>', index, { bridgeMaintenance: true }),
+    ]).flat()
+    const typed = user('mine', '/reload-skills', 7, { submissionId: 'send' })
+    const answer = user('after', 'My next message', 8)
+    expect(mergeConsecutiveCliEntries([...automatic, typed, answer])).toEqual([typed, answer])
+    expect(mergeConsecutiveCliEntries(automatic.slice(1, -1))).toEqual([])
+    expect(mergeConsecutiveCliEntries([{ ...typed, bridgeMaintenance: true }])).toEqual([{ ...typed, bridgeMaintenance: true }])
+  })
+
+  it('retains an unattributed local reload once and keeps raw user text and warnings', () => {
+    const local = (uuid: string, content: string) =>
+      ({ uuid, content, timestamp: at(5), type: 'system', subtype: 'local_command' }) as ChatRow
+    const echo = local('echo', '/reload-skills')
+    const done = local('output', 'Reloaded skills: 8 skills available')
+    const quoted = user('words', 'Reloaded skills: 8 skills available', 5)
+    const typed = user('typed', '/reload-skills', 5)
+    const warning = { ...done, level: 'warning', bridgeMaintenance: true }
+    const rows = mergeConsecutiveCliEntries([echo, done, quoted, typed, warning])
+    expect(rows).toEqual([{ ...echo, content: done.content }, quoted, typed, warning])
+    expect(mergeConsecutiveCliEntries([echo, { ...done, timestamp: at(12) }])).toHaveLength(2)
+    expect(mergeConsecutiveCliEntries([echo, warning])).toHaveLength(2)
+  })
+
+  it('keeps both a manual reload and an unexpected result from a maintenance command', () => {
+    const echo = user('echo', '<command-name>/reload-skills</command-name>', 5)
+    const done = user('output', '<local-command-stdout>Reloaded skills: 8 skills available</local-command-stdout>', 5)
+    const failed = user('error', '<local-command-stderr>Reload failed</local-command-stderr>', 5)
+    expect(mergeConsecutiveCliEntries([echo, done])).toHaveLength(1)
+    expect(mergeConsecutiveCliEntries([{ ...echo, bridgeMaintenance: true }, failed])).toEqual([failed])
+    expect(isCommandAnswer(mergeConsecutiveCliEntries([echo, failed])[0]!)).toBe(true)
+  })
+
   it('keeps a message that follows a command within two seconds as its own bubble', () => {
     const message = user('m1', 'LIVE-164 item1c: reply with one word: beta', 26, { promptId: 'p-user' })
     const out = mergeConsecutiveCliEntries([command, stdout, message])

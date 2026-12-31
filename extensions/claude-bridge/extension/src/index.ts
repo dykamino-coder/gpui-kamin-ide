@@ -7,6 +7,7 @@
 // files/editor/terminal/themes are all KaminIDE-native.
 // See docs/BRIDGE_VSIX_INTEGRATION.md.
 import * as vscode from "vscode"
+import { ConfigStore } from "@kamin/bridge-host/main/config/store"
 import { flushStateWrites } from "@kamin/bridge-host/state-writer"
 import { disposeShellTools } from "@kamin/bridge-host/main/mcp/tools/shell-prewarm"
 import { PermissionConsoleFocus } from "./permission-console-focus"
@@ -31,10 +32,7 @@ import { ChatViews } from "./chat-views"
 import { typedCommands } from "./typed-commands"
 
 const CHAT_VIEW_ID = "claudeBridgeChat"
-// Plan / Todos / Agents / Console are SEPARATE tools (own auxiliarybar container
-// each, independently pinnable). All load the one `tools.html`; it reads its view
-// id from the iframe URL and renders only that section. Console shows the raw
-// Claude CLI terminal for the active session. Match contributes.views.
+// Each tool has its own container. The shared tools.html chooses by view id.
 const TOOLS_VIEWS = new Map([
   ["claudeBridgePlanView", "Plan"],
   ["claudeBridgeTodosView", "Todos"],
@@ -43,7 +41,7 @@ const TOOLS_VIEWS = new Map([
   ["claudeBridgeToolsUsageView", "Tools"],
 ])
 
-export function activate(context: vscode.ExtensionContext): void {
+export async function activate(context: vscode.ExtensionContext): Promise<void> {
   // Saved Bash/PowerShell outputs from earlier runs are bounded by age and
   // total size; clear the leftovers off the startup path.
   setTimeout(() => sweepOutputDirectory(), 0).unref?.()
@@ -74,6 +72,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const transfer = transferStatusBar()
   context.subscriptions.push(transfer)
   const host = new BridgeHost(context, {
+    openedConfig: await ConfigStore.open(context.globalStorageUri.fsPath),
     onTransfer: transfer.show,
     // A KaminIDE page takes at most 1 MiB in one post.
     partedPosts: true,

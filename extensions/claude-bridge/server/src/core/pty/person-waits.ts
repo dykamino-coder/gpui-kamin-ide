@@ -25,8 +25,7 @@ export function asksPerson(call: PendingMcpCall, stage: Stage): boolean {
 
 export function hasQuestion(session: PtySession, stage: Stage): boolean {
   if (session.pendingElicitations?.size) return true
-  for (const call of pendingMcpCalls.values())
-    if (call.sessionId === session.id && asksPerson(call, stage)) return true
+  for (const call of pendingMcpCalls.values()) if (call.sessionId === session.id && asksPerson(call, stage)) return true
   return false
 }
 

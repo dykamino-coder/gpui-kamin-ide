@@ -1,0 +1,1 @@
+Refresh the window's monitor from its native handle before move and resize callbacks save its placement. Logical monitor bounds can overlap on displays with different DPI.

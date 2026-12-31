@@ -16,7 +16,8 @@ import type { WorkspaceDraft, WorkspaceDraftWireState } from '@kamin/bridge-cont
 import { draftNotices as notices, setDraftNotice as setNotice } from '../signals/draft-notices'
 import { activeTabId, tabs } from '../signals/tabs'
 import { errorText } from '../lib/own-errors'
-import { choiceWarning, draftChoices, retainChoices } from './draft-choices'
+import { keepEarlyIn } from '../lib/early-draft'
+import { choiceWarning, draftChoices, earlyWords, leaveEarlyWords, openEarlyWords, retainChoices } from './draft-choices'
 import { clearLegacyDraft, readLegacyDraft } from '../lib/legacy-drafts'
 
 const revision = signal(0)
@@ -114,8 +115,18 @@ function hostReplaced(): void {
 
 export function connectDrafts(): void {
   if (!vscodeApi.onHostMessage) window.addEventListener('kamin-host-replaced', hostReplaced)
-  // The program asks for this right before it ends or replaces the page.
-  Object.assign(window, { __kaminLeaving: () => { client.leaving() } })
+  keepEarlyIn(earlyWords)
+  // A page leaving must not take a late first read away from its successor.
+  window.addEventListener('pagehide', function end(event) {
+    client.leaving()
+    client.disconnected()
+    if (!event.persisted) {
+      leaveEarlyWords()
+      window.removeEventListener('pagehide', end)
+    }
+  })
+  // The program can still cancel a handoff. Keep its pending read live until pagehide.
+  Object.assign(window, { __kaminLeaving: () => client.leaving() })
   client = connectWorkspaceDrafts({
     invoke: ask,
     on: sub,
@@ -132,6 +143,7 @@ export function connectDrafts(): void {
     retained: retainDrafts,
   }).client
   installInputDraftPort({ watch: (id, apply) => {
+    openEarlyWords(id)
     const unwatch = client.watch(id, apply)
     migrateLegacy(id)
     return unwatch

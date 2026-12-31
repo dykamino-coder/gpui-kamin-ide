@@ -61,6 +61,28 @@ mod imp {
         }
     }
 
+    /// Job teardown and process handle cleanup can overlap. Keep the
+    /// deny-write share alive even if the shell dies before the host.
+    pub fn hold_profile(child: &std::process::Child, file: &std::fs::File) -> Result<(), String> {
+        use windows::Win32::Foundation::{DUPLICATE_SAME_ACCESS, DuplicateHandle};
+        use windows::Win32::System::Threading::GetCurrentProcess;
+        let mut remote = HANDLE::default();
+        // SAFETY: both borrowed handles are live. The duplicate belongs to
+        // the suspended child, is not inheritable and closes at its exit.
+        unsafe {
+            DuplicateHandle(
+                GetCurrentProcess(),
+                HANDLE(file.as_raw_handle()),
+                HANDLE(child.as_raw_handle()),
+                &mut remote,
+                0,
+                false,
+                DUPLICATE_SAME_ACCESS,
+            )
+        }
+        .map_err(|e| format!("cannot hold the host profile: {e}"))
+    }
+
     pub fn attach(child: &std::process::Child) -> Result<(), String> {
         let job = job()?;
         // SAFETY: both handles are live: the job is never closed once kept,
@@ -103,7 +125,7 @@ mod imp {
 }
 
 #[cfg(windows)]
-pub use imp::{attach, end, resume};
+pub use imp::{attach, end, hold_profile, resume};
 
 #[cfg(not(windows))]
 pub fn end() {}

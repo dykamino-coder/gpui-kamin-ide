@@ -60,7 +60,7 @@ export function serviceFailure(row: ChatRow) {
 /** Self-contained status lines need no second copy in an expanded fold. */
 export function singleLineNotice(row: ChatRow): string | undefined {
   if (row.type !== 'system' || row.level === 'error' || row.level === 'warning' || typeof row.content !== 'string') return
-  return reloadNotice(row.content) ?? tokenNotice(row.content.trim())
+  return reloadNotice(row.content, row.subtype === 'local_command') ?? tokenNotice(row.content.trim())
 }
 
 export function serviceLabel(row: ChatRow): string {

@@ -8,8 +8,10 @@ export class UnreadableStateError extends Error {
   /** `damaged`: it was read, and what is in it is no state. */
   constructor(readonly file: string, cause: unknown, readonly damaged = false) {
     super(`${path.basename(file)} could not be read: ${cause instanceof Error ? cause.message : String(cause)}`)
+    this.code = (cause as NodeJS.ErrnoException | null)?.code
     this.name = 'UnreadableStateError'
   }
+  readonly code?: string
 }
 
 /** The parsed file, or undefined when it does not exist. Any other failure
@@ -28,6 +30,31 @@ export function parseState(file: string, raw: string): unknown {
   // An editor on Windows may put a byte order mark before the text.
   // The parser quotes the text around the error, and a file may hold secrets.
   try { return JSON.parse(raw.replace(/^\uFEFF/, '')) } catch { throw new UnreadableStateError(file, new Error('it is not valid JSON'), true) }
+}
+
+/** Keep the original bytes for rollback. Only absence permits a fresh start. */
+export async function readStateText(file: string): Promise<string | undefined> {
+  try { return await fs.promises.readFile(file, 'utf8') }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
+    throw error
+  }
+}
+
+/** Inside the file queue. Never move a locked file or write over a failed backup. */
+export async function readForUpdate<T>(file: string, decode: (value: unknown) => T): Promise<T | undefined> {
+  const raw = await readStateText(file)
+  if (raw === undefined) return undefined
+  try { return decode(parseState(file, raw)) } catch (error) {
+    if (!(error instanceof UnreadableStateError && error.damaged)) throw error
+    const kept = await keepUnreadable(file)
+    if (kept) {
+      const message = `KBridge could not read ${path.basename(file)}. The original was kept as ${path.basename(kept)}.`
+      console.warn('[bridge]', message)
+      void import('../human-window').then(({ humanWindow }) => humanWindow.showWarningMessage(message)).catch(() => {})
+    }
+    return undefined
+  }
 }
 
 /** Preserve damaged content before replacing the file. */

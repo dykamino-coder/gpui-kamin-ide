@@ -1,4 +1,4 @@
-import { webSocketPort, type SessionSocket, type SocketListener, type WebSocketLike } from '@kamin/bridge-client'
+import { webSocketPort, type SessionSocket, type SocketListener } from '@kamin/bridge-client'
 import { readFrames, encodeFrame } from './socket-frame.js'
 import {
   ReconnectSchedule,
@@ -52,8 +52,7 @@ export function createBrowserSocket(options: BridgeSocketOptions): BridgeSocket 
   const disconnects = new Set<() => void>()
 
   // The package's socket port: the one WebSocket adapter of every Bridge client.
-  const factory = webSocketPort(address =>
-    (options.createSocket?.(address) ?? new WebSocket(address)) as unknown as WebSocketLike)
+  const factory = webSocketPort(address => options.createSocket?.(address) ?? new WebSocket(address))
   let socket: SessionSocket | undefined
   const retry = new ReconnectSchedule()
   let deadline: ReturnType<typeof setTimeout> | undefined

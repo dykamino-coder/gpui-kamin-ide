@@ -13,10 +13,7 @@ const HOST_LIMIT: Duration = Duration::from_secs(8);
 mod note;
 mod relaunch;
 pub(crate) use note::tell_what_was_not_saved;
-pub(crate) use relaunch::{closing, forward, listening};
-pub(crate) fn prepare_exit() {
-    relaunch::prepare_exit();
-}
+pub(crate) use relaunch::{closing, forward, listening, owner};
 const KILL_LIMIT: Duration = Duration::from_secs(1);
 const STATE_LIMIT: Duration = Duration::from_secs(1);
 const FRAMES_LIMIT: Duration = Duration::from_millis(500);
@@ -38,14 +35,14 @@ pub fn run() {
     closing();
     let layout = timed("layout", crate::file_writer::flush_now);
     timed("web runtime", || {
-        crate::web::shutdown(|| save_and_stop_host(layout))
+        crate::web::shutdown(|confirmed| save_and_stop_host(layout, confirmed))
     });
     crate::web::flush_startup_log(LOG_LIMIT);
     crate::web::exit::hurry::now();
 }
 
 /// Whether all is saved. What is not is named to the person by the next start.
-fn save_and_stop_host(layout: bool) -> bool {
+fn save_and_stop_host(layout: bool, confirmed: bool) -> bool {
     let saved = timed("page state", || {
         crate::host::webview_state::flush(STATE_LIMIT)
     });
@@ -66,15 +63,20 @@ fn save_and_stop_host(layout: bool) -> bool {
     let framed = framed || crate::host::webview_journal::finish(Duration::ZERO);
     // A host that is stuck must not write beside the one of the next program.
     let gone = ended != Stopped::Running || host().kill(KILL_LIMIT);
-    let chats = saved && archived && framed && ended == Stopped::Clean;
-    let parts = [(chats, note::CHATS), (layout, note::LAYOUT)];
-    let missing: Vec<_> = (parts.into_iter())
-        .filter_map(|(saved, part)| (!saved).then_some(part))
-        .collect();
+    let persisted = saved && archived && framed && ended == Stopped::Clean;
+    let missing = unconfirmed(confirmed, persisted, layout);
     if gone {
         relaunch::ended(&missing);
     }
     missing.is_empty()
+}
+
+fn unconfirmed(pages: bool, persisted: bool, layout: bool) -> Vec<&'static str> {
+    let parts = [(pages && persisted, note::CHATS), (layout, note::LAYOUT)];
+    parts
+        .into_iter()
+        .filter_map(|(saved, part)| (!saved).then_some(part))
+        .collect()
 }
 
 fn timed<T>(label: &str, action: impl FnOnce() -> T) -> T {
@@ -90,6 +92,14 @@ fn timed<T>(label: &str, action: impl FnOnce() -> T) -> T {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_clean_archive_cannot_confirm_a_silent_renderer() {
+        assert_eq!(unconfirmed(false, true, true), [note::CHATS]);
+        assert_eq!(unconfirmed(true, false, true), [note::CHATS]);
+        assert_eq!(unconfirmed(true, true, false), [note::LAYOUT]);
+        assert!(unconfirmed(true, true, true).is_empty());
+    }
+
     #[test]
     fn host_grace_covers_the_host_seven_second_deadline() {
         assert_eq!(HOST_LIMIT, Duration::from_secs(8));

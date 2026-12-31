@@ -127,7 +127,7 @@ export class SubmissionDesk {
   /** The session is back: send what waited, in order, into `conversationId` only. */
   flush(conversationId: string | null): void {
     if (this.handoff.awaitingInventory) return
-    for (const held of this.outbox.take()) {
+    for (const held of this.outbox.drain()) {
       if (conversationId !== null && conversationId === held.conversationId) {
         this.host.resubmit(held.text, held.id, held.original)
         if (held.action) this.action(held.id, held.action)

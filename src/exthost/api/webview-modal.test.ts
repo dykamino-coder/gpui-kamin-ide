@@ -82,7 +82,9 @@ describe("kaminide.window.createModal", () => {
 it("can show and close under another page's full post quota, releasing its document", () => {
   const { views, modal, ends, told } = open()
   modal.webview.html = "review"
-  const { owner, document } = told("kamin:webview:html")[0]!
+  const html = told("kamin:webview:html")[0]
+  if (!html) throw new Error("Expected the modal document before acknowledging it")
+  const { owner, document } = html
   views.deliverMessage(ID, { __kaminLoaded: true, document, epoch: 1 }, String(owner))
   const records = (views as unknown as { posts: { documents: { owners: Map<string, unknown> } } }).posts.documents.owners
   expect(records.size).toBe(1)

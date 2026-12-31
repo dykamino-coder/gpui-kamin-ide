@@ -7,7 +7,7 @@ import type { ConnectionConfig } from '../../shared/types'
 import { forceSync, type ForceSyncContext } from './force-sync'
 import {
   bindHomeSyncStore, fileHomeSyncStore, HOME_SYNC_CATEGORIES, homeSyncSettings, saveHomeSyncSettings,
-  type HomeSyncCategory, type HomeSyncStore,
+  readHomeSync, type HomeSyncCategory, type HomeSyncStore,
 } from './home-sync'
 import { reportSyncFailure, serverHost, setHomeSyncBound } from './home-sync-notices'
 import { removeSnapshots, resetSyncTimers, syncTarget, uploadsSettled } from './sync-publication'
@@ -39,8 +39,7 @@ export function bindHomeSync(ctx: HomeSyncContext | null): void {
   setHomeSyncBound(ctx !== null && ctx.notices !== false)
 }
 
-export function homeSyncView(error?: string): HomeSyncView {
-  const { enabled, off } = homeSyncSettings()
+export function homeSyncView(error?: string, { enabled, off } = homeSyncSettings()): HomeSyncView {
   const config = context?.configStore.get()
   return {
     enabled, off, categories: HOME_SYNC_CATEGORIES,
@@ -56,7 +55,9 @@ export async function removeServerCopy(config: ConnectionConfig | null | undefin
 }
 
 export async function setHomeSync(patch: { enabled?: unknown; off?: unknown }): Promise<HomeSyncView> {
-  const before = homeSyncSettings()
+  const current = readHomeSync()
+  const before = current instanceof Promise ? await current : current
+  if (!before) return homeSyncView('Could not read sync settings')
   const ids = new Set<string>(HOME_SYNC_CATEGORIES.map(category => category.id))
   const off = Array.isArray(patch.off)
     ? [...new Set(patch.off.filter((id): id is HomeSyncCategory => ids.has(id as string)))]

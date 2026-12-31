@@ -198,6 +198,24 @@ impl WindowsWindowInner {
         Some(0)
     }
 
+    // KaminIDE patch: desktop bounds in logical units overlap at mixed DPI.
+    // Use the native window before either bounds callback can save its display.
+    fn sync_monitor(&self, handle: HWND) {
+        // SAFETY: only queries the window. Keep the last display if minimized
+        // or if the monitor disappeared while its information was being read.
+        let monitor = unsafe { MonitorFromWindow(handle, MONITOR_DEFAULTTONULL) };
+        let current = self.state.display.get();
+        if !monitor.is_invalid()
+            && monitor != current.handle
+            && let Some(display) = WindowsDisplay::new(
+                WindowsDisplay::display_id_for_monitor(monitor),
+                current.forced_scale,
+            )
+        {
+            self.state.display.set(display);
+        }
+    }
+
     fn handle_move_msg(&self, handle: HWND, lparam: LPARAM) -> Option<isize> {
         let origin = logical_point(
             lparam.signed_loword() as f32,
@@ -205,25 +223,7 @@ impl WindowsWindowInner {
             self.state.scale_factor.monitor(), // KaminIDE patch: desktop units.
         );
         self.state.origin.set(origin);
-        let size = self.state.logical_size.get().map(|v| v * self.state.scale_factor.zoom());
-        let center_x = origin.x.as_f32() + size.width.as_f32() / 2.;
-        let center_y = origin.y.as_f32() + size.height.as_f32() / 2.;
-        let monitor_bounds = self.state.display.get().bounds();
-        if center_x < monitor_bounds.left().as_f32()
-            || center_x > monitor_bounds.right().as_f32()
-            || center_y < monitor_bounds.top().as_f32()
-            || center_y > monitor_bounds.bottom().as_f32()
-        {
-            // center of the window may have moved to another monitor
-            let monitor = unsafe { MonitorFromWindow(handle, MONITOR_DEFAULTTONULL) };
-            // Minimizing can also trigger this event with an invalid monitor.
-            if !monitor.is_invalid() && self.state.display.get().handle != monitor {
-                self.state.display.set(WindowsDisplay::new(
-                    WindowsDisplay::display_id_for_monitor(monitor),
-                    self.state.display.get().forced_scale,
-                )?);
-            }
-        }
+        self.sync_monitor(handle);
         if let Some(mut callback) = self.state.callbacks.moved.take() {
             callback();
             self.state.callbacks.moved.set(Some(callback));
@@ -312,6 +312,7 @@ impl WindowsWindowInner {
     ) {
         let new_logical_size = device_size.to_pixels(scale_factor);
 
+        self.sync_monitor(self.hwnd);
         self.state.logical_size.set(new_logical_size);
         if should_resize_renderer
             && let Err(e) = self.state.renderer.borrow_mut().resize(device_size)

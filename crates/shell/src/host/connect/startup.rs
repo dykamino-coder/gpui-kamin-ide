@@ -17,6 +17,12 @@ pub fn start(tx: Sender<ShellEvent>) {
     let _ = std::fs::create_dir_all(&cache_dir);
 
     let state = crate::shutdown::host().clone();
+    #[cfg(windows)]
+    let state = {
+        let mut state = state;
+        state.hold_profile(crate::shutdown::owner().expect("profile before host"));
+        state
+    };
     let state_for_reconnect = state.clone();
     let tx_endpoint = tx.clone();
 

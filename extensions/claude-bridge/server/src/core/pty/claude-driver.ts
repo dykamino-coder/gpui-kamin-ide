@@ -90,8 +90,14 @@ export const claudeDriver: EngineDriver = {
     const limits = currentAccountLimits()
     if (!limits) return
     return {
-      ...limits, engine: 'claude', model: model ?? null, effort: effort ?? null, limitsObservedAt: limits.observedAt,
-      contextPercent: null, contextWindowSize: null, autoCompactAt: null,
+      ...limits,
+      engine: 'claude',
+      model: model ?? null,
+      effort: effort ?? null,
+      limitsObservedAt: limits.observedAt,
+      contextPercent: null,
+      contextWindowSize: null,
+      autoCompactAt: null,
     }
   },
   nativeCapacity: async (model) => claudeNativeCapacity(model),

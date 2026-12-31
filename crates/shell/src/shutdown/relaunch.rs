@@ -1,195 +1,143 @@
-//! A launch waits for a closing profile before probing or initializing CEF.
-//! It is released when all is saved; the OS does it at the end of a process,
-//! including after a crash.
+//! The launch ticket covers the gap before the listener starts, also for
+//! 1.1.12. The open writer handle lives until process death. A lost discovery
+//! record or a timeout can delay a start, never authorize a second writer.
 use super::note;
 use crate::startup::waiting;
-use std::{
-    fs::File,
-    io,
-    path::{Path, PathBuf},
-    sync::OnceLock,
-};
+use std::fs::File;
+use std::io;
+use std::path::Path;
+use std::sync::{Mutex, OnceLock};
+use std::time::Duration;
 
-fn path() -> PathBuf {
-    crate::host_link::data_dirs().1.join("closing.lock")
-}
+static OWNER: OnceLock<File> = OnceLock::new();
+static STARTING: Mutex<Option<File>> = Mutex::new(None);
 
-fn prepare(path: &Path) -> io::Result<File> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    File::options()
-        .create(true)
-        .truncate(false)
-        .read(true)
-        .write(true)
-        .open(path)
-}
-
-static GATE: OnceLock<Option<File>> = OnceLock::new();
-
-/// Open the handle at startup. The UI only takes the lock at final removal.
-pub(super) fn prepare_exit() {
-    GATE.get_or_init(|| match prepare(&path()) {
-        Ok(file) => Some(file),
-        Err(e) => {
-            eprintln!("[launch] cannot prepare relaunch guard: {e}");
-            None
-        }
-    });
-}
-
-/// Nothing the next program reads is written any more: it may start. `missing`
-/// is what could not be saved.
-pub(super) fn ended(missing: &[&str]) {
-    if let Some(Some(file)) = GATE.get() {
-        let _ = note::write(file, missing);
-        let _ = file.unlock();
-    }
-}
-
-pub(crate) fn closing() {
-    // From here on this window takes no folder and no focus.
-    crate::win_integration::instance::withdraw();
-    crate::web::exit::limit::limit_exit();
-    static LOCKED: OnceLock<()> = OnceLock::new();
-    // A probe may hold a short shared lock. Retry at window-closed and
-    // shutdown if it raced the first attempt, without blocking the UI.
-    if LOCKED.get().is_some() {
-        return;
-    }
-    let Some(Some(file)) = GATE.get() else { return };
-    match file.try_lock() {
-        Ok(()) => {
-            let _ = LOCKED.set(());
-            let _ = note::write(file, &[note::CHATS, note::LAYOUT]);
-            crate::web::startup_log("[exit] main window closing".into());
-        }
-        Err(e) => crate::web::startup_log(format!("[exit] relaunch guard unavailable: {e}")),
-    }
-}
-use std::time::{Duration, Instant};
-// Layout 1.5s + page worker 5s + browsers 2.6s + cookies 1s +
-// page state 1s + host 8s. After a failed save: until the end of the process.
-// The whole exit ends after 30 s; the person sees a window meanwhile.
-const LIMIT: Duration = Duration::from_secs(35);
-const POLL: Duration = Duration::from_millis(25);
-
-fn retry(
-    deadline: Instant,
-    mut attempt: impl FnMut() -> Result<(), std::fs::TryLockError>,
-    busy: impl FnOnce(),
-) -> io::Result<bool> {
-    let mut notify = Some(busy);
-    loop {
-        match attempt() {
-            Ok(()) => return Ok(notify.is_none()),
-            Err(std::fs::TryLockError::WouldBlock) => {
-                if let Some(notify) = notify.take() {
-                    notify();
-                }
-                let left = deadline.saturating_duration_since(Instant::now());
-                if left.is_zero() {
-                    return Err(io::ErrorKind::TimedOut.into());
-                }
-                std::thread::sleep(POLL.min(left));
-            }
-            Err(e) => return Err(e.into()),
-        }
-    }
-}
-
-#[cfg(test)]
-fn wait(path: &Path, busy: impl FnOnce()) -> io::Result<bool> {
-    bounded(path, Instant::now() + LIMIT, busy)
-}
-
-fn bounded(path: &Path, deadline: Instant, busy: impl FnOnce()) -> io::Result<bool> {
-    let file = match File::open(path) {
-        Ok(file) => file,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
-        Err(e) => return Err(e),
-    };
-    retry(deadline, || file.try_lock_shared(), busy)
-}
-
-/// The first start in the row becomes the program, and has the window of the
-/// wait. The others bring that window forward and wait behind it.
-fn turn(path: &Path, deadline: Instant) -> io::Result<File> {
-    let guard = prepare(&path.with_file_name("starting.lock"))?;
-    retry(deadline, || guard.try_lock(), waiting::again)?;
-    Ok(guard)
-}
-
-// The first contender must keep the launch lock beyond the port check.
-// Release it only when the server can accept the next folder or focus.
-static STARTING: std::sync::Mutex<Option<File>> = std::sync::Mutex::new(None);
 pub(crate) fn listening() {
     STARTING.lock().unwrap().take();
 }
 
-pub(crate) fn forward(probe: impl FnOnce() -> bool) -> bool {
-    let taken = take_turn(probe);
-    waiting::settled();
-    taken
+pub(crate) fn owner() -> Option<&'static File> {
+    OWNER.get()
 }
 
-fn take_turn(probe: impl FnOnce() -> bool) -> bool {
-    let deadline = Instant::now() + LIMIT;
-    crate::web::wait_for_predecessor();
-    let closing = path();
-    let start = (|| -> io::Result<_> {
-        let ticket = turn(&closing, deadline)?;
-        bounded(&closing, deadline, waiting::begin)?;
-        Ok(ticket)
-    })();
-    let ticket = match start {
-        Ok(guard) => guard,
-        Err(e) => {
-            crate::web::startup_log(format!(
-                "[launch] previous shutdown or launch wait ended ({e}), using normal profile check"
-            ));
-            return false;
-        }
-    };
-    let sent = probe();
-    match bounded(&closing, deadline, || {}) {
-        Ok(false) if sent => return true,
-        Err(e) => crate::web::startup_log(format!(
-            "[launch] closing profile after probe ({e}), using normal profile check"
-        )),
-        _ => {}
+pub(crate) fn closing() {
+    // No disk operation before the UI removes the window.
+    crate::web::exit::limit::limit_exit();
+    crate::win_integration::instance::withdraw();
+}
+
+pub(super) fn ended(missing: &[&str]) {
+    if let Some(file) = owner()
+        && let Err(e) = note::write(file, missing)
+    {
+        eprintln!("[exit] cannot update the save warning: {e}");
     }
-    note::keep(&closing);
-    *STARTING.lock().unwrap() = Some(ticket);
-    false
+    // Even a successful drain cannot release ownership. A timed-out writer
+    // may still publish its temporary file while CEF shuts down.
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn host_grace_waits_only_for_the_closing_profile() {
-        let dir = crate::test_temp::dir("exit-lock");
-        let path = dir.join("closing.lock");
-        assert!(!wait(&path, || {}).unwrap());
-        let guard = prepare(&path).unwrap();
-        guard.try_lock().unwrap();
-        let next = path.clone();
-        let (tx, rx) = std::sync::mpsc::channel();
-        let (blocked, waiting) = std::sync::mpsc::channel();
-        let thread = std::thread::spawn(move || {
-            tx.send(wait(&next, || blocked.send(()).unwrap()).unwrap())
-                .unwrap();
-        });
-        waiting
-            .recv_timeout(std::time::Duration::from_secs(5))
-            .unwrap();
-        assert!(rx.try_recv().is_err());
-        drop(guard);
-        assert!(rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap());
-        thread.join().unwrap();
-        assert!(!wait(&path, || {}).unwrap());
+fn ticket(dir: &Path) -> io::Result<File> {
+    std::fs::create_dir_all(dir)?;
+    let file = File::options()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(dir.join("starting.lock"))?;
+    file.try_lock()?;
+    Ok(file)
+}
+
+fn writer(path: &Path) -> io::Result<File> {
+    let mut options = File::options();
+    options.create(true).truncate(false).read(true).write(true);
+    // Share reads for the old launch check. Deny other writers and deletion,
+    // including the read/write handle 1.1.12 keeps even before it locks.
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt as _;
+        options.share_mode(1); // FILE_SHARE_READ
+    }
+    let file = options.open(path)?;
+    #[cfg(not(windows))]
+    file.try_lock()?;
+    Ok(file)
+}
+
+enum Launch {
+    Wait,
+    Forwarded,
+    Start { ticket: File, owner: File },
+}
+
+#[cfg(windows)]
+use crate::win_integration::legacy;
+
+fn attempt(dir: &Path, port: u16, probe: &mut impl FnMut() -> bool) -> io::Result<Launch> {
+    #[cfg(windows)]
+    let old = || legacy::waiting(port);
+    #[cfg(not(windows))]
+    let old = || {
+        let _ = port;
+        Ok(false)
+    };
+    acquire(dir, old, probe)
+}
+
+fn acquire(
+    dir: &Path,
+    old: impl Fn() -> io::Result<bool>,
+    probe: &mut impl FnMut() -> bool,
+) -> io::Result<Launch> {
+    // Leave even the guard files alone while an old program may be using them.
+    if old()? {
+        return Ok(Launch::Wait);
+    }
+    let ticket = ticket(dir)?;
+    // 1.1.12 also holds this ticket through binding its port.
+    if old()? {
+        return Ok(Launch::Wait);
+    }
+    let path = dir.join("closing.lock");
+    let owner = match writer(&path) {
+        Ok(owner) => owner,
+        Err(_) if probe() => return Ok(Launch::Forwarded),
+        Err(error) => return Err(error),
+    };
+    note::begin(&owner)?;
+    Ok(Launch::Start { ticket, owner })
+}
+
+pub(crate) fn forward(port: u16, mut probe: impl FnMut() -> bool) -> bool {
+    crate::web::wait_for_predecessor();
+    let dir = crate::host_link::data_dirs().1;
+    let mut reported = false;
+    loop {
+        let step = attempt(&dir, port, &mut probe);
+        waiting::legacy(matches!(step, Ok(Launch::Wait)));
+        match step {
+            Ok(Launch::Start { ticket, owner }) => {
+                OWNER.set(owner).expect("one launch per process");
+                #[cfg(windows)]
+                if let Err(error) = legacy::announce() {
+                    eprintln!("[launch] cannot announce the profile guard: {error}");
+                }
+                *STARTING.lock().unwrap() = Some(ticket);
+                waiting::settled();
+                return false;
+            }
+            Ok(Launch::Forwarded) => {
+                waiting::over();
+                return true;
+            }
+            Err(error) if !reported => {
+                reported = true;
+                waiting::again();
+                eprintln!("[launch] waiting for the profile: {error}");
+            }
+            _ => {}
+        }
+        std::thread::sleep(Duration::from_millis(250));
     }
 }
 

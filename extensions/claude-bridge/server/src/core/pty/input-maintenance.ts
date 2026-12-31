@@ -6,6 +6,7 @@ import { recordSkillsMaintenance } from '../sync/skills-reload-telemetry'
 import type { ReloadReason, SkillsReloadContext, SkillsReloadEvent } from '../sync/skills-reload-telemetry'
 import { registeredTimers } from '../utils/registered-timers'
 import { inputActivity } from './input-activity'
+import { maintenanceEntered } from './maintenance-rows'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.pty.input-maintenance')
 
@@ -116,6 +117,7 @@ export class InputMaintenance {
   /** Enter was written: this, not a timer or a cancellation, carries out the request. */
   entered(job?: MaintenanceJob): void {
     this.ownsLine = !!job
+    maintenanceEntered(this.session, job?.text)
     if (!job) return
     const pending = this.pending.get(job.key)
     if (pending?.revision === job.revision) {
@@ -127,6 +129,7 @@ export class InputMaintenance {
   }
 
   clear(): void {
+    maintenanceEntered(this.session)
     this.stop()
     const abandoned = [...this.pending.values()]
     this.pending.clear()

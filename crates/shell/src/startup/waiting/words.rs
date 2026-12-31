@@ -1,15 +1,24 @@
 //! The words of the waiting window, and its whole picture in memory.
 
 use super::picture::{self, CARD, Wear};
-use super::{TEXT, TITLE};
 use kamin_theme::Color;
+use std::sync::atomic::Ordering;
 use windows::Win32::Foundation::{COLORREF, HWND, RECT};
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::core::w;
 
-/// The picture with its words in the memory of the screen.
-pub(super) unsafe fn prepare(wear: &Wear, hwnd: HWND, w: i32, h: i32) -> Option<HDC> {
+/// Reuse the background when the reason for waiting changes.
+pub(super) struct Picture {
+    from: HDC,
+    w: i32,
+    h: i32,
+    scale: f32,
+    ink: Color,
+    detail: Color,
+}
+
+pub(super) unsafe fn prepare(wear: &Wear, hwnd: HWND, w: i32, h: i32) -> Option<Picture> {
     unsafe {
         let scale = GetDpiForWindow(hwnd).max(96) as f32 / 96.0;
         let pixels = picture::draw(wear, (w as u32, h as u32), scale);
@@ -32,31 +41,55 @@ pub(super) unsafe fn prepare(wear: &Wear, hwnd: HWND, w: i32, h: i32) -> Option<
         let from = pixels.as_raw();
         std::ptr::copy_nonoverlapping(from.as_ptr(), to.cast::<u8>(), from.len());
         SelectObject(dc, bitmap.into());
-        SetBkMode(dc, TRANSPARENT);
         let font = crate::startup::GEIST;
         let mut fonts = 0;
         AddFontMemResourceEx(font.as_ptr().cast(), font.len() as u32, None, &mut fonts);
-        let top = (h as f32 - CARD.1 * scale) / 2.0;
         let glass = &wear.palette.glass;
-        let lines = [
-            (TITLE, 15.0, 600, 22.0, glass.ink),
-            (TEXT, 13.0, 400, 51.0, glass.ink_2),
-        ];
-        for (text, size, weight, down, colour) in lines {
-            words(
-                dc,
-                text,
-                (size * scale, weight),
-                colour,
-                RECT {
-                    left: 0,
-                    top: (top + down * scale) as i32,
-                    right: w,
-                    bottom: h,
-                },
-            );
+        Some(Picture {
+            from: dc,
+            w,
+            h,
+            scale,
+            ink: glass.ink,
+            detail: glass.ink_2,
+        })
+    }
+}
+
+impl Picture {
+    pub(super) unsafe fn paint(&self, dc: HDC) {
+        let Self {
+            from,
+            w,
+            h,
+            scale,
+            ink,
+            detail,
+        } = *self;
+        let (title, text) = super::words(super::LEGACY.load(Ordering::Relaxed));
+        unsafe {
+            let _ = BitBlt(dc, 0, 0, w, h, Some(from), 0, 0, SRCCOPY);
+            SetBkMode(dc, TRANSPARENT);
+            let top = (h as f32 - CARD.1 * scale) / 2.0;
+            let lines = [
+                (title, 15.0, 600, 22.0, ink),
+                (text, 13.0, 400, 51.0, detail),
+            ];
+            for (text, size, weight, down, colour) in lines {
+                words(
+                    dc,
+                    text,
+                    (size * scale, weight),
+                    colour,
+                    RECT {
+                        left: 0,
+                        top: (top + down * scale) as i32,
+                        right: w,
+                        bottom: h,
+                    },
+                );
+            }
         }
-        Some(dc)
     }
 }
 

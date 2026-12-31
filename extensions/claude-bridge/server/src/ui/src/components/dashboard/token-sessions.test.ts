@@ -74,14 +74,47 @@ it('appends pages by the cursor, one at a time, and keeps them when a page fails
   expect(ask.mock.calls[2]![1]).toMatchObject({ query: { engine: 'codex', before: 'cursor' } })
 })
 
-it('counts a deleted chat out', async () => {
-  ask
-    .mockResolvedValueOnce({ sessions: [row('a'), row('b'), row('c')], total: 7, next: 'cursor' })
-    .mockResolvedValueOnce({ removed: ['a', 'c', 'elsewhere'] })
+it.each([
+  [{ skipped: 1, fileRemoved: true }, 'skipped 1 transcript'],
+  [{ fileRemoved: false }, 'did not confirm'],
+  [{}, 'did not confirm'],
+])('reports incomplete deletion with %j', async (result, warning) => {
+  ask.mockResolvedValueOnce({ sessions: [row('a')] }).mockResolvedValueOnce({ removed: ['a'], ...result })
   const list = new TokenSessions('user', 'all')
   list.open()
   await settle()
+  expect(await list.remove('a')).toContain(warning)
+  expect(ids(list)).toEqual([])
+})
+
+it.each([true, false])('refreshes on a lost reply without repeating deletion (removed = %s)', async (removed) => {
+  ask
+    .mockResolvedValueOnce({ sessions: [row('a')] })
+    .mockRejectedValueOnce(new Error('lost'))
+    .mockResolvedValueOnce({ sessions: removed ? [] : [row('a')] })
+  const list = new TokenSessions('user', 'all')
+  list.open()
+  await settle()
+  const deleting = list.remove('a')
   await list.remove('a')
+  await expect(deleting).rejects.toThrow('lost')
+  await settle()
+  expect(ids(list)).toEqual(removed ? [] : ['a'])
+  expect(ask.mock.calls.map(([route]) => route)).toEqual([
+    'token.sessions',
+    'dashboard.session.delete',
+    'token.sessions',
+  ])
+})
+
+it('counts a deleted chat out', async () => {
+  ask
+    .mockResolvedValueOnce({ sessions: [row('a'), row('b'), row('c')], total: 7, next: 'cursor' })
+    .mockResolvedValueOnce({ removed: ['a', 'c', 'elsewhere'], fileRemoved: true })
+  const list = new TokenSessions('user', 'all')
+  list.open()
+  await settle()
+  expect(await list.remove('a')).toBeUndefined()
   expect(ids(list)).toEqual(['b'])
   expect(list.total.value).toBe(5)
 })

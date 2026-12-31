@@ -17,11 +17,11 @@ vi.mock("node:fs", { spy: true })
 const tmp = testDirectories()
 const fs = await vi.importActual<{ readFileSync: typeof readFileSync }>("node:fs")
 const broadcast = vi.fn<(channel: string, payload: unknown) => void>()
-afterEach(() => {
-  disposeServices()
+afterEach(async () => {
+  vi.useRealTimers()
+  await disposeServices()
   vi.mocked(readFileSync).mockReset()
   vi.unstubAllEnvs()
-  vi.useRealTimers()
   broadcast.mockClear()
 })
 
