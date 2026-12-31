@@ -2,6 +2,7 @@
 // model and the effort it runs on.
 import { createHash } from 'node:crypto'
 import type { CodexAgentSession } from '../codex/codex-session'
+import { pendingStart } from '../hooks/bridge-lifecycle'
 import type { TurnContext } from '../codex/turn-sender'
 import type { CodexRuntime } from '../codex/codex-runtime'
 import type { CodexModels } from '../codex/models'
@@ -104,5 +105,25 @@ export function nextTurnContext(
   return {
     text: next.text,
     delivered: () => patchCodexChoice(settingsDir, threadId, { context: next.record }),
+  }
+}
+
+/** Only an accepted turn consumes the start rules and the settings together. */
+export async function modelTurnContext(...args: Parameters<typeof nextTurnContext>): Promise<TurnContext | null> {
+  const start = await pendingStart(args[0])
+  const settings = nextTurnContext(...args)
+  if (!start) return settings
+  if (!start.context.length) {
+    start.delivered()
+    return settings
+  }
+  return {
+    text: [settings?.text, SESSION_CONTEXT_OPEN, ...start.context, '</bridge_session_context>']
+      .filter(Boolean)
+      .join('\n\n'),
+    delivered() {
+      start.delivered()
+      settings?.delivered()
+    },
   }
 }

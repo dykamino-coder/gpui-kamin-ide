@@ -16,7 +16,8 @@ import { queueHookNotices, flushHookNotices } from './hook-notices'
 import { stopped } from './antigravity-stopped-event'
 import { peekInstructionUpdate } from '../pty/instruction-note'
 import { antigravityTurnEnd, stopFailureInput, type TurnEndHook } from './turn-end'
-import { basePayload } from './bridge-hook-run'
+import { type Restart, withRestarts, invocationState } from './antigravity-restarts'
+import { basePayload, hookJsonOutput } from './bridge-hook-run'
 import { noticeEndedPrompt, noticeStoppedCall } from './stopped-call-notice'
 import { typedPrompt } from './hook-context'
 import { parseHookDecision } from '@kamin/bridge-contracts/hook-decision'
@@ -128,55 +129,10 @@ export function registerAntigravityHooks(
   }
 }
 
-const promptKeys = new WeakMap<PtySession, Map<string, string>>()
-// PostToolUse has no injectSteps field in agy: keep the tool result, deliver context at the next invocation.
-const pendingContexts = new WeakMap<PtySession, Map<string, string[]>>()
-
-function conversationState<T>(map: WeakMap<PtySession, Map<string, T>>, session: PtySession): Map<string, T> {
-  let value = map.get(session)
-  if (!value) map.set(session, (value = new Map()))
-  return value
-}
-
-function output(result: HookExecutionResult): Record<string, unknown> {
-  if (result.jsonOutput) return result.jsonOutput
-  try {
-    const parsed: unknown = JSON.parse(result.stdout)
-    return record(parsed) ? parsed : {}
-  } catch {
-    return {}
-  }
-}
-
-// agy can keep the process alive across a change of conversation or a
-// compaction. Use its SessionStart when present, otherwise the next model call.
-type Restart = 'compact' | 'resume' | 'clear'
-const restarts = new WeakMap<PtySession, { conversation: string; source: Restart }>()
-
-export function restartAntigravityHooks(session: PtySession, conversation: string, source: Restart): void {
-  restarts.set(session, { conversation, source })
-}
-
 /** Aggregate all declarations once behind the fixed, session-authenticated relay.
  * No user command or hook id is ever written to the account's shared hooks.json. */
-export async function antigravityUserHooks(
-  session: PtySession,
-  nativeEvent: string,
-  native: Record<string, unknown>,
-): Promise<Record<string, unknown>> {
-  const restart = restarts.get(session)
-  if (
-    restart &&
-    (nativeEvent === 'PreInvocation' || nativeEvent === 'SessionStart') &&
-    restart.conversation === (native.conversationId ?? native.conversation_id)
-  ) {
-    restarts.delete(session)
-    if (nativeEvent === 'SessionStart') return runHooks(session, nativeEvent, native, restart.source)
-    // Leave the context for the same conversation's PreInvocation, just
-    // like PostToolUse. Use the native adapter for matchers, once and policy.
-    await runHooks(session, 'SessionStart', native, restart.source, true)
-  }
-  return runHooks(session, nativeEvent, native)
+export function antigravityUserHooks(session: PtySession, event: string, native: Record<string, unknown>) {
+  return withRestarts(runHooks, session, event, native)
 }
 
 async function runHooks(
@@ -196,8 +152,7 @@ async function runHooks(
   if (configError && nativeEvent === 'PreInvocation') return { terminationBehavior: 'terminate' }
   const version = policyVersions.get(session) ?? 0
   const conversation = String(native.conversationId ?? native.conversation_id ?? session.id)
-  const prompts = conversationState(promptKeys, session)
-  const pending = conversationState(pendingContexts, session)
+  const { prompts, pending } = invocationState(session)
   const queued = nativeEvent === 'PreInvocation' ? (pending.get(conversation) ?? []) : []
   if (queued.length) pending.delete(conversation)
   let event: HookEvent
@@ -295,9 +250,7 @@ async function runHooks(
       payload,
       () => session.ws,
       session.tokenId,
-      {
-        cwd: session.cwd,
-      },
+      { cwd: session.cwd },
       { timeoutMs: remaining },
     )
       .then((result) => {
@@ -348,7 +301,7 @@ async function runHooks(
       (event === 'SessionStart' || event === 'UserPromptSubmit') &&
       result.exitCode === 0 &&
       result.stdout.trim() &&
-      Object.keys(output(result)).length === 0
+      Object.keys(hookJsonOutput(result) ?? {}).length === 0
     )
       contexts.push(result.stdout)
     const updated = decision.updatedOutput
