@@ -348,7 +348,9 @@ describe('a plugin removed while its chat is open', () => {
   const plugin = (id: string, events: string[]) => ({
     id: `${id}@local`,
     sourceRoot: id,
-    hooks: Object.fromEntries(events.map((event) => [event, [{ matcher: 'Read', hooks: [{ ...local, command: id }] }]])),
+    hooks: Object.fromEntries(
+      events.map((event) => [event, [{ matcher: 'Read', hooks: [{ ...local, command: id }] }]]),
+    ),
   })
   const publish = (...plugins: object[]) => {
     write(['owner', 'a'], plugins, 'codex-tool-hooks.json')
@@ -379,7 +381,9 @@ describe('a plugin removed while its chat is open', () => {
       vi.mocked(dispatchHook).mockImplementationOnce(async () => (change(), result))
       return codexToolCall(sessions[0]!, 'Read', {})!.before(unasked)
     }
-    expect(await during(() => publish(), { ...success, exitCode: 2, stderr: 'not this file' })).toContain('not this file')
+    expect(await during(() => publish(), { ...success, exitCode: 2, stderr: 'not this file' })).toContain(
+      'not this file',
+    )
     publish(plugin('gone', ['PreToolUse']))
     expect(await during(() => publish(plugin('new', ['PreToolUse'])), success)).toContain('configuration changed')
   })

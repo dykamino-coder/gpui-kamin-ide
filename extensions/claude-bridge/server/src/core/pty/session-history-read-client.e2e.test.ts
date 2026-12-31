@@ -34,7 +34,16 @@ function restarted(conversationId: string, server = `http://127.0.0.1:${port}`) 
   const hooks = new TabHooks<SessionTab<never>>()
   hooks.staysDisconnected = () => true
   const config = { serverUrl: server, token: 'tok-a', cwd: '/work/project' }
-  const tab = new SessionTab<never>(config as never, view as never, 'tab', ports, conversationId, undefined, undefined, hooks)
+  const tab = new SessionTab<never>(
+    config as never,
+    view as never,
+    'tab',
+    ports,
+    conversationId,
+    undefined,
+    undefined,
+    hooks,
+  )
   tabs.push(tab)
   /** The page asks for the chat, as it does on its load. */
   const open = async () => {

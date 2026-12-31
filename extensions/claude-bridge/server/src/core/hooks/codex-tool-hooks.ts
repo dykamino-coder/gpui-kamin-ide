@@ -221,8 +221,7 @@ export function codexToolCall(session: PtySession, tool: string, input: Record<s
         const refused = await ask(tool, input, decision.reason)
         if (refused) return refusal('PreToolUse', refused)
         // The card can stay open for long: the approval is for the hooks it was asked under.
-        if (!sameHooks())
-          return refusal('PreToolUse', 'hook configuration changed during execution; retry the call')
+        if (!sameHooks()) return refusal('PreToolUse', 'hook configuration changed during execution; retry the call')
       }
       preContext = decision.additionalContext
     },
