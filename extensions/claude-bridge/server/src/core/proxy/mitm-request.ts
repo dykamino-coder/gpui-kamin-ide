@@ -4,7 +4,7 @@ import { fetch as undiciFetch } from 'undici'
 import { warnLog } from '../logging'
 import { describeFetchError } from './fetch-error'
 import { ANTHROPIC_HOST, isMessagesPost, isTokenCount, type MitmExchange } from './mitm-exchange'
-import { LiveView, requestingAgent } from './mitm-live-view'
+import { isSideRequest, LiveView, requestClass, requestingAgent } from './mitm-live-view'
 import type { NativeMitmOptions } from './mitm-options'
 import { deliverPlain, logMissingStream } from './mitm-plain-response'
 import { readRequestBody } from './mitm-request-body'
@@ -38,7 +38,8 @@ export async function handleRequest(
   const abort = trackRequest(res, active)
   const host = (req.headers.host || ANTHROPIC_HOST).split(':')[0]!
   const agent = requestingAgent(req)
-  const bind = isMessagesPost(req) && !isTokenCount(req) && !agent ? opts.onMessagesRequest?.() : undefined
+  const side = isSideRequest(req)
+  const bind = isMessagesPost(req) && !isTokenCount(req) && !agent ? opts.onMessagesRequest?.(side) : undefined
   let answer = typeof bind === 'function' ? undefined : bind
   const inspect =
     typeof bind === 'function'
@@ -82,8 +83,14 @@ export async function handleRequest(
     deliverPlain(exchange, upstream.body)
     return
   }
-  const compacting = body.compacts() || !!opts.compaction?.()?.covers(agent)
-  const view = new LiveView(answer && !compacting ? { ...opts, ...answer } : opts, agent, compacting, body.rules)
+  const compacting = requestClass(req) === 'compaction' || body.compacts() || !!opts.compaction?.()?.covers(agent)
+  const view = new LiveView(
+    answer && !compacting ? { ...opts, ...answer } : opts,
+    agent,
+    compacting,
+    body.rules,
+    side && !answer?.asked,
+  )
   new SseDelivery(exchange, upstream.body, view)
 }
 

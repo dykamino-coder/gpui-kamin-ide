@@ -50,7 +50,8 @@ function withoutReminders(text: string): string {
   return prompt ?? ''
 }
 
-function userText(message: unknown): string | undefined {
+/** The words of a message, without what the CLI adds around them. */
+export function userText(message: unknown): string | undefined {
   const row = message as { role?: unknown; content?: unknown } | undefined
   if (row?.role !== 'user') return
   const content = row.content
