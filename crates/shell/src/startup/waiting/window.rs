@@ -74,6 +74,8 @@ pub(super) fn run(over: mpsc::Receiver<()>) {
         }
     }
     SHOWN.store(0, Ordering::Release);
+    // Release GDI resources before Windows starts tearing down this thread.
+    READY.set(None);
 }
 
 /// Each profile has its own: a start finds the window of the start before it.

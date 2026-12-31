@@ -2,7 +2,7 @@
 
 use super::picture::{self, CARD, Wear};
 use kamin_theme::Color;
-use windows::Win32::Foundation::{COLORREF, HWND, RECT};
+use windows::Win32::Foundation::{COLORREF, HANDLE, HWND, RECT};
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::core::w;
@@ -10,6 +10,9 @@ use windows::core::w;
 /// Reuse the background when the reason for waiting changes.
 pub(super) struct Picture {
     from: HDC,
+    bitmap: HBITMAP,
+    previous: HGDIOBJ,
+    font: HANDLE,
     w: i32,
     h: i32,
     scale: f32,
@@ -17,11 +20,29 @@ pub(super) struct Picture {
     detail: Color,
 }
 
+impl Drop for Picture {
+    fn drop(&mut self) {
+        // SAFETY: the notice owns these handles. Deselect the bitmap before
+        // deleting it, on the thread that created the memory DC.
+        unsafe {
+            SelectObject(self.from, self.previous);
+            let _ = DeleteObject(self.bitmap.into());
+            let _ = DeleteDC(self.from);
+            if !self.font.is_invalid() {
+                let _ = RemoveFontMemResourceEx(self.font);
+            }
+        }
+    }
+}
+
 pub(super) unsafe fn prepare(wear: &Wear, hwnd: HWND, w: i32, h: i32) -> Option<Picture> {
     unsafe {
         let scale = GetDpiForWindow(hwnd).max(96) as f32 / 96.0;
         let pixels = picture::draw(wear, (w as u32, h as u32), scale);
         let dc = CreateCompatibleDC(None);
+        if dc.is_invalid() {
+            return None;
+        }
         let kind = BITMAPINFO {
             bmiHeader: BITMAPINFOHEADER {
                 biSize: size_of::<BITMAPINFOHEADER>() as u32,
@@ -36,16 +57,27 @@ pub(super) unsafe fn prepare(wear: &Wear, hwnd: HWND, w: i32, h: i32) -> Option<
             ..Default::default()
         };
         let mut to = std::ptr::null_mut();
-        let bitmap = CreateDIBSection(Some(dc), &kind, DIB_RGB_COLORS, &mut to, None, 0).ok()?;
+        let Ok(bitmap) = CreateDIBSection(Some(dc), &kind, DIB_RGB_COLORS, &mut to, None, 0) else {
+            let _ = DeleteDC(dc);
+            return None;
+        };
         let from = pixels.as_raw();
         std::ptr::copy_nonoverlapping(from.as_ptr(), to.cast::<u8>(), from.len());
-        SelectObject(dc, bitmap.into());
+        let previous = SelectObject(dc, bitmap.into());
+        if previous.is_invalid() {
+            let _ = DeleteObject(bitmap.into());
+            let _ = DeleteDC(dc);
+            return None;
+        }
         let font = crate::startup::GEIST;
         let mut fonts = 0;
-        AddFontMemResourceEx(font.as_ptr().cast(), font.len() as u32, None, &mut fonts);
+        let font = AddFontMemResourceEx(font.as_ptr().cast(), font.len() as u32, None, &mut fonts);
         let glass = &wear.palette.glass;
         Some(Picture {
             from: dc,
+            bitmap,
+            previous,
+            font,
             w,
             h,
             scale,
@@ -64,6 +96,7 @@ impl Picture {
             scale,
             ink,
             detail,
+            ..
         } = *self;
         let (title, text) = super::STAGE
             .lock()
@@ -128,5 +161,32 @@ unsafe fn words(dc: HDC, text: &str, (size, weight): (f32, i32), colour: Color, 
         );
         SelectObject(dc, before);
         let _ = DeleteObject(font.into());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dropping_the_notice_releases_its_bitmap() {
+        let wear = Wear::kept(&serde_json::Value::Null);
+        // SAFETY: a null HWND uses the default scale. Ask for the actual
+        // BITMAP, since Windows can infer its type from a stale handle.
+        unsafe {
+            let picture = prepare(&wear, HWND::default(), 64, 32).unwrap();
+            let bitmap = picture.bitmap.into();
+            let readable = || {
+                let mut info = BITMAP::default();
+                GetObjectW(
+                    bitmap,
+                    size_of::<BITMAP>() as i32,
+                    Some(std::ptr::from_mut(&mut info).cast()),
+                ) > 0
+            };
+            assert!(readable());
+            drop(picture);
+            assert!(!readable());
+        }
     }
 }
