@@ -179,6 +179,7 @@ impl State {
 
     /// The choice is over, or takes too long: nothing is pressed for it any more.
     pub(super) fn leave(&mut self) {
+        self.follow_part();
         self.write_down();
         self.held = None;
         self.handed = None;
