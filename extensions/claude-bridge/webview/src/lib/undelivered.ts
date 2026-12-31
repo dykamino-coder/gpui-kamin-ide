@@ -32,6 +32,12 @@ export function onUndelivered(channel: string, args: unknown[]): void {
   })
 }
 
+/** A live Retry can own the only copy of the wire text. */
+export function hasLocalRetry(): boolean {
+  for (const rows of submissions.peek().values()) if (rows.some(row => resend.has(row))) return true
+  return false
+}
+
 /** Retry an unconfirmed prompt with its original id. False when it was not ours. */
 export function resendUndelivered(
   bridge: { submitText(tabId: string, text: string, id?: string, original?: unknown): void },

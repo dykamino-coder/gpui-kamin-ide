@@ -38,6 +38,7 @@ import { activeTabId, tabs } from '../../signals/tabs'
 import { attachActiveFile, hostEditorSelection } from '../../signals/file-viewer'
 import { tabPromptReady } from '../../signals/connection'
 import { boundTabId } from '../../signals/session-binding'
+import { hasHeldSend } from './use-held-send'
 import { tabActivity } from '../../signals/ui'
 import { toasts } from '../../signals/toasts'
 import { beginEngineSwitch, endEngineSwitch } from '../../signals/engine-switch'
@@ -105,10 +106,12 @@ describe('Enter while the chat still loads', () => {
       hostEditorSelection.value = { tabId: id, selection: { path: '/first', startLine: 1, endLine: 2, text: 'original selection' } }
       await act(() => setReplayProgress(id, 10))
       await enter()
+      expect(hasHeldSend()).toBe(true)
       hostEditorSelection.value = { tabId: id, selection: { path: '/later', startLine: 3, endLine: 4, text: 'later selection' } }
       await act(() => setReplayProgress(id, null))
       await tick()
       expect(f.sent).toHaveBeenCalledOnce()
+      expect(hasHeldSend()).toBe(false)
       expect(f.sent.mock.calls[0]![2]).toContain('original selection')
       expect(f.sent.mock.calls[0]![2]).not.toContain('/later')
       expect(field().value).toBe('')

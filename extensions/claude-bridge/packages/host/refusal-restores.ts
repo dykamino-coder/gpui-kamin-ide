@@ -109,7 +109,7 @@ export class WorkspaceRefusalRestores {
   }
 
   /** One draft write for the entire fallback queue, before dismissing any row. `asked`: by the person, now. */
-  async returnQueue(tabId: string, items: WorkspaceDraft[], ids: string[], asked = true): Promise<boolean> {
+  async returnQueue(tabId: string, items: WorkspaceDraft[], ids: string[], asked = true, failed = 'Could not restore queued messages. They remain in the queue. Check the draft and try Escape again.'): Promise<boolean> {
     const owner = this.owner(tabId)
     try {
       const text = items.map(item => item.text).filter(Boolean).join('\n')
@@ -119,7 +119,7 @@ export class WorkspaceRefusalRestores {
     } catch (error) {
       console.warn('[bridge] Could not restore queued messages', error)
     }
-    if (owner === this.owner(tabId)) this.notice(tabId, 'Could not restore queued messages. They remain in the queue. Check the draft and try Escape again.')
+    if (owner === this.owner(tabId)) this.notice(tabId, failed)
     return false
   }
 

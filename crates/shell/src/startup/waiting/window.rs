@@ -6,7 +6,7 @@ use super::picture::{CROSS, Wear};
 use super::stand::stand;
 use super::words::{Picture, prepare};
 use std::cell::RefCell;
-use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::mpsc;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::{Dwm::*, Gdi::*};
@@ -22,8 +22,6 @@ const TOLD_CHANGED: u32 = WM_APP + 2;
 const LATE: u32 = 5_000;
 
 static SHOWN: AtomicIsize = AtomicIsize::new(0);
-/// The program has its window: closing this one ends nothing any more.
-static OPENED: AtomicBool = AtomicBool::new(false);
 
 thread_local! {
     static READY: RefCell<Option<Picture>> = const { RefCell::new(None) };
@@ -35,10 +33,7 @@ pub(super) fn shown() -> bool {
 
 pub(super) fn tell(what: Tell) {
     let message = match what {
-        Tell::Opened => {
-            OPENED.store(true, Ordering::Release);
-            TOLD_OPENED
-        }
+        Tell::Opened => TOLD_OPENED,
         Tell::Over => TOLD_OVER,
         Tell::Changed => TOLD_CHANGED,
     };
@@ -157,8 +152,8 @@ unsafe extern "system" fn answer(hwnd: HWND, message: u32, w: WPARAM, l: LPARAM)
                 let _ = EndPaint(hwnd, &paint);
             }
             WM_ERASEBKGND => return LRESULT(1),
-            WM_LBUTTONUP if on_cross(hwnd, l) => call_off(),
-            WM_CLOSE => call_off(),
+            WM_LBUTTONUP if on_cross(hwnd, l) => close(hwnd),
+            WM_CLOSE => close(hwnd),
             TOLD_CHANGED => {
                 let _ = InvalidateRect(Some(hwnd), None, false);
             }
@@ -192,10 +187,13 @@ unsafe fn on_cross(hwnd: HWND, l: LPARAM) -> bool {
     }
 }
 
-/// The person does not want the program any more. It has opened and written
-/// nothing yet; what it has started ends with it.
-fn call_off() {
-    if !OPENED.load(Ordering::Acquire) {
+fn close(hwnd: HWND) {
+    let stage = super::STAGE.lock().unwrap_or_else(|e| e.into_inner());
+    if stage.can_cancel() {
         crate::web::exit::hurry::end_now();
+    } else {
+        drop(stage);
+        // SAFETY: the waiting window belongs to this thread.
+        let _ = unsafe { DestroyWindow(hwnd) };
     }
 }
