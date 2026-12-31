@@ -62401,6 +62401,11 @@ var TabEngine = class {
     const id = this.getEngine();
     return (this.host.engines().find((info) => info.id === id)?.hasConsole ?? this.host.knownEngines.find((info) => info.id === id)?.hasConsole) === true;
   }
+  /** The person writes in the console itself: it is not only a log. */
+  consoleTakesText() {
+    const id = this.getEngine();
+    return this.hasConsole() && (this.host.engines().find((info) => info.id === id)?.consoleLogOnly ?? this.host.knownEngines.find((info) => info.id === id)?.consoleLogOnly) !== true;
+  }
   engineModes() {
     const id = this.getEngine();
     return this.host.engines().find((info) => info.id === id)?.modes ?? this.host.knownEngines.find((info) => info.id === id)?.modes ?? "session";
@@ -65007,6 +65012,9 @@ var SessionTab = class {
   }
   hasConsole() {
     return this.session.engine.hasConsole();
+  }
+  consoleTakesText() {
+    return this.session.engine.consoleTakesText();
   }
   changeEffort(effort) {
     return this.session.engine.changeEffort(effort);
@@ -75802,7 +75810,9 @@ function registerSessionInputIpc(ctx) {
   });
   ipcMain.on("pty-input", (event, tabId, data) => {
     const tabs2 = tm();
-    if (!tabs2 || tabs2.acts.sendInput(tabId, data)) return;
+    if (!tabs2) return;
+    const forConsole = tabs2.acts.consoleTakesText(tabId) || !written2("", data);
+    if (forConsole && tabs2.acts.sendInput(tabId, data)) return;
     if (event.keys) event.keys.notSent();
     else typed.notSent(tabId, data);
   });
@@ -77050,6 +77060,10 @@ var TabActs = class {
   /** False when the tab is gone or its session could not take the input now. */
   sendInput(tabId, data) {
     return this.awake(tabId)?.sendInput(data) ?? false;
+  }
+  /** Whether what is typed in the console of this chat is for its CLI. */
+  consoleTakesText(tabId) {
+    return this.connection(tabId)?.consoleTakesText() ?? true;
   }
   /** Submit a user message via the server-side quiet-window Enter gate. */
   submitText(tabId, text8, submissionId, original) {

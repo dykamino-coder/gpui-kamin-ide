@@ -158,6 +158,13 @@ export class TabEngine implements StartFields {
       ?? this.host.knownEngines.find(info => info.id === id)?.hasConsole) === true
   }
 
+  /** The person writes in the console itself: it is not only a log. */
+  consoleTakesText(): boolean {
+    const id = this.getEngine()
+    return this.hasConsole() && (this.host.engines().find(info => info.id === id)?.consoleLogOnly
+      ?? this.host.knownEngines.find(info => info.id === id)?.consoleLogOnly) !== true
+  }
+
   engineModes(): AgentEngineInfo['modes'] {
     const id = this.getEngine()
     return this.host.engines().find(info => info.id === id)?.modes

@@ -1,0 +1,7 @@
+Windows hands out posted messages before keys and clicks. A frame that takes
+longer than one refresh finds the next frame request posted already, so an
+animation keeps a click waiting until its end. The message loop
+(platform/message_loop.rs) lets the work and the input that came meanwhile go
+before a frame request, in their order, for at most 8 ms plus one press. The
+window thread runs above the normal priority, so that a busy machine does not
+take its core in the middle of a frame.

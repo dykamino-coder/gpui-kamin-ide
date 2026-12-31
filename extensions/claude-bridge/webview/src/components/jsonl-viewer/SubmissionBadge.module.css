@@ -47,6 +47,24 @@
   white-space: nowrap;
 }
 
+/* On its way: it takes no place, so nothing moves when it goes. A send that is over
+   at once shows nothing. */
+.passing {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  flex-wrap: nowrap;
+  max-width: 60%;
+  animation: passing var(--motion-fast) ease-out var(--quiet) backwards;
+}
+.passing .actions { min-width: 0; overflow: hidden; }
+@keyframes passing { from { opacity: 0; } }
+:global(.user-message):has(> .passing) {
+  position: relative;
+  overflow: visible;
+  content-visibility: visible;
+}
+
 /* Not yet received by the CLI: the user's own message stays dimmed. At 0.75
    the text keeps a contrast of at least 4.5:1 on the message card in both
    themes (0.5 gave 3.0:1 in the dark one). */

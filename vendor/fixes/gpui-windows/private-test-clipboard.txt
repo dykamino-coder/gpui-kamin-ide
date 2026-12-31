@@ -1,0 +1,3 @@
+Clipboard tests run in a child process on a window station of its own, because
+each station has its own clipboard. Elsewhere a test build refuses to open the
+clipboard: a test run must not replace what the person at the machine copied.

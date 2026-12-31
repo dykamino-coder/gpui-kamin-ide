@@ -37,6 +37,8 @@ pub struct TerminalState {
     /// Горизонтальный скролл полосы табов терминала (`overflow-x: auto`).
     pub term_tab_scroll: gpui::ScrollHandle,
     pub reveal_active: bool,
+    /// Its tab was clicked: the keyboard goes to it with the next frame.
+    pub takes_keys: bool,
 }
 
 impl TerminalState {

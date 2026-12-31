@@ -80,6 +80,7 @@ mod term_paste;
 mod term_text_input;
 pub mod terminal_body;
 pub mod toast_owners;
+pub(crate) mod tool_keys;
 pub mod tools;
 
 mod editor_panels;

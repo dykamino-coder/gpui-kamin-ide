@@ -112,6 +112,7 @@ pub(crate) fn name(event: &ShellEvent) -> &'static str {
         ShellEvent::ToggleWorkspaceSymbols => "host/ToggleWorkspaceSymbols",
         ShellEvent::ToolDragOverTab(..) => "host/ToolDragOverTab",
         ShellEvent::ToolMenuSub(..) => "host/ToolMenuSub",
+        ShellEvent::ToolClicked(..) => "host/ToolClicked",
         ShellEvent::ToolPress(..) => "host/ToolPress",
         ShellEvent::ShowTool(..) => "host/ShowTool",
         ShellEvent::TooltipHide => "host/TooltipHide",

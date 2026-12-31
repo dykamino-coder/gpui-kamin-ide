@@ -1,10 +1,8 @@
 //! The session menu can lead to an inline name or a question. Return once,
 //! after the last of them closes. A press elsewhere keeps its own destination.
-use crate::host::webview_documents::{CHAT_VIEW_ID, chat_view_of};
+use crate::host::webview_documents::{CHAT_VIEW_ID, CONSOLE_VIEW_ID as CONSOLE, chat_view_of};
 use crate::state::model::RootView;
 use crate::web;
-
-const CONSOLE: &str = "claudeBridgeConsoleView";
 
 #[derive(Debug, Default)]
 pub(super) struct SessionKeys {

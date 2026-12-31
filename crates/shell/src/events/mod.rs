@@ -106,6 +106,9 @@ pub enum ShellEvent {
     Style(StyleEvent),
     /// Нажатие на плитку тула (начало возможного dnd): (слот, id, x, y).
     ToolPress(crate::activity::PanelSlot, String, f32, f32),
+    /// A press on a tool the person writes in has ended on it. The number is
+    /// that of `held::expect`.
+    ToolClicked(u64),
     /// Показать тул слота: клик по плитке или вкладке, Enter и пробел на ней.
     ShowTool(crate::activity::PanelSlot, String),
     /// Зажатая ЛКМ над табом тула (слот, индекс) — цель вставки reorder.

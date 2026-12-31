@@ -218,6 +218,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
   getEngine(): AgentEngine { return this.session.engine.getEngine() }
   goesTo(): ReturnType<TabEngine['goesTo']> { return this.session.engine.goesTo() }
   hasConsole(): boolean { return this.session.engine.hasConsole() }
+  consoleTakesText(): boolean { return this.session.engine.consoleTakesText() }
   changeEffort(effort: string): boolean { return this.session.engine.changeEffort(effort) }
   changeModel(model: string, picked?: AgentEngine, shownTurn?: unknown): void { this.session.engine.changeModel(model, picked, shownTurn) }
   updateBasePrompt(): void { this.session.engine.updateBasePrompt() }

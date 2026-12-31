@@ -14,12 +14,13 @@ use windows::Win32::{
         },
         Direct3D11::{
             D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_CREATE_DEVICE_DEBUG,
+            D3D11_CREATE_DEVICE_FLAG, D3D11_CREATE_DEVICE_PREVENT_INTERNAL_THREADING_OPTIMIZATIONS,
             D3D11_FEATURE_D3D10_X_HARDWARE_OPTIONS, D3D11_FEATURE_DATA_D3D10_X_HARDWARE_OPTIONS,
             D3D11_SDK_VERSION, D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext,
         },
         Dxgi::{
-            CreateDXGIFactory2, DXGI_CREATE_FACTORY_DEBUG, DXGI_CREATE_FACTORY_FLAGS,
-            IDXGIAdapter1, IDXGIFactory6,
+            CreateDXGIFactory2, DXGI_ADAPTER_FLAG_SOFTWARE, DXGI_CREATE_FACTORY_DEBUG,
+            DXGI_CREATE_FACTORY_FLAGS, IDXGIAdapter1, IDXGIFactory6,
         },
     },
 };
@@ -204,6 +205,20 @@ fn get_d3d11on12_device(
     create(bgra)
 }
 
+/// KaminIDE patch: the driver works on the window thread and not on threads of its
+/// own. Those get no core on a busy machine, and every copy and present waits for
+/// them: up to a second for a frame that takes 3 ms. The software adapter keeps its
+/// threads, they draw the pixels.
+fn own_threads(adapter: &IDXGIAdapter1) -> D3D11_CREATE_DEVICE_FLAG {
+    let software = unsafe { adapter.GetDesc1() }
+        .is_ok_and(|desc| desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0);
+    if software {
+        D3D11_CREATE_DEVICE_FLAG(0)
+    } else {
+        D3D11_CREATE_DEVICE_PREVENT_INTERNAL_THREADING_OPTIMIZATIONS
+    }
+}
+
 #[inline]
 fn get_device(
     adapter: &IDXGIAdapter1,
@@ -216,7 +231,7 @@ fn get_device(
         D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_DEBUG
     } else {
         D3D11_CREATE_DEVICE_BGRA_SUPPORT
-    };
+    } | own_threads(adapter);
     unsafe {
         D3D11CreateDevice(
             adapter,
@@ -255,5 +270,25 @@ fn get_device(
         Err(anyhow::anyhow!(
             "Required feature StructuredBuffer is not supported by GPU/driver"
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_software_adapter_has_threads_of_its_own() {
+        let factory = get_dxgi_factory(false).unwrap();
+        let warp: IDXGIAdapter1 = unsafe { factory.EnumWarpAdapter() }.unwrap();
+        assert_eq!(own_threads(&warp), D3D11_CREATE_DEVICE_FLAG(0));
+
+        let adapters = (0..).map_while(|i| unsafe { factory.EnumAdapters1(i) }.ok());
+        for adapter in adapters {
+            let desc = unsafe { adapter.GetDesc1() }.unwrap();
+            let hardware = desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 == 0;
+            let without = D3D11_CREATE_DEVICE_PREVENT_INTERNAL_THREADING_OPTIMIZATIONS;
+            assert_eq!(own_threads(&adapter) == without, hardware);
+        }
     }
 }

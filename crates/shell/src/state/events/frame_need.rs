@@ -38,6 +38,7 @@ pub(super) fn needs_frame(
                 | ShellEvent::HostRpc { .. }
                 // Keys go to a page: the window has nothing to draw.
                 | ShellEvent::Chosen(_)
+                | ShellEvent::ToolClicked(_)
                 // Перечитка листингов: только исходящие запросы, мутации
                 // придут отдельными DirListing.
                 | ShellEvent::Tree(TreeEvent::RefreshTree)

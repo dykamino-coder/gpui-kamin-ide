@@ -7,6 +7,7 @@ import { useBridge } from '../../hooks/useBridge'
 import { resendUndelivered } from '../../lib/undelivered'
 import { returnToDraft } from '../../lib/draft-owner'
 import { showToast } from '../../signals/toasts'
+import { QUIET_MS } from '../../lib/wait-clock'
 import { Button } from '../ui/Button'
 import styles from './SubmissionBadge.module.css'
 import { queueLabels } from './queue-labels'
@@ -34,6 +35,9 @@ export function SubmissionBadge({ entry }: { entry: JsonlEntryData }): JSX.Eleme
   const cutIn = !!item.cutIn && (read || item.state === 'sending')
   const hidden = (read && item.localResponse === undefined && !cutIn) || item.state === 'cancelled'
   if (hidden) return null
+  // On its way it needs nothing from the person and is gone in a moment: it stands
+  // below the bubble without a place of its own, so that the answer does not move.
+  const passing = (item.state === 'sending' || item.state === 'fallback') && !cutIn && !item.dialogEpoch && item.localResponse === undefined
   const words = queueLabels()
   const queue = submissions.value.get(tabId)?.filter(i => !i.committed && (i.state === 'queued' || i.state === 'native')) ?? []
   const position = queue.findIndex(i => i.id === item.id) + 1
@@ -66,7 +70,7 @@ export function SubmissionBadge({ entry }: { entry: JsonlEntryData }): JSX.Eleme
             : 'Waiting for delivery to CLI.')
   const action = (name: 'cancel' | 'push' | 'interrupt' | 'dismiss') => bridge.submissionAction(tabId, item.id, name)
   return (
-    <span class={`submission-status ${styles.status}`} data-submission-id={item.id} data-state={item.state}>
+    <span class={`submission-status ${styles.status} ${passing ? styles.passing : ''}`} style={passing ? `--quiet:${QUIET_MS}ms` : undefined} data-submission-id={item.id} data-state={item.state}>
       <span class={styles.caption} role="status" title={explanation}>
         {queued && <i class="far fa-clock" aria-hidden="true" />} {label}
         {queued && position > 0 && <span>{words.position(position, queue.length)}</span>}

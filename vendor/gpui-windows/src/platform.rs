@@ -38,6 +38,7 @@ use windows::{
     core::*,
 };
 
+mod message_loop;
 mod shutdown;
 pub(crate) use shutdown::WindowLifetime;
 
@@ -609,12 +610,8 @@ impl Platform for WindowsPlatform {
         }
         on_finish_launching();
 
-        let mut msg = MSG::default();
-        unsafe {
-            while GetMessageW(&mut msg, None, 0, 0).as_bool() {
-                shutdown::dispatch_message(&msg);
-            }
-        }
+        // KaminIDE patch: keys and clicks before frames (`message_loop.rs`).
+        message_loop::run();
 
         let mut did_shutdown = false;
         self.inner.with_callback(
@@ -1876,6 +1873,7 @@ unsafe fn username_and_password(credential: &CREDENTIALW) -> Result<(String, Vec
 mod tests {
     use std::ffi::{OsStr, OsString};
 
+    use crate::clipboard::private_station::with_private_clipboard;
     use crate::{read_from_clipboard, write_to_clipboard};
     use gpui::ClipboardItem;
     use windows::Win32::Security::Credentials::{
@@ -1969,27 +1967,30 @@ mod tests {
 
     #[test]
     fn test_clipboard() {
-        let item = ClipboardItem::new_string("你好，我是张小白".to_string());
-        write_to_clipboard(item.clone());
-        assert_eq!(read_from_clipboard(), Some(item));
+        // KaminIDE patch: on a window station of its own, not in the real clipboard.
+        with_private_clipboard("platform::tests::test_clipboard", || {
+            let item = ClipboardItem::new_string("你好，我是张小白".to_string());
+            write_to_clipboard(item.clone());
+            assert_eq!(read_from_clipboard(), Some(item));
 
-        let item = ClipboardItem::new_string("12345".to_string());
-        write_to_clipboard(item.clone());
-        assert_eq!(read_from_clipboard(), Some(item));
+            let item = ClipboardItem::new_string("12345".to_string());
+            write_to_clipboard(item.clone());
+            assert_eq!(read_from_clipboard(), Some(item));
 
-        let item = ClipboardItem::new_string_with_json_metadata("abcdef".to_string(), vec![3, 4]);
-        write_to_clipboard(item.clone());
-        assert_eq!(read_from_clipboard(), Some(item));
+            let item = ClipboardItem::new_string_with_json_metadata("abcdef".to_string(), vec![3, 4]);
+            write_to_clipboard(item.clone());
+            assert_eq!(read_from_clipboard(), Some(item));
 
-        let item =
-            ClipboardItem::new_string_with_json_metadata("before\0after".to_string(), vec![12]);
-        write_to_clipboard(item);
-        assert_eq!(
-            read_from_clipboard(),
-            Some(ClipboardItem::new_string_with_json_metadata(
-                "before after".to_string(),
-                vec![12],
-            )),
-        );
+            let item =
+                ClipboardItem::new_string_with_json_metadata("before\0after".to_string(), vec![12]);
+            write_to_clipboard(item);
+            assert_eq!(
+                read_from_clipboard(),
+                Some(ClipboardItem::new_string_with_json_metadata(
+                    "before after".to_string(),
+                    vec![12],
+                )),
+            );
+        });
     }
 }

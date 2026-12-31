@@ -41,8 +41,8 @@ use rules::State;
 pub(crate) use rules::TO_COME;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 pub(crate) use window::{
-    call, expect_first, first, keeps, meant_for, paste, pressed_since, put_away, root_key, unsaved,
-    written,
+    call, expect_first, first, keeps, meant_for, paste, pressed_since, put_away, root_key,
+    tool_clicked, unsaved, written,
 };
 pub(in crate::web) use window::{calls, drops_click, page_text, root_text};
 
@@ -174,6 +174,10 @@ pub(crate) fn took(view: &str, document: u64, part: u64, has: bool) {
 
 fn advance(state: &mut State, number: u64, page: Page) {
     if let Some(has) = state.next(number, page) {
+        // It has the keyboard already: nothing is on its way to it any more.
+        if state.handed.is_some() && state.handed == super::owner() {
+            state.handed = None;
+        }
         crate::web::startup_log(format!(
             "[keys] {has} let into a chat after its page said so"
         ));
@@ -203,6 +207,13 @@ pub(crate) fn decided(number: u64, active: Option<&str>) {
         ask();
     }
 }
+/// The person has pressed in the page `view`: he writes there now.
+pub(crate) fn turned_to(view: &str) {
+    if state().turned_to(view) {
+        errands::settle();
+    }
+}
+
 /// The person writes in the page `view`, which stands there with its chat.
 pub(crate) fn here(view: &str) {
     let waits = state().held.as_ref().is_some_and(|held| held.view == view);

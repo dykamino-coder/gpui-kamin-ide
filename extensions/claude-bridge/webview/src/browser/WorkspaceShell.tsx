@@ -23,6 +23,7 @@ import { SessionTabs } from './shell/SessionTabs'
 import { PanelDock, panelCovered } from './shell/PanelDock'
 import { useChatInView } from './shell/useChatInView'
 import { connectShell, shellError, shellState, updateShell } from './shell/state'
+import { chosenByClick, letterForPanel, panelKeys } from './shell/panel-keys'
 import { onBrowserConsoleRequest } from '../lib/webview-api'
 import { DraftNotice, draftProgress } from './drafts'
 import './shell/workspace-shell.css'
@@ -63,7 +64,9 @@ export function WorkspaceShell({ signOut }: { signOut: () => void }) {
     else updateShell({ type: 'activate', panel })
   }, [compact])
   useLayoutEffect(() => onBrowserConsoleRequest(tabId => {
-    if (tabId === activeTabId.peek()) showPanel('console')
+    if (tabId !== activeTabId.peek()) return
+    showPanel('console')
+    panelKeys.value = 'console'
   }), [showPanel])
   const restoreLayout = () => {
     updateShell({ type: 'move', panel: 'chat', slot: 'main' })
@@ -80,7 +83,7 @@ export function WorkspaceShell({ signOut }: { signOut: () => void }) {
     { id: 'theme.toggle', title: 'Toggle theme', run: toggleTheme },
     { id: 'sign-out', title: 'Sign out', run: signOut },
     ...(['chat', 'console', 'agents'] as const).map(panel => ({ id: 'panel.' + panel,
-      title: 'Show ' + ({ chat: 'KBridge Chat', console: 'KBridge Console', agents: 'Agents' })[panel], category: 'Panels', run: () => showPanel(panel) })),
+      title: 'Show ' + ({ chat: 'KBridge Chat', console: 'KBridge Console', agents: 'Agents' })[panel], category: 'Panels', run: () => showPanel(panel), after: () => { panelKeys.value = panel } })),
     { id: 'panel.plan', title: 'Show Plan', category: 'Panels', run: () => showPanel('agents', 'plan') },
     { id: 'panel.todos', title: 'Show Todos', category: 'Panels', run: () => showPanel('agents', 'todos') },
     ...tabs.value.map(tab => ({ id: 'session.switch.' + tab.id, title: tab.sessionTitle || tab.label || tab.folderName || 'Session', category: 'Switch session', run: () => activateSession(tab.id) })),
@@ -132,9 +135,10 @@ export function WorkspaceShell({ signOut }: { signOut: () => void }) {
       </main>
       <nav class="ws-right-rail" aria-label="Panels">
         <Strip items=".ws-right-rail > button" fixed />
-        <Button size="bare" class={panelClass('chat')} title="KBridge Chat" aria-label="Show KBridge Chat" onClick={() => showPanel('chat')}><i class="far fa-comment" /></Button>
-        <Button size="bare" class={panelClass('console')} title="KBridge Console" aria-label="Show KBridge Console" onClick={() => showPanel('console')}><i class="fas fa-terminal" /></Button>
-        <Button size="bare" class={panelClass('agents')} title="Agents" aria-label="Show Agents" onClick={() => showPanel('agents')}><i class="fas fa-users" /></Button>
+        {([['chat', 'KBridge Chat', 'far fa-comment'], ['console', 'KBridge Console', 'fas fa-terminal'], ['agents', 'Agents', 'fas fa-users']] as const).map(([id, title, icon]) =>
+          <Button key={id} size="bare" class={panelClass(id)} title={title} aria-label={'Show ' + title}
+            onKeyDown={event => letterForPanel(event, id, !panelCovered(state, id, compact ? panel : undefined))}
+            onClick={event => { showPanel(id); chosenByClick(event, id) }}><i class={icon} /></Button>)}
       </nav>
     </div>
   </div>

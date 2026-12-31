@@ -8,6 +8,10 @@ function available(node: Element | null): node is HTMLElement {
     !node.matches(':disabled') && !node.closest('[inert],[hidden]')
 }
 
+// What was typed before the page had the keyboard comes as text without a key.
+export const letter = (e: KeyboardEvent): boolean =>
+  (e.key.length === 1 || e.key === 'Unidentified') && !e.ctrlKey && !e.altKey && !e.metaKey
+
 // In Zen a draft or an attachment can keep both lines visible. Only an
 // actual edit or press counts. The shell changes the switch number on a
 // deliberate press, never when the same card comes back into view.
