@@ -1,5 +1,6 @@
 // Why a connect failed, in one line that can be acted on.
 import type { McpServerState } from './transports/context'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 /** Transports attach what the network said: Node's own text is a bare "fetch failed". */
 function details(cause: any, message: string): string[] {
@@ -15,7 +16,7 @@ function details(cause: any, message: string): string[] {
 }
 
 export function connectFailure(state: McpServerState, error: unknown): { message: string; text: string; hint?: string; cause?: unknown } {
-  const message = error instanceof Error ? error.message : String(error)
+  const message = errorText(error)
   const { cause, hint } = (error ?? {}) as { cause?: unknown; hint?: string }
   const extras = details(cause, message)
   const stderr = state.start?.lastStderr

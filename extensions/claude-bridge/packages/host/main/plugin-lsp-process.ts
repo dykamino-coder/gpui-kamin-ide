@@ -10,6 +10,7 @@ import { stopPeer } from './lib/stop-peer'
 import { lspCommandExists } from './plugin-lsp-command'
 import type { PluginLspConfig } from './plugin-lsp-config'
 import { pluginDataDir } from './plugins/plugin-id'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 export function fileUri(filePath: string): string {
   return pathToFileURL(path.resolve(filePath)).href
@@ -57,7 +58,7 @@ export class LspProcess {
     try {
       await this.startPromise
     } catch (err) {
-      this.error = err instanceof Error ? err.message : String(err)
+      this.error = errorText(err)
       const child = this.child
       this.child = null
       this.stopping = true
@@ -166,7 +167,7 @@ export class LspProcess {
     try {
       for (const message of this.frameDecoder.push(chunk)) this.onMessage(message)
     } catch (err) {
-      const protocolError = new Error(`LSP ${this.config.id} protocol error: ${err instanceof Error ? err.message : String(err)}`)
+      const protocolError = new Error(`LSP ${this.config.id} protocol error: ${errorText(err)}`)
       this.error = protocolError.message
       this.stopping = true
       this.resetSession()

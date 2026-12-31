@@ -15,6 +15,7 @@ import { UnifiedLog } from '../conversation/unified-log'
 import { unifiedLogPath } from '../conversation/conversation-ref'
 import type { HookSource, RegisteredHook } from './types'
 import type { HookSummaryItem, SessionNotices } from './hook-notice-types'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 export type { HookSummaryItem } from './hook-notice-types'
 
 export const HOOK_SUMMARY_SUBTYPE = 'hook_summary'
@@ -132,7 +133,7 @@ export function queueHookNotices(sessionId: string, engine: AgentEngineId, list:
 }
 
 export function queueConfigurationNotice(session: Pick<PtySession, 'id'>, source: string, error: unknown): void {
-  const reason = error instanceof Error ? error.message : String(error)
+  const reason = errorText(error)
   addItem(notices(session.id), { kind: 'component', source, reason })
 }
 

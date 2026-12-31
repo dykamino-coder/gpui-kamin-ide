@@ -6,6 +6,7 @@ import { bridgeHome } from '../bridge-home'
 import { presentOr } from '../components/folders'
 import { readPluginJson } from './json-file'
 import { isRecord } from '@kamin/bridge-contracts/is-record'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 export interface InstalledRow {
   installPath?: string
@@ -38,7 +39,7 @@ export async function requirePluginList(): Promise<void> {
   try {
     JSON.parse(raw)
   } catch (error) {
-    throw new Error(`installed_plugins.json could not be read: ${error instanceof Error ? error.message : String(error)}`)
+    throw new Error(`installed_plugins.json could not be read: ${errorText(error)}`)
   }
 }
 

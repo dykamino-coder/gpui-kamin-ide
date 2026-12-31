@@ -4,6 +4,7 @@ import type { HookReviewUpload } from '@kamin/bridge-contracts/api-hooks'
 import { forceSync, type ForceSyncContext } from './force-sync'
 import { homeSyncSettings } from './home-sync'
 import { announceHookReview, trackHookUpload } from './hook-approvals'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 const uploads = new Map<string, Promise<HookReviewUpload>>()
 
@@ -36,6 +37,6 @@ async function upload(ctx: ForceSyncContext, owner: string): Promise<HookReviewU
     const { enabled, off } = homeSyncSettings()
     return { ok: true, live: enabled && !off.includes('plugins') }
   } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : String(error) }
+    return { ok: false, error: errorText(error) }
   }
 }

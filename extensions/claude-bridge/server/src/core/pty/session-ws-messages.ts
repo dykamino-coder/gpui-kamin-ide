@@ -17,6 +17,7 @@ import type { SocketMessage } from './session-ws-context'
 import { dispatchSocketMessage } from './session-ws-dispatch'
 import { actionInSleep, URGENT_WAKE } from './session-ws-policy'
 import { confirmQueued, holdWhileWaiting, returnedBySwitch } from './session-ws-waiting'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 /** Messages that begin or end a session binding themselves. */
 const STARTS = new Set(['session:create', 'session:resume', 'session:end'])
@@ -99,7 +100,7 @@ export async function receiveSocketMessage(socket: ChatSocket, raw: Buffer | str
   try {
     await handleMessage(socket, msg)
   } catch (error) {
-    const warning = `The message could not be delivered: ${error instanceof Error ? error.message : String(error)}. Retry sending it.`
+    const warning = `The message could not be delivered: ${errorText(error)}. Retry sending it.`
     deliveries.reject(msg, warning)
     warnLog('Socket message failed', { type: msg.type, error: warning })
   } finally {

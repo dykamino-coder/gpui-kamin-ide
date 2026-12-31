@@ -6,7 +6,7 @@ import { useEffect, useState, useMemo, useRef } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
 import { serverFetch } from '../../../lib/server-fetch'
 import type { SyncTreePayload, SelectedFile, FilePayload } from './sync-format'
-import { ownErrors } from '../../../lib/own-errors'
+import { errorText, ownErrors } from '../../../lib/own-errors'
 
 async function computeHash(token: string): Promise<string> {
   const buf = await window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(token))
@@ -69,7 +69,7 @@ export function useSyncedData(): SyncedDataHandle {
       const tree = await read('tree', current)
       if (current()) setData(tree as SyncTreePayload)
     } catch (e) {
-      if (current()) setError(e instanceof Error ? e.message : String(e))
+      if (current()) setError(errorText(e))
     } finally {
       if (current()) setLoading(false)
     }
@@ -89,7 +89,7 @@ export function useSyncedData(): SyncedDataHandle {
       const file = await read(`file?path=${encodeURIComponent(sel.absPath)}`, current)
       if (current()) setFileData(file as FilePayload)
     } catch (e) {
-      if (current()) setFileError(e instanceof Error ? e.message : String(e))
+      if (current()) setFileError(errorText(e))
     } finally {
       if (current()) setFileLoading(false)
     }

@@ -87,7 +87,7 @@ export function MarketplaceChip({ name, autoUpdate, isActive, onClick, onRefresh
       }
     } catch (err) {
       setLocalAutoUpdate(!next)
-      showToast({ type: 'error', title: name, message: err instanceof Error ? err.message : String(err) })
+      showToast({ type: 'error', title: name, message: errorText(err) })
     }
   }
 

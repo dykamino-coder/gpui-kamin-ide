@@ -44,6 +44,7 @@ import { useInputDraft } from './useInputDraft'
 import { engineInfo } from '../../signals/agent'
 import { captureDraftOwner, draftOperations, draftSaveFailures, ownsDraft, retryDraftSave } from '../../lib/draft-owner'
 import { escapePriority, useEscapeLayer } from '../../lib/escape-router'
+import { errorText } from '../../lib/own-errors'
 export function InputBar({ children }: { children?: ComponentChildren } = {}): JSX.Element {
   const bridge = useBridge()
   const textareaRef = useRef<HTMLTextAreaElement>(null)
@@ -162,7 +163,7 @@ export function InputBar({ children }: { children?: ComponentChildren } = {}): J
       showToast({
         type: 'error',
         title: 'Message delivery',
-        message: error instanceof Error ? error.message : String(error),
+        message: errorText(error),
       })
     }
   }

@@ -10,6 +10,7 @@ import { ToolDeniedError, waitMeta } from './person-waits'
 import { sendMcpCall } from './session-manager'
 import { McpCallInterrupted } from './mcp-call-interrupted'
 import { isRecord } from '@kamin/bridge-contracts/is-record'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 /** The host's own MCP result passes as it is, with its images and other blocks;
  *  anything else becomes text. */
@@ -42,7 +43,7 @@ export function callClientTool(context: McpRequestContext, call: ToolCall): Resp
       call.log('ok', { sticky: true, phases: traceEnd(traceId) })
       return await call.finish(truncateMcpResult(asMcpResult(result), call.name))
     } catch (err) {
-      const error = err instanceof Error ? err.message : String(err)
+      const error = errorText(err)
       errorLog('MCP tool call failed', { sessionId, toolName: call.name, error })
       call.log('error', { error, sticky: true, phases: traceEnd(traceId) })
       // Return error as tool result (not JSON-RPC error) so Claude can see it

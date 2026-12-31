@@ -19,5 +19,3 @@ export function formatUptime(ms: number): string {
   if (m > 0) return `${m}m ${s}s`
   return `${s}s`
 }
-
-export const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error))

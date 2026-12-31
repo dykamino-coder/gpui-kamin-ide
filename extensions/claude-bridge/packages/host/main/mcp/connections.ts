@@ -12,6 +12,7 @@ import { connectHttp, retryableHttpHandshake } from './transports/http'
 import { connectSseLegacy } from './transports/sse-legacy'
 import { stdioWorkingDirectory } from './transports/stdio'
 import { connectWs } from './transports/ws'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 /** Auto-reconnect budget for a flapping/failing server. */
 export const MAX_RECONNECT_ATTEMPTS = 10
@@ -185,7 +186,7 @@ export class Connections {
       if (state.process || state.config.type === 'ws' || state.config.type === 'sse') teardownServer(state)
       state.status = 'error'
       failStart(state, error)
-      await announce(state, over, error instanceof Error ? error.message : String(error))
+      await announce(state, over, errorText(error))
       if (over()) return
       const { message, text, hint, cause } = connectFailure(state, error)
       state.error = text

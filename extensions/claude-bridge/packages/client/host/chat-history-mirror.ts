@@ -12,6 +12,7 @@ import { isChatStoredEntry } from '../session/chat-stored-entries.js'
 import type { ChatHistoryStore, HistoryRange } from './chat-history-store.js'
 import { TranscriptMirror } from './transcript-mirror.js'
 import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 export const MIRROR_PAINT_RECORDS = 200
 
 export async function replayFromMirror(this: ChatHistoryStore, maxRecords = MIRROR_PAINT_RECORDS, to?: (channel: string, ...args: unknown[]) => void): Promise<number> {
@@ -88,7 +89,7 @@ export async function loadOlderPage(this: ChatHistoryStore, beforePos: number, c
     // The local tail has no authoritative compact boundaries.
     if (!range) records = (await mirror?.readRange(beforePos, count)) ?? []
   } catch (error) {
-    console.warn(`[transcript-mirror] older page unreadable: ${error instanceof Error ? error.message : String(error)}`)
+    console.warn(`[transcript-mirror] older page unreadable: ${errorText(error)}`)
   }
   const kept = () => !this.disposed && this.mirror === mirror && this.conversationId === conversation
   if (!kept()) return

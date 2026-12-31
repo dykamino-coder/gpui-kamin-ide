@@ -12,6 +12,7 @@ import { sessionWork } from './session-work'
 import type { SessionUse } from './session-use'
 import type { PtySession, SessionAgentInput } from '../types/pty'
 import { followSessionPolicies, sessionDeadline } from './session-policy'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 // ---------------------------------------------------------------------------
 // Constants (exported so unit tests can assert against them without
@@ -141,7 +142,7 @@ function reapSession(session: PtySession, now: number): number | undefined {
   } catch (err) {
     warnLog('Reap failed for session', {
       sessionId: session.id,
-      error: err instanceof Error ? err.message : String(err),
+      error: errorText(err),
     })
   }
 }

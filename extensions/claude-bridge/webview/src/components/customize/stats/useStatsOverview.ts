@@ -3,7 +3,7 @@ import { useBridge } from '../../../hooks/useBridge'
 import { readPanelCache, writePanelCache } from '../../../lib/panel-cache'
 import { serverFetch } from '../../../lib/server-fetch'
 import type { DailySessions, HourlyBucket } from '../../../utils/stats-local'
-import { ownErrors } from '../../../lib/own-errors'
+import { errorText, ownErrors } from '../../../lib/own-errors'
 
 export type Range = 'all' | '30d' | '7d'
 
@@ -56,7 +56,7 @@ export function useStatsOverview(range: Range) {
         if (!cancelled) { setData(payload); writePanelCache(cacheKey, payload); setLoading(false) }
       } catch (e) {
         if (!cancelled) {
-          setError(e instanceof Error ? e.message : String(e))
+          setError(errorText(e))
           setLoading(false)
         }
       }

@@ -9,6 +9,7 @@ import { compactionMarker } from './compaction-request'
 import { EntrySynthesizer, type SynthAssistantEntry } from './entry-synthesizer'
 import type { NativeMitmOptions } from './mitm-options'
 import { MAX_SSE_EVENT_LENGTH, SseStreamParser } from './sse-parser'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 /** Between two counts of a summary that is being written. */
 const COMPACTION_COUNT_MS = 1000
@@ -119,7 +120,7 @@ export class LiveView {
         this.synth.abort('sse-event-too-large', true)
       }
     } catch (e) {
-      warnLog('[mitm] sse feed error', { error: e instanceof Error ? e.message : String(e) })
+      warnLog('[mitm] sse feed error', { error: errorText(e) })
     }
   }
 

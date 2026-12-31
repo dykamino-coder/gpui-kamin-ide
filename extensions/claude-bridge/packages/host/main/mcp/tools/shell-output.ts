@@ -9,6 +9,7 @@ import { assertPrivateDirectoryStat, shellStorage } from '../../utils/shell-stor
 import path from 'node:path'
 import { STAT_CONCURRENCY } from './fs-shared'
 import { StringDecoder } from 'node:string_decoder'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 export const INLINE_BYTES = 100 * 1024
 export const HEAD_BYTES = 40 * 1024
@@ -170,7 +171,7 @@ export class StreamCapture {
       this.fd = await fs.open(this.file, 'wx', 0o600)
     } catch (err) {
       if (this.file) activeFiles.delete(this.file)
-      this.saveError = err instanceof Error ? err.message : String(err)
+      this.saveError = errorText(err)
       this.file = null
     }
     await this.save(prefix)
@@ -192,7 +193,7 @@ export class StreamCapture {
         offset += n
       }
     } catch (err) {
-      this.saveError = err instanceof Error ? err.message : String(err)
+      this.saveError = errorText(err)
       await this.close()
     }
   }
@@ -214,7 +215,7 @@ export class StreamCapture {
     try {
       await this.fd.close()
     } catch (err) {
-      this.saveError ??= err instanceof Error ? err.message : String(err)
+      this.saveError ??= errorText(err)
     }
     this.fd = null
     if (this.file) activeFiles.delete(this.file)

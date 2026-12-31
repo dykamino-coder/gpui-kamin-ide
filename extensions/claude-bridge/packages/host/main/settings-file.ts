@@ -9,6 +9,7 @@ import fs from 'fs'
 import path from 'path'
 import { keepUnreadable, parseState, readJsonFile, readStateText, UnreadableStateError } from './durable-file'
 import { isRecord } from '@kamin/bridge-contracts/is-record'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 // Own every mutable record across serializer yields. Large strings are
 // immutable and can be shared without a structured clone of their bytes.
@@ -115,7 +116,7 @@ export class SettingsFile {
       return 'unreadable'
     }
     const restored = this.restore?.()
-    if (!this.told) console.error(`[bridge] ${error instanceof Error ? error.message : String(error)}`)
+    if (!this.told) console.error(`[bridge] ${errorText(error)}`)
     if (restored?.value) {
       this.rebuild(restored.value, restored.text)
       return restored.value

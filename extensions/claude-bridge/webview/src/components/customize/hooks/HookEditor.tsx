@@ -12,7 +12,7 @@ import { notShown, type EditedHandler, type EditedHook } from './hook-fields'
 
 import { HookEventSupport } from './HookEventSupport'
 import { CLI_HOOK_EVENTS, BRIDGE_HOOK_EVENTS, hookSupportRow, isHookEvent } from '@kamin/bridge-contracts/hook-events'
-import { ownErrors } from '../../../lib/own-errors'
+import { errorText, ownErrors } from '../../../lib/own-errors'
 
 const eventOptions = [
   ...CLI_HOOK_EVENTS.map(value => ({ value, label: value, icon: 'fa-bolt' })),
@@ -83,7 +83,7 @@ export function HookEditor({ initial, onSave, onCancel }: Props): JSX.Element {
       if (r?.ok) onSave()
       else showToast({ type: 'error', title: 'Save failed', message: r?.error ?? 'unknown', duration: 5000 })
     } catch (err) {
-      showToast({ type: 'error', title: 'Invalid hook', message: err instanceof Error ? err.message : String(err), duration: 5000 })
+      showToast({ type: 'error', title: 'Invalid hook', message: errorText(err), duration: 5000 })
     }
   }
 
@@ -92,7 +92,7 @@ export function HookEditor({ initial, onSave, onCancel }: Props): JSX.Element {
       buildHandler()
       setShowTestRunner(true)
     } catch (err) {
-      showToast({ type: 'error', title: 'Invalid hook', message: err instanceof Error ? err.message : String(err), duration: 5000 })
+      showToast({ type: 'error', title: 'Invalid hook', message: errorText(err), duration: 5000 })
     }
   }
 

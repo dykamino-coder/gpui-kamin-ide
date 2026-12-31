@@ -2,6 +2,7 @@
 import { awaitsConsent } from './project-consent'
 import type { McpTestLogEntry } from './test-log'
 import type { McpServerState } from './transports/context'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 interface ConnectionTestDeps {
   servers: ReadonlyMap<string, McpServerState>
@@ -38,7 +39,7 @@ export async function testConnection(deps: ConnectionTestDeps, id: string): Prom
     }
     return { ok, tools: state?.tools ?? [], error: state?.error }
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err)
+    const msg = errorText(err)
     deps.log('error', `[test] exception — ${msg}`)
     return { ok: false, tools: [], error: msg }
   }

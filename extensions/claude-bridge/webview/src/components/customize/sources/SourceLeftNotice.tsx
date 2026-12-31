@@ -10,7 +10,7 @@ import { SourceOfferDialog, type SourceQuestion } from './SourceOfferDialog'
 import { TransferProgress } from './SourceTransferBar'
 import { count } from './source-choice'
 import styles from './Sources.module.css'
-import { ownErrors } from '../../../lib/own-errors'
+import { errorText, ownErrors } from '../../../lib/own-errors'
 
 /** What a person put off in one program: it is still only there. */
 function LeftIn({ from }: { from: SourceInfo }): JSX.Element | null {
@@ -38,7 +38,7 @@ function LeftIn({ from }: { from: SourceInfo }): JSX.Element | null {
 
   async function choose(): Promise<void> {
     try { setQuestion({ from, fresh, list: await ownErrors(bridge).listSource(from.id) }) } catch (error) {
-      showToast({ type: 'error', title: from.name, message: error instanceof Error ? error.message : String(error) })
+      showToast({ type: 'error', title: from.name, message: errorText(error) })
     }
   }
 

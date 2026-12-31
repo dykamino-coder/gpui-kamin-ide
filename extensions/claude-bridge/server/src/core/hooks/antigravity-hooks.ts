@@ -24,6 +24,7 @@ import { parseHookDecision } from '@kamin/bridge-contracts/hook-decision'
 import { ranForCall, withClientGaps } from './client-post-hooks'
 import { keepLatest } from '@kamin/bridge-contracts/keep-latest'
 import { isRecord } from '@kamin/bridge-contracts/is-record'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 const configurationErrors = new WeakMap<PtySession, string>()
 const executedOnce = new WeakSet<object>()
@@ -37,7 +38,7 @@ export const antigravityHookPolicy = (session: PtySession) => policyVersions.get
 
 /** Publication failures remain closed after the staging generation is released. */
 export function failAntigravityHookPolicy(session: PtySession, error: unknown): void {
-  configurationErrors.set(session, error instanceof Error ? error.message : String(error))
+  configurationErrors.set(session, errorText(error))
   policyVersions.set(session, (policyVersions.get(session) ?? 0) + 1)
 }
 
@@ -109,7 +110,7 @@ export function registerAntigravityHooks(
       if (consumed.has(identity(hook))) executedOnce.add(hook)
     }
   } catch (error) {
-    configurationErrors.set(session, error instanceof Error ? error.message : String(error))
+    configurationErrors.set(session, errorText(error))
     throw error
   }
 }

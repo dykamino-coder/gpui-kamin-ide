@@ -3,6 +3,7 @@ import { warnLog } from '../logging'
 import { observationTime } from '../engine/observation'
 import { registeredTimers } from '../utils/registered-timers'
 import { within } from '@kamin/bridge-contracts/within'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 const timers = registeredTimers('core.codex.availability')
 
@@ -29,7 +30,7 @@ export function parseCodexVersion(output: string): string | null {
 
 /** Why codex could not be launched, for the selector, chat and dashboard. */
 export function codexUnavailableReason(error: unknown): string {
-  const text = error instanceof Error ? error.message : String(error)
+  const text = errorText(error)
   const code = (error as NodeJS.ErrnoException | undefined)?.code
   if (code === 'ENOENT' || /\bENOENT\b/.test(text)) return 'codex is not installed on this Bridge server'
   if (code === 'EACCES' || /\bEACCES\b/.test(text)) return 'codex on this Bridge server is not executable'

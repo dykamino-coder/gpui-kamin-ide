@@ -5,6 +5,7 @@ import path from 'path'
 import { bridgeHome } from './bridge-home'
 import { restoredMarketplaces } from './marketplace/rebuild'
 import { SettingsFile, type SettingsEdit } from './settings-file'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 const LOST = {
   settings: 'Mend or delete the file: until then your hooks are unknown, and the tools of your agents are refused.',
@@ -37,6 +38,6 @@ export async function changeOwn(name: OwnFile, edit: SettingsEdit, follow?: () =
   try { await target.change(edit, follow) } catch (error) {
     // Preserve actionable error codes, including a request for another marketplace name.
     if (error instanceof AggregateError || (error instanceof Error && 'code' in error)) throw error
-    throw new Error(`${path.basename(target.file)} was not saved: ${error instanceof Error ? error.message : error}`, { cause: error })
+    throw new Error(`${path.basename(target.file)} was not saved: ${errorText(error)}`, { cause: error })
   }
 }

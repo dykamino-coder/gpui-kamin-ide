@@ -6,6 +6,7 @@ import { onCommandsChanged } from '../pty/commands-change'
 import { registeredTimers } from '../utils/registered-timers'
 import { sendFeed, watchFeedWritable } from './feed-writes'
 import { encodeDashboardFrame } from '@kamin/bridge-contracts/dashboard-wire'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 const { setTimeout, clearTimeout } = registeredTimers('core.server.command-feed')
 export interface CommandFeedDeps {
@@ -110,7 +111,7 @@ export class CommandFeed {
         this.deps.snapshot(session).catch((error: unknown): CommandSnapshot => ({
           sessionId: session.id,
           commands: [],
-          error: error instanceof Error ? error.message : String(error),
+          error: errorText(error),
         })),
       ),
     )

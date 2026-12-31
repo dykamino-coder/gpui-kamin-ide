@@ -1,4 +1,5 @@
 import { updateOwnMarketplaces } from './known-store'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 export interface AutoUpdateResult {
   ok: boolean
@@ -16,7 +17,7 @@ export async function setMarketplaceAutoUpdate(name: string, autoUpdate: boolean
       entry.autoUpdate = autoUpdate
     })
   } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : String(error) }
+    return { ok: false, error: errorText(error) }
   }
   return found ? { ok: true } : { ok: false, error: 'marketplace not found' }
 }

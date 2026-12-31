@@ -24,6 +24,7 @@ import type { ConfigStore } from "./main/config/store"
 import type { HttpRequest as ServerFetchInit } from '@kamin/bridge-client/host'
 import { BridgeHttp } from '@kamin/bridge-client/host'
 import { showTimedNotice } from "./main/notifications/toast-window"
+import { errorText } from "@kamin/bridge-contracts/error-text"
 
 export function registerCoreIpc(context: vscode.ExtensionContext, configStore: Pick<ConfigStore, "get">, tabs: TabManager): void {
   ipcMain.handle("get-version", () => String(context.extension.packageJSON.version ?? ""))
@@ -111,7 +112,7 @@ export function registerCoreIpc(context: vscode.ExtensionContext, configStore: P
       const buf = await fs.promises.readFile(filePath)
       return { ok: true, base64: buf.toString("base64"), mimeType: imageMime(filePath) ?? "application/octet-stream" }
     } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+      return { ok: false, error: errorText(err) }
     }
   })
 
@@ -148,7 +149,7 @@ export function registerCoreIpc(context: vscode.ExtensionContext, configStore: P
       await fs.promises.writeFile(uri.fsPath, opts.text ?? "", "utf8")
       return { ok: true, filePath: uri.fsPath }
     } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+      return { ok: false, error: errorText(err) }
     }
   })
 }

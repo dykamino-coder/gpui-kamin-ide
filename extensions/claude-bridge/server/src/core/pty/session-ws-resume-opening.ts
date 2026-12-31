@@ -8,6 +8,7 @@ import { leaveAsleep, unstartedChat } from './session-ws-asleep-opening'
 import type { SocketContext, SocketMessage, SocketStartup } from './session-ws-context'
 import { configPendingOpening } from './session-ws-opening'
 import { startupStep } from './session-startup'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 /** A chat shown at once, its engine starting behind it. Null: the engine may
  *  not start, and the chat is left asleep, to be read and to leave that engine. */
@@ -97,7 +98,7 @@ export async function createOpeningSession(
       if (!ctx.heldForStart.size) sendActionError(ctx.ws, error.message)
     } else if (openGate) {
       // What waited for this start is answered, not left hanging.
-      ctx.startLost = `The chat could not start: ${error instanceof Error ? error.message : String(error)}`
+      ctx.startLost = `The chat could not start: ${errorText(error)}`
       ctx.returnHeldForStart(ctx.startLost)
     }
     if (openGate) {

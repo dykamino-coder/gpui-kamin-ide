@@ -5,6 +5,7 @@ import fs from 'node:fs/promises'
 import crypto from 'node:crypto'
 import type { ToolCallContext } from '../executor'
 import { errorResult, textResult } from '../tool-result'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 export type McpResult = ReturnType<typeof textResult>
 
 const git = promisify(execFile)
@@ -80,7 +81,7 @@ export async function exitWorktree(input: Record<string, unknown>, context?: Too
     await runGitLocal(['worktree', 'remove', ...(input.force ? ['--force'] : []), '--', target], root)
     return textResult('Removed worktree: ' + target)
   } catch (err) {
-    return errorResult('Failed to remove worktree: ' + (err instanceof Error ? err.message : String(err)))
+    return errorResult('Failed to remove worktree: ' + errorText(err))
   }
 }
 
@@ -113,7 +114,7 @@ export async function enterWorktree(input: Record<string, unknown>, context?: To
       `Based on: HEAD`
     )
   } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : String(err)
+    const msg = errorText(err)
     return errorResult(`Failed to create worktree: ${msg}`)
   }
 }

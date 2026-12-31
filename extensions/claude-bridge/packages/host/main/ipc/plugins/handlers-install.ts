@@ -2,6 +2,7 @@
 import { ipcMain, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import { recognize } from '../../extensions/received-folder'
 import { installFolder, installListed, switchPlugin, toldInstalled, toldUninstalled, uninstallPlugin } from '../../plugins/operations'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 export function registerInstallHandlers(reloadMcp: () => Promise<void>): void {
   ipcMain.handle('plugins:install', async (_event: IpcMainInvokeEvent, pluginName: string, marketplace: string, pluginPath: string) => {
@@ -42,7 +43,7 @@ export function registerInstallHandlers(reloadMcp: () => Promise<void>): void {
     try {
       await switchPlugin(pluginId, enabled)
     } catch (error) {
-      return { ok: false, error: error instanceof Error ? error.message : String(error) }
+      return { ok: false, error: errorText(error) }
     }
     await reloadMcp()
     return { ok: true, restartRequired: true }

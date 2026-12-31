@@ -19,6 +19,7 @@ import type { TabInfo } from '@kamin/bridge-contracts/types'
 import type { WebSocket } from 'ws'
 import { UNSUPPORTED_REQUEST, invokeFailure, readWorkspaceSync } from '@kamin/bridge-contracts/workspace-protocol'
 import { isRecord } from '@kamin/bridge-contracts/is-record'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 export interface SharedBackendOptions {
   openedConfig?: import('@kamin/bridge-host/main/config/store').ConfigStore
@@ -99,7 +100,7 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
       return true
     }
     catch (error) {
-      console.warn('Could not persist workspace session state:', error instanceof Error ? error.message : String(error))
+      console.warn('Could not persist workspace session state:', errorText(error))
       if (!warned && !disposed) {
         warned = true
         const text = 'Open chats could not be saved. You can keep working, but some chats may not reopen after restart. Check available storage.'
@@ -143,7 +144,7 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
       openSessionRecord(sessions, config.get(), record,
         { background: true, restored: tab, toRead: tab.id !== saved.active })
     } catch (error) {
-      sessionState.recordSkippedSession(tab.id, error instanceof Error ? error.message : String(error))
+      sessionState.recordSkippedSession(tab.id, errorText(error))
     }
   }
   host.restoreDelivery(new Set(sessions.listTabs().map(tab => tab.id)))
@@ -220,7 +221,7 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
           await withEnvironment(options.environment, () => listener?.({ ...frame, args }))
         } catch (error) {
           if (frame.kind !== 'invoke') throw error
-          console.error(`[bridge] ${frame.channel}: ${error instanceof Error ? error.message : String(error)}`)
+          console.error(`[bridge] ${frame.channel}: ${errorText(error)}`)
           await host.sendTo(webview, invokeFailure(frame, error, 'Workspace dispatch failed',
             (error as { code?: string } | null)?.code)).catch(() => false)
         }

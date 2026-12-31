@@ -1,5 +1,6 @@
 import type { McpRegistryEntry } from '../../shared/types'
 import { isRecord } from '@kamin/bridge-contracts/is-record'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 // The public MCP registry. Without `version=latest&visibility=commercial` the
 // endpoint answers with an empty list, and it pages with an opaque cursor.
@@ -88,6 +89,6 @@ export async function listMcpRegistry(fetchPage: typeof fetch = fetch): Promise<
     }
     return { ok: true, servers }
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : String(err), servers }
+    return { ok: false, error: errorText(err), servers }
   }
 }

@@ -8,6 +8,7 @@ import { findPluginManifest } from '../../plugins/manifest-file'
 import { PluginCatalog } from '../../plugins/catalog'
 import { declaredFiles } from '../../plugins/declared-files'
 import { artworkBase, pluginSource, resolvePluginSource } from '../../plugins/source'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 export function registerSourceHandlers(): void {
   ipcMain.handle('plugins:get-source-path', async (_event: IpcMainInvokeEvent, name: string, marketplace: string) =>
@@ -32,7 +33,7 @@ export function registerSourceHandlers(): void {
       }
       return result.dir ? { ok: true } : { ok: false, error: result.error ?? 'Source unavailable' }
     } catch (error) {
-      return { ok: false, error: error instanceof Error ? error.message : String(error) }
+      return { ok: false, error: errorText(error) }
     }
   })
 }

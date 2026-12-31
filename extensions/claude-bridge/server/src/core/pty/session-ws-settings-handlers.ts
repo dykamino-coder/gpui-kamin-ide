@@ -18,6 +18,7 @@ import { RestartFailedError } from './session-restart-error'
 import type { SocketContext, SocketMessage } from './session-ws-context'
 import { restartSubmissionCarry } from './session-ws-restart-submissions'
 import type { PickAnswer } from './typed-settings'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 /** `typed`: the pick came as a chat message, and its answer goes there (typed-settings.ts). */
 export async function handleSessionChangeEffort(
   ctx: SocketContext,
@@ -147,7 +148,7 @@ export async function handleSessionChangeEffort(
           if (restored) ctx.releaseLateSession(restored, operation)
           return
         }
-        const errMsg = err instanceof Error ? err.message : String(err)
+        const errMsg = errorText(err)
         errorLog(`Failed to change ${reason}`, { error: errMsg })
         if (restored) {
           // Like a failed engine switch: the chat stays on what it had.
@@ -190,7 +191,7 @@ export async function handleSessionChangeEffort(
       })
     } catch (err) {
       if (!ctx.ownsStartup(operation)) return
-      const errMsg = err instanceof Error ? err.message : String(err)
+      const errMsg = errorText(err)
       errorLog(`Failed to change ${reason}`, { error: errMsg })
       sendActionError(ctx.ws, `Failed to change ${reason}: ${errMsg}`)
     } finally {

@@ -11,13 +11,14 @@ import { sessionInstructions } from './session-instructions'
 import { replaceSkillsOverlay } from './skills-snapshot'
 import { userConfigSnapshot, type UserConfigRoots } from './user-config-snapshot'
 import { isRecord } from '@kamin/bridge-contracts/is-record'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 /** Converts the uploaded configuration into a new directory; nothing reads it before it is published. */
 export function prepareGeneration(session: PtySession, roots?: UserConfigRoots) {
   try {
     return prepareGenerationFiles(session, roots)
   } catch (error) {
-    throw new EngineConfigurationError(error instanceof Error ? error.message : String(error))
+    throw new EngineConfigurationError(errorText(error))
   }
 }
 

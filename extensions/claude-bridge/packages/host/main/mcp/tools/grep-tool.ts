@@ -15,6 +15,7 @@ import { localGrep, type LocalGrepOutput } from './local-search/local-grep'
 import { checkSearchRoot, SearchFifo } from './local-search/search-fifo'
 import { excludedSubtrees, requestsDependencies, splitGlobs } from './grep-globs'
 import { userReadDenyFilter } from '../user-deny-rules'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 export { deniedLineFilter, paginationNotice, presentMatches } from './grep-records'
 export { splitGlobs } from './grep-globs'
@@ -210,7 +211,7 @@ async function grepFallback(o: GrepOptions, denied: DenyPath | null, signal?: Ab
   try {
     regex = new RegExp(o.pattern, o.caseInsensitive ? 'gi' : 'g')
   } catch (e) {
-    return errorResult(`Invalid regex pattern: ${e instanceof Error ? e.message : String(e)}`)
+    return errorResult(`Invalid regex pattern: ${errorText(e)}`)
   }
 
   let isFile = false

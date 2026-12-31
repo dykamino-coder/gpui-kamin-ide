@@ -2,7 +2,7 @@ import type { PersistedTabState } from '@kamin/bridge-contracts/types'
 import { ghostPinnedTabs, pinnedTabs, tabOrder, tabs, topTabsOrder } from '../signals/tabs'
 import { applyRestoredState, failTabsRestore, flushTabsState } from './tabs-persist'
 import { savedTabsUnread } from './tabs-read'
-import { ownErrors } from './own-errors'
+import { errorText, ownErrors } from './own-errors'
 
 interface ConfigBridge {
   getConfig: () => Promise<any>
@@ -34,6 +34,6 @@ export async function setConfigAndHandleTokenChange(bridge: ConfigBridge, next: 
   try {
     applyRestoredState(await ownErrors(bridge).restoreTabsState())
   } catch (error) {
-    failTabsRestore(error instanceof Error ? error.message : String(error))
+    failTabsRestore(errorText(error))
   }
 }

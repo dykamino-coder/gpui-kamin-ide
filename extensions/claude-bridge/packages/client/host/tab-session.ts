@@ -36,6 +36,7 @@ import type { TabHooks } from './tab-hooks.js'
 import { tabConnection, tabConsole, tabDeletion, tabElicitations, tabEngine, tabHistory, tabPermissions } from './tab-parts.js'
 import { TabStart } from './tab-start.js'
 import { TabTools } from './tab-tools.js'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 /** What a host opens a tab with. */
 export interface TabOpening {
@@ -207,7 +208,7 @@ export class TabSession<S extends TabSocket = TabSocket> {
   submitText(text: string, submissionId?: string, original?: unknown, journaled = false): boolean {
     if (/^\s*\//.test(text))
       void this.ports.refreshComponents(this.config).catch((error) =>
-        console.warn(`[sync] Background component publication failed: ${error instanceof Error ? error.message : String(error)}`),
+        console.warn(`[sync] Background component publication failed: ${errorText(error)}`),
       )
     return this.core.desk.submit(text, submissionId, original, journaled)
   }

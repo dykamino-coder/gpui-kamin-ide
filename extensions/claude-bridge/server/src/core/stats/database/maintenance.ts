@@ -29,6 +29,7 @@ import { pruneRequestsDedupeBackup } from './requests-dedupe'
 import { dbSize, num } from './size'
 import { startStatsFlush } from './flush'
 import { registeredTimers } from '../../utils/registered-timers'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 const { clearInterval, setInterval, setTimeout } = registeredTimers('core.stats.database.maintenance')
 // Retention windows. Only tables whose old rows are provably never re-read are
@@ -178,7 +179,7 @@ export async function compactDatabase(): Promise<CompactResult> {
     } catch (error) {
       warnLog('stats: database reopen after compaction failure failed', { error: String(error) })
     }
-    return { ok: false, beforeMB, afterMB: beforeMB, error: err instanceof Error ? err.message : String(err) }
+    return { ok: false, beforeMB, afterMB: beforeMB, error: errorText(err) }
   } finally {
     compacting = false
   }

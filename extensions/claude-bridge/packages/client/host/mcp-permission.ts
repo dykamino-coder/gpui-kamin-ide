@@ -5,6 +5,7 @@ import { CONNECTION_LOST } from './elicitations.js'
 import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
 import type { ExtensionReview } from '@kamin/bridge-contracts/extension-review'
 import { isRecord } from '@kamin/bridge-contracts/is-record'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 export type { PermissionOutcome } from './mcp-pipeline-types.js'
 const EXTENSIONS_READ_ONLY = 'The chat is in Plan or read-only mode, where extensions cannot be changed. The user was not asked. Say what you want to change, and do it once the user leaves this mode.'
@@ -132,7 +133,7 @@ function askOnCard<D extends string>(
       const category = ctx.permissionManager.getToolCategory(toolName)
       emitPageEvent(ctx.window.webContents, 'permission-request', ctx.tabId, { requestId, toolName, input, category, askedAt: Date.now(), ...(review ? { review } : {}) })
     } catch (error) {
-      settle({ allowed: false, reason: `Permission request delivery failed: ${error instanceof Error ? error.message : String(error)}` })
+      settle({ allowed: false, reason: `Permission request delivery failed: ${errorText(error)}` })
     }
   })
 }

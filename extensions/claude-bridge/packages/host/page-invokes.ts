@@ -9,6 +9,7 @@ import { DeferredReplies, type InvokeTicket } from './deferred-replies'
 import { withHumanWait } from './human-interaction'
 import { recordInvokeBoundary } from './incident-diagnostics'
 import { InvokeDiagnostics, type SafeInvokeBoundary } from './invoke-diagnostics'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 /** The page shows the reason alone: which request it was is told by the error log. */
 const logRefusal = (channel: string | undefined, reason: string): void => console.error(`[bridge] ${channel}: ${reason}`)
@@ -108,7 +109,7 @@ export class PageInvokes {
     if (before) {
       try { await before } catch (error) {
         trace.handler('rejected')
-        return reply({ ok: false, error: error instanceof Error ? error.message : String(error) })
+        return reply({ ok: false, error: errorText(error) })
       }
       if (!this.held.isCurrent(view, ticket)) return
     }
@@ -133,7 +134,7 @@ export class PageInvokes {
     } catch (err) {
       trace.handler('rejected')
       const code = (err as { code?: unknown } | null | undefined)?.code
-      const reason = err instanceof Error ? err.message : String(err)
+      const reason = errorText(err)
       logRefusal(msg.channel, reason)
       await reply({ ok: false, error: reason, ...(typeof code === 'string' ? { errorCode: code } : {}) })
     }

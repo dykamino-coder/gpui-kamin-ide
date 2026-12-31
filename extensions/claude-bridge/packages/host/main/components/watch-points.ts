@@ -2,6 +2,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { skipComponentDirectory } from '../sync/component-resources'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 /** What counts in a folder: these names, or everything in it. */
 export type Names = string[] | 'all'
@@ -77,7 +78,7 @@ export class SystemPoints implements WatchPoints {
     if (this.failed.get(dir) === id) return
     const lost = (error: unknown): void => {
       this.failed.set(dir, id)
-      console.warn(`[components] No watch on ${dir}: ${error instanceof Error ? error.message : String(error)}`)
+      console.warn(`[components] No watch on ${dir}: ${errorText(error)}`)
     }
     try {
       const point: Point = { id, names, watcher: fs.watch(dir, { recursive, persistent: false }) }

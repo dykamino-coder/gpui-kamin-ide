@@ -11,6 +11,7 @@ import { powerShellStandby, tryWarmShell } from './warm-shell'
 import { bufferedOutputRunner, POWERSHELL_ENCODING } from './powershell-output'
 import { errorResult } from '../tool-result'
 import type { McpResult } from './shell-result'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 async function shellEnv(): Promise<NodeJS.ProcessEnv> {
   const binDirs = await listEnabledPluginBinDirs()
@@ -63,7 +64,7 @@ export async function powerShellExecute(input: Record<string, unknown>, context?
   try {
     pwshPath = await findPowerShellExecutable()
   } catch (err) {
-    return errorResult(err instanceof Error ? err.message : String(err))
+    return errorResult(errorText(err))
   }
   const env = await shellEnv()
   if (context?.signal?.aborted) return { ...errorResult('Command cancelled'), cancelled: true }
@@ -73,7 +74,7 @@ export async function powerShellExecute(input: Record<string, unknown>, context?
     const source = background ? POWERSHELL_ENCODING + '\n' + command : command
     script = scriptInvocation('powershell', powerShellFlags(process.env), source)
   } catch (err) {
-    return errorResult(`Cannot write the command script: ${err instanceof Error ? err.message : String(err)}`)
+    return errorResult(`Cannot write the command script: ${errorText(err)}`)
   }
   const flags = script.args.slice(0, -1)
   const standby = powerShellStandby(pwshPath, flags, env, context?.cwd, script.file.path)
@@ -123,7 +124,7 @@ export async function bashExecute(input: Record<string, unknown>, context?: Tool
   try {
     shell = await findBashExecutable()
   } catch (err) {
-    return errorResult(err instanceof Error ? err.message : String(err))
+    return errorResult(errorText(err))
   }
 
   // Shell snapshot — captured lazily on first call. Gives subsequent bash
@@ -144,7 +145,7 @@ export async function bashExecute(input: Record<string, unknown>, context?: Tool
   try {
     script = scriptInvocation('bash', shellFlags, wrapped)
   } catch (err) {
-    return errorResult(`Cannot write the command script: ${err instanceof Error ? err.message : String(err)}`)
+    return errorResult(`Cannot write the command script: ${errorText(err)}`)
   }
 
   if (runInBackground) {

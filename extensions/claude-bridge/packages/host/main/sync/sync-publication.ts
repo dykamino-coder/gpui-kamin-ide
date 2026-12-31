@@ -6,6 +6,7 @@ import type { SyncUserData, SyncProjectData } from '@kamin/bridge-contracts/sync
 import { readHomeSync, withoutDisabled } from './home-sync'
 import { pluginStateChanged } from '../plugins/plugin-state'
 import { explainHomeSyncOnce, reportSyncFailure, reportSyncWarning } from './home-sync-notices'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 export interface SyncResult {
   ok: boolean
@@ -148,7 +149,7 @@ export function publishSync(
       pluginStateChanged('uploaded')
       return { ok: true }
     } catch (err) {
-      return failure(target, `${scope} sync error: ${err instanceof Error ? err.message : String(err)}`)
+      return failure(target, `${scope} sync error: ${errorText(err)}`)
     }
   }
   if (force) queued.add(key)
@@ -176,7 +177,7 @@ export async function removeSnapshots(target: SyncTarget): Promise<string | unde
     if (response.ok) pluginStateChanged('uploaded')
     return response.ok ? undefined : `the server did not remove its copy: ${response.status}`
   } catch (error) {
-    return `the server did not remove its copy: ${error instanceof Error ? error.message : String(error)}`
+    return `the server did not remove its copy: ${errorText(error)}`
   }
 }
 

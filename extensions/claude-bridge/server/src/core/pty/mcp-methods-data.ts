@@ -3,6 +3,7 @@ import { jsonRpcError, logMcpRequest } from './mcp-request'
 import type { McpRequestContext } from './mcp-request-context'
 import { matchesResourceTemplate } from './resource-template'
 import { sendMcpCall } from './session-manager'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 /** Asks the client host for a resource or a prompt. They have their own wire
  *  methods, although Codex exposes resource reads as tools: guard them too. */
@@ -86,7 +87,7 @@ export async function handleResourcesRead(context: McpRequestContext): Promise<R
     logMcpRequest(session, 'resources/read', 'ok')
     return jsonResponse(jsonRpcResponse(body.id, result))
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err)
+    const message = errorText(err)
     logMcpRequest(session, 'resources/read', 'error', message)
     return jsonResponse(jsonRpcError(body.id, -32002, message))
   }
@@ -124,7 +125,7 @@ export async function handlePromptsGet(context: McpRequestContext): Promise<Resp
     logMcpRequest(session, 'prompts/get', 'ok')
     return jsonResponse(jsonRpcResponse(body.id, result))
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err)
+    const message = errorText(err)
     logMcpRequest(session, 'prompts/get', 'error', message)
     return jsonResponse(jsonRpcError(body.id, -32603, message))
   }

@@ -7,6 +7,7 @@ import { listEnabledInstalledPlugins, type InstalledPlugin } from './plugins/ena
 import { isMonitorTrigger, monitorDeclarations, monitorTrigger, type MonitorDeclaration } from './plugins/monitors/declarations'
 import { PluginMonitor, type MonitorContext } from './plugins/monitors/monitor'
 import { broadcast } from './plugins/monitors/page'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 async function declaredBy(plugin: InstalledPlugin): Promise<MonitorDeclaration[]> {
   const manifest = await readEffectivePluginManifest(plugin.installPath, plugin.name, plugin.marketplace)
@@ -70,7 +71,7 @@ class TabMonitors {
     try {
       monitor = new PluginMonitor(id, this.tabId, plugin, declared, context)
     } catch (thrown) {
-      const error = thrown instanceof Error ? thrown.message : String(thrown)
+      const error = errorText(thrown)
       console.warn(`[plugin-monitor] Cannot start ${plugin.key}/${declared.name}: ${error}`)
       broadcast('monitor:error', { tabId: this.tabId, pluginId: plugin.key, monitorName: declared.name, error })
       return []

@@ -1,5 +1,6 @@
 import { isAscii } from 'node:buffer'
 import { ArgError } from './args'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 export function compileSearch(query: string, isRegex: boolean, caseSensitive: boolean): RegExp {
   const flags = caseSensitive ? 'g' : 'gi'
@@ -7,7 +8,7 @@ export function compileSearch(query: string, isRegex: boolean, caseSensitive: bo
   try {
     return new RegExp(query, flags)
   } catch (e) {
-    throw new ArgError(`invalid regex: ${e instanceof Error ? e.message : String(e)}`)
+    throw new ArgError(`invalid regex: ${errorText(e)}`)
   }
 }
 

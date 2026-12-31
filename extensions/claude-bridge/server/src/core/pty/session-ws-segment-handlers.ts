@@ -9,6 +9,7 @@ import { sendActionError } from './session-error'
 import { getSession } from './session-manager'
 import type { SocketContext, SocketMessage } from './session-ws-context'
 import { warnLog } from '../logging'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 const NO_PAGE = { records: [], nextPos: 0, bytesRead: 0 }
 
@@ -76,7 +77,7 @@ export async function handleJsonlSegmentRequest(
           ...(beforePos === undefined ? {} : { beforePos }),
         })
     } catch (error) {
-      warnLog('History page not read', { error: error instanceof Error ? error.message : String(error) })
+      warnLog('History page not read', { error: errorText(error) })
       unavailable()
     }
     return

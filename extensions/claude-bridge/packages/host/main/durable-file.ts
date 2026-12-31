@@ -3,11 +3,12 @@
 import fs from 'fs'
 import path from 'path'
 import { retryHeld } from '@kamin/bridge-client/node'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 export class UnreadableStateError extends Error {
   /** `damaged`: it was read, and what is in it is no state. */
   constructor(readonly file: string, cause: unknown, readonly damaged = false) {
-    super(`${path.basename(file)} could not be read: ${cause instanceof Error ? cause.message : String(cause)}`)
+    super(`${path.basename(file)} could not be read: ${errorText(cause)}`)
     this.code = (cause as NodeJS.ErrnoException | null)?.code
     this.name = 'UnreadableStateError'
   }

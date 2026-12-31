@@ -6,6 +6,7 @@ import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { BridgeHttp, exportTranscripts as exportFrom, type TranscriptProgress } from '@kamin/bridge-client/host'
 import { TranscriptFile } from '@kamin/bridge-client/node'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 export async function exportTranscripts(serverUrl: string, token: string, dir: string, report: (p: TranscriptProgress) => void) {
   const base = serverUrl.replace(/^ws(s?):\/\//i, 'http$1://').replace(/\/+$/, '')
@@ -16,7 +17,7 @@ export async function exportTranscripts(serverUrl: string, token: string, dir: s
       await pipeline(ranges, file.stream)
       return file.finish(state.size)
     } catch (error) {
-      return file.finish(state.size, error instanceof Error ? error.message : String(error))
+      return file.finish(state.size, errorText(error))
     }
   }, report)
   return result.count === undefined ? result : { ...result, dir }

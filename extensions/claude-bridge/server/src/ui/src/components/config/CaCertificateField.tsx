@@ -4,8 +4,8 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import type { Signal } from '@preact/signals'
 import { api, type CaCertificateInfo } from '../../services/api-client'
 import { createRequestOwner } from '../../utils/latest-request'
-import { messageOf } from '../../utils/formatters'
 import styles from './CompactConfig.module.css'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 /** The corporate CA: upload a file or paste its text; shows what is stored and why a file is refused. */
 export function CaCertificateField({
@@ -43,7 +43,7 @@ export function CaCertificateField({
         setError(info.error ?? null)
       })
       .catch((failure) => {
-        if (reads.isCurrent(token)) setError(`The certificate was not read: ${messageOf(failure)}`)
+        if (reads.isCurrent(token)) setError(`The certificate was not read: ${errorText(failure)}`)
       })
   }, [caCert])
 
@@ -61,7 +61,7 @@ export function CaCertificateField({
       onStored(result.caCert)
     } catch (failure) {
       setCertificates([])
-      const warning = `Certificate save not confirmed. ${messageOf(failure)}`
+      const warning = `Certificate save not confirmed. ${errorText(failure)}`
       const current = await api.getCaCertInfo().catch(() => null)
       if (!current) setError(`${warning} Reload to check the current settings.`)
       else if (current.path !== caCert) onStored(current.path, warning)

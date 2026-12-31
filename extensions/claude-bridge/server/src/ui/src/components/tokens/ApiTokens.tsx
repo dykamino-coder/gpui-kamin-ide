@@ -7,8 +7,8 @@ import { Modal } from '../shared'
 import styles from './ApiTokens.module.css'
 import { callJson } from '../../services/http'
 import { ask, tell } from '../../signals/ask'
-import { messageOf } from '../../utils/formatters'
 import { TokensTable, type ApiToken } from './TokensTable'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 // ---------------------------------------------------------------------------
 // State
@@ -30,7 +30,7 @@ async function fetchTokens() {
   try {
     tokens.value = (await callJson('tokens.list')) as ApiToken[]
   } catch (error) {
-    tell('The tokens did not load', messageOf(error))
+    tell('The tokens did not load', errorText(error))
   } finally {
     loading.value = false
   }
@@ -45,7 +45,7 @@ async function handleCreate() {
     newName.value = ''
   } catch (error) {
     // The form stays open behind the notice, with the name in it.
-    return tell('The token was not created', messageOf(error))
+    return tell('The token was not created', errorText(error))
   } finally {
     creating.value = false
   }
@@ -62,7 +62,7 @@ async function handleDelete({ id, name }: ApiToken) {
   try {
     await callJson('token.delete', { params: { id } })
   } catch (error) {
-    return tell('The token was not deleted', messageOf(error))
+    return tell('The token was not deleted', errorText(error))
   }
   await fetchTokens()
 }
@@ -71,7 +71,7 @@ async function copyToClipboard(text: string, id: string) {
   try {
     await copyText(document, text)
   } catch (error) {
-    return tell('The token was not copied', messageOf(error))
+    return tell('The token was not copied', errorText(error))
   }
   copiedId.value = id
   setTimeout(() => {

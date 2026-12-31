@@ -16,6 +16,7 @@ export { stdioWorkingDirectory } from './stdio-cwd'
 
 import { watchStderr } from './stdio-stderr'
 import { afterBackgroundDrain } from '../tools/shell-stop'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 export async function connectStdio(ctx: TransportContext, id: string): Promise<void> {
   const state = ctx.servers.get(id)!
@@ -166,7 +167,7 @@ export async function connectStdio(ctx: TransportContext, id: string): Promise<v
 
       finish(true)
     }).catch((err) => {
-      const m = err instanceof Error ? err.message : String(err)
+      const m = errorText(err)
       ctx.appendLog(id, 'error', `[stdio] initialize/tools failed: ${m}`)
       finish(false, err)
     })

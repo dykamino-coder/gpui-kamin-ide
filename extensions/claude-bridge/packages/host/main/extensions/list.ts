@@ -16,6 +16,7 @@ import { listPendingHookApprovals, type PendingPluginHookApproval } from '../syn
 import { connectorItems } from './connector-items'
 import { agentEngines, notReported, reportedPlugin, type ServerReport } from './engines'
 import { pluginItems, readPluginFiles, type PluginFiles } from './plugin-items'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 /** What the folders say. Reading them is the long part of a list, and a connector
  *  that starts or stops changes nothing in them. */
@@ -38,7 +39,7 @@ export async function readExtensionFiles(cwd: string | null): Promise<ExtensionF
     try {
       return await rows
     } catch (error) {
-      unreadable.push({ kinds, error: error instanceof Error ? error.message : String(error) })
+      unreadable.push({ kinds, error: errorText(error) })
       return []
     }
   }

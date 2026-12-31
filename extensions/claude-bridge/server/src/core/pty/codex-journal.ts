@@ -11,12 +11,13 @@ import { noteAppended } from '../engine/transcript-digest'
 import { warnLog } from '../logging'
 import { registeredTimers } from '../utils/registered-timers'
 import { transcriptTail } from './codex-transcript-state'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.pty.codex-journal')
 
 /** What the person reads when the disk refuses the rows of their chat. */
 export function describeUnsaved(error: unknown): string {
-  const reason = error instanceof Error ? error.message : String(error)
+  const reason = errorText(error)
   return `The server cannot save this chat now, so new messages do not appear. They will as soon as it can. ${reason}`
 }
 
