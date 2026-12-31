@@ -76687,8 +76687,10 @@ var OpenTabs = class {
   }
   tellSwitched(tabId, request2) {
     const seq = this.last.seq + 1;
-    this.last = { tabId, seq, ...this.selection && { receipt: this.selection } };
-    const receipt = request2 ? { request: request2 } : this.selection;
+    const through = this.last.receipt?.choice;
+    const settled3 = this.selection ?? (through ? { choice: through } : void 0);
+    this.last = { tabId, seq, ...settled3 && { receipt: settled3 } };
+    const receipt = request2 ? { request: request2 } : settled3;
     emitPageEvent(this.window.webContents, "tab:switched", tabId, seq, this.generation, ...receipt ? [receipt] : []);
     this.announce();
   }
@@ -87267,8 +87269,9 @@ var SessionsBridge = class {
   onActive(s, userOpened = false) {
     if (!s) return;
     const show = () => {
-      const choice = s.shellChoice;
-      if (choice && userOpened) this.host.getTabManager().selecting(s.id, choice, () => this.show(s, true));
+      const { shellChoice, shellThrough } = s;
+      const choice = shellChoice ?? shellThrough;
+      if (choice && userOpened) this.host.getTabManager().selecting(shellChoice ? s.id : void 0, choice, () => this.show(s, true));
       else this.show(s, userOpened);
     };
     if (!this.adoption.deferSelection(show)) show();
