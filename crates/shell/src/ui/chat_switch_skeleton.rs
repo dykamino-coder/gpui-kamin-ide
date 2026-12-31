@@ -48,15 +48,17 @@ const CONSOLE: Sign = Sign {
 
 /// The wait of the page `view`, over the whole of its panel.
 pub fn waiting_sign(view: &str, p: &'static Palette) -> AnyElement {
-    match view {
-        crate::host::webview_documents::CHAT_VIEW_ID => sign(&CHAT, p),
-        "claudeBridgeConsoleView" => sign(&CONSOLE, p),
-        _ => sign(&PANEL, p),
-    }
+    page_sign(view, true, p)
 }
 
-fn sign(of: &Sign, p: &'static Palette) -> AnyElement {
-    let reduced = crate::win_integration::reduce_motion();
+/// Long waits settle to a still sign so they need no animation clock.
+pub(super) fn page_sign(view: &str, animate: bool, p: &'static Palette) -> AnyElement {
+    let of = match view {
+        crate::host::webview_documents::CHAT_VIEW_ID => &CHAT,
+        "claudeBridgeConsoleView" => &CONSOLE,
+        _ => &PANEL,
+    };
+    let reduced = !animate || crate::win_integration::reduce_motion();
     let accent = rgba(p.accent_primary);
     let clear = tint(accent, 0.0);
 

@@ -86,12 +86,15 @@ pub(crate) fn run_on_cef(f: impl FnOnce() + Send + 'static) {
     run_on_cef_after(std::time::Duration::ZERO, f);
 }
 
-pub(super) fn run_on_cef_after(wait: std::time::Duration, f: impl FnOnce() + Send + 'static) {
+pub(super) fn run_on_cef_after(
+    wait: std::time::Duration,
+    f: impl FnOnce() + Send + 'static,
+) -> bool {
     use cef::{ImplTask, Task, ThreadId, WrapTask, rc::*};
 
     #[cfg(test)]
     if test_dispatch::intercept() {
-        return;
+        return true;
     }
 
     let job = std::sync::Mutex::new(Some(Box::new(f) as Box<dyn FnOnce() + Send>));
@@ -114,9 +117,9 @@ pub(super) fn run_on_cef_after(wait: std::time::Duration, f: impl FnOnce() + Sen
     let mut task = HostTask::new(std::sync::Arc::new(job));
     let thread = ThreadId::from(cef::sys::cef_thread_id_t::TID_UI);
     if wait.is_zero() {
-        cef::post_task(thread, Some(&mut task));
+        cef::post_task(thread, Some(&mut task)) == 1
     } else {
-        cef::post_delayed_task(thread, Some(&mut task), wait.as_millis() as i64);
+        cef::post_delayed_task(thread, Some(&mut task), wait.as_millis() as i64) == 1
     }
 }
 
