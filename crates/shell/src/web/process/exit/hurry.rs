@@ -85,10 +85,8 @@ pub(crate) fn now() {
     for pid in children.iter().chain([&own]) {
         set_class(*pid, NORMAL_PRIORITY_CLASS);
     }
-    for (thread, pid, base) in snapshot.threads() {
-        if pid == own || children.contains(&pid) {
-            raise_thread(thread, base);
-        }
+    for pid in children.into_iter().chain([own]) {
+        threads::each(pid, |id, base| raise_thread(pid, id, base));
     }
 }
 
@@ -117,7 +115,7 @@ impl Drop for Snapshot {
 impl Snapshot {
     fn take() -> Option<Self> {
         // SAFETY: no pointers; the handle is closed in Drop.
-        unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS | TH32CS_SNAPTHREAD, 0) }
+        unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) }
             .ok()
             .map(Self)
     }
@@ -152,27 +150,10 @@ impl Snapshot {
             .map(|(pid, ..)| *pid)
             .collect()
     }
-
-    /// (thread, its process, its base priority)
-    fn threads(&self) -> Vec<(u32, u32, i32)> {
-        let mut entry = THREADENTRY32 {
-            dwSize: size_of::<THREADENTRY32>() as u32,
-            ..Default::default()
-        };
-        let mut all = Vec::new();
-        // SAFETY: the entry carries its size and lives through both calls.
-        let mut more = unsafe { Thread32First(self.0, &mut entry) }.is_ok();
-        while more {
-            all.push((
-                entry.th32ThreadID,
-                entry.th32OwnerProcessID,
-                entry.tpBasePri,
-            ));
-            more = unsafe { Thread32Next(self.0, &mut entry) }.is_ok();
-        }
-        all
-    }
 }
+
+#[cfg(windows)]
+mod threads;
 
 #[cfg(windows)]
 fn set_class(pid: u32, class: PROCESS_CREATION_FLAGS) {
@@ -199,7 +180,7 @@ fn set_class(pid: u32, class: PROCESS_CREATION_FLAGS) {
 }
 
 #[cfg(windows)]
-fn raise_thread(thread: u32, base: i32) {
+fn raise_thread(pid: u32, thread: u32, base: i32) {
     let full = THREAD_POWER_THROTTLING_STATE {
         Version: THREAD_POWER_THROTTLING_CURRENT_VERSION,
         ControlMask: THREAD_POWER_THROTTLING_EXECUTION_SPEED,
@@ -207,9 +188,17 @@ fn raise_thread(thread: u32, base: i32) {
     };
     // SAFETY: as in `set_class`.
     unsafe {
-        let Ok(thread) = OpenThread(THREAD_SET_INFORMATION, false, thread) else {
+        let Ok(thread) = OpenThread(
+            THREAD_SET_INFORMATION | THREAD_QUERY_LIMITED_INFORMATION,
+            false,
+            thread,
+        ) else {
             return;
         };
+        if GetProcessIdOfThread(thread) != pid {
+            let _ = CloseHandle(thread);
+            return;
+        }
         if base < ORDINARY {
             let _ = SetThreadPriority(thread, THREAD_PRIORITY_NORMAL);
         }
