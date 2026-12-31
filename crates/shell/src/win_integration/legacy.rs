@@ -36,9 +36,8 @@ fn guarded(pid: u32) -> bool {
 pub(super) fn listener(port: u16) -> io::Result<Option<u32>> {
     const AF_INET: u32 = 2;
     let mut bytes = 4096;
-    let mut buffer = Vec::<u32>::new();
+    let mut buffer = vec![0u32; (bytes as usize).div_ceil(4)];
     loop {
-        buffer.resize((bytes as usize).div_ceil(4), 0);
         // SAFETY: DWORD-aligned buffer with at least the advertised capacity.
         let status = unsafe {
             GetExtendedTcpTable(
@@ -51,6 +50,7 @@ pub(super) fn listener(port: u16) -> io::Result<Option<u32>> {
             )
         };
         if status == ERROR_INSUFFICIENT_BUFFER.0 {
+            buffer.resize((bytes as usize).div_ceil(4), 0);
             continue;
         }
         if status != 0 {
