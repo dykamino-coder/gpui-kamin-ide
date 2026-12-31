@@ -101,6 +101,12 @@ fn layout_precedes_flush_and_transient_failure_is_retried() {
 }
 
 #[test]
+fn a_file_held_for_a_moment_is_saved_without_a_question() {
+    let mut answers = vec![(FLUSH, json!(false)); 5];
+    answers.push((FLUSH, json!(true)));
+    assert!(run(None, answers, Duration::from_millis(200)));
+}
+#[test]
 fn flush_even_without_a_session() {
     assert!(run(None, vec![(FLUSH, json!(true))], PATIENCE));
 }
