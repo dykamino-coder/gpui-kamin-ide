@@ -10,6 +10,15 @@ use crate::host_link;
 use crate::root::{RootView, webview_body_dyn};
 
 impl RootView {
+    /// The panel has waited since the start of the program for its extension:
+    /// the sign that stands there stays, without a new pause.
+    pub(super) fn goes_on_waiting(&mut self, view: &str) {
+        let owner = crate::host::webview_owner::key(view);
+        self.webview_cover
+            .entry(owner)
+            .or_insert_with(|| super::loader_schedule::PanelCover::since(crate::host_link::t0()));
+    }
+
     /// Contributed webview view section: the webview anchor (or a skeleton
     /// until the provider supplies html). No header: the title is on the tab.
     pub(crate) fn contributed_webview_section(

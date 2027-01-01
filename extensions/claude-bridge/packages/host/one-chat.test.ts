@@ -7,7 +7,7 @@ const ipc = vi.hoisted(() => ({
   hasHandler: () => true,
   invokeHandler: vi.fn(async (channel: string): Promise<unknown> => {
     const tabs = [{ id: 'a', name: 'Harbour' }, { id: 'b' }]
-    if (channel === 'view:start') return { tabs, persisted: ['b'], activeTabId: 'b', activeSwitch: { tabId: 'b', seq: 4 }, kept: true }
+    if (channel === 'view:start') return { tabs, persisted: ['b'], activeTabId: 'b', activeSwitch: { tabId: 'b', seq: 4 }, working: ['a', 'b'], kept: true }
     return channel === 'tab:list' ? tabs : channel === 'tab:get-active' ? 'b' : { revision: 3, tabs }
   }),
 }))
@@ -74,7 +74,7 @@ it('starts such a page on its chat, whichever is in front', async () => {
     return f.own.seen.find((frame) => frame.kind === 'invoke-reply' && frame.generation === channel)?.result
   }
   const start = await ask('view:start')
-  expect(start).toMatchObject({ tabs: [LISTED], persisted: [], activeTabId: 'a', kept: true })
+  expect(start).toMatchObject({ tabs: [LISTED], persisted: [], activeTabId: 'a', working: ['a'], kept: true })
   expect(start).not.toHaveProperty('activeSwitch')
   expect(start).toMatchObject({ editor: { tabId: 'a', selection: null } })
   expect(await ask('tab:list')).toEqual([LISTED])

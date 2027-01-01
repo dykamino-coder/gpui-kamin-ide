@@ -115,6 +115,8 @@ pub struct RootView {
     /// Вью, чей скрипт уже слал ipc; остальные показывают loading cover.
     pub webviews_alive: std::collections::HashSet<String>,
     pub(crate) webview_slots: super::webview_visibility::Slots,
+    /// Tools on screen whose extension has not registered yet: their panels wait since the start.
+    pub(crate) awaited_tools: std::collections::HashSet<String>,
     pub(crate) webview_cover: std::collections::HashMap<String, super::loader_schedule::PanelCover>,
     /// Contributed statusbar items от exthost (id → item), сорт при рендере.
     pub status_items: std::collections::HashMap<String, crate::ui::status_bar::ContribItem>,

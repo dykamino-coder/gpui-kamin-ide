@@ -1,4 +1,4 @@
-use crate::activity::DynView;
+use crate::activity::{DynTool, DynView, PanelSlot};
 use crate::root::RootView;
 use crate::web::availability::unavailable_in_test;
 use crate::web::{Outcome, Unavailable};
@@ -50,4 +50,48 @@ fn a_program_without_pages_says_why_and_waits_for_none(cx: &mut TestAppContext) 
         });
     });
     unavailable_in_test(None);
+}
+
+/// The small sign, then an empty panel, then the large one: each was a wait of its own.
+#[gpui::test]
+fn a_panel_that_waited_for_its_extension_goes_on_with_the_same_wait(cx: &mut TestAppContext) {
+    const TOOL: &str = "late-extension";
+    let (tx, _rx) = smol::channel::unbounded();
+    let (panel, visual) =
+        cx.add_window_view(|_, cx| Panel(cx.new(|cx| RootView::initial_state(tx, cx))));
+    visual.update(|window, cx| {
+        let root = panel.read(cx).0.clone();
+        root.update(cx, |root, cx| {
+            let p = kamin_theme::current_palette();
+            let slot = PanelSlot::Sidebar;
+            root.activity.pin(slot, TOOL);
+            root.activity.set_active(slot, TOOL);
+            root.tool_body(slot, p, window, cx);
+            let tool = DynTool {
+                id: TOOL.into(),
+                label: "Late".into(),
+                icon: "tools".into(),
+                location: "auxiliarybar".into(),
+                views: vec![DynView {
+                    id: TOOL.into(),
+                    name: "Late".into(),
+                    webview: true,
+                    own_head: false,
+                }],
+            };
+            crate::activity::dyn_tools::dyn_tools()
+                .lock()
+                .unwrap()
+                .push(tool);
+            root.tool_body(slot, p, window, cx);
+            crate::activity::dyn_tools::dyn_tools()
+                .lock()
+                .unwrap()
+                .retain(|tool| tool.id != TOOL);
+            let owner = crate::host::webview_owner::key(TOOL);
+            let since = root.webview_cover[&owner].waits_since();
+            assert_eq!(since, Some(crate::host_link::t0()));
+            assert!(root.awaited_tools.is_empty(), "another opening waits anew");
+        });
+    });
 }

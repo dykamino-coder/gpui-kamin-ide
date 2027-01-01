@@ -148,6 +148,16 @@ export function reconcileTabSnapshot(snapshot: TabInfo[]): TabInfo[] {
   return snapshot.map(tab => closed.has(tab.id) ? reconcileCreatedTab(tab) : reconcileTab(tab))
 }
 
+/** The readiness a page starts with. Left unsaid until the first event of a chat,
+ *  it counted as a running turn: an idle chat offered to queue the message. */
+export function startReadiness(
+  current: Map<string, boolean>, list: readonly TabInfo[], previous: readonly TabInfo[], working: readonly string[] = [],
+): Map<string, boolean> {
+  const ready = new Map(reconcilePromptReadiness(current, list, previous))
+  for (const id of working) if (!current.has(id)) ready.set(id, false)
+  return ready
+}
+
 /** Keep the composer's secondary prompt-readiness gate aligned with an
  * authoritative connection snapshot. `connecting` remains input-blocked by
  * the connection status itself, so it intentionally preserves the last CLI

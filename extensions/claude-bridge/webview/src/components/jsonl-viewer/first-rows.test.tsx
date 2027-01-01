@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { render } from 'preact'
 import { act } from 'preact/test-utils'
 
-import './host-history.test-support'
+import { hostSays } from './host-history.test-support'
 import { appendJsonlEntries, forgetJsonlTab } from '../../signals/jsonl'
 import { boundTabId } from '../../signals/session-binding'
 import { activeTabId, tabs } from '../../signals/tabs'
@@ -26,6 +26,7 @@ beforeEach(() => {
   activeTabId.value = TAB
   boundTabId.value = null
   act(() => render(<JsonlViewer />, root))
+  hostSays(TAB, { status: 'watching', answered: true })
 })
 afterEach(() => {
   act(() => render(null, root))

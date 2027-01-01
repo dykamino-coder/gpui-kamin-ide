@@ -13,6 +13,14 @@ pub(crate) struct PanelCover {
 }
 
 impl PanelCover {
+    /// The panel goes on with a wait that began before its page was known.
+    pub(super) fn since(start: Instant) -> Self {
+        Self {
+            waits_since: Some(start),
+            ..Self::default()
+        }
+    }
+
     pub(super) fn frame(&mut self, phase: PanelLoad, now: Instant) -> CoverFrame {
         if phase != PanelLoad::Untracked {
             self.untracked_since = None;

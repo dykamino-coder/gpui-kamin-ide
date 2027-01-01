@@ -52,7 +52,8 @@ export function answerOfChat(page: Page, channel: string, result: unknown): unkn
     case 'view:start': {
       const { activeSwitch: _, ...start } = result as StartState
       const editor = chat && one.editor ? { tabId: chat, selection: one.editor() } : undefined
-      return { ...start, editor, tabs: only(start.tabs, one), persisted: [], activeTabId: chat ?? null, one: place(one) }
+      return { ...start, editor, tabs: only(start.tabs, one), persisted: [], activeTabId: chat ?? null, one: place(one),
+        working: start.working?.filter(id => id === chat) }
     }
     case 'tab:list': return only(result, one)
     case 'tab:list-snapshot': return { ...result as object, tabs: only((result as { tabs?: unknown }).tabs, one) }

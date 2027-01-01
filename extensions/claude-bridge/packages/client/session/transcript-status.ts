@@ -23,6 +23,8 @@ export interface JsonlStatus {
    *  follows this offset, the end of the copy on this computer. The rows of
    *  the copy come with the answer to a page's request. */
   copyEnd?: number
+  /** To the page that asked for the history of a chat: what this computer has of it is sent. */
+  answered?: boolean
   /** A complete local replay follows in several frames. Draw it as one. */
   opening?: boolean
   /** Agent replay events from before a verified opening window. */

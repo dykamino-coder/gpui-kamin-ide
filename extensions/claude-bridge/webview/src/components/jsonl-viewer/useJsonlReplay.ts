@@ -7,8 +7,8 @@ import { clearRefillDebt, getJsonlEntries, tabNeedsRefill } from '../../signals/
 import { setReplayProgress } from '../../signals/replay-progress'
 import { markOpen } from '../../signals/open-timeline'
 import { isClosedTab } from '../../signals/tab-connection-reconcile'
-import { completedReplays, copyComes, earlierPrompts, clearTabLoad, failTabLoad, OFFLINE_HISTORY_REASON, openingTab, openingTabs, setCopyEnd, setPartialHistory, setUsageStart, tabLoadFailures, UNKNOWN_TAB_REASON, UNREAD_HISTORY_REASON } from '../../signals/tab-load'
-import { startReplayDue, takeStartReplay } from '../../lib/start-state'
+import { askedHistories, askedHistory, completedReplays, copyComes, earlierPrompts, clearTabLoad, failTabLoad, OFFLINE_HISTORY_REASON, openingTab, openingTabs, setCopyEnd, setPartialHistory, setUsageStart, tabLoadFailures, UNKNOWN_TAB_REASON, UNREAD_HISTORY_REASON } from '../../signals/tab-load'
+import { afterStart, startReplayDue, takeStartReplay } from '../../lib/start-state'
 import { firstScreenShown } from '../../lib/first-screen'
 
 export function useJsonlReplay(
@@ -24,6 +24,7 @@ export function useJsonlReplay(
     () =>
       bridge.onJsonlStatus((tabId, status) => {
         if (isClosedTab(tabId)) return
+        if (status?.answered || status?.replayComplete || status?.historyOffline || status?.status === 'error') askedHistory(tabId, false)
         if (status?.replayComplete !== undefined || status?.compacted || status?.historyOffline || status?.status === 'error') {
           if (status.replayComplete && status.earlierPrompts) earlierPrompts.set(tabId, status.earlierPrompts)
           else earlierPrompts.delete(tabId)
@@ -99,6 +100,7 @@ export function useJsonlReplay(
     if (!currentTabId) return
     const coming = !getJsonlEntries(currentTabId).length || tabNeedsRefill(currentTabId)
     if (coming) clearTabLoad(currentTabId)
+    if (!getJsonlEntries(currentTabId).length || startReplayDue(currentTabId)) askedHistory(currentTabId, true)
     // A completion in the background says only that the replay ended: its rows need
     // not have come to this page. They are asked for below, and until the answer
     // the chat is not called empty.
@@ -113,12 +115,15 @@ export function useJsonlReplay(
 
   useEffect(() => {
     if (!currentTabId) return
-    // The host already sends it, right behind the page's start reply.
-    const sent = takeStartReplay(currentTabId)
-    if (sent || (getJsonlEntries(currentTabId).length && !tabNeedsRefill(currentTabId))) return
-    askHost(() => {
-      if (getJsonlEntries(currentTabId).length || tabNeedsRefill(currentTabId)) bridge.requestJsonlReplay(currentTabId)
-      else bridge.requestJsonlReplay(currentTabId, 'open')
+    return afterStart(() => {
+      // The host already sends it, right behind the page's start reply.
+      const sent = takeStartReplay(currentTabId)
+      const held = getJsonlEntries(currentTabId).length && !askedHistories.peek().has(currentTabId)
+      if (sent || (held && !tabNeedsRefill(currentTabId))) return
+      askHost(() => {
+        if (getJsonlEntries(currentTabId).length || tabNeedsRefill(currentTabId)) bridge.requestJsonlReplay(currentTabId)
+        else bridge.requestJsonlReplay(currentTabId, 'open')
+      })
     })
   }, [currentTabId])
   return completedReplays

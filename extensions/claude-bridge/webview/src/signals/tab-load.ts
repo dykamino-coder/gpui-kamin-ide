@@ -27,6 +27,18 @@ export function openingTab(tab: string, waiting: boolean): void {
   openingTabs.value = next
 }
 
+/** Chats whose history this page has asked for, and has nothing of. A row of the running
+ *  turn that comes before the answer is not the chat. */
+export const askedHistories = signal<ReadonlySet<string>>(new Set())
+
+export function askedHistory(tab: string, waiting: boolean): void {
+  if (askedHistories.peek().has(tab) === waiting) return
+  const next = new Set(askedHistories.peek())
+  if (waiting) next.add(tab)
+  else next.delete(tab)
+  askedHistories.value = next
+}
+
 /** Where the copy on this computer ends, for a chat whose server sends only
  *  what follows: alone those rows are not the chat. */
 export const copyEnds = signal<ReadonlyMap<string, number>>(new Map())

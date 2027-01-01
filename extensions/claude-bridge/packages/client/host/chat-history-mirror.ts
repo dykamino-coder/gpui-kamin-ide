@@ -31,15 +31,20 @@ export async function replayFromMirror(this: ChatHistoryStore, maxRecords = MIRR
   return records.length
 }
 
+/** Memory has what a page first shows: rows from before the end of the copy, or as many as the copy would give. */
 export function memoryReaches(this: ChatHistoryStore, copyEnd: number): boolean {
+  // The copy took in the rows that followed it, and grew.
+  const end = Math.min(copyEnd, this.copyBefore ?? copyEnd)
+  let rows = 0
   return this.cachedJsonlEntries.some((entry: { _pos?: unknown }) =>
-    isChatStoredEntry(entry as { type?: unknown }) && typeof entry._pos === 'number' && entry._pos < copyEnd)
+    isChatStoredEntry(entry as { type?: unknown }) && typeof entry._pos === 'number' && (entry._pos < end || ++rows >= MIRROR_PAINT_RECORDS))
 }
 
 /** Where the copy on this computer ends, if it has rows of the chat that memory lacks: the server sends only what follows. */
 export function copyEnd(history: ChatHistoryStore): number | undefined {
-  const { mirror } = history
-  return mirror?.end === undefined || mirror === history.rowless || history.memoryReaches(mirror.end) ? undefined : mirror.end
+  const { mirror, copyBefore } = history
+  if (mirror?.end === undefined || mirror === history.rowless || history.memoryReaches(mirror.end)) return undefined
+  return Math.min(mirror.end, copyBefore ?? mirror.end)
 }
 
 export function ensureMirror(this: ChatHistoryStore): void {
@@ -59,6 +64,8 @@ export function ensureMirror(this: ChatHistoryStore): void {
 export async function getMirrorCursor(this: ChatHistoryStore): Promise<HistoryCursor | null> {
   this.ensureMirror()
   const cursor = await this.mirror?.readCursor()
+  // The server is asked for what follows; with rows in memory it was asked before.
+  if (cursor && !this.cachedJsonlEntries.length) this.copyBefore = cursor.pos
   return cursor ?? null
 }
 

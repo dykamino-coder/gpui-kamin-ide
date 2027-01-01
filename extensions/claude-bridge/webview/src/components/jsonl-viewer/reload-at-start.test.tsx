@@ -50,15 +50,15 @@ function reload(place: 'first' | 'after the rows' = 'first'): void {
   act(() => restorePlaces([[TAB, left]]))
 }
 
-// The first rows of the short ones do not fill the screen: it is at zero and at its end.
 it.each([80, 30])('returns to the first message of a long chat after a reload, rows of %i px', height => {
   layOut(height)
   reload()
   const place = tabScrollMemory.get(TAB)
   expect(place?.anchor?.key).toBe('q0')
   expect(placeOnTheWay(TAB)).toBe(true)
-  // What is on the screen meanwhile is the end of the chat, not a blank feed.
-  expect(visible()).toContain('q' + (TOTAL - 1))
+  // Meanwhile the chat is loading: its end is not where he left it.
+  expect(visible()).toEqual([])
+  expect(root.textContent).toContain('Loading conversation')
   answer(48, 0)
   frames(20)
   expect(placeOnTheWay(TAB)).toBe(false)

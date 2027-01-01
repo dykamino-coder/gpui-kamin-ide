@@ -142,7 +142,11 @@ impl RootView {
                 }
                 let mut stack = div().flex().flex_col().size_full().min_h(px(0.));
                 let visible = self.loader_slot_visible(slot);
+                let awaited = self.awaited_tools.remove(id);
                 for v in tool.views {
+                    if awaited && v.webview {
+                        self.goes_on_waiting(&v.id);
+                    }
                     // `.view { flex: 1; min-height: 0 }` — вью делят высоту
                     stack = stack.child(div().flex().flex_col().flex_1().min_h(px(0.)).child(
                         if v.webview {
@@ -183,6 +187,7 @@ impl RootView {
                     // Its extension has not registered yet: the registry drops
                     // unknown tools as soon as it arrives.
                     self.schedule_loader_tick(cx);
+                    self.awaited_tools.insert(other.to_string());
                     return Some(crate::ui::webview_skeleton::skeleton(
                         other,
                         crate::host_link::t0().elapsed(),
