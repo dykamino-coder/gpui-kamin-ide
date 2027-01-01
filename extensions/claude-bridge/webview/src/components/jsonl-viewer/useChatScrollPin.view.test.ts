@@ -78,7 +78,7 @@ it.each([false, true])('releases the scroll callback on unmount (replaced: %s)',
   harness.slot = 0
   harness.fx = 0
   const hook = useChatScrollPin('tab', [1])
-  const host = { closest: () => host, addEventListener() {}, removeEventListener() {} }
+  const host = { closest: () => host, querySelectorAll: () => [], addEventListener() {}, removeEventListener() {} }
   hook.containerRef.current = host as unknown as HTMLDivElement
   const cleanups = harness.effects.map(effect => effect())
   expect(page.__scrollChatToBottom).toBeTypeOf('function')

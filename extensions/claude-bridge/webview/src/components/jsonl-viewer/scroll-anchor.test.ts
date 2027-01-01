@@ -4,7 +4,7 @@ import { harness, heldFrames } from './scroll-pin.test-support'
 import { useChatScrollPin } from './useChatScrollPin'
 import { tabScrollMemory } from '../../signals/scroll-memory'
 import { activeTabId } from '../../signals/tabs'
-import { anchorWindowCap, restoreAnchor, rowKey } from './scroll-anchor'
+import { anchorWindowCap, layOutEnd, restoreAnchor, rowKey } from './scroll-anchor'
 
 it('returning to a long chat puts the row the reader was on back in place, not the old pixel offset', () => {
   const flush = heldFrames()
@@ -95,6 +95,12 @@ it('lays out the rows above the place that stand on the screen, and none above t
   expect(restoreAnchor(host, container, { key: 'row-3', offset: 50 })).toBe(true)
   expect(rows[3]!.getBoundingClientRect().top).toBe(50)
   expect([...near].sort()).toEqual([1, 2, 3, 4, 5])
+})
+
+it('lays out the last screen of a chat that stands at its end', () => {
+  const { near, container } = guessed([...Array.from({ length: 40 }, () => 300), 60, 60, 200, 100])
+  layOutEnd(container, 500)
+  expect([...near].sort()).toEqual([39, 40, 41, 42, 43])
 })
 
 it('measures the place in rows that are laid out: a guessed height puts the line being read past its row', () => {
