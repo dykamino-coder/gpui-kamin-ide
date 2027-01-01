@@ -58,13 +58,17 @@ it('a released socket is no longer heard, and teardown never reconnects', () => 
 
 it('a server that is not there is tried every few seconds; one that closes what it opened gets longer pauses', () => {
   const { link: l, net } = link()
-  const pauses = (opens: boolean) => {
+  const pauses = (opens: boolean, used = false, code?: number) => {
     l.retry.reset()
     let longest = 0
     for (let i = 0; i < 12; i++) {
       l.connect('ws://x/ws/session')
       if (opens) net.latest().open()
-      net.latest().drop()
+      if (used) {
+        l.armStability()
+        vi.advanceTimersByTime(3000)
+      }
+      net.latest().drop(code)
       const from = Date.now()
       l.scheduleReconnect()
       vi.advanceTimersToNextTimer()
@@ -74,6 +78,9 @@ it('a server that is not there is tried every few seconds; one that closes what 
   }
   expect(pauses(false)).toBeLessThanOrEqual(UNREACHED_MAX_MS)
   expect(pauses(true)).toBeGreaterThan(UNREACHED_MAX_MS * 2)
+  // The chat was in use when the network went: the server refuses nothing.
+  expect(pauses(true, true)).toBeLessThanOrEqual(UNREACHED_MAX_MS)
+  expect(pauses(true, true, 1011)).toBeGreaterThan(UNREACHED_MAX_MS * 2)
 })
 
 it('a closed socket is no longer heard', () => {

@@ -6,6 +6,7 @@ import {
   RECONNECT_FIRST_MS,
   RECONNECT_MAX_MS,
   STABLE_RESET_MS,
+  UNREACHED_MAX_MS,
   webSocketPort,
   type WebSocketLike,
 } from '../host.js'
@@ -45,6 +46,41 @@ it('retries fast once, then backs off 1, 2, 4 ... 30 s, one timer at a time, and
   expect(retry.schedule(due)!.attempt).toBe(1)
   retry.reset()
   expect(vi.getTimerCount()).toBe(0)
+})
+
+/** The longest pause over `times` connections that end the same way. */
+function longest(retry: ReconnectSchedule, times: number, end: () => void): number {
+  let most = 0
+  for (let i = 0; i < times; i++) {
+    retry.dialing()
+    end()
+    const { delay } = retry.schedule(() => {})!
+    vi.advanceTimersByTime(delay)
+    most = Math.max(most, delay)
+  }
+  return most
+}
+
+it('a network that drops every few seconds never makes the chat wait longer than a server that is away', () => {
+  const retry = new ReconnectSchedule(() => 0)
+  const used = (code?: number) => () => {
+    retry.opened()
+    retry.armStability()
+    vi.advanceTimersByTime(3000)
+    retry.lost(code)
+  }
+  expect(longest(retry, 12, used())).toBe(UNREACHED_MAX_MS)
+  expect(longest(retry, 12, () => retry.lost())).toBe(UNREACHED_MAX_MS)
+  // The server says so itself, or takes the client and is gone each time.
+  retry.reset()
+  expect(longest(retry, 12, used(1011))).toBe(RECONNECT_MAX_MS)
+  retry.reset()
+  const early = () => { retry.opened(); retry.lost() }
+  expect(longest(retry, 2, early)).toBeLessThanOrEqual(UNREACHED_MAX_MS)
+  expect(longest(retry, 12, early)).toBe(RECONNECT_MAX_MS)
+  // One connection in use, and it was the network after all.
+  expect(longest(retry, 1, used())).toBe(UNREACHED_MAX_MS)
+  expect(longest(retry, 2, early)).toBe(UNREACHED_MAX_MS)
 })
 
 it('the port reports text, refuses what is not text, and a released socket retains nothing', () => {

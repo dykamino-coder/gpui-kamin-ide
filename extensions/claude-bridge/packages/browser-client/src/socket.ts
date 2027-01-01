@@ -130,6 +130,7 @@ export function createBrowserSocket(options: BridgeSocketOptions): BridgeSocket 
     if (socket && silent) return replace(socket)
     if (stopped || suspended || socket) return
     retry.cancel()
+    retry.dialing()
     options.onState?.('connecting')
     if (stopped || suspended) return
     let current: SessionSocket
@@ -138,8 +139,7 @@ export function createBrowserSocket(options: BridgeSocketOptions): BridgeSocket 
       if (!active()) return
       release()
       clearDeadline()
-      // Dropped before proving stable: keep the escalating backoff.
-      retry.clearStability()
+      retry.lost(code)
       const terminal = code === 4001 || code === 4002 || code === 4008
       stopped = terminal
       lost()
@@ -200,6 +200,7 @@ export function createBrowserSocket(options: BridgeSocketOptions): BridgeSocket 
     const listener: SocketListener = {
       open() {
         if (!active()) return
+        retry.opened()
         announced = false
         if (!outbox) return admit()
         // Ask for the owner before the renderer syncs. On older hosts the
@@ -224,6 +225,7 @@ export function createBrowserSocket(options: BridgeSocketOptions): BridgeSocket 
       // Own the transition even when a stalled socket never emits close.
       release()
       current.close()
+      retry.lost()
       lost()
       schedule()
     }, SOCKET_OPEN_TIMEOUT_MS)
