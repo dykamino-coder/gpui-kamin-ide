@@ -83,6 +83,9 @@ export class TranscriptMirrorIO {
     return stream
   }
 
+  /** Where the copy ends in the file, as far as it has been read. */
+  get end(): number | undefined { return this.cursor?.pos }
+
   /** What we can prove we already hold. `null` = nothing usable. */
   readCursor(): Promise<MirrorCursor | null> {
     if (this.resetting) return Promise.resolve(null)

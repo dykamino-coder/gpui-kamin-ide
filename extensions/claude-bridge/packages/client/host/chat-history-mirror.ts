@@ -35,6 +35,12 @@ export function memoryReaches(this: ChatHistoryStore, copyEnd: number): boolean 
     isChatStoredEntry(entry as { type?: unknown }) && typeof entry._pos === 'number' && entry._pos < copyEnd)
 }
 
+/** The copy on this computer has rows of the chat that memory lacks: the server sent only what follows it. */
+export function copyHoldsMore(history: ChatHistoryStore): boolean {
+  const end = history.mirror?.end
+  return end !== undefined && !history.memoryReaches(end)
+}
+
 export function ensureMirror(this: ChatHistoryStore): void {
   const dir = transcriptStorage().cacheDirectory()
   // While held, the live session is NOT the stored conversation: mirroring it

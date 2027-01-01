@@ -134,7 +134,9 @@ export function transcriptFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean
         ctx.setCachedJsonlStatus(cacheableStatus)
       }
       const announce = () => emitPageEvent(ctx.window.webContents, 'jsonl-status', ctx.tabId,
-        ctx.historyId && replayComplete ? { ...statusData, historyId: ctx.historyId() } : statusData)
+        replayComplete ? {
+          ...statusData, ...(ctx.historyId && { historyId: ctx.historyId() }), ...(ctx.copyHoldsMore?.() && { copyHoldsMore: true }),
+        } : statusData)
       if (statusData.compacted) ctx.batcher.replaceMain(announce)
       else announce()
       break
