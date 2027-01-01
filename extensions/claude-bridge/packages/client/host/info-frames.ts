@@ -119,7 +119,7 @@ export function infoFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean {
 
     case 'session:conversation-id': {
       const conversationId = msg.conversationId
-      if (conversationId && ctx.setConversationId(conversationId, msg.revision, msg.sessionId)) {
+      if (conversationId && ctx.setConversationId(conversationId, msg.revision, msg.sessionId, msg.continues)) {
         ctx.notifyConversationId(conversationId, typeof msg.continues === 'string' ? msg.continues : undefined)
       }
       break

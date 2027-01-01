@@ -51,7 +51,7 @@ function coreCtx<S extends TabSocket>(tab: TabSession<S>): CoreCtx {
       link.cancelReconnect()
       tab.setState({ ...connection.state, status: 'error', error, nextRetryAt: undefined, retryAttempt: undefined })
     },
-    adoptConversationId: (id, revision, sessionId) => core.adopt(id, revision, sessionId),
+    adoptConversationId: (id, revision, sessionId, continues) => core.adopt(id, revision, sessionId, undefined, continues),
     scheduleReconnect: () => link.scheduleReconnect(),
     noteRefusal: (error, retry) => {
       core.refused(error, retry)
