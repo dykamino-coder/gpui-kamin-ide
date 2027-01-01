@@ -10,7 +10,7 @@ import { ConnectionManager } from './kaminide-tab'
 const managers: ConnectionManager[] = []
 afterEach(() => { managers.splice(0).forEach(m => m.dispose()); vi.useRealTimers() })
 
-function chat(before: object) {
+function chat(before: object, created: object = {}) {
   vi.useFakeTimers()
   const publish = vi.fn()
   const manager = new ConnectionManager({ serverUrl: 'ws://synthetic', token: 'synthetic' } as any, { webContents: { send: publish } } as any, 'tab')
@@ -25,7 +25,7 @@ function chat(before: object) {
   session.connection.state = { status: 'connecting' }
   publish.mockClear()
   session.link.adopt(socket())
-  says({ type: 'session:created', reattached: true })
+  says({ type: 'session:created', reattached: true, ...created })
   /** What the page was told since the last look: the state of the chat, and its work. */
   const told = () => publish.mock.calls.splice(0).flatMap(([channel, , d]) =>
     channel === 'connection-state-changed' ? [d.status]

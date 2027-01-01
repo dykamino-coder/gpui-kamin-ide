@@ -11,7 +11,7 @@ import { consumeCommitted, SubmissionJournal, type Publish } from './submission-
 import type { SubmissionStorage } from './submission-state.js'
 import { DEFAULT_WINDOW_LIMITS, finished, type DraftRef, type Receipt, type SentDraft, type SubmissionWindow, type WindowLimits } from './submission-window.js'
 import { TranscriptReceipts } from './transcript-receipts.js'
-const TAB_EVENTS = new Set(['session:activity', 'session:usage', 'session:cost', 'session:title', 'connection-state-changed'])
+const TAB_EVENTS = new Set(['session:activity', 'session:stop', 'session:usage', 'session:cost', 'session:title', 'connection-state-changed'])
 const GLOBAL_EVENTS = new Set(['mcp-servers-changed', 'mcp-loading', 'mcp-ready', 'config-ready'])
 export const STORAGE_REFUSED_WARNING = 'Not sent: the workspace could not save this message first (check its disk space and permissions). ' +
   'Send it again once storage works.'
@@ -49,7 +49,6 @@ export class WorkspacePresentation {
   }
 
   flush() { return this.journal.drain(5000) }
-
   /** False suppresses an obsolete receipt in live views as well as snapshots. */
   observe(frame: HostFrame, drafts?: { observe(frame: HostFrame): unknown }): false | void {
     if (frame.kind !== 'event' || typeof frame.channel !== 'string' || !Array.isArray(frame.args)) return
@@ -220,7 +219,6 @@ export class WorkspacePresentation {
   }
   /** The refused messages of a tab that wait for the user. */
   keptIds(tabId: string): string[] { return this.submissions.of(tabId).filter(({ receipt }) => receipt.kept).map(({ id }) => id) }
-
   openQuestions(): HostFrame[] { return this.questions.open() }
   standingQuestions() { return this.questions.standing() }
   unsettledQuestions(tabId: string) { return this.questions.unsettled(tabId) }
@@ -237,7 +235,9 @@ export class WorkspacePresentation {
 
   snapshot(scope?: DeliveryScope): HostFrame[] {
     const only = scope && 'receipts' in scope
-    const frames: HostFrame[] = only ? [] : [...this.latest.values()].map(frame =>
+    // What is known of a Stop goes before the activity, which alone would say that it was lost.
+    const stopFirst = (a: HostFrame, b: HostFrame) => Number(b.channel === 'session:stop') - Number(a.channel === 'session:stop')
+    const frames: HostFrame[] = only ? [] : [...this.latest.values()].sort(stopFirst).map(frame =>
       frame.channel === 'session:submission' && Array.isArray(frame.args)
         ? { ...frame, args: [frame.args[0], { ...frame.args[1], snapshot: true }] }
         : frame)

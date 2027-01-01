@@ -141,7 +141,7 @@ it('Escape returns what waits for the reconnect, once, and asks the server for t
   f.back()
   expect(f.sent()).toEqual([])
   f.manager.escapeSession()
-  expect(f.frames.filter(m => m.type === 'session:interrupt').at(-1)).toEqual({ type: 'session:interrupt', returnQueue: true })
+  expect(f.frames.filter(m => m.type === 'session:interrupt').at(-1)).toEqual({ type: 'session:interrupt', stopId: expect.any(String), returnQueue: true })
 })
 
 it('still refuses during identity recovery, a chosen new conversation or a parked resume', () => {

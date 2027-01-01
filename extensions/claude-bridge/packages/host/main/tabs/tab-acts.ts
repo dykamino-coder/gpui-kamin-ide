@@ -69,6 +69,10 @@ export class TabActs {
     this.connection(tabId)?.interruptSession()
   }
 
+  dismissStop(tabId: string): void {
+    this.connection(tabId)?.dismissStop()
+  }
+
   escapeSession(tabId: string): void {
     this.connection(tabId)?.escapeSession()
   }

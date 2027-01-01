@@ -313,6 +313,7 @@ const PROTOCOL = [
   'ToolDefinition',
   'TransferFrame',
   'TransportFailure',
+  'TurnStopState',
   'WIRE',
   'WIRE_HEADER',
   'WIRE_OLDEST',

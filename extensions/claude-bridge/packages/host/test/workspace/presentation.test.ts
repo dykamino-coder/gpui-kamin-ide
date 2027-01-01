@@ -373,3 +373,15 @@ test('messages of an earlier run go when the chat leaves their conversation: no 
   status(true)
   assert.deepEqual(shown().filter(Boolean), ['refused', 'clear', 'next'])
 })
+
+test('a view that opens later is told what became of the Stop, before the activity that alone would say it was lost', () => {
+  const state = new WorkspacePresentation(() => {})
+  const say = (channel: string, ...args: unknown[]) => state.observe({ kind: 'event', channel, args } as any)
+  say('session:activity', 'tab', { hookDriven: true, isWorking: true })
+  say('session:stop', 'tab', 'lost')
+  say('session:stop', 'tab', 'missed')
+  assert.deepEqual(state.snapshot().map(frame => [frame.channel, (frame.args as any)[1]]),
+    [['session:stop', 'missed'], ['session:activity', { hookDriven: true, isWorking: true }]])
+  say('tab:closed', 'tab')
+  assert.deepEqual(state.snapshot(), [])
+})

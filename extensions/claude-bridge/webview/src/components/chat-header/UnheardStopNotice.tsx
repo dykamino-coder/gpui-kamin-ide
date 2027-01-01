@@ -1,7 +1,7 @@
 import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 import { stopTurn } from '../../lib/stop-turn'
 import { linkLost } from '../../signals/lost-link'
-import { forgetStop, stopMissed } from '../../signals/unheard-stop'
+import { dismissStop, stopMissed } from '../../signals/unheard-stop'
 import { Button } from '../ui/Button'
 import styles from './LoopWarning.module.css'
 
@@ -13,7 +13,7 @@ export function UnheardStopNotice({ bridge, tabId }: { bridge: KaminBridgeApi; t
       <span>The connection was lost when you stopped the agent, and it is still working.</span>
       <div>
         <Button variant="danger" onClick={() => stopTurn(bridge, tabId)}>Stop</Button>
-        <Button variant="ghost" onClick={() => forgetStop(tabId)}>Dismiss</Button>
+        <Button variant="ghost" onClick={() => dismissStop(bridge, tabId)}>Dismiss</Button>
       </div>
     </div>
   )

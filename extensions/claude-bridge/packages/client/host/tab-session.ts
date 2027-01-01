@@ -58,7 +58,7 @@ export class TabSession<S extends TabSocket = TabSocket> {
   readonly permissions: TabPermissions
   readonly commands: TabCommandsView
   readonly idle: SessionIdleTracker
-  readonly activity = new TabActivity()
+  readonly activity = new TabActivity((stop) => emitPageEvent(this.window.webContents, 'session:stop', this.tabId, stop))
   readonly turn = new OpenTurn()
   readonly restores = new RefusalRestores()
   /** The chat's console between the server and the views that draw it. */
@@ -186,6 +186,7 @@ export class TabSession<S extends TabSocket = TabSocket> {
     } else {
       this.commands.reset()
       tools.mcp.lost()
+      this.activity.stop.broke()
     }
   }
 
@@ -198,9 +199,7 @@ export class TabSession<S extends TabSocket = TabSocket> {
   }
 
   /** Whether the frame was handed to an open socket of this session. */
-  send(msg: ClientMessage): boolean {
-    return this.core.send(msg)
-  }
+  send(msg: ClientMessage): boolean { return this.core.send(msg) }
 
   /** A message of the user. None waits for, or is refused by, component publication
    *  (main's contract for every engine): expansion uses the server's current snapshot,

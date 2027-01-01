@@ -101,8 +101,9 @@ export type ServerMessage =
       type: 'session:created'
       /** The requested engine is signed out; this chat runs the other one. */
       engineNotice?: string
-      reattached?: boolean
-      /** History now; CLI starts after `session:config-ready`, announced by `session:started`. */
+      /** `lastStop`: the `stopId` that arrived last; absent from an older server.
+       *  `cliPending`: history now; CLI starts after `session:config-ready`, announced by `session:started`. */
+      reattached?: boolean; lastStop?: string | null
       cliPending?: boolean
     })
   /** The CLI of a `cliPending` session runs (same session, same transcript). */

@@ -28,7 +28,7 @@ const show = (rows: JsonlEntryData[], entry = notice) => act(() => {
   jsonlEntriesByTab.value = new Map([['tab', rows]])
   render(<TurnErrorNotice entry={entry} text="" />, root)
 })
-const button = () => root.querySelector<HTMLButtonElement>('button')
+const button = () => root.querySelector<HTMLButtonElement>('button:not(.turn-error-past)')
 
 beforeEach(() => { activeTabId.value = 'tab' })
 afterEach(() => { act(() => render(null, root)); submissions.value = new Map(); jsonlEntriesByTab.value = new Map(); submitText.mockClear() })
@@ -54,6 +54,29 @@ it('sends the message of the cut turn with its attachments on a click, once', ()
   expect(button()).toBeNull()
   expect(root.textContent).toContain(notice.content)
   expect(root.textContent).not.toContain('Send a message')
+  // Its place stays: the lines above do not jump.
+  expect(root.querySelector<HTMLButtonElement>('button.turn-error-past')?.disabled).toBe(true)
+})
+
+it('a command of the CLI leaves the offer as it is, and a message takes it away once', () => {
+  const { retry: _retry, ...plain } = notice
+  const offered = () => [button(), root.querySelector('.turn-error-next:not(.turn-error-past)')].filter(Boolean).length
+  for (const entry of [notice, plain as JsonlEntryData]) {
+    submissions.value = new Map()
+    show([...cut.slice(0, 2), entry], entry)
+    const receipt = (more: object) => act(() => receiveSubmission('tab', { createdAt: Date.parse('2026-12-23T10:02:00.000Z'), ...more } as never))
+    for (const state of ['queued', 'sending', 'read']) {
+      receipt({ id: 'cost', text: '/cost', state })
+      expect(offered()).toBe(1)
+    }
+    // Taken by the engine, and not in the transcript yet.
+    for (const more of [{ state: 'queued' }, { state: 'sending' }, { state: 'read', committed: true }]) {
+      receipt({ id: 'next', text: 'go on', ...more })
+      expect(offered()).toBe(0)
+      expect(root.querySelectorAll('.turn-error-past')).toHaveLength(1)
+    }
+    act(() => render(null, root))
+  }
 })
 
 it('is not offered after the user wrote again, for another turn, or without the message', () => {
