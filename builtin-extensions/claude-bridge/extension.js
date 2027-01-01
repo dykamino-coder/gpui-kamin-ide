@@ -68325,13 +68325,13 @@ function findHooks({ mark, taken: taken2, paths: paths2 }, theirs, about) {
 }
 var movedRule = (rule) => rule.replace(/^((?:Read|Grep|Glob|Edit|Write|NotebookEdit|MultiEdit)\(!?)\/(?!\/)/, "$1~/.claude/");
 function findDenied({ mark }, theirs) {
-  const listOf3 = (settings4) => {
+  const listOf4 = (settings4) => {
     const deny = objectOf(settings4.permissions).deny;
     return Array.isArray(deny) ? deny.filter((rule) => typeof rule === "string" && !!rule.trim()) : [];
   };
-  const rules = listOf3(theirs);
+  const rules = listOf4(theirs);
   if (!rules.length) return [];
-  const own = listOf3(readOwn("settings"));
+  const own = listOf4(readOwn("settings"));
   const whole = mark(rules);
   const missing3 = (have) => rules.map(movedRule).filter((rule) => !have.includes(rule));
   return [{
@@ -68343,7 +68343,7 @@ function findDenied({ mark }, theirs) {
     ours: missing3(own).length ? own.length ? mark(own) : void 0 : whole,
     async take() {
       await changeOwn("settings", (settings4) => {
-        const have = listOf3(settings4);
+        const have = listOf4(settings4);
         settings4.permissions = { ...objectOf(settings4.permissions), deny: [...have, ...missing3(have)] };
       });
       return whole;
@@ -74610,13 +74610,13 @@ var CompatibilityReports = class {
     }
     return kept2;
   }
-  changed(outdated) {
+  changed(outdated2) {
     for (const [key2, kept2] of this.kept) {
       if (Date.now() - kept2.askedAt > UNASKED_MS) {
         this.kept.delete(key2);
         continue;
       }
-      if (outdated) kept2.current = false;
+      if (outdated2) kept2.current = false;
       kept2.again = true;
       void this.read(kept2);
     }
@@ -82175,6 +82175,27 @@ var ViewFrames = class {
   }
 };
 
+// ../packages/host/view-lists.ts
+var LIST = "tab:list-changed";
+var listOf3 = (frame) => frame.channel === LIST && Array.isArray(frame.args) ? JSON.stringify(frame.args[0]) : void 0;
+var ViewLists = class {
+  lists = /* @__PURE__ */ new WeakMap();
+  /** The page has taken this frame. */
+  took(view, frame) {
+    const list2 = listOf3(frame);
+    if (list2 !== void 0) this.lists.set(view, list2);
+  }
+  /** The frame is a list the page has. */
+  has(view, frame) {
+    const list2 = listOf3(frame);
+    return list2 !== void 0 && this.lists.get(view) === list2;
+  }
+  /** The page starts over, or may have taken anything. */
+  forget(view) {
+    this.lists.delete(view);
+  }
+};
+
 // ../packages/host/view-consoles.ts
 init_page_events();
 var ViewConsoles = class {
@@ -82232,29 +82253,31 @@ var ViewConsoles = class {
 var MAX_FAILURES = 6;
 var FIRST_PAUSE_MS = 2e3;
 var ViewResyncs = class {
-  constructor(start2, onStalled, timers = { set: setTimeout, clear: clearTimeout }) {
+  constructor(start2, onStalled, timers = { set: setTimeout, clear: clearTimeout }, onCurrent) {
     this.start = start2;
     this.onStalled = onStalled;
     this.timers = timers;
+    this.onCurrent = onCurrent;
   }
   start;
   onStalled;
   timers;
+  onCurrent;
   states = /* @__PURE__ */ new Map();
   state(view) {
     let state = this.states.get(view);
     if (!state) this.states.set(view, state = { running: false, dirty: false, failures: 0, stalled: false });
     return state;
   }
-  /** The view missed a frame a catch-up repeats (or was shown with a gap). */
-  need(view) {
+  /** The view missed a frame a catch-up repeats, or was shown with a gap. */
+  need(view, shown2 = false) {
     const state = this.state(view);
     if (state.stalled) return;
     if (state.running || state.timer) {
       state.dirty = true;
       return;
     }
-    this.launch([view]);
+    this.launch([view], shown2);
   }
   /** A coalesced request may outlive the page that asked for it. */
   requested(view) {
@@ -82264,13 +82287,13 @@ var ViewResyncs = class {
   stalled(view) {
     return this.states.get(view)?.stalled === true;
   }
-  launch(views) {
+  launch(views, shown2 = false) {
     for (const view of views) {
       const state = this.state(view);
       state.running = true;
       state.dirty = false;
     }
-    this.start(views);
+    this.start(views, shown2);
   }
   /** The catch-up of `view` runs now: its frames report to the returned run. */
   begin(view) {
@@ -82306,6 +82329,7 @@ var ViewResyncs = class {
     if (accepted) {
       state.failures = 0;
       if (state.dirty) this.launch([view]);
+      else this.onCurrent?.(view);
       return;
     }
     state.failures++;
@@ -82458,6 +82482,9 @@ var ViewTransport = class {
 };
 
 // ../packages/host/view-feed.ts
+var outdated = (view, missed) => {
+  if ("outdated" in view) view.outdated = missed;
+};
 var ViewFeed = class {
   /** `consoleGone`: the page draws no console a CLI could wait for. */
   constructor(views, transport, consoleGone) {
@@ -82478,23 +82505,28 @@ var ViewFeed = class {
   // refused frames of a resync never start the next one, a single delivered
   // frame re-arms nothing, and a page that keeps refusing is reported.
   resyncs = new ViewResyncs(
-    (views) => {
-      if (this.onNeeded) this.onNeeded(views);
+    (views, shown2) => {
+      if (this.onNeeded) this.onNeeded(views, shown2);
       else for (const view of views) this.resyncs.begin(view).produced();
     },
     (view) => {
       transportLog.warn("[bridge] a panel refused its catch-up repeatedly; it is reported as not responding");
       this.consoles.gone(view);
       this.onStalled?.(view);
+    },
+    void 0,
+    (view) => {
+      outdated(view, false);
     }
   );
   /** Console output and restated chat states a page does not need. */
   frames = new ViewFrames();
+  lists = new ViewLists();
   // Window-scoped pages outlive a switch of the open folder; each is told once,
   // when shown, to re-read what came from the folder (folder-change.ts).
   folders = new FolderChanges();
   consoles;
-  /** Makes a catch-up for these pages, through `run`. */
+  /** Makes a catch-up for these pages, through `run`; `shown`: they have just come on the screen. */
   onNeeded;
   /** A page refused its catch-up MAX_FAILURES times. */
   onStalled;
@@ -82511,6 +82543,12 @@ var ViewFeed = class {
   isVisible(view) {
     return !this.resync.isHidden(view);
   }
+  /** One frame to one page, behind everything sent to it before. */
+  async give(view, frame) {
+    const accepted = await this.transport.send(view, frame);
+    if (accepted) this.lists.took(view, frame);
+    return accepted;
+  }
   /** What the page did may have changed what it shows of a chat's state. */
   forgetShown(view) {
     this.frames.forget(view);
@@ -82518,6 +82556,8 @@ var ViewFeed = class {
   /** The page starts over: the resyncs of its previous document are done with. */
   restarted(view) {
     this.resyncs.reset(view);
+    outdated(view, false);
+    this.lists.forget(view);
     this.consoles.gone(view);
     this.consoles.check(view);
   }
@@ -82529,6 +82569,7 @@ var ViewFeed = class {
     if (this.resync.isHidden(view) !== !visible) {
       const gap = this.resyncs.reset(view);
       if (visible ? this.frames.waits(view, this.views.get(view)?.one?.chat()) : gap) this.resync.markStale(view);
+      if (!visible && gap) outdated(view, true);
     }
     const revealing = this.resync.isHidden(view) && visible;
     const due = this.resync.setVisible(view, visible);
@@ -82536,7 +82577,7 @@ var ViewFeed = class {
     if (!visible) return;
     this.tellFolderChange(view);
     for (const frame of this.frames.takeStates(view, due)) void this.transport.send(view, frame).then((ok) => ok || this.frames.miss(view, frame));
-    if (due) this.resyncs.need(view);
+    if (due) this.resyncs.need(view, true);
   }
   /** The open folder changed: the pages re-read what came from it. */
   folderChanged() {
@@ -82576,8 +82617,13 @@ var ViewFeed = class {
       if (args && channel === CONSOLE_OUTPUT && !this.views.drawsConsole(view) && !this.frames.outputNeeded(args[0])) continue;
       if (this.views.withheld(view, resyncable)) continue;
       if (this.resync.isHidden(view)) {
+        if (this.lists.has(view, frame)) continue;
         if (resyncable) this.missedBy(view, frame);
-        else this.frames.miss(view, frame);
+        else {
+          this.frames.miss(view, frame);
+          const chat = this.views.get(view)?.one?.chat();
+          if (!chat || args?.[0] === chat) this.lists.forget(view);
+        }
         continue;
       }
       if (args && !this.frames.admit(view, channel, args)) continue;
@@ -82615,7 +82661,8 @@ var ViewFeed = class {
           if (!frame) continue;
           run2.sent();
           this.transport.stream(view, this.views.shown(view, frame), (accepted) => {
-            this.frames[accepted ? "took" : "miss"](view, frame);
+            if (accepted) this.took(view, frame);
+            else this.frames.miss(view, frame);
             if (!run2.current()) return;
             this.consoles.delivered(view, accepted);
             run2.settled(accepted);
@@ -82637,12 +82684,17 @@ var ViewFeed = class {
   missedBy(view, frame) {
     this.frames.miss(view, frame);
     this.resync.markStale(view);
+    if (this.resync.isHidden(view)) outdated(view, true);
+  }
+  took(view, frame) {
+    this.frames.took(view, frame);
+    this.lists.took(view, frame);
   }
   delivered(view, resyncable, accepted, frame) {
     if (!this.views.has(view)) return;
     if (accepted) {
       this.consoles.delivered(view, true);
-      this.frames.took(view, frame);
+      this.took(view, frame);
       return;
     }
     this.frames.forget(view);
@@ -82755,7 +82807,7 @@ var PageHost = class {
   }
   /** One frame to one page, behind everything sent to it before (view-transport.ts). */
   sendTo(view, frame) {
-    return this.transport.send(view, frame);
+    return this.feed.give(view, frame);
   }
   /** An event to every page that draws it, as the handlers' `webContents.send`. */
   broadcast(channel, ...args) {
@@ -82786,6 +82838,9 @@ var PageHost = class {
   }
   byChat(views) {
     return this.views.byChat(views);
+  }
+  isChat(view) {
+    return this.views.get(view)?.role === "chat";
   }
   needsTranscript(view) {
     return this.views.renders(view, "jsonl-entries");
@@ -87521,19 +87576,23 @@ var ViewResync = class {
   host;
   timer = null;
   views = /* @__PURE__ */ new Set();
-  request(views) {
-    for (const view of views) this.views.add(view);
-    if (this.timer) return;
+  request(views, shown2 = false) {
+    const now = shown2 ? views.filter((view) => this.host.isChat(view)) : [];
+    if (now.length) this.run(now);
+    for (const view of views) if (!now.includes(view)) this.views.add(view);
+    if (this.timer || !this.views.size) return;
     this.timer = setTimeout(() => {
       this.timer = null;
       const targets = [...this.views];
       this.views.clear();
-      if (!targets.length) return;
-      for (const [chat, views2] of this.host.byChat(targets)) {
-        const parts = resyncParts(chat ?? this.host.getTabManager().activeSwitch().tabId);
-        this.host.runResync(views2, (send) => catchUp(this.host, views2, parts, send));
-      }
+      if (targets.length) this.run(targets);
     }, GATHER_MS);
+  }
+  run(targets) {
+    for (const [chat, views] of this.host.byChat(targets)) {
+      const parts = resyncParts(chat ?? this.host.getTabManager().activeSwitch().tabId);
+      this.host.runResync(views, (send) => catchUp(this.host, views, parts, send));
+    }
   }
   dispose() {
     this.views.clear();
@@ -87821,8 +87880,8 @@ var SessionsBridge = class {
     this.regen(tabId, this.pairs.sessions.get(tabId));
   }
   /** The revealed views that missed session frames while hidden. */
-  resyncActive(views) {
-    if (!this.disposed) this.resync.request(views);
+  resyncActive(views, shown2 = false) {
+    if (!this.disposed) this.resync.request(views, shown2);
   }
   /** Drop the kamin↔tab mapping (+ hook-driven flag) for a tab we just tore
    *  down. Reactivation goes back through `onActive`, which — finding no live
@@ -88487,7 +88546,7 @@ async function activate(context3) {
     return vscode12.window.registerWebviewViewProvider(viewId, provider, { webviewOptions: { retainContextWhenHidden: true } });
   };
   const chatViews = new ChatViews(host, sessionsBridge, (viewId, sessionId) => registerView(viewId, "chat.html", "chat", sessionId));
-  host.setResyncHandler((views) => sessionsBridge.resyncActive(views));
+  host.setResyncHandler((views, shown2) => sessionsBridge.resyncActive(views, shown2));
   context3.subscriptions.push(chatViews, registerView(CHAT_VIEW_ID, "chat.html", "chat"));
   for (const id of TOOLS_VIEWS.keys()) context3.subscriptions.push(registerView(id, "tools.html", "tools"));
   for (const id of CUSTOMIZE_VIEW_IDS) context3.subscriptions.push(registerView(id, "customize.html", "customize"));
