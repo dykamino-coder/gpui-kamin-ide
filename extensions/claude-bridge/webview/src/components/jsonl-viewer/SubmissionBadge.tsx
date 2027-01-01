@@ -1,5 +1,6 @@
 import type { JSX } from 'preact'
 import { useState } from 'preact/hooks'
+import { typedCommand } from '@kamin/bridge-submissions'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { submissions } from '../../signals/submissions'
 import { lostLink } from '../../signals/lost-link'
@@ -23,10 +24,12 @@ export function SubmissionBadge({ entry }: { entry: JsonlEntryData }): JSX.Eleme
         .get(tabId)
         ?.find((i) => i.id === entry.submissionId || (entry.uuid !== undefined && i.uuid === entry.uuid))
     : undefined
-  const queued = item?.state === 'queued' || item?.state === 'native'
+  // A command waits for no turn: it is in a queue only when its host says so.
+  const command = !!item && typedCommand(item.text) !== undefined
+  const queued = item?.state === 'native' || item?.state === 'queued' && !(command && item.unanswered)
   // Behind a running turn, or seen again after a while, it is known to wait.
-  const [waits] = useState(() => !!tabId && !!tabWorking.peek().get(tabId)
-    || !!item?.timestamp && Date.now() - Date.parse(item.timestamp) >= QUIET_MS)
+  const [waits] = useState(() => !!tabId && !command && !!tabWorking.peek().get(tabId)
+    || queued && !!item?.timestamp && Date.now() - Date.parse(item.timestamp) >= QUIET_MS)
   const stays = useLongWait(queued) || waits
   if (!item || !tabId) return null
   const read = item.state === 'read'
@@ -45,12 +48,13 @@ export function SubmissionBadge({ entry }: { entry: JsonlEntryData }): JSX.Eleme
   // On its way it needs nothing from the person and is gone in a moment: it stands
   // below the bubble without a place of its own, so that the answer does not move.
   // A free agent takes a queued message at once: that is on its way too.
-  const passing = (item.state === 'sending' || item.state === 'fallback' || (queued && !stays && !item.warning)) && !cutIn && !item.dialogEpoch && item.localResponse === undefined
+  const onItsWay = item.state === 'sending' || item.state === 'queued' && !queued
+  const passing = (onItsWay || item.state === 'fallback' || (queued && !stays && !item.warning)) && !cutIn && !item.dialogEpoch && item.localResponse === undefined
   const words = queueLabels()
   // An answer of the model, not of a command: it has a name of its own and no kind.
   const aside = item.localResponseKind ? undefined : item.localResponseTitle
-  const held = !!lostLink.value && !item.committed && (queued || item.state === 'sending' || item.state === 'fallback') && item.localResponse === undefined
-  const queue = submissions.value.get(tabId)?.filter(i => !i.committed && (i.state === 'queued' || i.state === 'native')) ?? []
+  const held = !!lostLink.value && !item.committed && (queued || onItsWay || item.state === 'fallback') && item.localResponse === undefined
+  const queue = submissions.value.get(tabId)?.filter(i => !i.committed && (i.state === 'queued' || i.state === 'native') && !(i.unanswered && typedCommand(i.text) !== undefined)) ?? []
   const position = queue.findIndex(i => i.id === item.id) + 1
   const label =
     item.localResponse !== undefined
@@ -63,7 +67,7 @@ export function SubmissionBadge({ entry }: { entry: JsonlEntryData }): JSX.Eleme
         ? 'Read'
         : uncertain
           ? 'Unconfirmed'
-          : item.state === 'sending'
+          : onItsWay
             ? words.sending
             : item.state === 'fallback'
               ? 'Sent'
@@ -78,7 +82,7 @@ export function SubmissionBadge({ entry }: { entry: JsonlEntryData }): JSX.Eleme
         ? 'CLI has received this message in its conversation.'
         : item.state === 'native'
           ? 'Queued in CLI for its next step.'
-          : item.state === 'sending'
+          : onItsWay
             ? 'Delivering this message to CLI.'
             : 'Waiting for delivery to CLI.')
   const action = (name: 'cancel' | 'push' | 'interrupt' | 'dismiss') => bridge.submissionAction(tabId, item.id, name)

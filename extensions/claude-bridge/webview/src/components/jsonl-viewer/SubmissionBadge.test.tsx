@@ -5,7 +5,7 @@ import { act } from 'preact/test-utils'
 import { SubmissionBadge } from './SubmissionBadge'
 import { UserEntry } from './UserEntry'
 import { activeTabId } from '../../signals/tabs'
-import { receiveSubmission, submissions } from '../../signals/submissions'
+import { optimisticSubmission, receiveSubmission, submissions } from '../../signals/submissions'
 import { tabActivity } from '../../signals/ui'
 import type { JsonlEntryData } from '../../types/jsonl'
 
@@ -247,6 +247,38 @@ it('gives a queued message its place once it really waits', () => {
     receiveSubmission('tab', { id: 'behind', text: 'next', state: 'queued', actions: ['cancel', 'push'] })
     show('behind')
     expect(passing()).toBe(false)
+  } finally {
+    tabActivity.value = new Map()
+    vi.useRealTimers()
+  }
+})
+it('puts no command in a queue before the host has: it waits for no turn', () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+  try {
+    activeTabId.value = 'tab'
+    tabActivity.value = new Map([['tab', { rawTitle: '', isWorking: true }]])
+    const status = () => root.querySelector('.submission-status')!
+    const show = (id: string) => act(() => render(<SubmissionBadge entry={{ submissionId: id } as JsonlEntryData} />, root))
+    const id = optimisticSubmission('tab', '/btw what is 2 plus 2', undefined, ['cancel'])
+    show(id)
+    expect(status().textContent).not.toContain('Queued')
+    expect(status().className).toMatch(/passing/)
+    // However long the answer of the host takes.
+    act(() => { vi.advanceTimersByTime(5000) })
+    expect(status().textContent).not.toContain('Queued')
+    expect(status().className).toMatch(/passing/)
+    // A message behind it is the first in the queue, not the second.
+    act(() => render(null, root))
+    show(optimisticSubmission('tab', 'next', undefined, ['cancel']))
+    expect(status().textContent).toContain('Queued')
+    expect(status().textContent).toContain('1 of 1')
+    // The host holds the command, behind a dialog for one: now it does wait.
+    act(() => render(null, root))
+    act(() => receiveSubmission('tab', { id, state: 'queued', actions: ['cancel'] }))
+    show(id)
+    act(() => { vi.advanceTimersByTime(400) })
+    expect(status().textContent).toContain('Queued')
+    expect(status().className).not.toMatch(/passing/)
   } finally {
     tabActivity.value = new Map()
     vi.useRealTimers()
