@@ -62,7 +62,7 @@ RULES = [
     ("3 side channel: kamin-* attribute/tag", r'"kamin-[a-z-]+"', r"^crates/html/src/(?!.*tests?\.rs)(?!resources/svg_document/clip/ids\.rs)"),
     ("4 multi-frame layout: window.refresh()", r"\bwindow\.refresh\(\)", r"^crates/html/src/(layout|render)/"),
     ("4 multi-frame layout: request_animation_frame", r"\brequest_animation_frame\s*\(", r"^crates/html/src/(layout|text|paint)/"),
-    ("5 journal in comment", r"//.*(ЗАМЕРЕН|ОТКАЧЕН|ОТКАТИЛ|ПРОБОВАЛИ|\bv\d{2,3}\b|scout-|\(\d\d\.\d\d)", r"\.rs$"),
+    ("5 journal in comment", r"//.*(ЗАМЕРЕН|ОТКАЧЕН|ОТКАТИЛ|ПРОБОВАЛИ|\bv\d{2,3}\b|scout-|\((?:0[1-9]|[12]\d|3[01])\.(?:0[1-9]|1[0-2])\b)", r"\.rs$"),
     ("5 placeholder header", r"//!.*split out to keep", r"\.rs$"),
     ("5 out-of-repo reference", r"//.*(target/scout|agents[\\/]|kaminide-private)", r"\.rs$"),
     # A method ban cannot distinguish valid partial comparisons from unwraps.
@@ -78,11 +78,16 @@ ENGINE_TEXT = re.compile(
     r"|engine_test_support|wpt)|docs/memprof\.md$)"
 )
 CYRILLIC = re.compile(r"[\u0400-\u04FF]")
+# The authors of a vendored crate test with letters of every script: what they quote
+# is data, not prose.
+QUOTED = re.compile(r"\"[^\"]*\"|'[^']'|`[^`]*`")
 ENGLISH_ONLY = "8 English only: Cyrillic added in an engine path"
 
 
 def cyrillic_added(path, text):
     """True when an added line of an engine path contains Cyrillic."""
+    if path.startswith("vendor/"):
+        text = QUOTED.sub("", text)
     return bool(ENGINE_TEXT.search(path)) and not path.endswith(".patch") and bool(CYRILLIC.search(text))
 
 

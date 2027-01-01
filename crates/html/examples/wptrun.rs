@@ -143,7 +143,7 @@ fn main() {
     host.application()
         .with_instrumentation(instrumentation)
         .run(move |cx| {
-            // Серые (не ClearType) глифы: точный RGB стенда.
+            // Grey glyphs, not ClearType: the exact RGB of the test bench.
             cx.set_text_rendering_mode(gpui::TextRenderingMode::Grayscale);
             if let Some(elapsed) = animation_elapsed {
                 eprintln!("WPT animation elapsed override: {} ms", elapsed.as_millis());

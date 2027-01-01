@@ -207,7 +207,7 @@ fn main() {
     gpui_windows::application()
         .with_instrumentation(kamin_html::host::instrumentation::from_env())
         .run(|cx| {
-            // Серые (не ClearType) глифы: точный RGB стенда.
+            // Grey glyphs, not ClearType: the exact RGB of the test bench.
             cx.set_text_rendering_mode(gpui::TextRenderingMode::Grayscale);
             let bounds = Bounds::centered(None, size(px(760.), px(900.)), cx);
             cx.open_window_sync(

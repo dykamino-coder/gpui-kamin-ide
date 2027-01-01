@@ -74,7 +74,7 @@ fn main() {
     gpui_windows::application()
         .with_instrumentation(kamin_html::host::instrumentation::from_env())
         .run(move |cx| {
-            // Серые (не ClearType) глифы: точный RGB стенда.
+            // Grey glyphs, not ClearType: the exact RGB of the test bench.
             cx.set_text_rendering_mode(gpui::TextRenderingMode::Grayscale);
             // Тот же служебный шрифт, что и в прогоне reftest-ов: без него замер
             // против Chrome врал бы на шрифте, а не на раскладке.
