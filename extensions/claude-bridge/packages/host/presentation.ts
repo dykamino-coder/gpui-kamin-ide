@@ -40,10 +40,10 @@ export class WorkspacePresentation {
   readonly restored: RestoredSubmissions
 
   constructor(private publish: Publish, entries: (tabId: string) => readonly QueueEntry[] = () => [],
-    storage?: SubmissionStorage, limits: WindowLimits = DEFAULT_WINDOW_LIMITS, returned?: Returned) {
+    storage?: SubmissionStorage, limits: WindowLimits = DEFAULT_WINDOW_LIMITS, returned?: Returned, rowsComing?: (tabId: string) => boolean) {
     this.journal = new SubmissionJournal(publish, storage, limits, returned)
     this.submissions = this.journal.submissions
-    this.receipts = new TranscriptReceipts(this.journal, entries)
+    this.receipts = new TranscriptReceipts(this.journal, entries, rowsComing)
     this.restored = new RestoredSubmissions(this.journal, this.receipts)
     this.questions = new QuestionLedger((requestId, tabId, kind) => this.publish('workspace:question-resolved', requestId, tabId, kind))
   }
@@ -82,7 +82,7 @@ export class WorkspacePresentation {
       if (receipt.rejected && !receipt.kept) reconcileReturn(receipt, this.journal.returns.track(args[0])?.lookup(receipt.id))
       if (held) this.submissions.update(held, receipt)
       else this.submissions.add(args[0], args[1].id, receipt)
-      if (!receipt.committed && this.submissions.needsTranscript(args[0])) this.receipts.settle(args[0], this.receipts.entries(args[0]))
+      if (!receipt.committed) this.receipts.arrived(args[0])
       if (receipt.kept !== undefined) this.journal.commit()
       else this.journal.persist()
       if (repeatsSpent(previous, args[1], receipt)) return false
@@ -118,7 +118,7 @@ export class WorkspacePresentation {
   }
 
   readRows(tabId: string, rows: readonly QueueEntry[], withheld = false): void {
-    if (this.submissions.needsTranscript(tabId)) this.receipts.settle(tabId, rows, withheld)
+    this.receipts.read(tabId, rows, withheld)
   }
 
   /** Return a draft sent to a closed or unrestored chat. */
@@ -192,7 +192,7 @@ export class WorkspacePresentation {
   }
 
   private forgetTab(tabId: unknown): void {
-    this.journal.rows.delete(String(tabId))
+    this.receipts.forget(String(tabId))
     this.engines.delete(String(tabId))
     this.restored.forgetTab(String(tabId))
     for (const [key, frame] of this.latest) if ((frame.args as unknown[])?.[0] === tabId && !GLOBAL_EVENTS.has(String(frame.channel))) this.latest.delete(key)
@@ -210,7 +210,7 @@ export class WorkspacePresentation {
     this.journal.returns.clear()
     this.journal.disconnect()
     this.restored.clear()
-    this.journal.rows.clear()
+    this.receipts.forget()
     this.journal.persist()
   }
 

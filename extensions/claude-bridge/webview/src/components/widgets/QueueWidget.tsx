@@ -3,6 +3,8 @@ import { activeLocalQueue, localQueue, removeLocalQueueItem } from '../../signal
 import { showToast } from '../../signals/toasts'
 import { activeTabId } from '../../signals/tabs'
 import { tabWorking } from '../../signals/ui'
+import { linkLost } from '../../signals/lost-link'
+import { stopTurn } from '../../lib/stop-turn'
 import { useBridge } from '../../hooks/useBridge'
 import { submissions } from '../../signals/submissions'
 import { OpenTerminalButton } from '../ui/OpenTerminalButton'
@@ -44,7 +46,7 @@ export function QueueWidget(): JSX.Element | null {
   const bridge = useBridge()
   const queue = activeLocalQueue.value
   const tabId = activeTabId.value
-  const working = tabId ? (tabWorking.value.get(tabId) ?? false) : false
+  const working = !!tabId && !linkLost(tabId) && !!tabWorking.value.get(tabId)
   if (queue.length === 0) return null
 
   /** End the running turn so the CLI reaches its prompt and takes the queue.
@@ -56,7 +58,7 @@ export function QueueWidget(): JSX.Element | null {
    *  user]`. An added re-send therefore delivered it three times over. */
   function pushThrough(): void {
     if (!tabId) return
-    bridge.interruptSession(tabId)
+    stopTurn(bridge, tabId)
   }
 
   function removeItem(id: string): void {

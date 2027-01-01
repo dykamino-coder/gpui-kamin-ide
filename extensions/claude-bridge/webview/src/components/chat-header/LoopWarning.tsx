@@ -7,6 +7,8 @@ import { archivedViewTs } from '../../signals/jsonl'
 import { activeSegmentTsByTab } from '../../signals/compact-segments'
 import { tabWaiting, tabActivity } from '../../signals/ui'
 import { tabs } from '../../signals/tabs'
+import { linkLost } from '../../signals/lost-link'
+import { stopTurn } from '../../lib/stop-turn'
 import { hasPendingQuestion } from '../../signals/widgets'
 import { loopSignal } from '../../utils/loop-observation'
 import styles from './LoopWarning.module.css'
@@ -21,7 +23,7 @@ interface Props {
 
 // Keep connection/activity subscriptions out of the chat root.
 export function LiveLoopWarning({ bridge, tabId }: Pick<Props, 'bridge' | 'tabId'>) {
-  const connected = tabs.value.find((t) => t.id === tabId)?.status === 'connected'
+  const connected = !linkLost(tabId) && tabs.value.find((t) => t.id === tabId)?.status === 'connected'
   const working = !!tabActivity.value.get(tabId)?.isWorking
   return <LoopWarning bridge={bridge} tabId={tabId} connected={connected} working={working} />
 }
@@ -56,7 +58,7 @@ export function LoopWarning({ bridge, tabId, connected, working }: Props) {
       <Button variant="danger"
         onClick={() => {
           dismiss()
-          bridge.interruptSession(tabId)
+          stopTurn(bridge, tabId)
         }}
       >
         Interrupt

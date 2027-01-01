@@ -6,6 +6,7 @@ import { capabilitiesOf, type ExtensionPickup } from '@kamin/bridge-contracts/en
 import { hostExtensions } from '../../extensions/host-extensions'
 import { itemText } from '../../extensions/list-text'
 import type { Approve } from '../../extensions/review'
+import { resolveWorkingDirectory } from '../../utils/working-directory'
 import type { ToolCallContext } from '../tool-context'
 import { errorResult, textResult, type McpResult } from '../tool-result'
 import { errorText } from '@kamin/bridge-contracts/error-text'
@@ -59,7 +60,7 @@ async function install(input: Record<string, unknown>, cwd: string | undefined, 
   const [, name, marketplace] = /^([^@/\\]+)@([^@/\\:]+)$/.exec(source) ?? []
   if (name && marketplace) return operations.install({ marketplace, name }, {}, undefined, approve)
   if (!cwd) throw new Error('This chat has no working directory to take a folder from.')
-  return operations.installFromWorkspace(source, cwd, replace, approve)
+  return operations.installFromWorkspace(source, resolveWorkingDirectory(cwd), replace, approve)
 }
 
 export async function manageBridgeExtension(input: Record<string, unknown>, context?: ToolCallContext): Promise<McpResult> {

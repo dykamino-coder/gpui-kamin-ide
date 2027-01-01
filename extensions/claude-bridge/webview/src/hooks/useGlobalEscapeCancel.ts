@@ -40,6 +40,7 @@ import { turnBusy } from '../lib/turn-busy'
 import { cliPanelHeld } from '../lib/cli-panel'
 import { localQueue, clearLocalQueue } from '../signals/queue'
 import { submissions } from '../signals/submissions'
+import { stopAsked } from '../signals/unheard-stop'
 import { returnToDraft } from '../lib/draft-owner'
 import { settlingSends, takeBackSends } from '../lib/unanswered-sends'
 import { inputDraftPort } from '../lib/input-draft-port'
@@ -91,6 +92,7 @@ export function useGlobalEscapeCancel(bridge: KaminBridgeApi): void {
       const ids = queued.filter(item => item.hostOwned).map(item => item.id)
       const hostRestore = ids.length > 0 && ids.length === queued.length && !!inputDraftPort()
       takeBackSends(tabId)
+      stopAsked(tabId)
       if (hostRestore) bridge.escapeSession(tabId, ids, 'restore')
       else bridge.escapeSession(tabId, ids)
       // Scrub CLI input line a tick later — covers the popQueue rehydrate

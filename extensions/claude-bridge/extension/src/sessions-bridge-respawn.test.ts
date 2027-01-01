@@ -7,6 +7,7 @@ const fixture = vi.hoisted(() => ({
   active: undefined as any,
   sessions: [] as any[],
   onActive: undefined as undefined | ((session: any) => void),
+  onSessions: [] as Array<(event: any) => void>,
 }))
 vi.mock('fs', () => ({
   default: {
@@ -37,7 +38,10 @@ vi.mock('kaminide', () => ({
       fixture.onActive = listener
       return { dispose() {} }
     },
-    onDidChangeSessions: () => ({ dispose() {} }),
+    onDidChangeSessions: (listener: (event: any) => void) => {
+      fixture.onSessions.push(listener)
+      return { dispose() {} }
+    },
   },
 }))
 vi.mock('@kaminide/host-compat', () => ({ ipcMain: { removeListener: vi.fn(), on: vi.fn() } }))
@@ -74,6 +78,7 @@ beforeEach(() => {
   ]
   fixture.active = fixture.sessions[0]
   fixture.onActive = undefined
+  fixture.onSessions = []
   vi.mocked(syncUserData).mockClear()
 })
 afterEach(async () => {
@@ -95,6 +100,27 @@ describe('native chat reconnect after a cold app restart', () => {
     expect(tm.listTabs()[0]).toMatchObject(binding)
     const last = send.mock.calls.filter(([channel]) => channel === 'tab:list-changed').at(-1)
     expect(last?.[1]?.[0]).toMatchObject(binding)
+  })
+
+  it('calls a chat in every page as the program calls it, from the first list and after a rename', async () => {
+    fixture.sessions = [{ ...fixture.sessions[0], name: 'Session 1', metadata: {} }]
+    fixture.active = fixture.sessions[0]
+    const { tm, send } = child(1)
+    const names = () => send.mock.calls.splice(0).flatMap(([channel, told]) => channel === 'tab:list-changed' ? [told[0]?.name] : channel === 'tab:created' ? [told.name] : [])
+    await Promise.resolve()
+    const first = names()
+    expect(first.length).toBeGreaterThan(0)
+    expect(first.filter(name => name !== 'Session 1')).toEqual([])
+    expect(tm.nativeName(tm.getActiveTabId()!)).toBe('Session 1')
+    const change = async (patch: object) => {
+      fixture.sessions = [{ ...fixture.sessions[0], ...patch }]
+      for (const tell of fixture.onSessions) tell({ added: [], removed: [], changed: fixture.sessions })
+      await Promise.resolve()
+      return names()
+    }
+    // F2, or the title the CLI gave the chat.
+    expect(await change({ name: 'Harbour' })).toEqual(['Harbour'])
+    expect(await change({ lastOpened: 5 })).toEqual([])
   })
 
   it.each(['claude', 'codex', 'antigravity'])('%s resumes the selected chat and wakes a background chat only when selected', (engine) => {

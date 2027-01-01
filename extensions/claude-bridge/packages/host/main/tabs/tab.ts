@@ -27,6 +27,7 @@ export interface Tab {
   waits?: 'dormant' | 'syncing' | 'manual'
   /** A card of the chat waits for the person, who does not see it. */
   asks?: boolean
+  folderLost?: TabInfo['folderLost']
 }
 
 const accounts = new WeakMap<ConnectionConfig, string>()
@@ -47,6 +48,7 @@ export function tabInfo(tab: Tab): TabInfo {
     cwd: tab.config.cwd ?? '',
     label: tab.label,
     folderName: tab.folderName,
+    folderLost: tab.folderLost,
     createdAt: tab.createdAt,
     status: connection.status,
     connectionAuthority: connection.authority,

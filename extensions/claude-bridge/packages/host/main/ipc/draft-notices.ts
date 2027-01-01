@@ -4,14 +4,13 @@
 import { ipcMain } from '@kaminide/host-compat'
 import type { DraftNotice } from '../../draft-recovery'
 import type { WorkspaceDrafts } from '../../draft-state'
-import { noticeText } from '../../recovery-place'
 
 export class DraftNotices {
   /** Tabs whose recovered draft no page was told of yet. */
   private readonly untold = new Set<string>()
 
   constructor(private readonly store: () => WorkspaceDrafts, private readonly key: (tabId: string) => string,
-    private readonly say: (tabId: string, text: string, recovered?: boolean) => void) {
+    private readonly say: (tabId: string, text: string, recovered?: { folders?: string[] | undefined }) => void) {
     ipcMain.handle('workspace:draft:dismiss', async (_event: unknown, id: unknown) => {
       await store().dismiss(key(String(id)))
       say(String(id), '')
@@ -25,14 +24,11 @@ export class DraftNotices {
 
   /** The tab's draft was stored. */
   stored(tabId: string): void {
-    if (this.untold.delete(tabId)) void this.tell(tabId)
+    if (this.untold.delete(tabId)) this.tell(tabId)
   }
 
-  async tell(tabId: string): Promise<void> {
-    const current = () => this.store().notice(this.key(tabId))
-    const notice = current()
-    if (!notice) return
-    const text = await noticeText(notice)
-    if (current() === notice) this.say(tabId, text, true)
+  tell(tabId: string): void {
+    const notice = this.store().notice(this.key(tabId))
+    if (notice) this.say(tabId, notice.text, { folders: notice.folders })
   }
 }

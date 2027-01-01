@@ -1,5 +1,5 @@
 import { storage } from "@bridge/storage"
-import { computed, signal } from '@preact/signals'
+import { computed, signal, type Signal } from '@preact/signals'
 import type { OnePage } from '@kamin/bridge-contracts/tab-types'
 import { DEFAULT_MODEL_ID } from '@kamin/bridge-client/composer'
 
@@ -43,15 +43,23 @@ export const pendingAttachments = signal<FileAttachment[]>([])
 export const tabActivity = signal<Map<string, { rawTitle: string; isWorking: boolean }>>(new Map())
 
 export const pendingPlugins = signal(new Map<string, true>())
+/** Chats back from a lost connection whose server has not said yet whether they work. */
+export const unconfirmedWork = signal(new Map<string, true>())
+
+function mark(store: Signal<Map<string, true>>, tabId: string, on: boolean): void {
+  const current = store.peek()
+  if (current.has(tabId) === on) return
+  const next = new Map(current)
+  if (on) next.set(tabId, true)
+  else next.delete(tabId)
+  store.value = next
+}
 
 export function notePendingPlugins(tabId: string, pending: boolean | undefined): void {
-  const current = pendingPlugins.peek()
-  if (pending === undefined || current.has(tabId) === pending) return
-  const next = new Map(current)
-  if (pending) next.set(tabId, true)
-  else next.delete(tabId)
-  pendingPlugins.value = next
+  if (pending !== undefined) mark(pendingPlugins, tabId, pending)
 }
+
+export const noteUnconfirmedWork = (tabId: string, on: boolean): void => mark(unconfirmedWork, tabId, on)
 
 /** Tabs whose server stopped the idle CLI (`asleep`) or is starting it again
  *  (`waking`); absent = awake. Typing into an asleep chat warms it up. */

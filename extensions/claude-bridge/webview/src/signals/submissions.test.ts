@@ -195,7 +195,7 @@ describe('submission transcript identity', () => {
     receiveSubmission('tab', { ...asked, state: 'sending' })
     expect(rows()).toEqual(['/btw what is this'])
     receiveSubmission('tab', { ...asked, state: 'sending', localResponse: '' })
-    expect(rows()).toEqual(['/btw what is this', ''])
+    expect(rows()).toEqual(['/btw what is this'])
     receiveSubmission('tab', { ...asked, state: 'sending', localResponse: 'A te' })
     expect(rows()).toEqual(['/btw what is this', 'A te'])
     receiveSubmission('tab', { ...asked, state: 'read', committed: true, localResponse: 'A test' })

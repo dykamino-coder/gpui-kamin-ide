@@ -1,4 +1,6 @@
 import { computed } from '@preact/signals'
+import type { TabInfo } from '@kamin/bridge-contracts/types'
+import { isBrowserHost } from '../lib/webview-api'
 import { tabs, ghostPinnedTabs } from './tabs'
 
 /** A chat has only its number until its first title: with its folder that tells
@@ -26,3 +28,8 @@ export const sessionNames = computed(() => {
   }
   return names
 })
+
+/** The chat as its tab calls it: the program draws that tab, or this page does. */
+export function chatName(tab: TabInfo): string {
+  return (isBrowserHost() ? sessionNames.value.get(tab.id) : tab.name || tab.sessionTitle || tab.folderName) || tab.label
+}

@@ -66,6 +66,19 @@ it('names a missing model of a recovered draft until another is picked, and tell
   expect(f.invoke).not.toHaveBeenCalledWith('workspace:draft:dismiss', 'recovered')
 })
 
+it('calls the folders of a notice by their names, the whole path one hover away', () => {
+  f.invoke.mockResolvedValue({ revision: 1, value: { text: 'waits', attachments: [] } })
+  connectDrafts()
+  act(() => { tabs.value = [{ id: 'moved', engine: 'claude', model: 'here', status: 'connected' } as typeof tabs.value[number]] })
+  activeTabId.value = 'moved'
+  act(() => render(<DraftNotice />, root))
+  const gone = 'C:\\work\\customers\\shop', now = 'C:\\work\\customers'
+  act(() => f.listeners.get('workspace:draft:notice')!('moved', `The folder ${gone} is gone. This draft is now in ${now}. Check it.`, { engine: 'claude', model: 'here' }, [now, gone]))
+  expect(root.textContent).toContain('The folder shop is gone. This draft is now in customers. Check it.')
+  expect([...root.querySelectorAll('[data-tooltip]')].map(e => e.getAttribute('data-tooltip'))).toEqual([gone, now])
+  act(() => root.querySelector('button')!.click())
+})
+
 it('A4 releases the closed owner and its host watch before reconnect', async () => {
   f.invoke.mockResolvedValue({ revision: 0, value: { text: '', attachments: [] } })
   connectDrafts()

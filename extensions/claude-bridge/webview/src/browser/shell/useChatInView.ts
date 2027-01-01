@@ -1,4 +1,5 @@
 import { useEffect } from 'preact/hooks'
+import { chatInView } from '../../signals/chat-in-view'
 import { askHost } from '../../lib/page-shown'
 import { sendToWorkspaceHost, vscodeApi } from '../../lib/webview-api'
 
@@ -8,6 +9,7 @@ import { sendToWorkspaceHost, vscodeApi } from '../../lib/webview-api'
  *  it is told again (the snapshot opens every connection). */
 export function useChatInView(panelShown: boolean): void {
   useEffect(() => {
+    chatInView.value = panelShown
     const tell = () => askHost(() =>
       sendToWorkspaceHost(vscodeApi, 'workspace:chat-visible', panelShown && document.visibilityState !== 'hidden'))
     tell()

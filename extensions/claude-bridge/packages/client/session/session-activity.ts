@@ -7,6 +7,8 @@ export interface SessionActivityUpdate {
   waiting?: boolean
   lastMessage?: string
   pluginsPending?: boolean
+  /** The chat is back, and `isWorking` is from before: its server has not said yet. */
+  unconfirmed?: true
   hibernation?: 'asleep' | 'waking' | 'awake'
   /** Whether the Claude CLI answers Bridge; null: it does again. `since` is by
    *  the client's clock. Only a tab's page gets it (host/tab-activity.ts). */

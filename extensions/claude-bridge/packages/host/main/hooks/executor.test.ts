@@ -175,7 +175,7 @@ describe('client hook executor', () => {
         )
       }
       expect(resolveHookCwd(process.cwd(), tabDir)).toBe(process.cwd())
-      expect(resolveHookCwd(path.join(tabDir, 'missing'), path.join(tabDir, 'gone'))).toBe(os.homedir())
+      expect(() => resolveHookCwd(path.join(tabDir, 'missing'), path.join(tabDir, 'gone'))).toThrow('is not there')
     } finally {
       fs.rmSync(tabDir, { recursive: true, force: true })
     }

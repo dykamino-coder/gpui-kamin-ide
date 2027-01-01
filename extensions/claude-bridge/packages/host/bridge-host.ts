@@ -11,6 +11,7 @@ import { randomUUID } from 'node:crypto'
 import * as vscode from 'vscode'
 import { ipcMain, registerShimWindow, unregisterShimWindow, type BrowserWindow } from '@kaminide/host-compat'
 import type { Leaving, LeftQuestions } from '@kamin/bridge-client/host'
+import { ChatFolders } from './chat-folders'
 import { chatNotices } from './chat-notices'
 import { keepChatQuestions, questionChats, submitCard } from './chat-questions'
 import { registerCoreIpc, wireConnectionCallbacks } from './core-ipc'
@@ -76,6 +77,7 @@ export class BridgeHost extends PageHost {
   /** What chats without a tab still ask (chat-questions.ts). */
   private leftQuestions?: LeftQuestions
   private notices?: ReturnType<typeof chatNotices>
+  private chatFolders?: ChatFolders
   private readonly releases: Array<() => unknown> = []
   /** For an embedder that opens its saved chats itself (the browser host). */
   readonly recoverDraft: RecoverDraft
@@ -131,6 +133,8 @@ export class BridgeHost extends PageHost {
       config.history.onDidChange(() => { submissions.pruneRecords(); this.broadcast('saved-sessions:changed') }))
     const notices = this.notices = chatNotices(tabs, () => this.chatVisible(), () => this.openQuestions())
     submissions.onQuestions(() => notices.update())
+    const chatFolders = this.chatFolders = new ChatFolders(tabs, this.plugins.folderBack)
+    this.releases.push(() => chatFolders.dispose())
     const folders = vscode.workspace?.onDidChangeWorkspaceFolders?.(() => this.folderChanged())
     this.releases.push(() => folders?.dispose())
     // AskUserQuestion/ExitPlanMode wait for their card; the answer is the tool result.
@@ -145,6 +149,7 @@ export class BridgeHost extends PageHost {
   override broadcast(channel: string, ...args: unknown[]): void {
     this.leftQuestions?.observe(channel, args)
     super.broadcast(channel, ...args)
+    this.chatFolders?.observe(channel, args)
     if (channel === 'session:activity' || channel === 'tab:closed') this.notices?.observe(channel, args)
     if (channel === 'tab:switched') this.notices?.update()
   }

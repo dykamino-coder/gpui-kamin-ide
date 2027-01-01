@@ -55,6 +55,23 @@ it('keeps the same live region during preparation, execution, result, prose and 
   expect(box.querySelector('[role=status]')).toBeNull()
 })
 
+it('keeps one status line from a side question to its answer, while the CLI calls itself idle, busy and idle', () => {
+  activeTabId.value = 'tab'
+  tabs.value = [{ id: 'tab', status: 'connected' } as never]
+  const step = (state: string, isWorking: boolean, localResponse?: string) => {
+    act(() => {
+      tabActivity.value = new Map([['tab', { isWorking, rawTitle: '' }]])
+      submissions.value = new Map([['tab', [{ id: 'q', text: '/btw what', timestamp: '', state, localResponse } as never]]])
+      render(<ActivityStrip rows={[prompt]} />, box)
+    })
+    return box.querySelector('[role=status]')?.textContent
+  }
+  expect(step('sending', false)).toBe('Sending…')
+  for (const working of [false, true, false]) expect(step('sending', working, '')).toBe('Working')
+  expect(step('sending', false, 'A te')).toBe('Working')
+  expect(step('read', false, 'A test')).toBeUndefined()
+})
+
 it('keeps prose and reindexes its cursor without mutating the streamed entry', () => {
   const shown = liveContent(note)!
   expect(shown.message?.content).toEqual([{ type: 'text', text: 'Update' }])

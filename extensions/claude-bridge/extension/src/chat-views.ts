@@ -3,7 +3,7 @@
 // starts when the program shows it, and stays the page of that one session.
 import * as kaminide from 'kaminide'
 import type * as vscode from 'vscode'
-import { tellChat, tellName, tellPlace, type OneChat } from '@kamin/bridge-host/one-chat'
+import { tellChat, tellPlace, type OneChat } from '@kamin/bridge-host/one-chat'
 import type { BridgeHost } from './bridge-host'
 import type { SessionsBridge } from './sessions-bridge'
 
@@ -14,7 +14,6 @@ interface Shown {
   view: vscode.WebviewView
   /** The tab that is drawn because of this view. */
   tabId?: string | undefined
-  name?: string | undefined
 }
 
 const nameOf = (sessionId: string): string | undefined => kaminide.sessions.all.find(({ id }) => id === sessionId)?.name
@@ -65,7 +64,7 @@ export class ChatViews {
 
   /** The page of a session starts. */
   show(sessionId: string, view: vscode.WebviewView): vscode.Disposable {
-    const page: Shown = { view, name: nameOf(sessionId) }
+    const page: Shown = { view }
     this.shown.set(sessionId, page)
     this.draw(sessionId, page)
     const changes = view.onDidChangeVisibility(() => {
@@ -101,12 +100,6 @@ export class ChatViews {
     for (const [id, view] of this.named) if (!open.has(id)) {
       this.named.delete(id)
       view.dispose()
-    }
-    for (const [id, page] of this.shown) {
-      const name = nameOf(id)
-      if (page.name === name) continue
-      page.name = name
-      tellName(this.host, page.view.webview, this.of(id))
     }
     for (const id of open) if (!this.named.has(id)) this.named.set(id, this.register(chatViewId(id), id))
   }

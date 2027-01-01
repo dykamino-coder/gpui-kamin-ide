@@ -1,4 +1,5 @@
 // The native and browser pages bind the same SDK to their host transport.
+import { withFolders } from '../components/common/FolderName'
 import { Button } from '../components/ui/Button'
 import { computed, signal } from '@preact/signals'
 import { invShown, sub } from '../lib/bridge-transport'
@@ -15,6 +16,7 @@ import { returnInto, withReturned, type ReturnedBlock } from '@kamin/bridge-subm
 import type { WorkspaceDraft, WorkspaceDraftWireState } from '@kamin/bridge-contracts/workspace-draft'
 import { draftNotices as notices, setDraftNotice as setNotice } from '../signals/draft-notices'
 import { activeTabId, tabs } from '../signals/tabs'
+import { jsonlEntriesByTab } from '../signals/jsonl-store'
 import { lostLink } from '../signals/lost-link'
 import { errorText } from '../lib/own-errors'
 import { keepEarlyIn } from '../lib/early-draft'
@@ -65,9 +67,9 @@ function ask(channel: string, ...args: unknown[]): Promise<unknown> {
 type Selection = { engine?: string; model?: string; effort?: string }
 // The model of a recovered draft may be gone. Read the chat's choice and the live catalog while
 // the notice is shown: another model may be picked, and the catalog can arrive after the draft.
-const recovered = new Map<string, { text: string; selection: Selection }>()
-function notify(id: string, text: string, selection?: Selection) {
-  if (selection) recovered.set(id, { text, selection })
+const recovered = new Map<string, { text: string; selection: Selection; folders: string[] }>()
+function notify(id: string, text: string, selection?: Selection, folders: string[] = []) {
+  if (selection) recovered.set(id, { text, selection, folders })
   else recovered.delete(id)
   setNotice(id, text)
 }
@@ -214,6 +216,9 @@ export const draftProgress = computed(() => {
   return status === 'saved' || status === 'saving' || status === 'loading' ? status : undefined
 })
 
+/** Nothing stands in the open chat's feed yet. */
+const feedEmpty = computed(() => !jsonlEntriesByTab.value.get(activeTabId.value ?? '')?.length)
+
 /** One notice per tab. A return reason stays visible alongside a conflict or failed save. */
 export function DraftNotice() {
   void revision.value
@@ -225,8 +230,8 @@ export function DraftNotice() {
   const status = client.status(id)
   // Without a connection nothing can be saved: that is said once, and it is saved after it.
   const problem = status === 'conflict' || status === 'unsaved' && lostLink.value?.to !== 'workspace'
-  if (reason && !problem) return <div role="alert" data-workspace-draft="notice" class="ws-draft-status">
-    <span><span>{reason}{back.value.has(id) && <><br />Your message is back in the input.</>}</span></span>
+  if (reason && !problem) return <div role="alert" data-workspace-draft="notice" class={`ws-draft-status${feedEmpty.value ? ' over-empty' : ''}`}>
+    <span><span>{withFolders(reason, recovery?.folders ?? [])}{back.value.has(id) && <><br />Your message is back in the input.</>}</span></span>
     <Button size="compact" onClick={() => dismissNotice(id)}>Dismiss</Button></div>
   if (!problem) return null
   const why = unanswered.get(id)?.replace(/\.$/, '')

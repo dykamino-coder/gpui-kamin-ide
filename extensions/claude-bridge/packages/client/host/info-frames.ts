@@ -1,5 +1,6 @@
 // Engine, question, title, identity and activity frames of a tab.
 import { TabActivity } from './tab-activity.js'
+import { workSettled } from './session-frames.js'
 import type { ReadyHandlerCtx, ServerFrame } from './server-frame-types.js'
 import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
 import type { SessionUsage } from '@kamin/bridge-contracts/types'
@@ -74,6 +75,7 @@ export function infoFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean {
       const mcpCalls = ids(msg.mcpCalls)
       // A malformed list proves nothing absent: no card closes on it.
       if (elicitations && mcpCalls) ctx.reconcileOpenRequests({ elicitations, mcpCalls })
+      workSettled(ctx)
       break
     }
 

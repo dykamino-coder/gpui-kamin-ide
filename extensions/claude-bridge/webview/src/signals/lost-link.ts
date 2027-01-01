@@ -55,6 +55,9 @@ effect(() => {
     if (state) report(link, state)
   }
 })
+/** Nothing the person does in this chat gets through now. */
+export const linkLost = (tabId: string): boolean => lost.value.has(PAGE) || lost.value.has(tabId)
+
 /** The link of the shown chat that carries nothing, and since when. */
 export const lostLink = computed((): { to: 'workspace' | 'server'; since: number } | undefined => {
   const page = lost.value.get(PAGE)

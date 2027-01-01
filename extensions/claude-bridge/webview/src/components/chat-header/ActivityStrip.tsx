@@ -2,7 +2,7 @@ import { canShowTurnActivity } from '../../signals/turn-activity'
 import type { JSX } from 'preact'
 import { activeTabId, activeSessionTitle, tabs } from '../../signals/tabs'
 import { submissions } from '../../signals/submissions'
-import { submissionInFlight } from '../../lib/turn-busy'
+import { sideAnswerComing, submissionInFlight } from '../../lib/turn-busy'
 import { hasPendingQuestion } from '../../signals/widgets'
 import { tabWorking, tabWaiting, pinnedTitleColors } from '../../signals/ui'
 import type { ToolResultMap, TurnStepsEntry as Fold } from '@kamin/bridge-client/chat-view'
@@ -37,12 +37,13 @@ export function ActivityStrip({ rows, results, fold, history }: {
   const working = tabWorking.value.get(tabId)
   // A local submission can precede the first CLI activity frame. The previous
   // tool and title still belong to the old turn during that interval.
-  const sending = !working && submissionInFlight(submissions.value.get(tabId))
-    && tab?.status === 'connected'
-  if (!waiting && !working && !sending) return null
+  const sent = tab?.status === 'connected' && !working ? submissions.value.get(tabId) : undefined
+  const sending = submissionInFlight(sent)
+  const aside = sideAnswerComing(sent)
+  if (!waiting && !working && !sending && !aside) return null
   const title = activeSessionTitle.value
   const retry = streamRetry.value.get(tabId)
-  const { label, preview } = sending ? { label: 'Sending…', preview: undefined } : currentActivity(rows, results)
+  const { label, preview } = sending || aside ? { label: sending ? 'Sending…' : 'Working', preview: undefined } : currentActivity(rows, results)
   // A terminal title may be the command currently executed. Only expose
   // the structured activity label and keep arguments in the opened fold.
   const last = fold?._turnSteps.lastTool

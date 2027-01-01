@@ -43,7 +43,7 @@ export class CliSubmissions {
     private mod: SubmissionTransport,
     private busy: () => boolean,
     abort: () => boolean,
-    dialogEpoch: () => string | undefined = () => undefined,
+    dialogEpoch: (told?: boolean) => string | undefined = () => undefined,
     stop: Pick<TurnControl, 'justEnded' | 'pending'> = { justEnded: () => false, pending: () => false },
   ) {
     this.turn = { abort, justEnded: () => stop.justEnded(), pending: () => stop.pending() }

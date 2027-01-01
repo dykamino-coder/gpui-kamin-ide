@@ -18,7 +18,7 @@ test('the draft of a closed chat whose folder is gone opens in the workspace, an
   const told = () => host.wait(frame => frame.channel === 'workspace:draft:notice' && frame.args[0] === id, 'notice')
   const expected = [id, `The folder ${gone} is gone. This draft is now in ${project}. ` +
     'The original chat closed before delivery was confirmed. Check the conversation before sending this draft.',
-  { engine: 'claude', model: 'claude-gone-9-9' }]
+  { engine: 'claude', model: 'claude-gone-9-9' }, [gone, project]]
   assert.deepEqual((await told()).args, expected)
 
   await host.kill()
@@ -62,15 +62,17 @@ for (const [what, conversation] of [['a new chat', undefined], ['a chat with a h
       'The original chat could not be opened. Check this draft before sending.'
     host = await f.start({ resumes: false })
     const { args } = await host.wait(frame => frame.channel === 'workspace:draft:notice', 'notice')
-    assert.deepEqual(args.slice(1), [notice, { engine: 'claude', model: 'claude-gone-9-9' }])
+    assert.deepEqual(args.slice(1), [notice, { engine: 'claude', model: 'claude-gone-9-9' }, [sub, project]])
     const chat = (await host.invoke('tab:list')).find((row: any) => row.id === args[0])
     assert.deepEqual([chat.cwd, chat.engine, chat.model, chat.effort], [project, 'claude', 'claude-gone-9-9', 'low'])
     assert.deepEqual((await host.invoke('workspace:draft:get', chat.id)).value, original)
     // The person was in that chat: it is the one on the screen.
     assert.equal(await host.invoke('tab:get-active'), chat.id)
+    // The report of the start names that chat, so a page that shows it does not say the same twice.
     host.send('workspace:sync')
-    await host.wait(frame => frame.channel === 'workspace:snapshot-start' &&
-      frame.args[2].notices.includes('An unsent draft is now in a new chat.'), 'start message')
+    const report = (await host.wait(frame => frame.channel === 'workspace:snapshot-start' && frame.args[2], 'start report')).args[2]
+    assert.deepEqual([report.skipped, report.reasons, report.notices], [1, { [report.drafts[chat.id]]: 1 }, []])
+    assert.match(report.drafts[chat.id], /^ENOENT/)
 
     // It is an ordinary chat from now on, and the next start does not copy it.
     for (const end = Date.now() + 5000; saved().active !== chat.id; await new Promise(resolve => setTimeout(resolve, 20))) assert.ok(Date.now() < end)

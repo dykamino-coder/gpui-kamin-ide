@@ -2,9 +2,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { resolveToolPath, resolveWorkingDirectory } from './working-directory'
+import { firstDirectory, MissingFolder, resolveToolPath, resolveWorkingDirectory } from './working-directory'
 import { editFile, globSearch, grepSearch, readFile, writeFile } from '../mcp/tools/file-system'
-import { resolveWorkingDirectory as tabWorkingDirectory } from './working-directory'
 
 let project: string
 
@@ -20,28 +19,25 @@ function text(result: { content: Array<{ text?: string }> }): string {
 }
 
 describe('working directory rule', () => {
-  it('takes the first directory that exists and falls back to home', () => {
+  it('takes the first directory that exists', () => {
     const missing = path.join(project, 'missing')
     const file = path.join(project, 'plain.txt')
     fs.writeFileSync(file, 'x')
-    expect(resolveWorkingDirectory(missing, project)).toBe(project)
-    expect(resolveWorkingDirectory(project, os.homedir())).toBe(project)
-    expect(resolveWorkingDirectory(undefined, '', '  ', null, file, missing)).toBe(os.homedir())
-    expect(resolveWorkingDirectory('/home/bridge/.claude/bridge-sessions/id/id')).toBe(os.homedir())
+    expect(firstDirectory(missing, project)).toBe(project)
+    expect(firstDirectory(project, os.homedir())).toBe(project)
+    expect(firstDirectory(undefined, '', '  ', null, file, missing)).toBeUndefined()
   })
 
-  it('gives a tab without a folder the home directory, never the host process directory', () => {
-    expect(tabWorkingDirectory(undefined)).toBe(os.homedir())
-    expect(tabWorkingDirectory('')).toBe(os.homedir())
-    expect(tabWorkingDirectory(path.join(project, 'removed'))).toBe(os.homedir())
-    expect(tabWorkingDirectory(project)).toBe(project)
+  it('gives home for no folder at all, and nothing in place of one that is not there', () => {
+    for (const none of [undefined, null, '', ' ']) expect(resolveWorkingDirectory(none)).toBe(os.homedir())
+    expect(resolveWorkingDirectory(project)).toBe(project)
+    expect(() => resolveWorkingDirectory(path.join(project, 'removed'))).toThrow(MissingFolder)
   })
-
   it('resolves relative tool paths against the working directory', () => {
     const absolute = path.join(project, 'a.txt')
     expect(resolveToolPath(absolute, os.homedir())).toBe(absolute)
     expect(resolveToolPath(path.join('sub', 'a.txt'), project)).toBe(path.join(project, 'sub', 'a.txt'))
-    expect(resolveToolPath('a.txt', path.join(project, 'missing'))).toBe(path.join(os.homedir(), 'a.txt'))
+    expect(() => resolveToolPath('a.txt', path.join(project, 'missing'))).toThrow(MissingFolder)
   })
 })
 

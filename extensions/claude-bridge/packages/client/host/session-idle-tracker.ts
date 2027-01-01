@@ -44,8 +44,9 @@ export class SessionIdleTracker {
    *  the transcript begins after the stop, the one the CLI's own event opens
    *  once this one was idle, or the one after this one has settled. `typed`:
    *  by a key of the console, which a panel or an editor there can take for
-   *  itself; an answer that ends the turn says so. */
-  private stop: { idle: boolean; written: boolean; typed: boolean } | null = null
+   *  itself; an answer that ends the turn says so. `cut`: the connection was
+   *  replaced since, and work after that says that the stop did not arrive. */
+  private stop: { idle: boolean; written: boolean; typed: boolean; cut?: boolean } | null = null
 
   /** What the work was, as far as the CLI's events and the transcript say. */
   private work: 'turn' | 'command' | undefined
@@ -57,6 +58,7 @@ export class SessionIdleTracker {
   stopped(typed = false): void {
     if (!this.wasWorking) return
     this.stop ??= { idle: false, written: false, typed }
+    this.stop.cut = false
     if (!typed) this.stop.typed = false
   }
 
@@ -81,6 +83,7 @@ export class SessionIdleTracker {
   armSettle(): void {
     this.settleUntil = Date.now() + SETTLE_MS
     this.awaitingReplaySince = Date.now()
+    if (this.stop) this.stop.cut = true
   }
 
   /** The server has ended the replay: wait only for the statuses right after it. */
@@ -109,7 +112,7 @@ export class SessionIdleTracker {
   track(rawTitle: string | undefined, isWorking: boolean, hookDriven = false, consoleSnapshot = false): void {
     if (hookDriven) this.hookSeen = true
     if (isWorking) {
-      if (hookDriven && this.stop?.idle) this.stop = null
+      if (this.stop?.cut || (hookDriven && this.stop?.idle)) this.stop = null
       // A busy composer may be running only a local command, even one that
       // leaves no row. A live prompt or answer in read() confirms a turn.
       if (consoleSnapshot) this.work ??= 'command'

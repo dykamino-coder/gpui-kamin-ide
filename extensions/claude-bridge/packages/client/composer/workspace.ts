@@ -14,7 +14,8 @@ export interface DraftTransport {
 export interface DraftEvents {
   choices?: DraftChoices | undefined
   changed?(): void
-  notice?(tab: string, text: string, selection?: { engine: string; model: string }): void
+  /** `folders`: the full paths the text names. */
+  notice?(tab: string, text: string, selection?: { engine: string; model: string }, folders?: string[]): void
   /** The host's draft of the tab, before the input shows it. */
   state?(tab: string, state: WorkspaceDraftWireState): void
   retained?(tabs: ReadonlySet<string>): void
@@ -38,11 +39,11 @@ export function connectWorkspaceDrafts(port: DraftTransport, events: DraftEvents
       events.state?.(id, state as WorkspaceDraftWireState)
       client.observe(id, state as WorkspaceDraftWireState)
     }),
-    port.on('workspace:draft:notice', (id, text, selection) => {
+    port.on('workspace:draft:notice', (id, text, selection, folders) => {
       if (typeof id !== 'string' || typeof text !== 'string') return
       const pick = selection as { engine?: unknown; model?: unknown } | undefined
       if (typeof pick?.engine === 'string' && typeof pick.model === 'string')
-        events.notice?.(id, text, { engine: pick.engine, model: pick.model })
+        events.notice?.(id, text, { engine: pick.engine, model: pick.model }, ...(Array.isArray(folders) ? [folders.map(String)] : []))
       else events.notice?.(id, text)
     }),
     port.on('tab:list-changed', list => {

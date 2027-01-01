@@ -28,7 +28,7 @@ export interface DraftsIpcContext {
   /** Every view hears an accepted draft (workspace:draft:state). */
   published: (id: string, state: unknown) => void
   /** Every view hears the tab's draft notice (workspace:draft:notice). */
-  notice?: (tabId: string, text: string, recovered?: boolean) => void
+  notice?: (tabId: string, text: string, recovered?: { folders?: string[] | undefined }) => void
   /** The chats that are open: a draft of any other is gone with its chat. */
   tabIds: () => string[]
   /** The scope drafts are filed under besides server and token. */
@@ -119,7 +119,7 @@ export function registerDraftsIPC(ctx: DraftsIpcContext): NativeDrafts {
     const tab = String(id), store = drafts(), key = chats.key(tab)
     const read = () => {
       if (store !== drafts() || key !== chats.key(tab)) throw new Error('The chat changed while reading its draft')
-      void notices.tell(tab)
+      notices.tell(tab)
       return refusals.tell(key, store.get(key))
     }
     const wait = busy(tab)

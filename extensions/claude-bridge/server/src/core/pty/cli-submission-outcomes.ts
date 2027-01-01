@@ -33,7 +33,7 @@ export function deferred(queue: SubmissionQueue, item: Submission): void {
   queue.takenBack(item)
   item.state = 'queued'
   item.acceptedAt = undefined
-  item.dialogEpoch = queue.dialogEpoch()
+  item.dialogEpoch = queue.dialogEpoch(true)
   item.warning = queue.mod.promptWait?.(queue.handOffAt)
   queue.emit(item)
   queue.changed()

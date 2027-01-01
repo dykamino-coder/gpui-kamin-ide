@@ -9,6 +9,7 @@ import { activeTabId, switchTabLocal, tabs } from '../signals/tabs'
 const state = vi.hoisted(() => ({ activeTabId: 'a', boundTabId: 'a', busy: false, queued: 0, resumeNotFound: false, refusal: undefined as 'session-limit' | undefined }))
 vi.mock('./command-state', () => ({ snapshot: () => state }))
 vi.mock('./send-message', () => ({ sendMessageToTab: vi.fn() }))
+vi.mock('./stop-turn', () => ({ stopTurn: vi.fn() }))
 vi.mock('./open-segment', () => ({ openDisplaySegment: vi.fn() }))
 vi.mock('@bridge/storage', () => ({ storage: { get: () => null, set: () => {} } }))
 

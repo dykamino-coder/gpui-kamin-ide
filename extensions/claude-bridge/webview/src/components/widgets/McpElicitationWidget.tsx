@@ -1,6 +1,7 @@
 // A connector's question that this client asks itself: the chat that called the
 // connector has no Bridge server to ask it, or no such chat is known.
 import { useBridge } from '../../hooks/useBridge'
+import { chatName } from '../../signals/session-names'
 import { tabs } from '../../signals/tabs'
 import { settleQuestion, type McpElicitationData } from '../../signals/widgets'
 import { ConnectorForm } from './ConnectorForm'
@@ -9,7 +10,7 @@ import { ConnectorForm } from './ConnectorForm'
  *  not ask, and which chats may be waiting for the answer. */
 function askerNote({ tabId, calledFrom }: McpElicitationData): string | undefined {
   if (tabId) return undefined
-  const callers = tabs.value.filter(tab => calledFrom?.includes(tab.id)).map(tab => `«${tab.sessionTitle || tab.label}»`)
+  const callers = tabs.value.filter(tab => calledFrom?.includes(tab.id)).map(tab => `«${chatName(tab)}»`)
   return 'The connector asks this, not this chat.' + (callers.length ? ` Chats that use it now: ${callers.join(', ')}.` : '')
 }
 

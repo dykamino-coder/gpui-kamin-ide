@@ -3,7 +3,8 @@
 // a page reload mid-turn no readiness is reported yet, and controls with
 // defaults of their own would disagree.
 import { tabPromptReady } from '../signals/connection'
-import { tabWorking } from '../signals/ui'
+import { tabWorking, unconfirmedWork } from '../signals/ui'
+import { linkLost } from '../signals/lost-link'
 import { tabs } from '../signals/tabs'
 import { submissions, type Submission } from '../signals/submissions'
 
@@ -21,6 +22,11 @@ export function submissionInFlight(items: readonly Submission[] | undefined): bo
   )
 }
 
+/** The CLI answers a side question: no turn of the chat, yet work that Stop ends. */
+export function sideAnswerComing(items: readonly Submission[] | undefined): boolean {
+  return !!items?.some((item) => item.localResponse !== undefined && item.state === 'sending')
+}
+
 /** A tab without a live connection has no turn to stop; otherwise a prompt not
  *  known to be ready, an engine reporting work, or a message still on its way
  *  is a running turn. */
@@ -36,11 +42,13 @@ export function turnBusyFrom(
 }
 
 export function turnBusy(tabId: string | null | undefined): boolean {
-  if (!tabId) return false
+  // No Stop that cannot get through, and none for a turn that may have ended.
+  if (!tabId || linkLost(tabId) || unconfirmedWork.value.has(tabId)) return false
+  const sent = submissions.value.get(tabId)
   return turnBusyFrom(
     tabs.value.find((tab) => tab.id === tabId)?.status,
     tabPromptReady.value.get(tabId),
     tabWorking.value.get(tabId),
-    submissionInFlight(submissions.value.get(tabId)),
+    submissionInFlight(sent) || sideAnswerComing(sent),
   )
 }

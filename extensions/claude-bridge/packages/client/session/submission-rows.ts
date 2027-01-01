@@ -21,6 +21,8 @@ export interface PendingSubmission extends SubmissionUpdate {
   originatedHere?: boolean
   /** The first send from an idle composer can race its first reply. */
   sentWhileReady?: boolean
+  /** Its engine can store the row before it says that it took the message. */
+  rowMayLead?: boolean
 }
 
 interface OrderedRow {
@@ -52,6 +54,10 @@ function precedesReply(item: PendingSubmission): boolean {
     (!!item.sentWhileReady && item.state === 'queued' && !item.warning))
 }
 
+/** The row that came may be this message, though nobody has said so yet. */
+const rowCame = (item: PendingSubmission): boolean => precedesReply(item) ||
+  (!!item.rowMayLead && ['queued', 'sending', 'native'].includes(item.state ?? '') && !item.warning)
+
 /** A preview never commits delivery. Reserve confirmed identities first, then
  *  reconcile the entire local queue once with the same ordering as the host. */
 export function pendingSubmissionRows(
@@ -67,7 +73,7 @@ export function pendingSubmissionRows(
       if (item.uuid) {
         confirmed ??= confirmedReceiptIds(entries, items)
         if (confirmed.has(item.id)) continue
-      } else if (precedesReply(item)) {
+      } else if (rowCame(item)) {
         queue.push({ id: item.id, engine: item.engine, content: item.text,
           afterOrd: item.afterOrd ?? -1, enqueuedAt: 0, requireOrdinal: true })
       }
@@ -102,7 +108,8 @@ export function pendingSubmissionRows(
         ? { submissionAfterOrd: item.afterOrd ?? -1 } : {}),
       ...(item.state === 'uncertain' ? { unconfirmedSubmission: true } : {}),
     })
-    if (item.localResponse !== undefined) {
+    // Nothing of an answer that is still to come: an empty row reads as a notice.
+    if (item.localResponse || (item.localResponse !== undefined && item.state !== 'sending')) {
       result.push({
         type: 'assistant',
         engine: item.engine,
