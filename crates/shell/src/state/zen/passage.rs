@@ -116,6 +116,7 @@ impl RootView {
                 self.zen_arrives(cx);
             }
         }
+        held::nudge(view);
         // It may stand on the canvas already, under its cover.
         cx.notify();
     }

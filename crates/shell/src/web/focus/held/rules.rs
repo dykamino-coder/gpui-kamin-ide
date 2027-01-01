@@ -3,6 +3,10 @@
 use super::line::{Line, Written};
 use super::owed::Owed;
 use crate::host::webview_documents::{CHAT_VIEW_ID, CONSOLE_VIEW_ID, chat_of};
+use std::time::Duration;
+
+/// Persist the draft periodically. Time alone never grants input to a page.
+pub(super) const PATIENCE: Duration = Duration::from_secs(180);
 
 /// The page a key is for while the page of the chosen chat does not exist yet.
 pub(crate) const TO_COME: &str = "";
@@ -16,6 +20,12 @@ impl Held {
     /// its keys are of the chat only while it is the one that was chosen.
     fn hears(&self, view: &str) -> bool {
         is_chat(view) || self.view == view
+    }
+
+    /// The page `view` can be given the text. One that is behind has the field as
+    /// it was: a text that was sent or taken out since would come back with this.
+    pub(super) fn takes(&self, view: &str) -> bool {
+        self.there && self.view == view && !crate::web::outdated::shows_old(view)
     }
 }
 
@@ -191,6 +201,16 @@ impl State {
         self.write_down();
         self.held = None;
         self.handed = None;
+    }
+
+    /// The page has not taken the text for this long: it hangs, is behind or is
+    /// gone. The text goes into the draft, the chat is still waited for.
+    pub(super) fn overdue(&mut self, number: u64, waited: Duration) -> bool {
+        let overdue = waited > PATIENCE && self.waiting(number).is_some();
+        if overdue {
+            self.write_down();
+        }
+        overdue
     }
 
     /// The same, while the chat is still waited for.
