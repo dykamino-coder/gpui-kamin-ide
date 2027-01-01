@@ -76,9 +76,7 @@ impl Scene {
             return false;
         };
         let held = cell.content.borrow().clone();
-        if let Some(rect) = cell.damage.take() {
-            self.book.layer_damage = Some(self.book.layer_damage.map_or(rect, |d| d.union(&rect)));
-        }
+        self.book.layer_damage.extend(&cell.damage.take());
         // Called as the command is pushed: it lands at the end.
         let at = self.paint_operations.len() as u32;
         let seq = self.hits.next_seq();
@@ -251,15 +249,15 @@ impl Scene {
         // writes do not track: with groups the damage holds only once the
         // groups are matched (`note_frame_damage_moved`).
         let grouped = !self.groups.is_empty() || !previous.groups.is_empty();
-        self.book.damage = (same && !grouped).then_some(self.book.layer_damage);
-        self.book.grouped_damage = (same && grouped).then_some(self.book.layer_damage);
+        self.book.damage = (same && !grouped).then(|| self.book.layer_damage.clone());
+        self.book.grouped_damage = (same && grouped).then(|| self.book.layer_damage.clone());
     }
 
-    /// The device-pixel rectangle this frame changed against the frame
-    /// before it: `Some(None)` — nothing, `Some(Some(r))` — only `r` (values
-    /// written into its layers), `None` — unknown (new paint).
+    /// The device-pixel rectangle around what this frame changed against the
+    /// frame before it: `Some(None)` — nothing, `Some(Some(r))` — only inside
+    /// `r` (values written into its layers), `None` — unknown (new paint).
     pub fn damage(&self) -> Option<Option<Bounds<ScaledPixels>>> {
-        self.book.damage
+        self.book.damage.as_ref().map(|set| set.bounds())
     }
 
     /// Count `n` primitives copied from an earlier scene.
