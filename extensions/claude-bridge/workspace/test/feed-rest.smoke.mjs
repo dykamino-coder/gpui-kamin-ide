@@ -71,9 +71,11 @@ test('lines on the screen stay where they are when something at the end of the c
       const host = document.querySelector('.chat-panel'), seen = new Map(), moves = []
       let over = false
       window.stopWatch = () => { over = true; window.stopWatch = null; return moves }
-      // After the paint: what observers put right within the frame was never seen.
-      const painted = new MessageChannel()
-      painted.port1.onmessage = () => {
+      // The last observer of a frame sees what is painted: what the page's own observers put
+      // right is done, and a task between two frames, whose layout nobody saw, is not read.
+      const beat = document.body.appendChild(document.createElement('i'))
+      beat.style.cssText = 'position:fixed;visibility:hidden;height:1px;width:1px'
+      const painted = new ResizeObserver(() => {
         const box = host.getBoundingClientRect()
         for (const el of host.querySelectorAll('[data-row-key]:not([data-live-turn])')) {
           const { top, bottom } = el.getBoundingClientRect(), key = el.dataset.rowKey
@@ -82,11 +84,12 @@ test('lines on the screen stay where they are when something at the end of the c
         }
         const { next } = window
         window.next = undefined
-        if (next) window.dispatchEvent(new MessageEvent('message', { data: next }))
-      }
+        if (next) setTimeout(() => window.dispatchEvent(new MessageEvent('message', { data: next })))
+      })
+      painted.observe(beat)
       const frame = () => {
-        if (over) return painted.port1.close()
-        painted.port2.postMessage(0)
+        if (over) { painted.disconnect(); return beat.remove() }
+        beat.style.width = beat.style.width === '1px' ? '2px' : '1px'
         requestAnimationFrame(frame)
       }
       requestAnimationFrame(frame)
@@ -152,6 +155,25 @@ test('lines on the screen stay where they are when something at the end of the c
     await page.waitForTimeout(300)
     assert.equal(await page.evaluate(() => document.querySelector('.chat-panel').lastElementChild.getBoundingClientRect().height), 0)
     assert.ok(Math.abs(await gap()) <= 1)
+  })
+  await t.test('the answer of a side question beside running steps comes in one move', async () => {
+    await page.evaluate(() => window.__scrollChatToBottom())
+    const call = { ...row(41, 'assistant', ''), message: { id: 'm-41', role: 'assistant',
+      content: [{ type: 'tool_use', id: 'call-41', name: 'Bash', input: { command: 'sleep 20', description: 'Sleep' } }] } }
+    await push(['jsonl-entries', [row(40, 'user', 'Run it.'), call]])
+    await push(['session:activity', { hookDriven: true, isWorking: true, promptReady: false }])
+    await page.locator('[data-live-turn] .turn-steps-summary').click()
+    await page.locator('[data-live-turn] .turn-steps-body').waitFor()
+    const asked = { id: 'side-1', text: '/btw How long?', createdAt: Date.now(), cancelable: false, localResponseTitle: 'Side question' }
+    await push(['session:submission', { ...asked, state: 'sending', localResponse: '' }])
+    await page.locator('.chat-panel').getByText('How long?').waitFor()
+    await page.waitForTimeout(400)
+    const came = await watch(() => push(['session:submission', { ...asked, state: 'read', committed: true, localResponse: 'Twenty seconds.' }]),
+      () => page.locator('.chat-panel').getByText('Twenty seconds.').waitFor())
+    console.log(`# side answer: ${JSON.stringify(came)}`)
+    assert.equal(came.down, 0, 'the steps have their height at once in their new place')
+    await push(['session:activity', { hookDriven: true, isWorking: false, promptReady: true }])
+    await page.locator('[data-live-turn]').waitFor({ state: 'detached' })
   })
   assert.deepEqual(errors, [])
 })
