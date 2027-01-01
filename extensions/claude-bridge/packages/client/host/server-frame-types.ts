@@ -37,7 +37,7 @@ export interface HandlerCtx {
   setSettingsDir: (d: string) => void
   /** Returns false when the tab keeps its stored identity (INC-2026-0070
    *  hold): the id must then not be persisted as the tab's conversation. */
-  setConversationId: (id: string, revision?: number, sessionId?: string) => boolean
+  setConversationId: (id: string, revision?: number, sessionId?: string, continues?: unknown) => boolean
   scheduleReconnect: () => void
   /** On session:exit: whether the engine keeps ending at its start, so that the
    *  chat waits for the user instead of starting it again. */

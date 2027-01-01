@@ -12,26 +12,30 @@
   margin: 0 auto;
   box-sizing: border-box;
 }
+/* A value has room to change without moving the next one. A row too narrow for
+   that gives the room up first, and then wraps: no value is ever cut off. */
+.usage-limits-row { flex-wrap: wrap; row-gap: 4px; }
 .usage-plan {
-  flex: none;
+  flex: 1 1 auto;
   display: flex;
   align-items: center;
   gap: 12px;
-  min-width: 30em;
+  max-width: 30em;
+  min-width: max-content;
 }
-.usage-context { min-width: 14em; }
+.usage-context { max-width: 14em; min-width: max-content; }
 @container usage (width < 648px) {
   .usage-meter { display: none; }
-  .usage-plan { min-width: 21em; }
-  .usage-context { min-width: 10em; }
+  .usage-plan { max-width: 21em; }
+  .usage-context { max-width: 10em; }
 }
 @container usage (width < 468px) {
-  .usage-plan { min-width: 10em; }
+  .usage-plan { max-width: 10em; }
   .usage-reset { display: none; }
 }
 @container usage (width < 315px) {
-  .usage-plan { min-width: 8.5em; }
-  .usage-context { min-width: 5em; }
+  .usage-plan { max-width: 8.5em; }
+  .usage-context { max-width: 5em; }
   .usage-context > :first-child { display: none; }
 }
 

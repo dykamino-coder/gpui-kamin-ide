@@ -127,7 +127,24 @@ export class OpenTabs {
     return { revision: this.listRevision, generation: this.generation, tabs: this.list() }
   }
 
+  /** Lists asked for inside one step, told when it ends. A chat's first engine switch
+   *  names the new conversation before the new engine: a list in between showed the engine
+   *  the chat had left, and a message written then was addressed to it. */
+  private steps = 0
+  private owed = false
+
+  oneStep(act: () => void): void {
+    this.steps++
+    try {
+      act()
+    } finally {
+      if (--this.steps === 0 && this.owed) this.tellListChanged()
+    }
+  }
+
   tellListChanged(): void {
+    this.owed = this.steps > 0
+    if (this.owed) return
     this.announce()
     this.listRevision++
     if (this.window.isDestroyed()) return

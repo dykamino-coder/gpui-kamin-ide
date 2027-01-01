@@ -30,3 +30,9 @@ export function sendGate(status: string, notReady: boolean, waking = false): Sen
   if (status === 'disconnected' || status === 'error') return 'not-connected'
   return 'send'
 }
+
+/** The composer looks unavailable only where Send does not take the message.
+ *  A held message goes by itself, so it does not count. */
+export function refusesSend(gate: SendGate, refusal: unknown, tab?: { resumeNotFound?: boolean }): boolean {
+  return gate === 'not-connected' || !!refusal || !!tab?.resumeNotFound
+}

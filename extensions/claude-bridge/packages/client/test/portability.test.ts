@@ -55,7 +55,8 @@ it('bundles the entry and both examples for the browser without a Node built-in'
   // withdrawing abandoned asks adds about 1,700 characters. Release tarball
   // and gzip limits are checked separately.
   // Telling that a server has stopped answering, before its link is dropped, adds about 2 kB.
-    expect(entry.text.length).toBeLessThan(126_000)
+  // The shorter pause while no connection opens at all is about 0.4 kB.
+    expect(entry.text.length).toBeLessThan(126_500)
 }, 30_000)
 
 // scripts/pack.mjs leaves every other package external, so an import of one that

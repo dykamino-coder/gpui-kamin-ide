@@ -48,7 +48,7 @@ impl Render for Fixture {
             Picker::Symbols => crate::ui::workspace_symbols::workspace_symbols(
                 &[],
                 0,
-                5,
+                Some("No symbols"),
                 &Default::default(),
                 &self.input,
                 vh,

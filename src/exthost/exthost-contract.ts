@@ -108,7 +108,7 @@ export interface ExtHost extends Disposable {
   /** semantic tokens (remapped to the standard legend). */
   provideDocumentSemanticTokens(uri: string): Promise<SemanticTokensDto | null>
   /** Workspace symbols (Go to Symbol in Workspace, Ctrl+T) — query, not per-doc. */
-  provideWorkspaceSymbols(query: string): Promise<WorkspaceSymbolDto[]>
+  provideWorkspaceSymbols(query: string): Promise<WorkspaceSymbolDto[] | null>
   /** inbound webview events relayed from the renderer's iframes. */
   webviewMessage(id: string, msg: unknown, owner?: string): boolean
   /** A page's queued frames in one round trip, delivered in order: one answer

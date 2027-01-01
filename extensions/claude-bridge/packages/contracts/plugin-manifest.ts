@@ -75,4 +75,3 @@ export function manifestFieldsNotCarried(manifest: Record<string, unknown>): str
   if (recordOf(manifest.interface)?.defaultPrompt !== undefined) notCarried.push('interface.defaultPrompt: starter prompts are not shown')
   return notCarried
 }
-

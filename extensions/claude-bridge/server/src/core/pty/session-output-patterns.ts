@@ -51,3 +51,6 @@ export const ANSI_STRIP_OSC = /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g
 export const STATUS_RE = /[·*✳✻⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]\s*([A-Za-zА-Яа-я][A-Za-zА-Яа-я ]{2,30}[…])\s*\(([^)]{2,80})\)/
 export const OSC_TITLE_RE = /\x1b\](?:0|2);([^\x07\x1b]+)(?:\x07|\x1b\\)/
 export const STATUS_WINDOW = 400 // bytes stripped around a spinner glyph (status ≤ ~120 rendered)
+/** A CLI at work puts a mark before its window title (◐ ◑, Braille dots). At rest
+ *  the mark is an emoji-like ✳, and a starting CLI shows the bare name. */
+export const TITLE_AT_WORK_RE = /^(?!\p{Extended_Pictographic})\p{So}\s/u

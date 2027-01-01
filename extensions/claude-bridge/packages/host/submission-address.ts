@@ -8,6 +8,7 @@ export type Target = Address & Pick<Delivery, 'model' | 'effort'> & {
   session: string | undefined
   /** May confirm an old attempt even before the new session can send. */
   receiptSession?: string | undefined
+  /** Every name the chat has had, once it has had more than one. */
   continuedFrom?: string[]
   leaving?: string
 }
@@ -37,7 +38,10 @@ export function readdress(waiting: Delivery[], { engine, model, effort }: Target
   return left.length > 0
 }
 
-export function matches(route: Address, target: Address) {
-  return (route.chatKey ? route.chatKey === target.chatKey && (!route.conversation || route.conversation === target.conversation)
+/** A message keeps the name the chat had when it was written: the first engine switch gives the
+ *  chat another one, and a page learns it only from the next list. */
+export function matches(route: Address, target: Pick<Target, 'chatKey' | 'conversation' | 'engine' | 'cwd' | 'continuedFrom'>) {
+  const named = !route.conversation || route.conversation === target.conversation || !!target.continuedFrom?.includes(route.conversation)
+  return (route.chatKey ? route.chatKey === target.chatKey && named
     : !!route.conversation && route.conversation === target.conversation && route.cwd === target.cwd) && route.engine === target.engine
 }

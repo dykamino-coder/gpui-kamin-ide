@@ -36,7 +36,11 @@ export function tabCoreHost<S extends TabSocket>(tab: TabSession<S>): CoreHost<S
     socketError: (error) => tab.setState({ ...socketError(error), status: 'connecting' }),
     opened: (sock) => (tab.ports.opened?.(sock, tabId), tab.socketOpened(sock)),
     start: (sock) => void tab.start.begin(sock),
-    dispatch: (msg) => tab.dispatchMessage(msg),
+    dispatch: (msg) => {
+      const act = () => tab.dispatchMessage(msg)
+      if (tab.tabHooks.oneStep) tab.tabHooks.oneStep(act)
+      else act()
+    },
     socketClosed: () => (tab.start.hooks.cancel(!tab.link.intentional), tab.turn.dropped(), history.download.dispose()),
     disconnected: () => tab.setState({ status: 'disconnected' }),
     peerClosed: (code, reason) => {
@@ -88,7 +92,7 @@ export function tabCoreHost<S extends TabSocket>(tab: TabSession<S>): CoreHost<S
         emitPageEvent(views, 'bridge:console-reset', tabId)
         return
       }
-      leavingConversation()
+      if (kind === 'changed') leavingConversation()
     },
     adopted: () => history.ensureMirror(),
     switchedConversation: (id, continues) => tab.tabHooks.onConversationId?.(tabId, id, continues),

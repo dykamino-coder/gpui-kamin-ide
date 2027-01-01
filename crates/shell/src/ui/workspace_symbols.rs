@@ -16,12 +16,17 @@ use smol::channel::Sender;
 
 pub(crate) const MAX_ROWS: usize = 100;
 
+/// The answer to one query: what was found, or why nothing could be searched.
+pub type Found = Result<Vec<SymbolHit>, &'static str>;
+pub const NOBODY_KNOWS: &str = "No installed extension can search symbols";
+pub const NO_ANSWER: &str = "Symbols could not be searched";
+
 // Компонент дизайн-системы: аргументы — его пропсы.
 #[allow(clippy::too_many_arguments)]
 pub fn workspace_symbols(
     results: &[SymbolHit],
     active: usize,
-    query_len: usize,
+    says: Option<&'static str>,
     reveal: &RowReveal,
     input: &Entity<InputState>,
     viewport_h: f32,
@@ -39,7 +44,7 @@ pub fn workspace_symbols(
         };
         symbol_row(at, h, tx)
     });
-    let none = (query_len > 0).then(|| "No symbols".into());
+    let none = says.map(Into::into);
     let most = picker_frame::list_height(viewport_h);
     Picker {
         name: "ov-symbols",
