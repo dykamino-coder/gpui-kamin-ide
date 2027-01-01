@@ -28,7 +28,7 @@ fn paths_keep_absolute_bounds_through_nested_transforms() {
     let Node::Group(root) = &tree.root().children()[0] else { panic!("root group") };
     let Node::Group(child) = &root.children()[0] else { panic!("group") };
     let Node::Path(path) = &child.children()[0] else { panic!("path") };
-    assert_eq!(path.abs_bounding_box(), Rect::from_xywh(7.0, 12.5, 20.0, 36.0).unwrap());
+    assert_eq!(path.abs_bounding_box(), Rect::from_xywh(7.0, 12.5, 20.0, 36.0));
 }
 
 #[test]

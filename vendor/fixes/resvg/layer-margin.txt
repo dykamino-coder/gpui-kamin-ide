@@ -1,0 +1,1 @@
+Group layers: keep the two pixel anti-aliasing margin around the needed part of the canvas, so that a shape ending at its edge is drawn as it is elsewhere.
