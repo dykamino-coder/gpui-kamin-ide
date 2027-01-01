@@ -37,6 +37,9 @@ export function forkExtHost(deps: ParentDeps): ExtHostHandle & { flushStorage():
   let child: ChildProcess | null = null
   let disposed = false
   let stopping: Promise<boolean> | undefined
+  const notice = (severity: "info" | "error", title: string, message: string): void => {
+    deps.broadcast("kamin:notification:show", { id: HOST_NOTICE, severity, title, message, timestamp: Date.now() })
+  }
   const stop = (why?: unknown): Promise<boolean> => {
     ready = false
     if (!child || !endpoint) return Promise.resolve(false)
@@ -143,6 +146,7 @@ export function forkExtHost(deps: ParentDeps): ExtHostHandle & { flushStorage():
       } else if (channel === CHILD_RESTART && endpoint === ep) {
         void stop()
       } else if (channel === CHILD_READY && !stopping) {
+        if (respawnAttempts) notice("info", "Extension host restarted", "Extensions are running again.")
         respawnAttempts = 0 // a clean activation clears the crash-loop backoff
         // A RE-ready (after a crash) means the child's mirror/registry restarted
         // empty — tell the renderer to re-seed open docs + rebuild its views.
@@ -224,20 +228,12 @@ export function forkExtHost(deps: ParentDeps): ExtHostHandle & { flushStorage():
       respawnAttempts += 1
       if (respawnAttempts > RESPAWN_GIVE_UP) {
         failReadyWaiters("extension host disabled") // no child is coming — fail waiters now
-        deps.broadcast("kamin:notification:show", {
-          id: HOST_NOTICE, severity: "error", title: "Extension host disabled",
-          message: "The extension host crashed repeatedly and was not restarted. Reload the window to retry.",
-          timestamp: Date.now(),
-        })
+        notice("error", "Extension host disabled",
+          "The extension host crashed repeatedly and was not restarted. Reload the window to retry.")
         return
       }
-      deps.broadcast("kamin:notification:show", {
-        id: HOST_NOTICE, severity: "error", title: "Extension host restarted",
-        message: childGeneration === 1
-          ? `The extension host process exited (code ${String(code)}) and was restarted.`
-          : `The extension host process was restarted ${childGeneration} times. Last exit code: ${String(code)}.`,
-        timestamp: Date.now(),
-      })
+      notice("error", "Extension host stopped",
+        `The extension host process exited (code ${String(code)}) and is being restarted.`)
       const delay = RESPAWN_BACKOFF_MS[Math.min(respawnAttempts - 1, RESPAWN_BACKOFF_MS.length - 1)]
       setTimeout(spawn, delay)
     })
