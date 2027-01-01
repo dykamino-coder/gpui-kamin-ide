@@ -33,6 +33,8 @@ impl Document<'_> {
         if session.budget.bytes(source_bytes as u64) && session.budget.nodes(source_nodes + self.nodes.len()) {
             session.expand(self, base.as_ref(), 0);
         }
+        // KaminIDE patch: a reference already cut reads as absent, so the search needs the whole graph.
+        self.circular_references.clear();
         self.circular_references = find_circular_references(self);
     }
 }

@@ -175,6 +175,17 @@ mod session_limits {
     }
 
     #[test]
+    fn a_resource_cycle_stays_cut_after_the_external_pass() {
+        let text = r#"<svg xmlns="http://www.w3.org/2000/svg"><clipPath id="a"><rect width="1" height="1" clip-path="url(#b)"/></clipPath><clipPath id="b"><rect width="1" height="1" clip-path="url(#a)"/></clipPath></svg>"#;
+        let xml = roxmltree::Document::parse(text).unwrap();
+        let mut doc = super::super::super::parse(&xml, None, crate::DEFAULT_MAX_DEPTH, false, 20, None).unwrap();
+        let cut = doc.circular_references.clone();
+        assert_eq!(cut.len(), 1);
+        doc.import_external(&crate::Options::default(), &crate::Resolvers::default(), text.len(), 6);
+        assert_eq!(doc.circular_references, cut);
+    }
+
+    #[test]
     fn xml_and_typed_text_are_bounded_before_insertion() {
         let mut budget = Budget { nodes_left: 2, ..Default::default() };
         assert!(budget.parse_xml("<svg><g/></svg>").is_none());
