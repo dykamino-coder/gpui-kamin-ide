@@ -39,6 +39,11 @@ export class ViewFeed {
     },
     undefined,
     view => { outdated(view, false) },
+    (view, current) => {
+      // No CLI waited for the console of a page that was given up.
+      if (current) this.consoles.check(view)
+      this.onRecovered?.(view)
+    },
   )
   /** Console output and restated chat states a page does not need. */
   private readonly frames = new ViewFrames<vscode.Webview>()
@@ -52,6 +57,8 @@ export class ViewFeed {
   onNeeded: ((views: Views, shown: boolean) => void) | undefined
   /** A page refused its catch-up MAX_FAILURES times. */
   onStalled: ((view: vscode.Webview) => void) | undefined
+  /** It took one after all, or its page starts over. */
+  onRecovered: ((view: vscode.Webview) => void) | undefined
 
   /** `consoleGone`: the page draws no console a CLI could wait for. */
   constructor(
@@ -91,15 +98,23 @@ export class ViewFeed {
     let accepted = false
     try {
       accepted = await this.transport.send(view, frame)
+      if (accepted) this.heard(view)
       return accepted
     } finally {
       if (!accepted && ticket && this.lists.refused(view, ticket)) this.delivered(view, true, false, frame)
     }
   }
 
-  /** What the page did may have changed what it shows of a chat's state. */
+  /** The page said something. What it did may have changed what it shows of a chat's state. */
   forgetShown(view: vscode.Webview): void {
     this.frames.forget(view)
+    this.heard(view)
+  }
+
+  /** A page that hung, or slept with the computer, and was given up is there again.
+   *  It is caught up once, whatever it took or said meanwhile. */
+  private heard(view: vscode.Webview): void {
+    if (this.isStalled(view) && this.isVisible(view)) this.resyncs.heard(view)
   }
 
   /** The page starts over: the resyncs of its previous document are done with. */
@@ -270,7 +285,12 @@ export class ViewFeed {
 
   private delivered(view: vscode.Webview, resyncable: boolean, accepted: boolean, frame: HostFrame): void {
     if (!this.views.has(view)) return
-    if (accepted) { this.consoles.delivered(view, true); this.frames.took(view, frame); return }
+    if (accepted) {
+      this.consoles.delivered(view, true)
+      this.frames.took(view, frame)
+      this.heard(view)
+      return
+    }
     this.frames.forget(view)
     if (!resyncable) {
       this.frames.miss(view, frame)
@@ -281,7 +301,7 @@ export class ViewFeed {
     // The page missed output: no CLI waits for it until it reports again.
     this.consoles.delivered(view, false)
     // A panel reported as not responding keeps the mark for its next reveal.
-    if (this.resync.isHidden(view) || this.resyncs.stalled(view)) return
+    if (this.resync.isHidden(view) || !this.resyncs.takes(view)) return
     // This resync consumes the stale mark (or the one under way, told of more).
     this.resync.setVisible(view, true)
     this.resyncs.need(view)

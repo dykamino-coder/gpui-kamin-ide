@@ -5,7 +5,8 @@
 // refused is repeated after a growing pause, and after MAX_FAILURES the view is
 // reported as not responding (the user reloads it) instead of being fed
 // snapshots forever (the resync storm of 10.12: a page that missed one batch
-// was sent every chat's receipts every 4 s and never caught up).
+// was sent every chat's receipts every 4 s and never caught up). A reported view
+// that is heard again gets one catch-up: taken, it is no longer reported.
 
 /** Refused catch-ups in a row before the view is reported as not responding:
  *  with the pauses below about a minute, longer than a heavy turn keeps a
@@ -13,6 +14,9 @@
 export const MAX_FAILURES = 6
 /** Pause before the first repeat; doubles with each refusal. */
 export const FIRST_PAUSE_MS = 2000
+/** A reported view that was heard and refused all the same is not tried again for
+ *  this long; doubles with each refusal. */
+export const HEARD_PAUSE_MS = 30_000
 
 interface State {
   /** A catch-up was asked for and has not been judged yet. */
@@ -21,7 +25,7 @@ interface State {
   dirty: boolean
   failures: number
   timer?: ReturnType<typeof setTimeout>
-  /** Reported as not responding: nothing more until it reloads or is shown again. */
+  /** Reported as not responding: nothing more until it is heard, reloads or is shown again. */
   stalled: boolean
 }
 
@@ -48,6 +52,8 @@ export class ViewResyncs<V extends object> {
     private readonly timers: { set: typeof setTimeout; clear: typeof clearTimeout } = { set: setTimeout, clear: clearTimeout },
     /** The view has taken all it missed. */
     private readonly onCurrent?: (view: V) => void,
+    /** What `onStalled` reported is over: the view caught up (`current`), or starts over. */
+    private readonly onRecovered?: (view: V, current: boolean) => void,
   ) {}
 
   private state(view: V): State {
@@ -59,9 +65,21 @@ export class ViewResyncs<V extends object> {
   /** The view missed a frame a catch-up repeats, or was shown with a gap. */
   need(view: V, shown = false): void {
     const state = this.state(view)
+    if (state.running || (state.timer && !state.stalled)) { state.dirty = true; return }
     if (state.stalled) return
-    if (state.running || state.timer) { state.dirty = true; return }
     this.launch([view], shown)
+  }
+
+  /** A reported view took a frame or said something, so it may be there again. */
+  heard(view: V): void {
+    const state = this.states.get(view)
+    if (state?.stalled && !state.running && !state.timer) this.launch([view])
+  }
+
+  /** Whether a frame the view missed now leads to a catch-up. */
+  takes(view: V): boolean {
+    const state = this.states.get(view)
+    return !state?.stalled || state.running
   }
 
   /** A coalesced request may outlive the page that asked for it. */
@@ -69,7 +87,7 @@ export class ViewResyncs<V extends object> {
     return this.states.get(view)?.running === true
   }
 
-  /** Reported as not responding: it waits for a reload or a reveal. */
+  /** Reported as not responding, until it has taken a whole catch-up. */
   stalled(view: V): boolean {
     return this.states.get(view)?.stalled === true
   }
@@ -108,15 +126,20 @@ export class ViewResyncs<V extends object> {
     state.running = false
     if (accepted) {
       state.failures = 0
+      const back = state.stalled
+      state.stalled = false
+      if (back) this.onRecovered?.(view, true)
       if (state.dirty) this.launch([view])
       else this.onCurrent?.(view)
       return
     }
     state.failures++
     if (state.failures >= MAX_FAILURES) {
+      const told = state.stalled
       state.stalled = true
       state.dirty = false
-      this.onStalled(view)
+      if (told) state.timer = this.timers.set(() => { state.timer = undefined }, HEARD_PAUSE_MS * 2 ** (state.failures - MAX_FAILURES - 1))
+      else this.onStalled(view)
       return
     }
     const pause = FIRST_PAUSE_MS * 2 ** (state.failures - 1)
@@ -132,6 +155,7 @@ export class ViewResyncs<V extends object> {
     const state = this.states.get(view)
     if (state?.timer) this.timers.clear(state.timer)
     this.states.delete(view)
+    if (state?.stalled) this.onRecovered?.(view, false)
     return !!(state?.running || state?.timer || state?.stalled)
   }
 

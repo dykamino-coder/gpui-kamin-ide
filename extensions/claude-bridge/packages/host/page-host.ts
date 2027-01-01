@@ -138,6 +138,8 @@ export class PageHost<Tabs extends PageTabs = TabManager> {
   setResyncHandler(fn: (views: vscode.Webview[], shown: boolean) => void): void { this.feed.onNeeded = fn }
   /** What to do with a page that refused its catch-up MAX_FAILURES times. */
   setResyncStalledHandler(fn: (view: vscode.Webview) => void): void { this.feed.onStalled = fn }
+  /** That page has caught up after all, or starts over. */
+  setResyncRecoveredHandler(fn: (view: vscode.Webview) => void): void { this.feed.onRecovered = fn }
   /** An old warning may still be on screen after the panel recovered. */
   isResyncStalled(view: vscode.Webview): boolean { return this.feed.isStalled(view) }
 
