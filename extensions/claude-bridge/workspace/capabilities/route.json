@@ -23,7 +23,7 @@
   {"id":"route:tab:closed","status":"supported-in-browser-host","provider":"presentation","sources":{"packages/host/one-chat.ts":1,"packages/host/refusal-restores.ts":1}},
   {"id":"route:tab:created","status":"supported-in-browser-host","provider":"presentation","sources":{"packages/host/one-chat.ts":1,"workspace/src/session-publication.ts":1}},
   {"id":"route:tab:disconnect","status":"supported-in-browser-host","provider":"terminal","requires":["host-terminal"],"sources":{"workspace/src/terminals.ts":1}},
-  {"id":"route:tab:list-changed","status":"supported-in-browser-host","provider":"presentation","sources":{"packages/host/one-chat.ts":1,"workspace/src/session-publication.ts":1}},
+  {"id":"route:tab:list-changed","status":"supported-in-browser-host","provider":"presentation","sources":{"packages/host/one-chat.ts":1,"packages/host/view-lists.ts":1,"workspace/src/session-publication.ts":1}},
   {"id":"route:workspace:file-panel","status":"supported-in-browser-host","provider":"file-panel-control","sources":{"packages/browser-client/src/socket-frame.ts":1}},
   {"id":"route:workspace:snapshot-end","status":"supported-in-browser-host","provider":"presentation","sources":{"packages/browser-client/src/workspace-sync.ts":1,"webview/src/hooks/bridge-listeners/workspace.ts":1}},
   {"id":"route:workspace:snapshot-start","status":"supported-in-browser-host","provider":"presentation","sources":{"packages/browser-client/src/workspace-sync.ts":1,"webview/src/browser/shell/useChatInView.ts":1,"workspace/src/session-publication.ts":1}},
