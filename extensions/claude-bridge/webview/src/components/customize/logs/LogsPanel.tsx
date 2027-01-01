@@ -2,8 +2,9 @@ import { Choices, Choice } from '../../ui/Choices'
 import { TextInput } from '../../ui/Field'
 import { Button } from '../../ui/Button'
 import type { JSX } from 'preact'
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
+import { useEffect, useMemo, useState } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
+import { useLogTail } from '../../../hooks/useLogTail'
 import { copyWithFeedback } from '../../../lib/clipboard'
 import { errorText, ownErrors } from '../../../lib/own-errors'
 import { PanelError } from '../../ui/PanelError'
@@ -20,10 +21,9 @@ export function LogsPanel(): JSX.Element {
   const [filter, setFilter] = useState<LevelFilter>('all')
   const [search, setSearch] = useState('')
   const [expanded, setExpanded] = useState<LogEntry | null>(null)
-  const [stickBottom, setStickBottom] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [attempt, setAttempt] = useState(0)
-  const listRef = useRef<HTMLDivElement>(null)
+  const tail = useLogTail(entries)
 
   // Subscribe before taking the snapshot. A clear supersedes an in-flight read.
   useEffect(() => {
@@ -43,19 +43,6 @@ export function LogsPanel(): JSX.Element {
     }).catch((error: unknown) => { if (acceptSnapshot) setLoadError(errorText(error)) })
     return () => { acceptSnapshot = false; offEntry?.(); offClear?.() }
   }, [bridge, attempt])
-
-  // Auto-scroll stick logic.
-  useEffect(() => {
-    if (!stickBottom) return
-    const el = listRef.current
-    if (el) el.scrollTop = el.scrollHeight
-  }, [entries, stickBottom])
-
-  function onScroll(e: Event): void {
-    const el = e.currentTarget as HTMLDivElement
-    const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 20
-    setStickBottom(atBottom)
-  }
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -111,7 +98,7 @@ export function LogsPanel(): JSX.Element {
         </Button>
       </div>
       {loadError && <PanelError message={loadError} kept={entries.length > 0} onRetry={() => { setLoadError(''); setAttempt(attempt + 1) }} />}
-      <div class={styles.list} ref={listRef} onScroll={onScroll}>
+      <div class={styles.list} {...tail}>
         {filtered.length === 0 ? (
           <div class={styles.empty}>
             {entries.length === 0

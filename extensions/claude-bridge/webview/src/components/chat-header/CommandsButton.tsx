@@ -89,6 +89,18 @@ export function CommandsButton({ tabId, onOpen, returnFocus }: Props): JSX.Eleme
   const running = commands.filter(isCommandActive)
   const unresolved = commands.filter(command => command.status === 'indeterminate')
   const completed = commands.filter(command => !isCommandActive(command) && command.status !== 'indeterminate')
+  const section = (title: 'Running' | 'Completed', shown: boolean, show: (shown: boolean) => void, tasks: RunningCommand[]): JSX.Element => (
+    <section class="commands-section" aria-label={`${title} tasks`}>
+      <Button size="bare" class="commands-section-toggle" aria-expanded={shown} onClick={() => show(!shown)}>
+        <i class={`fas fa-caret-${shown ? 'down' : 'right'}`} aria-hidden="true" />
+        {title} <span>{tasks.length}</span>
+      </Button>
+      {shown && (tasks.length
+        ? tasks.map(command => <CommandCard key={command.id} command={command} tabId={tabId} now={now} />)
+        : <p class="commands-empty">No {title.toLowerCase()} tasks</p>)}
+    </section>
+  )
+
   return (
     <div class="commands-control" ref={root}>
       <Button
@@ -149,46 +161,14 @@ export function CommandsButton({ tabId, onOpen, returnFocus }: Props): JSX.Eleme
                   Local tasks · Server tasks will appear when connected to a supported server.
                 </p>
               )}
-              <section class="commands-section" aria-label="Running tasks">
-                <Button size="bare"
-                  class="commands-section-toggle"
-                  aria-expanded={runningOpen}
-                  onClick={() => setRunningOpen(!runningOpen)}
-                >
-                  <i class={`fas fa-caret-${runningOpen ? 'down' : 'right'}`} aria-hidden="true" />
-                  Running <span>{running.length}</span>
-                </Button>
-                {runningOpen &&
-                  (running.length ? (
-                    running.map((command) => <CommandCard key={command.id} command={command} tabId={tabId} now={now} />)
-                  ) : (
-                    <p class="commands-empty">No running tasks</p>
-                  ))}
-              </section>
+              {section('Running', runningOpen, setRunningOpen, running)}
               {unresolved.length > 0 && (
                 <section class="commands-section" aria-label="Unresolved tasks">
                   <p class="commands-note">The executor lost track of these tasks. Check their output before retrying.</p>
                   {unresolved.map(command => <CommandCard key={command.id} command={command} tabId={tabId} now={now} />)}
                 </section>
               )}
-              <section class="commands-section" aria-label="Completed tasks">
-                <Button size="bare"
-                  class="commands-section-toggle"
-                  aria-expanded={completedOpen}
-                  onClick={() => setCompletedOpen(!completedOpen)}
-                >
-                  <i class={`fas fa-caret-${completedOpen ? 'down' : 'right'}`} aria-hidden="true" />
-                  Completed <span>{completed.length}</span>
-                </Button>
-                {completedOpen &&
-                  (completed.length ? (
-                    completed.map((command) => (
-                      <CommandCard key={command.id} command={command} tabId={tabId} now={now} />
-                    ))
-                  ) : (
-                    <p class="commands-empty">No completed tasks</p>
-                  ))}
-              </section>
+              {section('Completed', completedOpen, setCompletedOpen, completed)}
             </div>
           </div>,
           root.current?.closest('.chat-header') ?? document.body,

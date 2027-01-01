@@ -6,30 +6,17 @@ import {
   powershellCommentEnd,
   powershellGroupEnd,
 } from './powershell-text'
+import { ShellReader } from './shell-reader'
 
-/** Reads a PowerShell command once and collects its CommandAst candidates.
- *  Every reading method takes the index it starts at and returns the index to
- *  go on from, or null for syntax that is not supported. */
-class PowershellReader {
+/** Collects the CommandAst candidates of a PowerShell command. */
+class PowershellReader extends ShellReader {
   readonly commands: string[] = []
-  private words: string[] = []
-  private word = ''
-  private inWord = false
-  private skipRedirectTarget = false
 
-  constructor(private readonly text: string) {}
-
-  readAll(): boolean {
-    for (let at = 0; at < this.text.length;) {
-      const next = this.read(at)
-      if (next === null) return false
-      at = next
-    }
-    this.endCommand()
-    return true
+  protected collect(words: string[]): void {
+    this.commands.push(words.join(' '))
   }
 
-  private read(at: number): number | null {
+  protected read(at: number): number | null {
     const { text } = this
     const ch = text[at]!
     const target = this.target(at)
@@ -74,7 +61,7 @@ class PowershellReader {
   private target(at: number): number | null | undefined {
     const { text } = this
     const ch = text[at]!
-    if (this.inWord || this.skipRedirectTarget || (ch !== '$' && ch !== '[')) return undefined
+    if (this.inWord || this.skipNext || (ch !== '$' && ch !== '[')) return undefined
     if (!this.words.length) {
       const assignment = powershellAssignment(text, at)
       if (!assignment) return undefined
@@ -140,7 +127,7 @@ class PowershellReader {
     // A stream number adjacent to `>` belongs to the redirection, not argv.
     if (this.inWord && /^[1-6*]$/.test(this.word)) this.dropWord()
     this.endWord()
-    this.skipRedirectTarget = true
+    this.skipNext = true
     let end = at + 1
     while (this.text[end] === '>') end++
     return end
@@ -164,7 +151,7 @@ class PowershellReader {
   }
 
   private variableInBraces(at: number): string | undefined {
-    if (this.words.length === 0 && !this.skipRedirectTarget) return undefined
+    if (this.words.length === 0 && !this.skipNext) return undefined
     return /^\$\{[A-Za-z_]\w*(?::[A-Za-z_]\w*)?\}/.exec(this.text.slice(at))?.[0]
   }
 
@@ -184,37 +171,12 @@ class PowershellReader {
 
   /** Whether the next word would be the name of a command. */
   private atStart(): boolean {
-    return this.words.length === 0 && !this.skipRedirectTarget
+    return this.words.length === 0 && !this.skipNext
   }
 
   private lineEnd(at: number): number {
     const newline = this.text.indexOf('\n', at)
     return newline === -1 ? this.text.length : newline
-  }
-
-  private append(text: string): void {
-    this.word += text
-    this.inWord = true
-  }
-
-  private dropWord(): void {
-    this.word = ''
-    this.inWord = false
-  }
-
-  private endWord(): void {
-    if (this.inWord) {
-      if (this.skipRedirectTarget) this.skipRedirectTarget = false
-      else this.words.push(this.word)
-    }
-    this.dropWord()
-  }
-
-  private endCommand(): void {
-    this.endWord()
-    if (this.words.length) this.commands.push(this.words.join(' '))
-    this.words = []
-    this.skipRedirectTarget = false
   }
 }
 

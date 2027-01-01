@@ -1,35 +1,26 @@
+import { ShellReader } from './shell-reader'
+
 const OPERATORS = ['&&', '||', '|&', ';;', ';', '|', '&', '\n']
 /** Active syntax this splitter does not model: substitutions and heredocs. */
 const UNMODELLED = ['$(', '${', '`', '<(', '>(', '<<']
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*/
 
-/** Reads a shell command once and collects the argv of each simple command.
- *  Every reading method takes the index it starts at and returns the index to
- *  go on from, or null for a construct that is not modelled. */
-class CommandSplitter {
+/** Collects the argv of each simple command. */
+class CommandSplitter extends ShellReader {
   readonly commands: string[][] = []
-  private words: string[] = []
-  private word = ''
-  private inWord = false
-  /** The target word of a redirection is not an argument. */
-  private skipNext = false
 
   constructor(
-    private readonly text: string,
+    text: string,
     private readonly home: string | undefined,
-  ) {}
-
-  split(): boolean {
-    for (let at = 0; at < this.text.length;) {
-      const next = this.read(at)
-      if (next === null) return false
-      at = next
-    }
-    this.endCommand()
-    return true
+  ) {
+    super(text)
   }
 
-  private read(at: number): number | null {
+  protected collect(words: string[]): void {
+    this.commands.push(words)
+  }
+
+  protected read(at: number): number | null {
     const { text } = this
     const ch = text[at]!
     if (ch === "'") return this.singleQuoted(at)
@@ -117,30 +108,6 @@ class CommandSplitter {
     this.skipNext = true
     return end
   }
-
-  private append(text: string): void {
-    this.word += text
-    this.inWord = true
-  }
-
-  private dropWord(): void {
-    this.word = ''
-    this.inWord = false
-  }
-
-  private endWord(): void {
-    if (this.inWord) {
-      if (this.skipNext) this.skipNext = false
-      else this.words.push(this.word)
-    }
-    this.dropWord()
-  }
-
-  private endCommand(): void {
-    this.endWord()
-    if (this.words.length) this.commands.push(this.words)
-    this.words = []
-  }
 }
 
 /** The simple commands of a shell command as argv strings, or null when the
@@ -148,7 +115,7 @@ class CommandSplitter {
  *  heredoc, subshell, compound keyword). The CLI's matcher then holds. */
 export function simpleShellCommands(command: string, home?: string): string[] | null {
   const splitter = new CommandSplitter(command, home)
-  if (!splitter.split()) return null
+  if (!splitter.readAll()) return null
   const out: string[] = []
   for (const argv of splitter.commands) {
     // Leading `NAME=value` words are the environment of the command.

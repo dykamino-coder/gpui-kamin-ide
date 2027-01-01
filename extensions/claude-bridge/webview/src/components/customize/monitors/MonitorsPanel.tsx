@@ -6,6 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { MonitorLog, type MonitorLine, type MonitorError } from '@kamin/bridge-contracts/monitor-log'
 import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 import { useBridge } from '../../../hooks/useBridge'
+import { useLogTail } from '../../../hooks/useLogTail'
 import { ListSkeleton } from '../../ui/ListSkeleton'
 import { PanelError } from '../../ui/PanelError'
 import styles from './MonitorsPanel.module.css'
@@ -117,8 +118,7 @@ function MonitorOutput({ id }: { id: string }): JSX.Element {
   const [log, setLog] = useState<MonitorLine[]>([])
   const [failed, setFailed] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
-  const listRef = useRef<HTMLDivElement>(null)
-  const stickToBottom = useRef(true)
+  const tail = useLogTail(log)
 
   useLayoutEffect(() => {
     let active = true
@@ -148,21 +148,9 @@ function MonitorOutput({ id }: { id: string }): JSX.Element {
     }
   }, [id, bridge, attempt, ring])
 
-  useEffect(() => {
-    const el = listRef.current
-    if (!el || !stickToBottom.current) return
-    el.scrollTop = el.scrollHeight
-  }, [log])
-
-  function handleScroll(): void {
-    const el = listRef.current
-    if (!el) return
-    stickToBottom.current = (el.scrollHeight - el.scrollTop - el.clientHeight) < 24
-  }
-
   return <>
     {failed && <PanelError message={failed} kept onRetry={() => setAttempt(n => n + 1)} />}
-    <div class={styles.log} ref={listRef} onScroll={handleScroll}>
+    <div class={styles.log} {...tail}>
       {log.length === 0 && <div class={styles.logEmpty}>No output yet.</div>}
       {log.map((e, i) => (
         <div key={e.seq ?? i} class={`${styles.row} ${styles[`stream-${e.stream}`] ?? ''}`}>
