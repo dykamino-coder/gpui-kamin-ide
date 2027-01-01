@@ -76,7 +76,7 @@ pub(crate) fn card(p: &'static Palette, content: AnyElement) -> AnyElement {
 }
 
 /// A chat of the Zen mode: a panel that may have an outline of its own, `ring`
-/// with its width. It lies inside of the chat, so two that touch show both.
+/// with its width. It lies inside of the chat.
 /// `loose` it moves over the others and has its own ground and outline; `beside`
 /// another panel it has the line between them.
 pub(crate) fn chat(

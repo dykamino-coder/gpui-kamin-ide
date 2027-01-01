@@ -15,6 +15,7 @@ mod places;
 mod rename;
 mod reveal;
 mod stay;
+mod tint_line;
 mod wheel;
 mod writes;
 

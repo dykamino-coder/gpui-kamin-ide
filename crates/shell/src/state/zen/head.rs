@@ -1,13 +1,12 @@
 //! The end of a chat's head that belongs to the program.
 
-use crate::colors::{rgba, tint};
+use crate::colors::rgba;
 use crate::events::ZenEvent;
 use crate::host::webview_documents::chat_view_of;
 use crate::host_link::ShellEvent;
 use crate::root::RootView;
 use crate::ui::pane::{self, BUTTON};
 use crate::ui::session_tabs::{TabNames, ordered_chips};
-use crate::ui::sessions::mark::own_color;
 use crate::web::page_head;
 use gpui::prelude::*;
 use gpui::{AnyElement, Rgba, SharedString, canvas, div, px};
@@ -115,14 +114,9 @@ fn head_button(
     div().occlude().child(button) // under it is the page
 }
 
-/// The outline of a chat and its width: the colour says which chat it is, the
-/// strength that it is the one in use. Without a colour it has only the line
-/// of a panel.
-pub(super) fn ring(session: &Session, active: bool, p: &Palette) -> Option<(Rgba, f32)> {
-    match (own_color(session, p), active) {
-        (Some(color), true) => Some((color, 2.0)),
-        (Some(color), false) => Some((tint(color, 0.8), 1.0)),
-        (None, true) => Some((rgba(p.accent_primary), 2.0)),
-        (None, false) => None,
-    }
+/// The outline of the chat in use and its width, one for every chat: which chat
+/// it is says the line under the head (`tint_line`). The others have the edge of
+/// a panel.
+pub(super) fn ring(active: bool, p: &Palette) -> Option<(Rgba, f32)> {
+    active.then(|| (rgba(p.text_muted), 2.0))
 }
