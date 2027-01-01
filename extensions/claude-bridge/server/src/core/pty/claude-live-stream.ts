@@ -35,6 +35,20 @@ function isHidden(entry: SynthAssistantEntry, settings: StreamingSettings): bool
   return content.length > 0 && content.every((block) => block.type === 'thinking' || block.type === 'redacted_thinking')
 }
 
+/** The question of a side request. While tools of the turn run, the CLI puts stand-ins
+ *  for their results before it, in the same message. */
+function sideQuestion(message: unknown): string | undefined {
+  const row = message as { content?: unknown } | undefined
+  if (!Array.isArray(row?.content)) return userText(message)
+  return userText({ ...row, content: row.content.filter((block) => block?.type !== 'tool_result') })
+}
+
+/** What a message is made of, never its words. */
+function blockTypes(message: unknown): unknown[] | undefined {
+  const content = (message as { content?: unknown } | undefined)?.content
+  return Array.isArray(content) ? content.map((block) => block?.type) : undefined
+}
+
 /** Frames for the clients of both protocols. A current one gets the whole answer
  *  when a block begins or ends, and the text added in between. An old one gets
  *  whole copies, ten a second at most: more of them reached it merged into one. */
@@ -81,7 +95,9 @@ export class LiveAnswerFrames {
 
   /** What the CLI asks for itself. An answer to the chat's own side question goes to its receipt. */
   private aside(message: unknown): Pick<NativeMitmOptions, 'onSnapshot' | 'onEntryUpdate'> {
-    const onEntryUpdate = sessionCliControl(this.session())?.dialog.side.answer(userText(message))
+    const side = sessionCliControl(this.session())?.dialog.side
+    const onEntryUpdate = side?.answer(sideQuestion(message))
+    if (side?.own && !onEntryUpdate) infoLog('[side question] another request', { sessionId: this.sessionId, blocks: blockTypes(message) })
     return onEntryUpdate ? { onSnapshot() {}, onEntryUpdate } : this.answer({ reason: 'request-not-inspected' })
   }
 

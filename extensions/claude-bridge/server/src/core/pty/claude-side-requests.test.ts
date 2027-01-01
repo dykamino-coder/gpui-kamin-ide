@@ -106,6 +106,12 @@ it('the answer to a /btw goes to its question; one asked in the console stays th
   const answer = vi.fn()
   const side = { answer: (text: string) => (text === 'what is this' ? answer : undefined) }
   expect(await shown('auxiliary', question, { side })).toBe('')
+  counted = []
+  // While a tool of the turn runs, the message begins with a stand-in for its result.
+  answer.mockClear()
+  const running = { type: 'tool_result', tool_use_id: 'toolu_1', content: 'Still running' }
+  expect(await shown('auxiliary', [running, ...question], { side })).toBe('')
+  expect(answer).toHaveBeenCalled()
   expect(answer.mock.lastCall![0].message.content).toEqual([{ type: 'text', text: 'Words of the model' }])
   counted = []
   expect(await shown('auxiliary', question)).toBe('')
