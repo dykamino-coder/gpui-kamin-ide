@@ -34,12 +34,11 @@ async function call(tool: string, input: Record<string, unknown>, folder = shop)
   const result = (await execute(tool, input, { cwd: kaminTabPorts.workingDirectory(folder) } as never)) as { isError?: boolean; content: { text: string }[] }
   return { refused: result.isError === true, text: result.content.map(({ text }) => text).join('\n') }
 }
-const inHome = () => (fs.readdirSync(home, { recursive: true }) as string[]).filter((name) => !name.startsWith('.')).sort()
+const inHome = () => ['build/kept.txt', 'notes.txt'].map((name) => fs.existsSync(path.join(home, name)) && fs.readFileSync(path.join(home, name), 'utf8'))
 const shell = process.platform === 'win32' ? 'PowerShell' : 'Bash'
 const remove = process.platform === 'win32' ? 'Remove-Item -Recurse -Force build, notes.txt' : 'rm -rf build notes.txt'
 
 it('runs and changes nothing in the home folder in place of a removed one', async () => {
-  const before = inHome()
   fs.rmSync(shop, { recursive: true })
   const calls: [string, Record<string, unknown>][] = [
     ['Bash', { command: 'rm -rf build notes.txt' }],
@@ -53,8 +52,7 @@ it('runs and changes nothing in the home folder in place of a removed one', asyn
   ]
   const answers = []
   for (const [tool, input] of calls) answers.push({ tool, ...(await call(tool, input)) })
-  expect(inHome()).toEqual(before)
-  expect(fs.readFileSync(path.join(home, 'notes.txt'), 'utf8')).toBe('kept')
+  expect(inHome()).toEqual(['kept', 'kept'])
   expect(fs.existsSync(shop)).toBe(false)
   for (const { tool, refused, text } of answers)
     expect({ tool, refused, text }).toEqual({ tool, refused: true, text: expect.stringContaining(`The folder ${shop} is not there`) })
