@@ -1,0 +1,1 @@
+Revealing keyboard focus: an area that scrolls along one axis leaves the clip of its children free along the other axis, so a control is taken for a popup that escaped the area only by the axes the area scrolls.

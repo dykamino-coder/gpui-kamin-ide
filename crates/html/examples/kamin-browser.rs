@@ -62,7 +62,7 @@ use std::collections::HashSet;
 
 fn main() {
     let options = cli::parse(std::env::args_os().skip(1));
-    gpui_platform::application()
+    gpui_windows::application()
         .with_instrumentation(kamin_html::host::instrumentation::from_env())
         .run(move |cx| {
             cx.set_text_rendering_mode(gpui::TextRenderingMode::Grayscale);
@@ -93,7 +93,7 @@ fn main() {
                         )
                     });
             let bounds = Bounds::centered(None, size(px(dimensions.0), px(dimensions.1)), cx);
-            let opened = cx.open_window(
+            let opened = cx.open_window_sync(
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
                     titlebar: Some(TitlebarOptions {

@@ -183,7 +183,7 @@ fn real_font_pixels(scale: f32) {
             let doc = document(&page(0.), &fonts);
             let (capture, sink) = CaptureSession::open();
             let window = cx
-                .open_window(
+                .open_window_sync(
                     WindowOptions {
                         window_bounds: Some(WindowBounds::Windowed(Bounds {
                             origin: point(px(0.), px(0.)),

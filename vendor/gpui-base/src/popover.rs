@@ -13,12 +13,19 @@ use crate::{
 };
 
 const CONTEXT: &str = "Popover";
+const CONTENT_CONTEXT: &str = "PopoverContent";
 
 pub(crate) fn init(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("escape", Cancel, Some(CONTEXT)),
         KeyBinding::new("enter", Confirm { secondary: false }, Some(CONTEXT)),
         KeyBinding::new("space", Confirm { secondary: false }, Some(CONTEXT)),
+        KeyBinding::new("escape", Cancel, Some(CONTENT_CONTEXT)),
+        // The content is still a descendant of the trigger's dispatch node.
+        // Leave activation to its controls, not the trigger or an outer dialog.
+        // More deeply scoped input bindings retain precedence.
+        KeyBinding::new("enter", gpui::NoAction, Some(CONTENT_CONTEXT)),
+        KeyBinding::new("space", gpui::NoAction, Some(CONTENT_CONTEXT)),
     ]);
 }
 
@@ -50,7 +57,12 @@ impl PopoverState {
             open: default_open,
             on_open_change: None,
             dismiss_subscription: None,
-            deferred_context: None,
+            // A popover that starts open is still an open popup: it owns a
+            // deferred interaction context from the start, so a popup opened
+            // from inside it is nested and a press in that popup does not
+            // dismiss it. Without this, only a popover opened by a transition
+            // (its trigger, `show`, a controlled `open`) would register one.
+            deferred_context: default_open.then(|| GlobalState::register_deferred_popover(cx)),
         }
     }
 
@@ -62,6 +74,14 @@ impl PopoverState {
         if self.open {
             self.toggle_open(window, cx);
         }
+    }
+
+    /// Whether a popup opened from inside this popover, such as a select's
+    /// menu, is open.
+    fn has_nested_popup(&self, cx: &App) -> bool {
+        self.deferred_context
+            .as_ref()
+            .is_some_and(|context| GlobalState::has_deferred_popover_after(context, cx))
     }
 
     pub fn show(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -79,6 +99,47 @@ impl PopoverState {
     #[doc(hidden)]
     pub fn sync_open(&mut self, open: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.transition_to(open, false, window, cx);
+    }
+
+    /// Moves focus into the popover when it opens, or back to where it was
+    /// when it closes. On close, `restore` is set only if focus was inside the
+    /// popover, and holds the handle to give focus back to, if any. Skipped if
+    /// a later transition has already flipped `open`.
+    fn move_focus(
+        &self,
+        opening: bool,
+        restore: Option<Option<FocusHandle>>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        if self.open != opening {
+            return;
+        }
+        if opening {
+            self.tracked_focus_handle
+                .clone()
+                .unwrap_or_else(|| self.focus_handle.clone())
+                .focus(window, cx);
+            return;
+        }
+        match restore {
+            Some(Some(previous)) if previous.is_rendered(window) => previous.focus(window, cx),
+            // There is nothing to give focus back to: nothing had it when the popover
+            // opened, or that element has left the tree since. Left alone, focus would
+            // stay on a handle that is no longer in the tree. A controlled popover gets
+            // here after the frame that dropped its content, so a focus-lost listener
+            // may already have moved focus to a rendered element; keep that.
+            Some(_) => {
+                if self.focus_handle.contains_focused(window, cx)
+                    || window
+                        .focused(cx)
+                        .is_some_and(|focused| !focused.is_rendered(window))
+                {
+                    window.blur(cx);
+                }
+            }
+            None => {}
+        }
     }
 
     #[doc(hidden)]
@@ -101,16 +162,37 @@ impl PopoverState {
         }
         self.set_open(opening, cx);
 
+        // Read now, while the last frame still has the popover's content.
+        let restore = if self.open {
+            None
+        } else {
+            let previous = self.previous_focus_handle.take();
+            self.focus_handle
+                .contains_focused(window, cx)
+                .then_some(previous)
+        };
+        if announce {
+            self.move_focus(self.open, restore, window, cx);
+        } else {
+            // A controlled popover syncs `open` while it renders, and that can
+            // be in the middle of another element's prepaint: `MotionReveal`
+            // lays out its child there. Elements before it have already
+            // reported focus to the accessibility tree for this frame, so
+            // focus moves after the frame instead of reporting a second one.
+            let state = cx.entity().downgrade();
+            let opening = self.open;
+            window.defer(cx, move |window, cx| {
+                _ = state.update(cx, |state, cx| {
+                    state.move_focus(opening, restore, window, cx)
+                });
+            });
+        }
+
         if self.open {
             // Weak: the subscription is stored on this state, so a strong
             // handle would keep the state, and its deferred-popover
             // registration, alive after its trigger is gone.
             let state = cx.entity().downgrade();
-            self.tracked_focus_handle
-                .clone()
-                .unwrap_or_else(|| self.focus_handle.clone())
-                .focus(window, cx);
-
             self.dismiss_subscription =
                 Some(
                     window.subscribe(&cx.entity(), cx, move |_, _: &DismissEvent, window, cx| {
@@ -120,11 +202,6 @@ impl PopoverState {
                 );
         } else {
             self.dismiss_subscription = None;
-            if let Some(previous) = self.previous_focus_handle.take() {
-                if self.focus_handle.contains_focused(window, cx) {
-                    previous.focus(window, cx);
-                }
-            }
         }
 
         if announce && let Some(callback) = self.on_open_change.as_ref() {
@@ -168,12 +245,17 @@ type ContentBuilder =
     Box<dyn FnOnce(&mut PopoverState, &mut Window, &mut Context<PopoverState>) -> AnyElement>;
 
 /// An unstyled popover owning trigger interaction, open state, dismissal, and focus.
+///
+/// Enter and Space on the trigger toggle the popover. Inside its content, those
+/// keys belong to the focused control instead; Escape dismisses the popover and
+/// restores the previous focus.
 #[derive(IntoElement)]
 pub struct Popover {
     id: ElementId,
     style: StyleRefinement,
     anchor: Anchor,
     offset: gpui::Pixels,
+    boundary: Option<gpui::Bounds<gpui::Pixels>>,
     on_position: Option<Box<dyn Fn(ResolvedPosition, gpui::Bounds<gpui::Pixels>)>>,
     default_open: bool,
     open: Option<bool>,
@@ -192,6 +274,7 @@ impl Popover {
             style: StyleRefinement::default(),
             anchor: Anchor::TopLeft,
             offset: gpui::px(0.),
+            boundary: None,
             on_position: None,
             default_open: false,
             open: None,
@@ -212,6 +295,13 @@ impl Popover {
     /// Gap from the trigger along the anchor's outward direction, zero by default.
     pub fn offset(mut self, offset: gpui::Pixels) -> Self {
         self.offset = offset;
+        self
+    }
+
+    /// Keep the popup inside `boundary`, in window coordinates, rather than
+    /// the whole window. See [`crate::Positioner::boundary`].
+    pub fn boundary(mut self, boundary: gpui::Bounds<gpui::Pixels>) -> Self {
+        self.boundary = Some(boundary);
         self
     }
 
@@ -321,6 +411,7 @@ impl RenderOnce for Popover {
             .refine_style(&self.style)
             .anchor(self.anchor)
             .offset(self.offset)
+            .when_some(self.boundary, |this, boundary| this.boundary(boundary))
             .when_some(self.on_position, |this, callback| {
                 this.on_position(callback)
             })
@@ -357,7 +448,9 @@ impl RenderOnce for Popover {
             .occlude()
             .tab_group()
             .track_focus(&focus_handle)
-            .key_context(CONTEXT)
+            .key_context(CONTENT_CONTEXT)
+            // Keep an Enter nothing inside acted on from an outer dialog's confirm.
+            .on_key_down(crate::actions::claim_enter)
             .on_action(window.listener_for(&state, PopoverState::on_action_cancel))
             .when_some(self.content, |this, content| {
                 this.child(state.update(cx, |state, cx| (content)(state, window, cx)))
@@ -366,8 +459,22 @@ impl RenderOnce for Popover {
                 this.on_mouse_down_out({
                     let state = state.clone();
                     move |_, window, cx| {
-                        state.update(cx, |state, cx| state.dismiss(window, cx));
-                        cx.notify(parent_view_id);
+                        if !state.read(cx).has_nested_popup(cx) {
+                            state.update(cx, |state, cx| state.dismiss(window, cx));
+                            cx.notify(parent_view_id);
+                            return;
+                        }
+                        // A popup opened from inside is drawn outside these
+                        // bounds. A press outside it too closes it during this
+                        // event; one inside it leaves it open, and is not a
+                        // press outside the popover.
+                        let state = state.clone();
+                        window.defer(cx, move |window, cx| {
+                            if !state.read(cx).has_nested_popup(cx) {
+                                state.update(cx, |state, cx| state.dismiss(window, cx));
+                                cx.notify(parent_view_id);
+                            }
+                        });
                     }
                 })
             });
@@ -467,15 +574,100 @@ mod tests {
             }
         });
         cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.update(|window, cx| assert!(window.focused(cx).is_none(), "nothing has focus yet"));
 
         cx.simulate_click(point(px(20.), px(10.)), Default::default());
         cx.update(|window, cx| window.draw(cx).clear(cx));
         assert!(cx.debug_bounds("base-popover-content").is_some());
+        cx.update(|window, cx| assert!(window.focused(cx).is_some(), "the popover takes focus"));
 
         cx.simulate_click(point(px(300.), px(300.)), Default::default());
         cx.update(|window, cx| window.draw(cx).clear(cx));
         assert!(cx.debug_bounds("base-popover-content").is_none());
         assert_eq!(&*changes.borrow(), &[true, false]);
+        // Nothing had focus when the popover opened, so nothing has it now, not the closed
+        // popover's own handle.
+        cx.update(|window, cx| {
+            assert!(
+                window.focused(cx).is_none(),
+                "focus stays on {:?}",
+                window.focused(cx)
+            )
+        });
+    }
+
+    struct NestedPopoverHarness;
+
+    impl Render for NestedPopoverHarness {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            Popover::new("outer-popover")
+                .trigger_with(|_, _, _| div().size(px(40.)).child("Open").into_any_element())
+                .content(|_, _, _| {
+                    div()
+                        .debug_selector(|| "outer-popover-content".into())
+                        .size(px(40.))
+                        .child(
+                            Popover::new("inner-popover")
+                                .trigger_with(|_, _, _| {
+                                    div()
+                                        .debug_selector(|| "inner-popover-trigger".into())
+                                        .size(px(20.))
+                                        .into_any_element()
+                                })
+                                .content(|_, _, _| {
+                                    div()
+                                        .debug_selector(|| "inner-popover-content".into())
+                                        .size(px(120.))
+                                }),
+                        )
+                })
+        }
+    }
+
+    /// A popup opened from inside a popover, such as a select's menu, is drawn
+    /// outside the popover's bounds. A press in it is not a press outside the
+    /// popover; a press outside both closes both.
+    #[gpui::test]
+    fn a_press_in_a_nested_popup_keeps_the_popover_open(cx: &mut gpui::TestAppContext) {
+        cx.update(crate::init);
+        let (_, cx) = cx.add_window_view(|_, _| NestedPopoverHarness);
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+
+        cx.simulate_click(point(px(20.), px(10.)), Default::default());
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let outer = cx
+            .debug_bounds("outer-popover-content")
+            .expect("the outer popover opens");
+
+        let inner_trigger = cx
+            .debug_bounds("inner-popover-trigger")
+            .expect("the outer popover holds the inner trigger");
+        cx.simulate_click(inner_trigger.center(), Default::default());
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let inner = cx
+            .debug_bounds("inner-popover-content")
+            .expect("the inner popover opens");
+
+        let in_inner_only = point(inner.right() - px(2.), inner.top() + px(2.));
+        assert!(
+            !outer.contains(&in_inner_only),
+            "the press must land outside the outer popover's bounds"
+        );
+        cx.simulate_click(in_inner_only, Default::default());
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(cx.debug_bounds("inner-popover-content").is_some());
+        assert!(
+            cx.debug_bounds("outer-popover-content").is_some(),
+            "a press in the nested popup must not dismiss the popover"
+        );
+
+        cx.simulate_click(point(px(300.), px(300.)), Default::default());
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(cx.debug_bounds("inner-popover-content").is_none());
+        assert!(
+            cx.debug_bounds("outer-popover-content").is_none(),
+            "a press outside both closes both"
+        );
     }
 
     #[gpui::test]
@@ -585,5 +777,129 @@ mod tests {
         cx.update(|window, cx| window.draw(cx).clear(cx));
 
         assert!(cx.debug_bounds("keyboard-popover-content").is_some());
+    }
+
+    struct FocusRestoreHarness {
+        root: FocusHandle,
+        opener: FocusHandle,
+        inner: FocusHandle,
+        show_opener: bool,
+        /// `Some` controls the popover; `None` leaves it to its trigger.
+        open: Option<bool>,
+        _focus_lost: Option<Subscription>,
+    }
+
+    impl Render for FocusRestoreHarness {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let inner = self.inner.clone();
+            div()
+                .size_full()
+                .track_focus(&self.root)
+                .child(
+                    Popover::new("focus-restore-popover")
+                        .when_some(self.open, |this, open| this.open(open))
+                        .track_focus(&self.inner)
+                        .trigger(RecordingTrigger {
+                            calls: Rc::default(),
+                            selected: false,
+                            open: false,
+                        })
+                        .content(move |_, _, _| div().track_focus(&inner).size(px(40.))),
+                )
+                .when(self.show_opener, |this| {
+                    this.child(div().track_focus(&self.opener).size(px(20.)))
+                })
+        }
+    }
+
+    /// Closes a popover whose opener left the tree while it was open, or that
+    /// opened with nothing focused, and returns whether the root, which is what
+    /// the focus-lost listener focuses, has focus afterwards, and whether
+    /// anything has.
+    fn focus_after_close(
+        controlled: bool,
+        opener_focused: bool,
+        recover: bool,
+        cx: &mut gpui::TestAppContext,
+    ) -> (bool, bool) {
+        cx.update(crate::init);
+        let (view, cx) = cx.add_window_view(|window, cx| FocusRestoreHarness {
+            root: cx.focus_handle(),
+            opener: cx.focus_handle(),
+            inner: cx.focus_handle(),
+            show_opener: true,
+            open: controlled.then_some(false),
+            _focus_lost: recover.then(|| {
+                cx.on_focus_lost(window, |this: &mut FocusRestoreHarness, window, cx| {
+                    this.root.clone().focus(window, cx)
+                })
+            }),
+        });
+        let update = |cx: &mut gpui::VisualTestContext, change: fn(&mut FocusRestoreHarness)| {
+            view.update(cx, |this, cx| {
+                change(this);
+                cx.notify();
+            });
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            cx.run_until_parked();
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+        };
+        update(cx, |_| {});
+        if opener_focused {
+            cx.update(|window, cx| view.read(cx).opener.clone().focus(window, cx));
+            update(cx, |_| {});
+        }
+
+        if controlled {
+            update(cx, |this| this.open = Some(true));
+        } else {
+            cx.simulate_click(point(px(20.), px(10.)), Default::default());
+            update(cx, |_| {});
+        }
+        assert!(cx.update(|window, cx| view.read(cx).inner.is_focused(window)));
+
+        if opener_focused {
+            update(cx, |this| this.show_opener = false);
+        }
+        if controlled {
+            update(cx, |this| this.open = Some(false));
+        } else {
+            cx.simulate_keystrokes("escape");
+            update(cx, |_| {});
+        }
+        cx.update(|window, cx| {
+            (
+                view.read(cx).root.is_focused(window),
+                window.focused(cx).is_some(),
+            )
+        })
+    }
+
+    /// A handle outside the tree drops every key event, so focus must not go
+    /// back to an opener that is gone, nor stay on the closed popover.
+    #[gpui::test]
+    fn closing_does_not_restore_focus_to_a_removed_opener(cx: &mut gpui::TestAppContext) {
+        for controlled in [false, true] {
+            assert_eq!(
+                focus_after_close(controlled, true, false, cx),
+                (false, false),
+                "controlled: {controlled}"
+            );
+        }
+    }
+
+    /// A controlled popover moves focus after the frame that dropped its
+    /// content, when a focus-lost listener has already found focus a new place.
+    #[gpui::test]
+    fn closing_keeps_the_focus_a_focus_lost_listener_recovered(cx: &mut gpui::TestAppContext) {
+        for controlled in [false, true] {
+            for opener_focused in [false, true] {
+                assert_eq!(
+                    focus_after_close(controlled, opener_focused, true, cx),
+                    (true, true),
+                    "controlled: {controlled}, opener focused: {opener_focused}"
+                );
+            }
+        }
     }
 }

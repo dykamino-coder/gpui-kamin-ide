@@ -17,7 +17,7 @@
 
 use super::CornerClip;
 use crate::ScrollNodeId;
-use collections::FxHashMap;
+use gpui_util::collections::FxHashMap;
 use std::{cell::RefCell, rc::Rc};
 
 /// The rounded clip a primitive is drawn through, as the id of its node in
@@ -137,7 +137,7 @@ struct Table {
     version: u64,
     /// Nodes made by landing paint, held until the frame holds them (`unpin`).
     pins: Vec<Curve>,
-    pinned: collections::FxHashSet<u32>,
+    pinned: gpui_util::collections::FxHashSet<u32>,
 }
 
 thread_local! {

@@ -131,13 +131,6 @@ struct Timed {
     view: gpui::WeakEntity<View>,
 }
 
-impl IntoElement for Timed {
-    type Element = Self;
-    fn into_element(self) -> Self {
-        self
-    }
-}
-
 impl Element for Timed {
     type RequestLayoutState = ();
     type PrepaintState = ();

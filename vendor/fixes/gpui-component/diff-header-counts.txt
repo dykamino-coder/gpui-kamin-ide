@@ -1,0 +1,1 @@
+The change counts in the header of a comparison stay on one line: text narrows to its longest word in this gpui, and a header laid out before its width is known became two lines tall.

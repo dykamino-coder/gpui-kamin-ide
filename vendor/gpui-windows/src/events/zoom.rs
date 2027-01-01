@@ -75,7 +75,7 @@ impl Scale {
 }
 
 impl WindowsWindowInner {
-    pub(super) fn handle_ui_scale(&self, handle: HWND, value: WPARAM) -> Option<isize> {
+    pub(super) fn handle_ui_scale(self: &std::rc::Rc<Self>, handle: HWND, value: WPARAM) -> Option<isize> {
         let scale = &self.state.scale_factor;
         if !(50..=300).contains(&value.0) || scale.percent.get() == value.0 as u16 {
             return Some(0);

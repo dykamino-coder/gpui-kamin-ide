@@ -1,9 +1,6 @@
 //! Жизненный цикл нативной области прокрутки: владелец extent сохраняется между layout и paint.
 use super::*;
-use gpui::{
-    App, Bounds, Element, GlobalElementId, InspectorElementId, IntoElement, LayoutId, Pixels,
-    Window,
-};
+use gpui::{App, Bounds, Element, GlobalElementId, InspectorElementId, LayoutId, Pixels, Window};
 impl Element for ScrollArea {
     type RequestLayoutState = (
         AnyElement,
@@ -223,13 +220,5 @@ impl Element for ScrollArea {
             alpha,
             window,
         );
-    }
-}
-
-impl IntoElement for ScrollArea {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
     }
 }

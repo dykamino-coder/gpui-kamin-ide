@@ -25,6 +25,17 @@ class EnglishOnlyTests(unittest.TestCase):
                      "scripts/memprof.py", "scripts/wpt_context.py", "docs/memprof.md"):
             self.assertTrue(conventions.cyrillic_added(path, text), path)
 
+    def test_letters_a_vendored_crate_quotes_are_data(self):
+        for text in (f'find("{WORD}");', f"let c = '{WORD[0]}';", f"/// such as `{WORD}`."):
+            self.assertFalse(conventions.cyrillic_added("vendor/gpui-base/src/a.rs", text), text)
+        self.assertTrue(conventions.cyrillic_added("vendor/gpui/src/a.rs", f'f("a"); // {WORD} "b"'))
+        self.assertTrue(conventions.cyrillic_added("crates/html/src/a.rs", f'find("{WORD}");'))
+
+    def test_only_a_date_is_a_journal(self):
+        journal = next(rule[1] for rule in conventions.RULES if rule[0].startswith("5 journal"))
+        self.assertRegex("// measured (26.12)", journal)
+        self.assertNotRegex("// the same count (85.68 against 85.68001)", journal)
+
     def test_english_text_and_other_paths_pass(self):
         self.assertFalse(conventions.cyrillic_added("crates/html/src/lib.rs", "// layout text"))
         for path in ("crates/shell/src/main.rs", "extensions/claude-bridge/server/src/a.ts",

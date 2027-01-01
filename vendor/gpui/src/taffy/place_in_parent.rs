@@ -30,7 +30,8 @@ impl TaffyLayoutEngine {
 #[cfg(test)]
 mod tests {
     use crate::{
-        AvailableSpace, Position, Style, TaffyLayoutEngine, TestAppContext, px, relative, size,
+        AvailableSpace, Position, Style, TestAppContext, px, relative, size,
+        taffy::TaffyLayoutEngine,
     };
 
     #[gpui::test]

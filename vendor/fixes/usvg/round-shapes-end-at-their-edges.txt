@@ -1,0 +1,1 @@
+Round shapes: build the quarters of circles, ellipses and rounded rectangles from their corner points instead of angles, so that a shape touching the canvas never reaches outside it by a rounding error.

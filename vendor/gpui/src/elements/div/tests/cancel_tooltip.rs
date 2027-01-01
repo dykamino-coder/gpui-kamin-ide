@@ -12,7 +12,7 @@ fn pressing_or_scrolling_cancels_the_unseen_tooltip() {
             ..Default::default()
         }
         .to_platform_input(),
-        ScrollWheelEvent {
+        ScrollEvent {
             position,
             ..Default::default()
         }

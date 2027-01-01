@@ -100,9 +100,9 @@ pub fn web_view(id: impl Into<String>, corners: Corners<Pixels>) -> impl IntoEle
                 cx.stop_propagation();
             }
         })
-        .on_scroll_wheel({
+        .on_scroll({
             let id = id.clone();
-            move |ev: &gpui::ScrollWheelEvent, _, _| {
+            move |ev: &gpui::ScrollEvent, _, _| {
                 let id = id.as_str();
                 let (x, y) = local(ev.position, id);
                 let delta = ev.delta.pixel_delta(px(20.0));

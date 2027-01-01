@@ -23,13 +23,6 @@ pub(super) fn watch(inner: impl IntoElement, id: String, timer: Arc<ToastTimer>)
     }
 }
 
-impl IntoElement for ToastFocus {
-    type Element = Self;
-    fn into_element(self) -> Self {
-        self
-    }
-}
-
 impl Element for ToastFocus {
     type RequestLayoutState = ();
     type PrepaintState = ();

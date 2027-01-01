@@ -60,7 +60,11 @@ pub(super) fn fixture(
     (root, rx, cx)
 }
 
-fn press(key: &str, cx: &mut VisualTestContext, rx: &Receiver<ShellEvent>) -> Option<ModalAction> {
+fn press(
+    key: &'static str,
+    cx: &mut VisualTestContext,
+    rx: &Receiver<ShellEvent>,
+) -> Option<ModalAction> {
     cx.update(|window, cx| window.dispatch_keystroke(Keystroke::parse(key).unwrap(), cx));
     std::iter::from_fn(|| rx.try_recv().ok()).find_map(|event| match event {
         ShellEvent::OpenModal(m) => Some(m.action),

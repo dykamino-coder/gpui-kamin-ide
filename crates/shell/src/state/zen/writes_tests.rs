@@ -53,7 +53,7 @@ fn canvas(
     });
 }
 
-fn key(stroke: &str, text: Option<&str>) -> Keystroke {
+fn key(stroke: &'static str, text: Option<&str>) -> Keystroke {
     let mut stroke = Keystroke::parse(stroke).unwrap();
     stroke.key_char = text.map(str::to_owned);
     stroke
@@ -71,7 +71,7 @@ fn press(root: &mut RootView, stroke: &Keystroke, window: &mut Window, cx: &mut 
     }
 }
 
-fn letter(root: &mut RootView, it: &str, window: &mut Window, cx: &mut Context<RootView>) {
+fn letter(root: &mut RootView, it: &'static str, window: &mut Window, cx: &mut Context<RootView>) {
     press(root, &key(it, Some(it)), window, cx);
 }
 
