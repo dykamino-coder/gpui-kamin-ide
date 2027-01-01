@@ -136,7 +136,10 @@ fn render_layer(
     // Without filters, every pixel of the layer only affects the same pixel of the target,
     // so the parts that don't contribute to the final image can be skipped.
     if group.filters().is_empty() {
-        ibbox = crate::geom::fit_to_rect(ibbox, ctx.needed_bbox)?;
+        // KaminIDE patch: keep the anti-aliasing margin of the group around the needed part. A
+        // curve that leaves the pixmap by a rounding error goes through the edge clipper and
+        // covers its edge pixels otherwise (WPT css-masking clip-path-shape-circle-001).
+        ibbox = crate::geom::fit_to_rect(ibbox, ctx.needed_bbox.make_outset(2, 2)?)?;
     }
 
     let shift_ts = {
