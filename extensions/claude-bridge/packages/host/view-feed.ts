@@ -76,6 +76,7 @@ export class ViewFeed {
   detach(view: vscode.Webview): void {
     // A torn-down page left behind as "hidden" would keep going stale forever.
     this.resync.forget(view)
+    this.lists.forget(view)
     this.resyncs.forget(view)
     this.consoles.gone(view)
   }
@@ -86,9 +87,14 @@ export class ViewFeed {
 
   /** One frame to one page, behind everything sent to it before. */
   async give(view: vscode.Webview, frame: HostFrame): Promise<boolean> {
-    const accepted = await this.transport.send(view, frame)
-    if (accepted) this.lists.took(view, frame)
-    return accepted
+    const ticket = this.lists.sending(view, frame)
+    let accepted = false
+    try {
+      accepted = await this.transport.send(view, frame)
+      return accepted
+    } finally {
+      if (!accepted && ticket && this.lists.refused(view, ticket)) this.delivered(view, true, false, frame)
+    }
   }
 
   /** What the page did may have changed what it shows of a chat's state. */
@@ -183,15 +189,13 @@ export class ViewFeed {
           this.frames.miss(view, frame)
           // No catch-up brings a word of its chat; the next list does, if it is the same or not.
           const chat = this.views.get(view)?.one?.chat()
-          if (!chat || args?.[0] === chat) this.lists.forget(view)
+          if (!chat || args?.[0] === chat) this.lists.invalidate(view)
         }
         continue
       }
       if (args && !this.frames.admit(view, channel, args)) continue
-      void this.transport.send(view, this.views.shown(view, this.frames.tells(view, frame))).then(
-        accepted => this.delivered(view, resyncable, accepted, frame),
-        () => this.delivered(view, resyncable, false, frame),
-      )
+      const settled = this.delivery(view, frame, resyncable)
+      void this.transport.send(view, this.views.shown(view, this.frames.tells(view, frame))).then(settled, () => settled(false))
     }
   }
 
@@ -204,7 +208,7 @@ export class ViewFeed {
       const sent = { kind: 'event', channel, args, ...(syncId === undefined ? {} : { syncId }) } as HostFrame
       for (const view of views) {
         const frame = this.reaching(view, sent)
-        if (frame) this.transport.stream(view, this.views.shown(view, frame), accepted => this.delivered(view, true, accepted, frame))
+        if (frame) this.transport.stream(view, this.views.shown(view, frame), this.delivery(view, frame, true))
       }
     }
   }
@@ -225,8 +229,10 @@ export class ViewFeed {
           const frame = this.reaching(view, sent)
           if (!frame) continue
           run.sent()
+          const ticket = this.lists.sending(view, frame)
           this.transport.stream(view, this.views.shown(view, frame), accepted => {
-            if (accepted) this.took(view, frame)
+            if (!accepted && ticket && !this.lists.refused(view, ticket)) { run.settled(true); return }
+            if (accepted) this.frames.took(view, frame)
             else this.frames.miss(view, frame)
             if (!run.current()) return
             this.consoles.delivered(view, accepted)
@@ -254,14 +260,17 @@ export class ViewFeed {
     if (this.resync.isHidden(view)) outdated(view, true)
   }
 
-  private took(view: vscode.Webview, frame: HostFrame): void {
-    this.frames.took(view, frame)
-    this.lists.took(view, frame)
+  private delivery(view: vscode.Webview, frame: HostFrame, resyncable: boolean) {
+    const ticket = this.lists.sending(view, frame)
+    return (accepted: boolean) => {
+      if (!accepted && ticket && !this.lists.refused(view, ticket)) return
+      this.delivered(view, resyncable, accepted, frame)
+    }
   }
 
   private delivered(view: vscode.Webview, resyncable: boolean, accepted: boolean, frame: HostFrame): void {
     if (!this.views.has(view)) return
-    if (accepted) { this.consoles.delivered(view, true); this.took(view, frame); return }
+    if (accepted) { this.consoles.delivered(view, true); this.frames.took(view, frame); return }
     this.frames.forget(view)
     if (!resyncable) {
       this.frames.miss(view, frame)

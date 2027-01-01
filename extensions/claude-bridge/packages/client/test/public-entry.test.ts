@@ -110,6 +110,8 @@ const TRANSCRIPT = [
   'progressNotes',
   'NoteRecord',
   'ProgressNote',
+  'claimCommandRows',
+  'commandStays',
   'compactionAfter',
   'endsCompaction',
   'CompactionMarker',

@@ -12,6 +12,7 @@ import { shortAbove, viewportUnfilled } from './fill-viewport'
 import { rememberScroll } from '../../signals/scroll-memory'
 import { AT_BOTTOM_PX, useRestoredPlace } from './restored-place'
 import { captureAnchor, type ScrollReader } from './scroll-anchor'
+import { createFeedRest } from './feed-rest'
 
 // How long after a wheel/key/touch input a scroll-up counts as the reader's.
 const USER_INTENT_MS = 600
@@ -63,17 +64,16 @@ export function useChatScrollPin(
     if (el) ownScroll(el, on)
   }
 
-  const motion = motionRef.current ??= createScrollMotion(
-    () => stickRef.current ? host() : null,
-    top => { prevTopRef.current = top },
-  )
+  const restRef = useRef<ReturnType<typeof createFeedRest> | null>(null)
+  const landed = (top: number): void => { prevTopRef.current = top }
+  const motion = motionRef.current ??= createScrollMotion(() => stickRef.current ? host() : null, landed, () => restRef.current?.settle(true))
   useLayoutEffect(() => motion.cancel, [currentTabId, viewKey])
 
   const hasEntries = entriesLength > 0
   const restoringRef = useRestoredPlace(currentTabId, hasEntries, {
     host, container: containerRef, pin, pinned: () => stickRef.current,
     toEnd: () => motion.land(true),
-    placed: top => { prevTopRef.current = top },
+    placed: landed,
     settled: () => motion.follow(true),
   })
 
@@ -97,6 +97,8 @@ export function useChatScrollPin(
   useEffect(() => {
     const h = host()
     if (!h) return
+    const target = containerRef.current
+    const rest = restRef.current ??= target && createFeedRest(h, target, landed)
     // Input is scoped to the shown segment. A recent wheel in a tall
     // archive must not unpin the next page when its layout shrinks.
     let upIntentAt = -Infinity
@@ -139,8 +141,8 @@ export function useChatScrollPin(
       }
       onNearTopRef.current?.(fill)
     }
-    function onScroll(): void {
-      if (!h) return
+    const onScroll = (): void => {
+      if (!restoringRef.current) rest?.settle(stickRef.current, !stickRef.current || intendsUp() || rest.sameChat())
       const wasPinned = stickRef.current
       const top = h.scrollTop
       const movedUp = top < prevTopRef.current - 1
@@ -167,8 +169,9 @@ export function useChatScrollPin(
       }
       pin(stickRef.current, h)
       if (movedUp && stickRef.current && !restoringRef.current) scrollCounters.upJumps++
-      prevTopRef.current = top
+      landed(top)
       lastGap = gap
+      rest?.mark()
       if (restoringRef.current) return
       // Scrolled near the top → auto-load the next chunk of older messages
       // (replaces the "show earlier" button — plain scrolling is enough).
@@ -185,7 +188,6 @@ export function useChatScrollPin(
     })
 
     const row = watchOpenedRow(h)
-    const target = containerRef.current
     const follow = (go: (jump: boolean) => void) => {
       if (!stickRef.current || restoringRef.current) return
       if (row.leavesView()) {
@@ -204,8 +206,11 @@ export function useChatScrollPin(
     if (target) mo?.observe(target, { childList: true, subtree: true, characterData: true })
     const resize = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => {
       // The layout of this frame is done and nothing of it is painted yet.
+      if (restoringRef.current) rest?.open()
+      else rest?.settle(stickRef.current)
       restoringRef.current?.place()
       follow(motion.land)
+      rest?.mark()
       fillIfShort()
     }) : null
     resize?.observe(h)
@@ -224,7 +229,7 @@ export function useChatScrollPin(
       motion.cancel()
       el.scrollTop = el.scrollHeight
       pin(true, el)
-      prevTopRef.current = el.scrollTop
+      landed(el.scrollTop)
       if (tabRef.current) rememberScroll(tabRef.current, { scrollTop: el.scrollTop, atBottom: true })
     }
     window.__scrollChatToBottom = jumpToEnd

@@ -11,7 +11,8 @@ const LINES: readonly (readonly [start: string, line: string])[] = [
   ['call not completed: your task was stopped', STOPPED],
   ['call not completed:', 'Not run: its approval got no answer.'],
   ['call did not complete: the plugin', 'Cancelled by a plugin.'],
-  ['call did not complete:', 'Stopped to deliver the next message.'],
+  // Written for the Stop button too, where no message follows; nothing in the journal tells the two apart.
+  ['call did not complete:', 'Stopped before it finished. It may have run in part.'],
   ['call not run:', 'Not run: a new message came first.'],
   ['call skipped:', 'Not run: the turn ended first.'],
   ['call went to', 'No result came. It may have run.'],

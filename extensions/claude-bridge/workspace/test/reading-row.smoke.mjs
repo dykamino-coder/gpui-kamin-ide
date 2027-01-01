@@ -44,7 +44,8 @@ async function openChat(t, { records, first = PAGE, delay = 30 }) {
   t.after(() => new Promise(resolve => server.close(resolve)))
   const browser = await chromium.launch({ headless: true, args: ['--enable-smooth-scrolling'] }) // as in the client
   t.after(() => browser.close())
-  const page = await browser.newPage({ viewport: { width: 900, height: 800 } })
+  // Tall enough that some line always begins where a wheel step keeps it on the screen.
+  const page = await browser.newPage({ viewport: { width: 900, height: 900 } })
   await page.addInitScript(({ replies, records, size, first, delay }) => {
     const send = (channel, ...args) => setTimeout(() => window.postMessage({ kind: 'event', channel, args }, '*'), delay)
     window.pagesRead = 0

@@ -22,7 +22,9 @@ export function longChat() {
 
   const boxes = () => [...root.querySelectorAll<HTMLElement>('[data-window-start],[data-window-end],[data-history-index]')]
   const heightOf = (el: HTMLElement) => el.dataset.historyIndex === undefined ? parseFloat(el.style.height) || 0 : rowHeight
-  const contentHeight = () => boxes().reduce((sum, el) => sum + heightOf(el), 0)
+  /** The room after the list. */
+  const rest = () => root.lastElementChild as HTMLElement | null
+  const contentHeight = () => boxes().reduce((sum, el) => sum + heightOf(el), parseFloat(rest()?.style.height ?? '') || 0)
   const topOf = (el: HTMLElement) => {
     let top = -panel.scrollTop
     for (const box of boxes()) {
@@ -55,6 +57,7 @@ export function longChat() {
       vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(VIEW)
       vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(() => Math.max(VIEW, contentHeight()))
       vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+        if (this === rest()) return { bottom: contentHeight() - panel.scrollTop } as DOMRect
         const box = this.closest<HTMLElement>('[data-window-start],[data-window-end],[data-history-index]')
         const y = box && root.contains(box) ? topOf(box) : 0
         return { top: y, bottom: y + (box ? heightOf(box) : VIEW), height: box ? heightOf(box) : VIEW } as DOMRect
