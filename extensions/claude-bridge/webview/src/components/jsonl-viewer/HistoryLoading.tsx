@@ -28,7 +28,7 @@ export function HistoryLoading({ tabId, pct }: { tabId: string | null; pct?: num
               ? 'Connecting MCP servers and replaying this session'
               : "Replaying this session's messages and tool calls"}
           </div>
-          <div style="margin-top:8px;color:var(--text-disabled);font-size:var(--fs-code);font-family:var(--font-mono,monospace);line-height:1.6;word-break:break-word">
+          <div style="margin-top:8px;color:var(--text-disabled);font-size:var(--fs-code);font-family:var(--font-mono);line-height:1.6;word-break:break-word">
             {openLine}
           </div>
           <div style="color:var(--text-muted);font-size:var(--fs-xs);margin-top:4px">
