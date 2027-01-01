@@ -1,41 +1,34 @@
 import assert from 'node:assert/strict'
-import { once, EventEmitter } from 'node:events'
+import { once } from 'node:events'
 import fs from 'node:fs'
-import { createServer } from 'node:http'
-import os from 'node:os'
 import path from 'node:path'
-import { test } from 'node:test'
-import { WebSocket, WebSocketServer } from 'ws'
+import { test, type TestContext } from 'node:test'
 import { WorkspaceSessionState } from '../src/session-state.js'
-import { retryHeld } from '@kamin/bridge-client/node'
 import { WorkspaceDrafts } from '../../packages/host/draft-state.js'
+import { openPage, runtimeHost, signIn } from './fixtures/runtime-host.js'
 import { startRuntimeProcess } from './fixtures/runtime-process.js'
 import { waitFrame } from './fixtures/runtime-protocol.js'
 
-test('a restored chat keeps the permissions its user chose, on every engine, across two restarts', async t => {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'bridgeweb-runtime-permissions-')))
-  const home = path.join(root, 'home'), tmp = path.join(root, 'tmp'), storage = path.join(root, 'storage')
-  for (const directory of [home, tmp, storage]) fs.mkdirSync(directory)
-  const cleanup: Array<() => void | Promise<void>> = []
-  t.after(async () => {
-    for (const close of cleanup.reverse()) await close()
-    assert.equal(path.dirname(root), fs.realpathSync(os.tmpdir()))
-    assert.ok(path.basename(root).startsWith('bridgeweb-runtime-permissions-'))
-    await retryHeld(() => fs.promises.rm(root, { recursive: true, force: true, maxRetries: 6, retryDelay: 50 }))
-  })
-  const http = createServer((request, response) => { request.resume(); response.end('{}') })
-  const upstream = new WebSocketServer({ server: http })
-  await new Promise<void>(resolve => http.listen(0, '127.0.0.1', resolve))
-  const upstreamUrl = `ws://127.0.0.1:${(http.address() as { port: number }).port}`
-  upstream.on('connection', socket => socket.on('message', raw => {
+/** A host with saved chats, on a server that starts every session asked for. */
+async function host(t: TestContext, name: string) {
+  const made = await runtimeHost(t, `runtime-${name}`)
+  const storage = path.join(made.root, 'storage')
+  fs.mkdirSync(storage)
+  made.upstream.on('connection', socket => socket.on('message', raw => {
     const frame = JSON.parse(raw.toString())
     if (['session:create', 'session:resume'].includes(frame.type)) socket.send(JSON.stringify({ type: 'session:created', sessionId: 'fixture-session' }))
   }))
-  cleanup.push(async () => {
-    for (const socket of upstream.clients) socket.terminate()
-    await new Promise<void>(resolve => upstream.close(() => resolve()))
-    await new Promise<void>(resolve => http.close(() => resolve()))
-  })
+  return { ...made, storage }
+}
+
+async function synced(...of: Parameters<typeof openPage>) {
+  const opened = await openPage(...of)
+  opened.page.send(JSON.stringify({ kind: 'send', channel: 'workspace:sync', args: [] }))
+  return opened
+}
+
+test('a restored chat keeps the permissions its user chose, on every engine, across two restarts', async t => {
+  const { root, home, tmp, storage, cleanup, upstreamUrl } = await host(t, 'permissions')
   // Manual chosen by the user, saved with its origin.
   const manual = { workspace: 'ask', engine: 'ask', origin: 'manual' }
   const tabs = ['claude', 'codex', 'antigravity'].map((engine, i) => ({
@@ -48,14 +41,7 @@ test('a restored chat keeps the permissions its user chose, on every engine, acr
   await new WorkspaceSessionState(storage, root, upstreamUrl, 'synthetic-workspace-token').save([...tabs, legacy], tabs[0].id)
   for (let restart = 0; restart < 2; restart++) {
     const { child, exited, ready } = await startRuntimeProcess(root, tmp, home, upstreamUrl, cleanup)
-    const login = await fetch(`${ready.origin}/auth/login`, { method: 'POST', headers: { Origin: ready.origin, 'Content-Type': 'application/json' }, body: JSON.stringify({ token: 'synthetic-workspace-token' }) })
-    const cookie = login.headers.get('set-cookie')!.split(';')[0]
-    const socket = new WebSocket(ready.origin.replace('http:', 'ws:') + '/bridge', { headers: { Origin: ready.origin, Cookie: cookie } })
-    cleanup.push(() => socket.terminate())
-    const frames: any[] = [], events = new EventEmitter()
-    socket.on('message', raw => { frames.push(JSON.parse(raw.toString())); events.emit('frame') })
-    await once(socket, 'open')
-    socket.send(JSON.stringify({ kind: 'send', channel: 'workspace:sync', args: [] }))
+    const { page: socket, frames, events } = await synced(await signIn(ready.origin), cleanup)
     const snapshot = await waitFrame(frames, events, frame => frame.channel === 'workspace:snapshot-start', 'snapshot')
     for (const tab of snapshot.args[0].filter((tab: any) => tab.id !== legacy.id)) {
       assert.equal(tab.workspacePermission, 'ask', `${tab.engine} after restart ${restart + 1}`)
@@ -77,29 +63,7 @@ test('a restored chat keeps the permissions its user chose, on every engine, acr
 })
 
 test('every workspace document receives recovery counts from disk and runtime failures', async t => {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'bridgeweb-runtime-recovery-')))
-  const home = path.join(root, 'home'), tmp = path.join(root, 'tmp'), storage = path.join(root, 'storage')
-  for (const directory of [home, tmp, storage]) fs.mkdirSync(directory)
-  const cleanup: Array<() => void | Promise<void>> = []
-  t.after(async () => {
-    for (const close of cleanup.reverse()) await close()
-    assert.equal(path.dirname(root), fs.realpathSync(os.tmpdir()))
-    assert.ok(path.basename(root).startsWith('bridgeweb-runtime-recovery-'))
-    await retryHeld(() => fs.promises.rm(root, { recursive: true, force: true, maxRetries: 6, retryDelay: 50 }))
-  })
-  const http = createServer((request, response) => { request.resume(); response.end('{}') })
-  const upstream = new WebSocketServer({ server: http })
-  await new Promise<void>(resolve => http.listen(0, '127.0.0.1', resolve))
-  const upstreamUrl = `ws://127.0.0.1:${(http.address() as { port: number }).port}`
-  upstream.on('connection', socket => socket.on('message', raw => {
-    const frame = JSON.parse(raw.toString())
-    if (['session:create', 'session:resume'].includes(frame.type)) socket.send(JSON.stringify({ type: 'session:created', sessionId: 'fixture-session' }))
-  }))
-  cleanup.push(async () => {
-    for (const socket of upstream.clients) socket.terminate()
-    await new Promise<void>(resolve => upstream.close(() => resolve()))
-    await new Promise<void>(resolve => http.close(() => resolve()))
-  })
+  const { root, home, tmp, storage, cleanup, upstreamUrl } = await host(t, 'recovery')
   // 'Not an engine' is no engine id at all; a well-formed id the server may not
   // register is restored and left to the server (W36).
   const tabs = ['claude', 'codex', 'antigravity', 'Not an engine', 'claude'].map((engine, i) => ({
@@ -119,15 +83,9 @@ test('every workspace document receives recovery counts from disk and runtime fa
   const disk = JSON.parse(fs.readFileSync(file, 'utf8'))
   fs.writeFileSync(file, JSON.stringify({ ...disk, tabs: [...tabs, { ...tabs[1], id: 'bad-shape', cwd: 42 }, tabs[0]] }))
   const { child, exited, ready, runtimeOutput } = await startRuntimeProcess(root, tmp, home, upstreamUrl, cleanup)
-  const login = await fetch(`${ready.origin}/auth/login`, { method: 'POST', headers: { Origin: ready.origin, 'Content-Type': 'application/json' }, body: JSON.stringify({ token: 'synthetic-workspace-token' }) })
-  const cookie = login.headers.get('set-cookie')!.split(';')[0]
+  const headers = await signIn(ready.origin)
   for (let document = 0; document < 2; document++) {
-    const socket = new WebSocket(ready.origin.replace('http:', 'ws:') + '/bridge', { headers: { Origin: ready.origin, Cookie: cookie } })
-    cleanup.push(() => socket.terminate())
-    const frames: any[] = [], events = new EventEmitter()
-    socket.on('message', raw => { frames.push(JSON.parse(raw.toString())); events.emit('frame') })
-    await once(socket, 'open')
-    socket.send(JSON.stringify({ kind: 'send', channel: 'workspace:sync', args: [] }))
+    const { page: socket, frames, events } = await synced(headers, cleanup)
     const snapshot = await waitFrame(frames, events, frame => frame.channel === 'workspace:snapshot-start', 'snapshot')
     assert.deepEqual(snapshot.args[0].map((tab: any) => tab.id), tabs.slice(0, 3).map(tab => tab.id))
     assert.equal(snapshot.args[2].skipped, 6)
@@ -223,15 +181,7 @@ test('every workspace document receives recovery counts from disk and runtime fa
   assert.equal(code, 0)
   fs.mkdirSync(tabs[4].cwd)
   const next = await startRuntimeProcess(root, tmp, home, upstreamUrl, cleanup)
-  const auth = await fetch(next.ready.origin + '/auth/login', { method: 'POST',
-    headers: { Origin: next.ready.origin, 'Content-Type': 'application/json' }, body: JSON.stringify({ token: 'synthetic-workspace-token' }) })
-  const page = new WebSocket(next.ready.origin.replace('http:', 'ws:') + '/bridge',
-    { headers: { Origin: next.ready.origin, Cookie: auth.headers.get('set-cookie')!.split(';')[0] } })
-  cleanup.push(() => page.terminate())
-  const frames: unknown[] = [], events = new EventEmitter()
-  page.on('message', raw => { frames.push(JSON.parse(raw.toString())); events.emit('frame') })
-  await once(page, 'open')
-  page.send(JSON.stringify({ kind: 'send', channel: 'workspace:sync', args: [] }))
+  const { page, frames, events } = await synced(await signIn(next.ready.origin), cleanup)
   const restored = await waitFrame(frames, events, f => f.channel === 'workspace:snapshot-start', 'snapshot')
   assert.ok(restored.args[0].some((tab: { id: string }) => tab.id === tabs[4].id))
   page.send(JSON.stringify({ kind: 'invoke', id: 1, generation: 'recovery', channel: 'workspace:draft:get', args: [tabs[4].id] }))
