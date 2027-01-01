@@ -11,7 +11,8 @@ fn source(attributes: &str) -> String {
 
 // Bypass both ImageStore and our SVG root fast paths: this is the oracle.
 fn original_pixels(svg: &str) -> Vec<u8> {
-    let tree = usvg::Tree::from_str(svg, &usvg::Options::default()).expect("usvg");
+    let tree = usvg::Tree::from_str(svg, &usvg::Options::default(), &usvg::Resolvers::default())
+        .expect("usvg");
     let mut pixels = tiny_skia::Pixmap::new(30, 30).unwrap();
     resvg::render(
         &tree,

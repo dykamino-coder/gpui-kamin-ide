@@ -1,1 +1,2 @@
 Singular paint transforms: a gradientTransform or patternTransform that cannot be inverted makes the paint server invalid, so the fallback paint applies (SVG 2 section 14; Blink builds no shader).
+Empty paint transforms: an empty gradientTransform or patternTransform does not stop the href lookup (SVG 2 section 14.2.3; WPT pservers *-transform-empty-attr).
