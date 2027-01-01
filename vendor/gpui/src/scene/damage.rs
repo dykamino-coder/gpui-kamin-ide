@@ -704,8 +704,8 @@ impl Scene {
                 if whole || cmp.same(self, x, previous, y) {
                     continue;
                 }
-                match (entry_area(self, x), entry_area(previous, y)) {
-                    (Some(p), Some(q)) if p.iter().chain(&q).all(|v| !v.is_nan()) => {
+                match clipped::apart(self, x, previous, y, t, cols) {
+                    [Some(p), Some(q)] if p.iter().chain(&q).all(|v| !v.is_nan()) => {
                         let u = changed.unwrap_or(p);
                         changed = Some([u[0].min(p[0]).min(q[0]), u[1].min(p[1]).min(q[1]),
                             u[2].max(p[2]).max(q[2]), u[3].max(p[3]).max(q[3])]);
