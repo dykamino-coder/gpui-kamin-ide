@@ -1,13 +1,12 @@
+import { home } from '../conversation/chat-home.test-support'
 import 'reflect-metadata'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import type { LogItem } from '../conversation/log-read'
 
-const holder = vi.hoisted(() => ({ dataDir: '', written: [] as string[] }))
-vi.mock('../stats/database/lifecycle', () => ({ getDataDir: () => holder.dataDir }))
+const holder = vi.hoisted(() => ({ written: [] as string[] }))
 const taken = (items: readonly LogItem[]) =>
   items.flatMap(({ entry }) => (entry.type === 'system' ? [] : [entry.uuid!]))
 const driver = {
@@ -45,21 +44,14 @@ import { UnifiedLog } from '../conversation/unified-log'
 import { resetConversationSyncForTests, syncConversation } from './conversation-sync'
 
 const NATIVE = '11111111-2222-4333-8444-555555555555'
-let home = ''
 
 beforeEach(() => {
-  home = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-overfilled-'))
-  holder.dataDir = path.join(home, 'data')
   holder.written = []
-  vi.stubEnv('HOME', home)
-  vi.stubEnv('USERPROFILE', home)
 })
 afterEach(() => {
   resetConversationSyncForTests()
   resetManifestCacheForTests()
   UnifiedLog.resetForTests()
-  vi.unstubAllEnvs()
-  fs.rmSync(home, { recursive: true, force: true })
 })
 
 const work = (uuid: string, tokens = 10) =>

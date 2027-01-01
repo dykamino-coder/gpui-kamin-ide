@@ -1,12 +1,12 @@
 // Тянет за собой потоковый прокси → @peculiar/x509 → tsyringe, которому нужен
 // полифил reflect до декораторов. Тот же импорт, что и у точки входа.
+import { dataDir, home } from '../conversation/chat-home.test-support'
 import 'reflect-metadata'
 
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { computeProjectSlug } from '../conversation/native-paths'
 
 /**
@@ -22,14 +22,7 @@ import { computeProjectSlug } from '../conversation/native-paths'
  * Подменяется только источник каталога данных; дом уведён во временный.
  */
 
-const holder = vi.hoisted(() => ({ dataDir: '' }))
-vi.mock('../stats/database/lifecycle', () => ({ getDataDir: () => holder.dataDir }))
-
 const CONV = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'
-
-let home = ''
-let envBefore: { HOME?: string; USERPROFILE?: string } = {}
-const dirs: string[] = []
 
 async function fresh(): Promise<typeof import('./model-selection')> {
   vi.resetModules()
@@ -37,28 +30,11 @@ async function fresh(): Promise<typeof import('./model-selection')> {
   return import('./model-selection')
 }
 
-beforeEach(() => {
-  home = fs.mkdtempSync(path.join(os.tmpdir(), 'inc-0053-'))
-  dirs.push(home)
-  holder.dataDir = path.join(home, 'data')
-  envBefore = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE }
-  process.env.HOME = home
-  process.env.USERPROFILE = home
-})
-
-afterEach(() => {
-  if (envBefore.HOME === undefined) delete process.env.HOME
-  else process.env.HOME = envBefore.HOME
-  if (envBefore.USERPROFILE === undefined) delete process.env.USERPROFILE
-  else process.env.USERPROFILE = envBefore.USERPROFILE
-  for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true })
-})
-
 describe('INC-2026-0053: выбор модели переживает респаун', () => {
   it('песочница действительно подменяет каталог данных', async () => {
     const mod = await fresh()
     mod.rememberModelSelection(CONV, 'claude-fable-5-1')
-    expect(fs.existsSync(path.join(holder.dataDir, 'model-selection.json'))).toBe(true)
+    expect(fs.existsSync(path.join(dataDir, 'model-selection.json'))).toBe(true)
   })
 
   it('выбор без единого ответа ассистента выигрывает', async () => {
@@ -113,8 +89,8 @@ describe('INC-2026-0053: выбор модели переживает респа
 
   it('битое хранилище не роняет резюм', async () => {
     const mod = await fresh()
-    fs.mkdirSync(holder.dataDir, { recursive: true })
-    fs.writeFileSync(path.join(holder.dataDir, 'model-selection.json'), 'не json')
+    fs.mkdirSync(dataDir, { recursive: true })
+    fs.writeFileSync(path.join(dataDir, 'model-selection.json'), 'не json')
 
     expect(mod.readModelSelection(CONV)).toBeNull()
     expect(() => {

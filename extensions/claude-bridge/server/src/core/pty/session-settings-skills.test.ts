@@ -1,63 +1,20 @@
-import 'reflect-metadata'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { folders, tempDir, write } from './settings-folders.test-support'
+import { describe, expect, it } from 'vitest'
 import fs from 'fs'
 import path from 'path'
 
-const syncRoots = vi.hoisted(() => ({
-  home: '/tmp/bridge-settings-home-unset',
-  user: '/tmp/bridge-settings-user-unset',
-  project: '/tmp/bridge-settings-project-unset',
-}))
-
-vi.mock('os', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('os')>()
-  const mocked = { ...actual, homedir: () => syncRoots.home }
-  return { ...mocked, default: mocked }
-})
-
-vi.mock('../sync/storage', () => ({
-  getUserSyncDir: () => syncRoots.user,
-  getProjectSyncDir: () => syncRoots.project,
-}))
-
 import { AGENT_TEAMS_REPORTING_CONTRACT } from './bridge-default-claude-md'
 import { applySyncData, writeSessionClaudeMd, writeSessionSettings } from './session-settings'
-
-const tempDirs: string[] = []
-
-function tempDir(): string {
-  const base = process.getBuiltinModule('os').tmpdir()
-  const dir = fs.mkdtempSync(path.join(base, 'bridge-session-settings-'))
-  tempDirs.push(dir)
-  return dir
-}
-
-function write(root: string, relativePath: string, content: string): void {
-  const target = path.join(root, relativePath)
-  fs.mkdirSync(path.dirname(target), { recursive: true })
-  fs.writeFileSync(target, content, 'utf-8')
-}
-
-beforeEach(() => {
-  const root = tempDir()
-  syncRoots.home = path.join(root, 'home')
-  syncRoots.user = path.join(root, 'user')
-  syncRoots.project = path.join(root, 'project')
-})
-
-afterEach(() => {
-  for (const dir of tempDirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true })
-})
 
 describe('session settings skills integration', () => {
   it('uses the exact user + project overlay on initial apply and refresh', () => {
     const settingsDir = path.join(tempDir(), 'session')
     write(settingsDir, 'CLAUDE.md', '# Session')
     write(settingsDir, '.claude/skills/stale/SKILL.md', 'stale')
-    write(syncRoots.user, 'skills/shared/SKILL.md', 'user')
-    write(syncRoots.user, 'skills/user-only/SKILL.md', 'user-only')
-    write(syncRoots.project, 'skills/shared/SKILL.md', 'project')
-    write(syncRoots.project, 'skills/project-only/SKILL.md', 'project-only')
+    write(folders.user, 'skills/shared/SKILL.md', 'user')
+    write(folders.user, 'skills/user-only/SKILL.md', 'user-only')
+    write(folders.project, 'skills/shared/SKILL.md', 'project')
+    write(folders.project, 'skills/project-only/SKILL.md', 'project-only')
 
     applySyncData(settingsDir, '0123456789abcdef', '/repo')
 
@@ -66,13 +23,13 @@ describe('session settings skills integration', () => {
     expect(fs.readFileSync(path.join(destination, 'shared/SKILL.md'), 'utf-8')).toBe('project')
     expect(fs.readFileSync(path.join(destination, 'user-only/SKILL.md'), 'utf-8')).toBe('user-only')
     expect(fs.readFileSync(path.join(destination, 'project-only/SKILL.md'), 'utf-8')).toBe('project-only')
-    expect(fs.existsSync(path.join(syncRoots.user, 'skills/project-only/SKILL.md'))).toBe(false)
+    expect(fs.existsSync(path.join(folders.user, 'skills/project-only/SKILL.md'))).toBe(false)
 
-    fs.rmSync(path.join(syncRoots.project, 'skills'), {
+    fs.rmSync(path.join(folders.project, 'skills'), {
       recursive: true,
       force: true,
     })
-    fs.rmSync(path.join(syncRoots.user, 'skills/user-only'), {
+    fs.rmSync(path.join(folders.user, 'skills/user-only'), {
       recursive: true,
       force: true,
     })
@@ -87,8 +44,8 @@ describe('session settings skills integration', () => {
     const settingsDir = path.join(tempDir(), 'session')
     fs.mkdirSync(settingsDir, { recursive: true })
     writeSessionClaudeMd(settingsDir)
-    write(syncRoots.user, 'CLAUDE.md', 'USER RULE')
-    write(syncRoots.project, 'CLAUDE.md', 'PROJECT RULE')
+    write(folders.user, 'CLAUDE.md', 'USER RULE')
+    write(folders.project, 'CLAUDE.md', 'PROJECT RULE')
 
     applySyncData(settingsDir, '0123456789abcdef', 'C:\\repo')
     applySyncData(settingsDir, '0123456789abcdef', 'C:\\repo')
@@ -105,7 +62,7 @@ describe('session settings skills integration', () => {
   it('keeps Agent Teams enabled and the native SendMessage tool available', () => {
     const settingsDir = path.join(tempDir(), 'session')
     fs.mkdirSync(settingsDir, { recursive: true })
-    fs.mkdirSync(syncRoots.home, { recursive: true })
+    fs.mkdirSync(folders.home, { recursive: true })
 
     const flagSettings = JSON.parse(writeSessionSettings('session-id', settingsDir, 'mcp-token'))
 

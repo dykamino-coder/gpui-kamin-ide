@@ -1,35 +1,14 @@
 // The server stops while a chat off screen is in a turn. Its process outlives
 // its sessions by seconds; the client that reconnects meanwhile must not take
 // the cut turn for a finished one, or the chat stays asleep after the restart.
-import { SessionTab, type SessionTabPorts } from '@kamin/bridge-client/host'
-import { nodeSocketFactory } from '@kamin/bridge-client/node'
+import { ports } from './client-tab.test-support'
+import { SessionTab } from '@kamin/bridge-client/host'
 import { afterEach, expect, it, vi } from 'vitest'
 import WebSocket from 'ws'
 import { port } from './session-enabled-engines.test-support'
 import { publishSubmission } from './submission-receipts'
 import { setServerClosing } from '../server/closing'
 import { stopAcceptingClients } from '../server/ws'
-
-const todos = { historyChanged: () => {}, restoreMirror: () => {}, nextSession: () => todos }
-const ports = {
-  socket: nodeSocketFactory(WebSocket as never),
-  generation: 0,
-  notices: { offerChoice: () => {}, closeChoice: () => {}, deliveryFailed: () => {} },
-  skills: async () => [],
-  helpCard: () => null,
-  permissionRules: () => ({}),
-  todos: () => todos,
-  workingDirectory: (cwd: string) => cwd,
-  commands: () => ({
-    action: () => undefined,
-    dispose: () => undefined,
-    receiveFrame: () => undefined,
-    reset: () => undefined,
-  }),
-  shells: { prewarm: async () => {}, snapshot: () => [], stop: () => {}, disposeAll: () => {} },
-  refreshComponents: async () => {},
-  journal: () => ({ id: async () => 'journal', pending: async () => [] }),
-} as unknown as SessionTabPorts<never>
 
 let tab: SessionTab<never> | undefined
 afterEach(() => {

@@ -1,7 +1,10 @@
 // One loopback server and isolated user home per Vitest file. Only identity and
 // DuckDB are mocked. Session WebSocket, hook routes and MCP run through Bridge.
 import 'reflect-metadata'
+import fs from 'node:fs'
 import { createServer } from 'node:http'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { vi } from 'vitest'
 import { Client } from '../../../test-support/session-client'
 import { removeSessionHome } from '../../../test-support/session-home'
@@ -69,6 +72,11 @@ export async function listen(configure: (app: import('hono').Hono) => void | Pro
   app.delete('/mcp/:sessionId', handleMcpDelete)
   await configure(app)
   app.route('/', createHooksRoutes())
+  return { ...(await serve(app)), app }
+}
+
+/** These routes on a socket of their own, as after a start of the server. */
+export async function serve(app: Hono) {
   const server = createServer(getRequestListener(app.fetch))
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject)
@@ -82,7 +90,7 @@ export async function listen(configure: (app: import('hono').Hono) => void | Pro
   config.port = address.port
   attachSessionWebSocket(server)
   installUpgradeHandler(server)
-  return { server, port: address.port, app }
+  return { server, port: address.port }
 }
 
 export async function shutdown(server: ReturnType<typeof createServer>, stopEngine?: () => Promise<void>) {
@@ -94,4 +102,46 @@ export async function shutdown(server: ReturnType<typeof createServer>, stopEngi
     await new Promise<void>((resolve) => server.close(() => resolve()))
     await removeSessionHome(state.home)
   }
+}
+
+export const FAKE_CODEX = fileURLToPath(new URL('../../../test-support/fake-codex.mjs', import.meta.url))
+
+/** ChatGPT of this home, run by the fake Codex. */
+export function fakeCodexRuntime(
+  { CodexRuntime }: typeof import('../codex/codex-runtime'),
+  extraEnv: Record<string, string> = {},
+  restartPolicy?: import('../codex/codex-restart-history').RestartPolicy,
+) {
+  return new CodexRuntime({
+    restartPolicy,
+    home: path.join(state.home, 'codex-home'),
+    command: { command: process.execPath, args: [FAKE_CODEX] },
+    env: { PATH: process.env.PATH ?? '', SystemRoot: process.env.SystemRoot ?? '' },
+    extraEnv: { FAKE_CODEX_LOGGED_IN: '1', FAKE_CODEX_LOGIN_DELAY_MS: '50', ...extraEnv },
+  })
+}
+
+/** Antigravity has an account in this home (invented token content). */
+export function signInToAntigravity(): void {
+  const home = path.join(state.home, 'antigravity-home')
+  vi.stubEnv('BRIDGE_ANTIGRAVITY_HOME', home)
+  const token = path.join(home, '.gemini', 'antigravity-cli', 'antigravity-oauth-token')
+  fs.mkdirSync(path.dirname(token), { recursive: true })
+  fs.writeFileSync(token, 'fake-token')
+}
+
+/** The fakes in place of the three CLIs, signed in to each. */
+export async function signInToAll() {
+  vi.stubEnv('NODE_ENV', 'test')
+  vi.stubEnv('BRIDGE_DEV_FAKE_CLI', '1')
+  vi.stubEnv('BRIDGE_FAKE_CLI_HOME', state.home)
+  vi.stubEnv('BRIDGE_SYNC_BASE', path.join(state.home, 'sync'))
+  signInToAntigravity()
+  const runtime = await import('../codex/codex-runtime')
+  runtime.setCodexRuntimeForTests(fakeCodexRuntime(runtime))
+  const auth = await import('../engine/engine-auth')
+  const claude = new auth.ClaudeAuthMonitor({ probe: async () => ({ loggedIn: true }), onChange: () => {} })
+  claude.record({ loggedIn: true })
+  auth.setClaudeAuthForTests(claude)
+  return { runtime, claude }
 }

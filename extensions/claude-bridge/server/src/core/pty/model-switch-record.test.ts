@@ -1,18 +1,15 @@
+import { home } from '../conversation/chat-home.test-support'
+import { readAgyStepTexts, row } from '../conversation/switched-chat.test-support'
 import 'reflect-metadata'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
-import Database from 'better-sqlite3'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const holder = vi.hoisted(() => ({
-  dataDir: '',
   codexBinding: null as null | { transcriptPath: string; appendSwitchMarker: (m: unknown) => void },
   syncOpen: vi.fn(),
   scheduled: [] as string[],
 }))
-vi.mock('../stats/database/lifecycle', () => ({ getDataDir: () => holder.dataDir }))
-vi.mock('../conversation/media', () => ({ nativeMedia: async (items: readonly LogItem[]) => items }))
 vi.mock('./conversation-sync', () => ({
   scheduleConversationSync: (ref: { id: string }) => holder.scheduled.push(ref.id),
 }))
@@ -31,10 +28,7 @@ vi.mock('./engine-drivers', async () => {
   }
 })
 
-import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
-import { wire } from '../../../test-support/native-format-map/protobuf'
 import { antigravityContinuation } from './antigravity-journal'
-import { antigravityDatabase } from './antigravity-database'
 import { claudeContinuation } from './claude-journal'
 import { AntigravityTranscript } from './antigravity-transcript'
 import {
@@ -47,68 +41,19 @@ import type { PtySession } from '../types/pty'
 import { nativeTranscriptPath, slugDirOf } from '../conversation/native-paths'
 import { createSingleEngineSwitchMerger } from '../conversation/switch-record'
 import { seedUnifiedLog } from '../conversation/switched-log'
-import { UnifiedLog } from '../conversation/unified-log'
-import { readLogEntries, type LogItem } from '../conversation/log-read'
-
-let tmp = ''
-let envBefore: { HOME?: string; USERPROFILE?: string } = {}
+import { readLogEntries } from '../conversation/log-read'
 
 beforeEach(() => {
-  tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-model-switch-'))
-  holder.dataDir = path.join(tmp, 'data')
   holder.codexBinding = null
   holder.syncOpen.mockReset()
   holder.scheduled = []
-  envBefore = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE }
-  process.env.HOME = tmp
-  process.env.USERPROFILE = tmp
-  vi.stubEnv('BRIDGE_ANTIGRAVITY_HOME', tmp)
-})
-
-afterEach(() => {
-  vi.unstubAllEnvs()
-  UnifiedLog.resetForTests()
-  for (const k of ['HOME', 'USERPROFILE'] as const) {
-    if (envBefore[k] === undefined) delete process.env[k]
-    else process.env[k] = envBefore[k]
-  }
-  fs.rmSync(tmp, { recursive: true, force: true })
 })
 
 const ts = (m: number) => `2026-12-05T11:${String(m).padStart(2, '0')}:00.000Z`
 
-function row(uuid: string, role: 'user' | 'assistant', text: string, extra: Record<string, unknown> = {}): JsonlEntry {
-  return {
-    type: role,
-    uuid,
-    parentUuid: null,
-    timestamp: ts(1),
-    message: { role, content: text },
-    ...extra,
-  } as JsonlEntry
-}
-
-function readAgyStepTexts(nativeId: string): string[] {
-  const db = new Database(antigravityDatabase(nativeId)!, { readonly: true })
-  try {
-    const rows = db.prepare('SELECT step_type, step_payload FROM steps ORDER BY idx').all() as Array<{
-      step_type: number
-      step_payload: Buffer
-    }>
-    return rows.map((r) => {
-      const body = wire(r.step_payload).find((f) => f.number === (r.step_type === 14 ? 19 : 20))?.value as
-        Buffer | undefined
-      const text = body ? wire(body).find((f) => f.number === (r.step_type === 14 ? 2 : 1))?.value : undefined
-      return Buffer.isBuffer(text) ? text.toString('utf8') : ''
-    })
-  } finally {
-    db.close()
-  }
-}
-
 describe('in-engine model switches across Claude, Codex and Antigravity', () => {
   it('Claude single-engine in-place switch writes sidecar, emits chat row, queues live note, and merges into unified log', async () => {
-    const settingsDir = path.join(tmp, 's-claude')
+    const settingsDir = path.join(home, 's-claude')
     const nativeId = '00000000-0000-4000-8000-0000000000cc'
     const nativeFile = nativeTranscriptPath({ settingsDir, nativeId })!
     fs.mkdirSync(path.dirname(nativeFile), { recursive: true })
@@ -159,7 +104,7 @@ describe('in-engine model switches across Claude, Codex and Antigravity', () => 
       'u2',
     ])
 
-    const unified = path.join(tmp, 'unified.jsonl')
+    const unified = path.join(home, 'unified.jsonl')
     expect(seedUnifiedLog(unified, nativeFile)).not.toEqual([])
     expect(readLogEntries(unified).map((i) => (i.entry as { subtype?: string }).subtype ?? i.entry.uuid)).toEqual([
       'u1',
@@ -170,7 +115,7 @@ describe('in-engine model switches across Claude, Codex and Antigravity', () => 
   })
 
   it('Codex single-engine in-place switch appends transcript marker and injects native item', async () => {
-    const transcriptPath = path.join(tmp, 'codex.jsonl')
+    const transcriptPath = path.join(home, 'codex.jsonl')
     const appended: unknown[] = []
     holder.codexBinding = { transcriptPath, appendSwitchMarker: (m) => appended.push(m) }
     holder.syncOpen.mockResolvedValue({ kind: 'delivered' })
@@ -178,7 +123,7 @@ describe('in-engine model switches across Claude, Codex and Antigravity', () => 
       id: 'pty-codex',
       engine: 'codex',
       cliConversationId: 'thread-1',
-      settingsDir: path.join(tmp, 's-codex'),
+      settingsDir: path.join(home, 's-codex'),
     } as unknown as PtySession
 
     await recordInPlaceModelSwitch(session, 'gpt-5.3', 'gpt-5.4')
@@ -196,7 +141,7 @@ describe('in-engine model switches across Claude, Codex and Antigravity', () => 
   })
 
   it('Antigravity single-engine restart model switch writes divider (surviving cursor reload) and native SQLite step', async () => {
-    const settingsDir = path.join(tmp, 's-agy')
+    const settingsDir = path.join(home, 's-agy')
     const seeded = await antigravityContinuation.seed!(
       { engine: 'antigravity', model: 'gemini-4-carbon-medium', settingsDir },
       [{ entry: row('u1', 'user', 'Hello agy'), offset: 0, end: 10 }],
@@ -205,7 +150,7 @@ describe('in-engine model switches across Claude, Codex and Antigravity', () => 
     if (seeded.kind !== 'seeded') throw new Error('seed failed')
     const nativeId = seeded.nativeId
 
-    const agyInput = path.join(tmp, 'agy-raw.jsonl')
+    const agyInput = path.join(home, 'agy-raw.jsonl')
     const agyOut = path.join(slugDirOf(settingsDir), `${nativeId}.jsonl`)
     fs.writeFileSync(
       agyInput,
@@ -255,8 +200,8 @@ describe('in-engine model switches across Claude, Codex and Antigravity', () => 
 it.each(['unified', 'sidecar'])('refuses a restart with an unknown %s rollback position', async (kind) => {
   const { unifiedLogPath } = await import('../conversation/conversation-ref')
   const { singleEngineSwitchesPath } = await import('../conversation/switch-record')
-  const ref = { id: 'example', dir: tmp }
-  const native = nativeTranscriptPath({ settingsDir: tmp, nativeId: ref.id })!
+  const ref = { id: 'example', dir: home }
+  const native = nativeTranscriptPath({ settingsDir: home, nativeId: ref.id })!
   fs.mkdirSync(path.dirname(native), { recursive: true })
   fs.writeFileSync(native, JSON.stringify(row('a', 'user', 'before')) + '\n')
   const file = kind === 'unified' ? unifiedLogPath(ref) : singleEngineSwitchesPath(native)
@@ -265,7 +210,7 @@ it.each(['unified', 'sidecar'])('refuses a restart with an unknown %s rollback p
   const before = fs.readFileSync(file)
   const session = {
     engine: 'claude',
-    settingsDir: tmp,
+    settingsDir: home,
     cliConversationId: ref.id,
     conversation: kind === 'unified' ? ref : undefined,
   } as PtySession

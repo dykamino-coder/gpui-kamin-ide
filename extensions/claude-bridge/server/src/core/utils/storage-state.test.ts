@@ -1,8 +1,7 @@
-import 'reflect-metadata'
+import { fault, root, seed } from './unreadable-file.test-support'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { acquireCodexHomeLock, CODEX_HOME_LOCK_FILE } from '../codex/codex-home-lock'
 import { prepareAntigravityHome, releaseAntigravityHomeForTests } from '../pty/antigravity-home'
 import { choiceFile, loadCodexChoice, writeCodexChoice } from '../pty/codex-choice'
@@ -10,45 +9,9 @@ import { compactionFiles, swapIn, putOriginalBack, recoverSwap } from '../stats/
 import { prepareSyncStorage } from '../sync/storage'
 import { readJsonStore } from './json-store'
 
-let root: string
-beforeEach(() => {
-  root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-unreadable-'))
-})
 afterEach(() => {
-  vi.restoreAllMocks()
   releaseAntigravityHomeForTests()
-  fs.rmSync(root, { recursive: true, force: true })
 })
-
-function fault(file: string, operation: 'statSync' | 'readFileSync') {
-  const check = (candidate: unknown) => {
-    if (String(candidate) === file) throw Object.assign(new Error('EIO'), { code: 'EIO' })
-  }
-  const { statSync, readFileSync } = fs
-  if (operation === 'statSync')
-    vi.spyOn(fs, operation).mockImplementation(
-      new Proxy(statSync, {
-        apply(target, self, args) {
-          check(args[0])
-          return Reflect.apply(target, self, args)
-        },
-      }),
-    )
-  else
-    vi.spyOn(fs, operation).mockImplementation(
-      new Proxy(readFileSync, {
-        apply(target, self, args) {
-          check(args[0])
-          return Reflect.apply(target, self, args)
-        },
-      }),
-    )
-}
-
-function seed(file: string, data = '{"keep":true}') {
-  fs.mkdirSync(path.dirname(file), { recursive: true })
-  fs.writeFileSync(file, data)
-}
 
 it.each(['readFileSync', 'statSync'] as const)('never steals a lock on %s EIO', (op) => {
   const file = path.join(root, CODEX_HOME_LOCK_FILE)

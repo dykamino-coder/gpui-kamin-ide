@@ -1,7 +1,7 @@
+import { home } from '../conversation/chat-home.test-support'
 import 'reflect-metadata'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
-import os from 'node:os'
 import path from 'node:path'
 import v8 from 'node:v8'
 import vm from 'node:vm'
@@ -11,7 +11,6 @@ import type { ContinuationOutcome } from '../conversation/continuation'
 import { serialized } from '../conversation/write-queue'
 
 const holder = vi.hoisted(() => ({
-  dataDir: '',
   sync: vi.fn<(...args: unknown[]) => Promise<ContinuationOutcome>>(),
   inputLimit: null as number | null,
   budget: {
@@ -20,7 +19,6 @@ const holder = vi.hoisted(() => ({
       Math.round((typeof content === 'string' ? content : JSON.stringify(content ?? '')).length / 4),
   },
 }))
-vi.mock('../stats/database/lifecycle', () => ({ getDataDir: () => holder.dataDir }))
 vi.mock('./engine-drivers', () => ({
   engineDriver: (engine: string) => ({
     continuation: { sync: holder.sync, budget: holder.budget, batchUntilReply: engine === 'codex' },
@@ -65,23 +63,16 @@ import {
 v8.setFlagsFromString('--expose-gc')
 const collect = vm.runInNewContext('gc') as () => void
 const NATIVE = '11111111-2222-4333-8444-555555555555'
-let home = ''
 // The conversation the test runs, held the way its live session's pump holds
 // it. The shared manifest lives only while something holds it: a sync reads an
 // unheld one from disk again, and the fixture's unsaved edits and the segment
 // objects the test checks would then belong to a copy a GC already dropped.
 const running = new Set<ConversationManifest>()
-let envBefore: { HOME?: string; USERPROFILE?: string } = {}
 
 beforeEach(() => {
-  home = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-sync-'))
-  holder.dataDir = path.join(home, 'data')
   holder.sync.mockReset()
   holder.inputLimit = null
   holder.sync.mockResolvedValue({ kind: 'delivered' })
-  envBefore = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE }
-  process.env.HOME = home
-  process.env.USERPROFILE = home
 })
 
 afterEach(() => {
@@ -90,11 +81,6 @@ afterEach(() => {
   vi.useRealTimers()
   resetManifestCacheForTests()
   UnifiedLog.resetForTests()
-  for (const k of ['HOME', 'USERPROFILE'] as const) {
-    if (envBefore[k] === undefined) delete process.env[k]
-    else process.env[k] = envBefore[k]
-  }
-  fs.rmSync(home, { recursive: true, force: true })
 })
 
 const line = (uuid: string, type: 'user' | 'assistant', text: string) => ({

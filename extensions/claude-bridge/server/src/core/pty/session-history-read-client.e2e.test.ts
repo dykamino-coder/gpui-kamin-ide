@@ -1,9 +1,8 @@
 // The chat a person disconnected, in a program that has started again: the client's tab reads it from the
 // server and shows what a connected one would, and the chat stays closed (packages/client/host/stored-history.ts).
 import { afterEach, expect, it, vi } from 'vitest'
-import WebSocket from 'ws'
-import { SessionTab, TabHooks, type SessionTabPorts } from '@kamin/bridge-client/host'
-import { nodeSocketFactory } from '@kamin/bridge-client/node'
+import { ports } from './client-tab.test-support'
+import { SessionTab, TabHooks } from '@kamin/bridge-client/host'
 import { Client, text } from '../../../test-support/session-client'
 import { createChat, port, say } from './session-enabled-engines.test-support'
 import { TURN_INTERRUPTED } from './restart-notice'
@@ -11,17 +10,6 @@ import { sessionWork } from './session-work'
 
 const TURNS = { claude: '/fake-stream 400 100', codex: '/fake-hang', antigravity: 'slow' }
 const running = async () => [...(await import('./session-registry')).sessions.values()]
-const todos = { historyChanged: () => {}, restoreMirror: () => {}, nextSession: () => todos }
-const ports = {
-  socket: nodeSocketFactory(WebSocket as never),
-  generation: 0,
-  permissionRules: () => ({}),
-  todos: () => todos,
-  commands: () => ({ dispose: () => {}, reset: () => {} }),
-  shells: { disposeAll: () => {} },
-  journal: () => ({ id: async () => 'journal', pending: async () => [] }),
-} as unknown as SessionTabPorts<never>
-
 const tabs: SessionTab<never>[] = []
 afterEach(() => {
   for (const tab of tabs.splice(0)) tab.dispose()

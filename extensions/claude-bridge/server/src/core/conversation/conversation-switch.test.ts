@@ -1,19 +1,16 @@
 // Same polyfill the entry point loads (the archive module pulls in the proxy).
+import { home } from './chat-home.test-support'
 import { deleteFromLayout } from './delete-conversation.test-support'
 import 'reflect-metadata'
 
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 // Engine switch at the conversation level: the plan reads only, the commit
 // moves the conversation, and the files of every segment are archived,
 // restored and deleted with it. Home and the data directory are temporary.
-
-const holder = vi.hoisted(() => ({ dataDir: '' }))
-vi.mock('../stats/database/lifecycle', () => ({ getDataDir: () => holder.dataDir }))
 
 import { archiveConversation, ensureSegmentTranscript, restartSegmentFresh } from './segment-restore'
 import { commitSwitch } from './switch-commit'
@@ -37,25 +34,10 @@ import type { PtySession } from '../types/pty'
 import { claudeContinuation } from '../pty/claude-journal'
 
 const NATIVE = '11111111-2222-4333-8444-555555555555'
-let home = ''
-let envBefore: { HOME?: string; USERPROFILE?: string } = {}
-
-beforeEach(() => {
-  home = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-switch-'))
-  holder.dataDir = path.join(home, 'data')
-  envBefore = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE }
-  process.env.HOME = home
-  process.env.USERPROFILE = home
-})
 
 afterEach(() => {
   resetManifestCacheForTests()
   UnifiedLog.resetForTests()
-  for (const k of ['HOME', 'USERPROFILE'] as const) {
-    if (envBefore[k] === undefined) delete process.env[k]
-    else process.env[k] = envBefore[k]
-  }
-  fs.rmSync(home, { recursive: true, force: true })
 })
 
 const line = (uuid: string, parentUuid: string | null, type: 'user' | 'assistant', text: string) =>

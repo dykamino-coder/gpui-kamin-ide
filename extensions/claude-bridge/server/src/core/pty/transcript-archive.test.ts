@@ -1,4 +1,5 @@
 // reflect-metadata comes before any decorator, as in the entry point.
+import { home } from '../conversation/chat-home.test-support'
 import 'reflect-metadata'
 
 import fs from 'node:fs'
@@ -6,7 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { zstdDecompressSync } from 'node:zlib'
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { slugDirOf } from '../conversation/native-paths'
 
@@ -24,15 +25,8 @@ import { slugDirOf } from '../conversation/native-paths'
  * истечение изображается ровно тем, что делает CLI: удалением файла.
  */
 
-const holder = vi.hoisted(() => ({ dataDir: '' }))
-vi.mock('../stats/database/lifecycle', () => ({ getDataDir: () => holder.dataDir }))
-
 const CONV = '11111111-2222-3333-4444-555555555555'
 const TOKEN = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'
-
-let home = ''
-let envBefore: { HOME?: string; USERPROFILE?: string } = {}
-const dirs: string[] = []
 
 function projectsDir(): string {
   return path.join(home, '.claude', 'projects')
@@ -67,22 +61,8 @@ async function freshArchive(): Promise<typeof import('./transcript-archive')> {
   return import('./transcript-archive')
 }
 
-beforeEach(() => {
-  home = fs.mkdtempSync(path.join(os.tmpdir(), 'inc-0054-'))
-  dirs.push(home)
-  holder.dataDir = path.join(home, 'data')
-  envBefore = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE }
-  process.env.HOME = home
-  process.env.USERPROFILE = home
-})
-
 afterEach(() => {
   vi.restoreAllMocks()
-  if (envBefore.HOME === undefined) delete process.env.HOME
-  else process.env.HOME = envBefore.HOME
-  if (envBefore.USERPROFILE === undefined) delete process.env.USERPROFILE
-  else process.env.USERPROFILE = envBefore.USERPROFILE
-  for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
 })
 
 describe('INC-2026-0054: беседа резюмируется, пока её не удалили явно', () => {

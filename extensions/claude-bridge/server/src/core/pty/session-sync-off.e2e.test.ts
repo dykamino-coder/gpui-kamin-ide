@@ -4,12 +4,9 @@
 // the uploads, a protocol-v1 chat starts, resumes and switches to each of the
 // three engines from the server's defaults; turning synchronisation on or off
 // while a chat runs changes nothing about that. Fakes stand in for the CLIs.
-import fs from 'node:fs'
-import path from 'node:path'
 import { createHash } from 'node:crypto'
-import { fileURLToPath } from 'node:url'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import { listen, shutdown, state } from './session-test-server.test-support'
+import { listen, shutdown, signInToAll, state } from './session-test-server.test-support'
 import { Client, type Frame } from '../../../test-support/session-client'
 import { stopRecordedRelays } from '../../../test-support/fake-relays'
 
@@ -25,7 +22,6 @@ const MODEL: Record<Engine, string> = {
   codex: 'gpt-fake',
   antigravity: 'fake-google-model',
 }
-const FAKE_CODEX = fileURLToPath(new URL('../../../test-support/fake-codex.mjs', import.meta.url))
 const HASH = createHash('sha256').update('tok-a').digest('hex').slice(0, 16)
 const V1 = { protocolVersion: 1, codexHookProtocol: 1, hookSyncFailed: false }
 
@@ -34,27 +30,7 @@ let server: import('node:http').Server
 let runtime: typeof import('../codex/codex-runtime')
 
 beforeAll(async () => {
-  vi.stubEnv('NODE_ENV', 'test')
-  vi.stubEnv('BRIDGE_DEV_FAKE_CLI', '1')
-  vi.stubEnv('BRIDGE_FAKE_CLI_HOME', state.home)
-  vi.stubEnv('BRIDGE_ANTIGRAVITY_HOME', path.join(state.home, 'antigravity-home'))
-  vi.stubEnv('BRIDGE_SYNC_BASE', path.join(state.home, 'sync'))
-  const token = path.join(state.home, 'antigravity-home', '.gemini', 'antigravity-cli', 'antigravity-oauth-token')
-  fs.mkdirSync(path.dirname(token), { recursive: true })
-  fs.writeFileSync(token, 'fake-token')
-  runtime = await import('../codex/codex-runtime')
-  runtime.setCodexRuntimeForTests(
-    new runtime.CodexRuntime({
-      home: path.join(state.home, 'codex-home'),
-      command: { command: process.execPath, args: [FAKE_CODEX] },
-      env: { PATH: process.env.PATH ?? '', SystemRoot: process.env.SystemRoot ?? '' },
-      extraEnv: { FAKE_CODEX_LOGGED_IN: '1', FAKE_CODEX_LOGIN_DELAY_MS: '50' },
-    }),
-  )
-  const auth = await import('../engine/engine-auth')
-  const claude = new auth.ClaudeAuthMonitor({ probe: async () => ({ loggedIn: true }), onChange: () => {} })
-  claude.record({ loggedIn: true })
-  auth.setClaudeAuthForTests(claude)
+  ;({ runtime } = await signInToAll())
   ;({ server, port } = await listen(async (app) => {
     app.route('/', (await import('../sync/snapshot-removal')).createSyncApi())
   }))

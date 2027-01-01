@@ -1,8 +1,8 @@
 // Same polyfill as the entry point: session-core reaches the streaming proxy.
+import { dataDir, home } from '../conversation/chat-home.test-support'
 import 'reflect-metadata'
 
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -17,15 +17,9 @@ import { computeProjectSlug } from '../conversation/native-paths'
  * temporary.
  */
 
-const holder = vi.hoisted(() => ({ dataDir: '' }))
-vi.mock('../stats/database/lifecycle', () => ({ getDataDir: () => holder.dataDir }))
-
 const CONV = '11111111-2222-3333-4444-555555555555'
 const OTHER = '11111111-9999-3333-4444-555555555555'
 const TOKEN = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'
-
-let home = ''
-let envBefore: { HOME?: string; USERPROFILE?: string } = {}
 
 const claude = (...parts: string[]) => path.join(home, '.claude', ...parts)
 const write = (file: string, text: string) => {
@@ -42,21 +36,11 @@ const historyLine = (sessionId: string, display: string, hash?: string) =>
   })
 
 beforeEach(() => {
-  home = fs.mkdtempSync(path.join(os.tmpdir(), 'conversation-traces-'))
-  holder.dataDir = path.join(home, 'data')
-  envBefore = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE }
-  process.env.HOME = home
-  process.env.USERPROFILE = home
   vi.resetModules()
 })
 
 afterEach(() => {
   vi.restoreAllMocks()
-  if (envBefore.HOME === undefined) delete process.env.HOME
-  else process.env.HOME = envBefore.HOME
-  if (envBefore.USERPROFILE === undefined) delete process.env.USERPROFILE
-  else process.env.USERPROFILE = envBefore.USERPROFILE
-  fs.rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
 })
 
 describe('conversation deletion is complete in the Claude home', { timeout: 0 }, () => {
@@ -95,7 +79,7 @@ describe('conversation deletion is complete in the Claude home', { timeout: 0 },
       ].join('\n'),
     )
 
-    const data = (name: string) => path.join(holder.dataDir, name)
+    const data = (name: string) => path.join(dataDir, name)
     const at = '2026-12-08T00:00:00.000Z'
     write(data('model-selection.json'), JSON.stringify({ [CONV]: { model: 'm', at }, [OTHER]: { model: 'm', at } }))
     write(

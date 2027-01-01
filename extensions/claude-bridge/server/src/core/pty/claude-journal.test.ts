@@ -1,19 +1,16 @@
 // Same polyfill the entry point loads (the archive module pulls in the proxy).
+import { home } from '../conversation/chat-home.test-support'
 import 'reflect-metadata'
 
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 // The Claude transcript Bridge writes for the other engines' turns: read back
 // by the same parser path the Claude CLI's own transcript takes (the segment
 // pump into a unified log), it is the same conversation; the resume repair
 // keeps every record; a switch to Claude resumes it natively.
-
-const holder = vi.hoisted(() => ({ dataDir: '' }))
-vi.mock('../stats/database/lifecycle', () => ({ getDataDir: () => holder.dataDir }))
 
 import type { ContentBlock, JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { commitSwitch } from '../conversation/switch-commit'
@@ -33,27 +30,11 @@ import { readJournalCursor } from './claude-journal-cursor'
 import { withContextBlock } from '../engine/context-block'
 import { lastModelEntryForResume, repairTranscriptForResume } from './session-resume-helpers'
 
-let home = ''
-let envBefore: { HOME?: string; USERPROFILE?: string } = {}
-
-beforeEach(() => {
-  home = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-journal-'))
-  holder.dataDir = path.join(home, 'data')
-  envBefore = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE }
-  process.env.HOME = home
-  process.env.USERPROFILE = home
-})
-
 afterEach(() => {
   vi.restoreAllMocks()
   resetConversationSyncForTests()
   resetManifestCacheForTests()
   UnifiedLog.resetForTests()
-  for (const k of ['HOME', 'USERPROFILE'] as const) {
-    if (envBefore[k] === undefined) delete process.env[k]
-    else process.env[k] = envBefore[k]
-  }
-  fs.rmSync(home, { recursive: true, force: true })
 })
 
 const U1 = '0b1c2d3e-0000-4000-8000-000000000001'
