@@ -237,6 +237,7 @@ export function JsonlViewer(): JSX.Element {
             {liveSegment && <MissedRows tabId={currentTabId} onRetry={(tab) => bridge.requestJsonlReplay(tab)} />}
           </FeedFrame>
         </div>
+        <div aria-hidden="true" class={styles.rest} />
       </ArchiveEdge.Provider>
     </>
   )
