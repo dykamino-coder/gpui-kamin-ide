@@ -11,21 +11,15 @@
     reason = "Cargo build script emits directives and build diagnostics"
 )]
 
+#[cfg(windows)]
+#[path = "../windows_resources.rs"]
+mod windows_resources;
+
 fn main() {
     #[cfg(windows)]
-    {
-        let icon = "../shell/assets/app/kaminide-setup.ico";
-        println!("cargo:rerun-if-changed={icon}");
-        let mut res = winres::WindowsResource::new();
-        res.set_icon(icon);
-        res.set("FileDescription", "KaminADE Setup");
-        res.set("ProductName", "KaminADE");
-        res.set("CompanyName", "KaminADE");
-        res.set("LegalCopyright", "KaminADE");
-        res.set(
-            "Comments",
-            "https://github.com/dykamino-coder/gpui-kamin-ide",
-        );
-        res.compile().expect("ресурсы Windows (иконка инсталлера)");
-    }
+    windows_resources::set(
+        "../shell/assets/app/kaminide-setup.ico",
+        "KaminADE Setup",
+        None,
+    );
 }
