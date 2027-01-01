@@ -178,6 +178,18 @@ describe('submission transcript identity', () => {
     ])
   })
 
+  it('keeps a side question in its place while its answer grows, and after it', () => {
+    const asked = { id: 'side', text: '/btw what is this', createdAt: 1000, localResponseTitle: 'Side question' }
+    const rows = () => pendingSubmissionRows([], submissions.value.get('tab')!).map((row) => row.message?.content)
+    receiveSubmission('tab', { ...asked, state: 'sending' })
+    expect(rows()).toEqual(['/btw what is this'])
+    receiveSubmission('tab', { ...asked, state: 'sending', localResponse: '' })
+    expect(rows()).toEqual(['/btw what is this', ''])
+    receiveSubmission('tab', { ...asked, state: 'sending', localResponse: 'A te' })
+    expect(rows()).toEqual(['/btw what is this', 'A te'])
+    receiveSubmission('tab', { ...asked, state: 'read', committed: true, localResponse: 'A test' })
+    expect(rows()).toEqual(['/btw what is this', 'A test'])
+  })
   it('shows an unconfirmed message where it was sent, not below newer stored rows', () => {
     receiveSubmission('tab', {
       id: 'old',
