@@ -183,6 +183,15 @@ describe('restored tabs are dormant until the user acts', () => {
     expect(tabs.isDormant(id)).toBe(true)
   })
 
+  it('with no chat attached, asking for the sign-in state opens none', async () => {
+    const { tabs } = manager()
+    const id = tabs.resumeSession({ ...config, conversationId: 'stored' }, { dormant: true })
+    tabs.acts.requestEngineModels(id, 'claude', true)
+    await flush()
+    expect(tabs.getConnection(id)!.connect).not.toHaveBeenCalled()
+    expect(tabs.isDormant(id)).toBe(true)
+  })
+
   it('with no chat attached, its model menu attaches it and the request waits for it', async () => {
     const { tabs } = manager()
     const id = tabs.resumeSession({ ...config, conversationId: 'stored' }, { dormant: true })

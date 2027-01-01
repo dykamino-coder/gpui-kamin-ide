@@ -20,7 +20,7 @@ import { activeLocalQueue } from '../../signals/queue'
 import { AttachmentsArea } from './AttachmentsArea'
 import { ComposerPrompt } from './PromptTextarea'
 import { ResumeNotFoundNotice } from './ResumeNotFoundNotice'
-import { activeEngineRefusal } from '../../signals/engine-refusal'
+import { activeEngineRefusal, startRefusal } from '../../signals/engine-refusal'
 import { ConnectionErrorNotice } from './ConnectionErrorNotice'
 import { KeptRefusalNotice } from './KeptRefusalNotice'
 import { sendHint, SendButton, type SendMode } from './SendButton'
@@ -74,7 +74,8 @@ export function InputBar({ children }: { children?: ComponentChildren } = {}): J
   const connStatus = refusal ? 'error' : tab?.status ?? 'disconnected'
   // The same answer the Escape key uses (lib/turn-busy): a prompt not known to
   // be ready or an engine still reporting work keeps Stop in place.
-  const isBusy = !refusal && turnBusy(tabId)
+  const starts = !startRefusal(tab)
+  const isBusy = starts && turnBusy(tabId)
   const canSteer = isBusy && !!engineInfo(tab?.engine).immediateClarification
   // The chat still shows the PREVIOUS session while a big one replays, but
   // `activeTabId` already points at the new one. Sending in that window delivers
@@ -288,7 +289,10 @@ export function InputBar({ children }: { children?: ComponentChildren } = {}): J
       {tabId && <KeptRefusalNotice bridge={bridge} tabId={tabId} input={() => textareaRef.current?.value ?? ''} />}
       {tab && (refusal || (connStatus === 'error' && tab.error && !(tab.resumeNotFound && tab.error === RESUME_NOT_FOUND))) && (
         <ConnectionErrorNotice error={tab.error ?? ''} refusal={refusal}
-          onRetry={tab.resumeNotFound ? undefined : () => waking ? wakeDormant() : bridge.retryStoredConversation(tab.id)} />
+          onRetry={tab.resumeNotFound ? undefined : () => waking ? wakeDormant()
+            // A running chat needs no new start, only the sign-in state.
+            : refusal && starts && !manual ? bridge.requestEngineModels?.(tab.id, refusal.engine, true)
+            : bridge.retryStoredConversation(tab.id)} />
       )}
       {tab?.workspaceSyncWait && (connStatus === 'connected' || connStatus === 'connecting') && (
         <div role="status" class="workspace-sync-notice">

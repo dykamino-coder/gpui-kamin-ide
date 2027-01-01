@@ -23,13 +23,15 @@ import { bridge, enter, f, field, mount, openTab, root, tick, type } from './inp
 import { InputBar } from './InputBar'
 import { NavigationPanel } from '../jsonl-viewer/NavigationPanel'
 import type { NavigationPanel as Panel } from '@kamin/bridge-submissions/navigation'
+import { engineAuth } from '../../signals/agent'
 import { activeTabId, tabs } from '../../signals/tabs'
+import { tabPromptReady } from '../../signals/connection'
 import { boundTabId } from '../../signals/session-binding'
 import { modelMenuRequest, pendingAttachments } from '../../signals/ui'
 import { attachActiveFile } from '../../signals/file-viewer'
 import { draftOwner, draftOperations, draftValue, ownsDraft, startDraftOperation } from '../../lib/draft-owner'
 
-const host = { retryStoredConversation: vi.fn(), openExternal: vi.fn() }
+const host = { retryStoredConversation: vi.fn(), requestEngineModels: vi.fn(), openExternal: vi.fn() }
 Object.assign(bridge, host, { getConfig: async () => ({ serverUrl: 'wss://bridge.example.test/ws/session' }) })
 
 async function select(id: string) { await act(() => { activeTabId.value = id; boundTabId.value = id }) }
@@ -237,4 +239,27 @@ it('B7 restores native text and reports corrupt attachment cache', async () => {
     expect(pendingAttachments.peek()).toEqual([])
     expect(warning).toHaveBeenCalled()
   } finally { warning.mockRestore() }
+})
+
+it('a running chat of a signed-out engine keeps its Stop and its draft, and sends nothing', async () => {
+  const id = activeTabId.peek()!
+  tabPromptReady.value = new Map([[id, false]])
+  engineAuth.value = { claude: { loggedIn: false, engineRefusal: 'sign-in', reason: 'Claude is not signed in.' } } as never
+  try {
+    host.retryStoredConversation.mockClear()
+    await mount()
+    expect(root.querySelector('.engine-refusal')!.textContent).toContain('Claude is signed out')
+    root.querySelector<HTMLButtonElement>('.send-btn-stop')!.click()
+    expect(f.stop).toHaveBeenCalled()
+    await act(() => { tabPromptReady.value = new Map([[id, true]]) })
+    await type('keep this')
+    await enter()
+    expect(f.sent).not.toHaveBeenCalled()
+    root.querySelector<HTMLButtonElement>('.engine-retry')!.click()
+    expect(host.requestEngineModels).toHaveBeenCalledWith(id, 'claude', true)
+    expect(host.retryStoredConversation).not.toHaveBeenCalled()
+    await act(() => { engineAuth.value = { claude: { loggedIn: true, reason: null } } as never })
+    expect(root.querySelector('.engine-refusal')).toBeNull()
+    expect(field().value).toBe('keep this')
+  } finally { engineAuth.value = null }
 })

@@ -5,7 +5,7 @@ import { askHost, canRead, onPageShown } from '../../lib/page-shown'
 import { waitingForSessionSlot } from '../../lib/session-admission'
 import { consoleCheck } from '../../signals/connection'
 import { engineInfo } from '../../signals/agent'
-import { engineRefusal } from '../../signals/engine-refusal'
+import { startRefusal } from '../../signals/engine-refusal'
 import { tabHibernation } from '../../signals/ui'
 
 /** The canvas already limits Console to intersecting panels. A detached page or
@@ -25,7 +25,7 @@ export function useConsoleSession(tab: TabInfo | undefined, visible: boolean) {
   const info = engineInfo(tab?.engine)
   const id = tab?.id
   const sleep = id ? tabHibernation.value.get(id) : undefined
-  const refusal = engineRefusal(tab)
+  const refusal = startRefusal(tab)
   const reason = !info.hasConsole ? `${info.name} has no console. Continue in chat.`
     : tab?.manuallyDisconnected ? 'Disconnected. Reconnect in the chat header.'
     : waitingForSessionSlot(tab) ? 'Session limit reached. Close another connected chat.'

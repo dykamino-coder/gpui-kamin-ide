@@ -204,6 +204,8 @@ export interface EngineDriver {
    *  for every driver before the directories go; a driver acts only on a
    *  conversation its own record in `settingsDir` names. */
   forgetNative?(settingsDir: string, nativeId: string): Promise<void>
+  /** A turn of a running chat failed with this code of the engine: what Bridge holds of the account may be old. */
+  requestFailed?(error: string): void
   /** Для спящего чата только уже известные лимиты, без запуска движка. */
   sleepingUsage?(settings: ResumeSettings): import('@kamin/bridge-contracts/session-usage').SessionUsage | undefined
   /** The engine's models for the chat's model selector (ws `engine:models`).

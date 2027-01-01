@@ -77492,7 +77492,8 @@ var TabActs = class {
   }
   /** An engine's model list belongs to the account, not to a chat: a chat
    *  without a socket (dormant) asks over another open chat. With none open,
-   *  opening its menu is an act in it: it attaches and asks once it is back. */
+   *  opening its menu is an act in it: it attaches and asks once it is back.
+   *  The sign-in state is the account's too, and asking for it opens no chat. */
   requestEngineModels(tabId, engine, preferences) {
     const tab = this.open.byId.get(tabId);
     if (!tab) return;
@@ -77503,7 +77504,7 @@ var TabActs = class {
       if (connection === own || !this.sameAccount(tabId, id)) continue;
       if (connection.getState().status === "connected" && connection.requestEngineModels(engine, preferences)) return;
     }
-    if (refused2) return requestAccountModels(this.open, tab, engine, preferences);
+    if (refused2 || preferences) return requestAccountModels(this.open, tab, engine, preferences);
     wakeTab(this.open, tabId);
     own.requestEngineModels(engine, preferences, true);
   }
