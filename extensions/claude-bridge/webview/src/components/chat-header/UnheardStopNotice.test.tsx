@@ -102,6 +102,15 @@ it('nothing of a turn is claimed while its server has not said whether it runs',
   expect([turnBusy('t'), canShowTurnActivity.value, said()]).toEqual([true, true, ''])
 })
 
+it('a view that was hidden hears of the connection first: until it hears of the turn, none runs', () => {
+  expect(turnBusy('t')).toBe(true)
+  link('connecting')
+  link('connected')
+  expect([turnBusy('t'), canShowTurnActivity.value]).toEqual([false, false])
+  works(true)
+  expect([turnBusy('t'), canShowTurnActivity.value]).toEqual([true, true])
+})
+
 it.each([true, false])('a page that lost its workspace: the host heard the stop %s', heard => {
   const workspace = (open: boolean) => act(() => { workspaceOnline.value = open; workspaceLink(open ? 'open' : 'closed') })
   if (heard) act(press)

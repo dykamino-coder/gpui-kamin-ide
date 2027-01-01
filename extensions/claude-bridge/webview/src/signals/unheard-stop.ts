@@ -53,6 +53,5 @@ export const stopMissed = (tabId: string): boolean =>
   workspaceOnline.value && (told.value.get(tabId) === 'missed' || own.value.get(tabId) === 'missed')
 
 effect(() => {
-  if (workspaceOnline.value) return
-  for (const tabId of own.peek().keys()) set(own, tabId, 'lost')
+  for (const [tabId, state] of own.value) if (state !== 'lost' && !workspaceOnline.value) set(own, tabId, 'lost')
 })

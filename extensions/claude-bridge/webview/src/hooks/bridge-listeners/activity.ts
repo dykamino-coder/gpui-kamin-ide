@@ -1,10 +1,11 @@
+import { effect } from '@preact/signals'
 import { pauseStreamingForTab } from '../../signals/jsonl-streaming'
 import { setGeneratingImage } from '../../signals/image-generation'
 import { forgetCompaction } from '../../signals/compaction'
 import { tabs, activeTabId } from '../../signals/tabs'
 import { markOpen } from '../../signals/open-timeline'
 import { tabPromptReady, lastSendAt } from '../../signals/connection'
-import { notePendingPlugins, noteUnconfirmedWork, tabActivity, tabWaiting, setTabHibernation } from '../../signals/ui'
+import { notePendingPlugins, noteUnconfirmedWork, tabActivity, tabWaiting, tabWorking, setTabHibernation } from '../../signals/ui'
 import { clearStreamRetry } from '../../signals/stream-retry'
 import { noteCliLink } from '../../signals/cli-link'
 import { stopAnswered, stopTold } from '../../signals/unheard-stop'
@@ -140,7 +141,13 @@ export function listenToActivity({ bridge, promptDebounceTimers }: ListenerPage,
 
   const unsubSessionStop = bridge.onSessionStop?.((tabId: string, stop) => { if (!isClosedTab(tabId)) stopTold(tabId, stop) })
 
+  // A view that was hidden hears that the chat is connected before it hears of its turn.
+  const stopDoubting = effect(() => {
+    for (const { id, status } of tabs.value) if (status !== 'connected' && tabWorking.peek().get(id)) noteUnconfirmedWork(id, true)
+  })
+
   return () => {
+    stopDoubting()
     unsubSessionActivity()
     unsubSessionStop?.()
     for (const id of promptDebounceTimers.current.keys()) cancelPrompt(id)
