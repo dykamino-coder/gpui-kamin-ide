@@ -9,6 +9,7 @@ import { loadManifest, replaceManifest, UnreadableManifestError, type Conversati
 import { UnifiedLog } from './unified-log'
 import { lastUuidIn, wholeLinesEnd } from './log-read'
 import { positionInLog, seedUnifiedLog, stageUnifiedLog } from './switched-log'
+import { copyNotices } from './notices-file'
 import { unifiedLogPath } from './conversation-ref'
 import type { SwitchPlan } from './switch-types'
 import { fileSize } from './switch-history'
@@ -40,6 +41,7 @@ export function commitSwitch(plan: SwitchPlan): ConversationManifest {
     const log = unifiedLogPath(plan.ref)
     const inserted = seedUnifiedLog(log, plan.from.transcript?.file ?? source, source, plan.staged)
     plan.staged = undefined
+    copyNotices(source, log)
     const nativeEnd = plan.from.transcript?.nativeEnd ?? wholeLinesEnd(source)
     const ownEnd = positionInLog(inserted, nativeEnd)
     for (const key of ['syncedTo', 'contextFrom'] as const)

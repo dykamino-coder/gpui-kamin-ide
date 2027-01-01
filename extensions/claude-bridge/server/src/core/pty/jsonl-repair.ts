@@ -4,7 +4,8 @@
 // lies outside the window, grow up to the bound and then leave the file alone.
 // Back up only the bytes we replace and check for concurrent appends first.
 // Imported Claude images are repaired in the same pass.
-// Only the CLI's own `<synthetic>` placeholders are removed. An answer whose id
+// Only the CLI's own `<synthetic>` placeholders are removed; one that says why a
+// turn failed stays in the chat as a service row (notices-file.ts). An answer whose id
 // is not `msg_…` is still an answer (a gateway's, or an earlier import): it gets
 // an id the API accepts. A log that holds another engine's records is Bridge's
 // own: it keeps every record (its pictures are claude-log-images.ts).
@@ -13,6 +14,7 @@ import { createHash } from 'node:crypto'
 import fsp from 'fs/promises'
 import { claudeImageContext } from './claude-image-context'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
+import { keepFailedTurns, type FailedTurn } from '../conversation/notices-file'
 import { publishRepair } from './repair-publication'
 import { readRange } from './jsonl-lines'
 import { LongWork } from '../utils/long-work'
@@ -23,6 +25,7 @@ import {
   isForeign,
   isInterruptedRealAssistant,
   answersOnly,
+  failedTurn,
   toolCallIds,
   type Entry,
 } from './jsonl-repair-rows'
@@ -67,6 +70,8 @@ export async function repairJsonlTail(jsonlPath: string, opts: TailRepairOptions
       continue
     }
     if (plan === null) return NO_REPAIR
+    // First: a stop between the two leaves the reason in both places, and it is shown once.
+    keepFailedTurns(jsonlPath, plan.failures)
     const changed = await publishRepair(
       jsonlPath,
       st,
@@ -82,6 +87,8 @@ interface Plan {
   changeStart: number // absolute byte offset of the first rewritten line
   replacement: Buffer
   stats: JsonlRepairStats
+  /** What the dropped rows said of failed turns, each at a row that stays. */
+  failures: FailedTurn[]
 }
 
 /** Decide the rewrite for a tail window. `null` = nothing to change;
@@ -121,6 +128,23 @@ export async function analyseWindow(buf: Buffer, winStart: number, canGrow = tru
   let droppedSynthetic = 0
   // dropped uuid → the parent it pointed at (so its children can be re-parented).
   const droppedParent = new Map<string, string | null>()
+  const failures: FailedTurn[] = []
+  const drop = (l: Line, e: Entry): void => {
+    l.drop = true
+    const failure = failedTurn(e)
+    if (failure) failures.push(failure)
+    if (typeof e.uuid === 'string' && e.uuid) {
+      droppedParent.set(e.uuid, typeof e.parentUuid === 'string' ? e.parentUuid : null)
+    }
+  }
+  const keptParent = (uuid: string | null): string | null => {
+    const seen = new Set<string>()
+    while (uuid !== null && droppedParent.has(uuid) && !seen.has(uuid)) {
+      seen.add(uuid)
+      uuid = droppedParent.get(uuid) ?? null
+    }
+    return uuid
+  }
   let lastKeptUuid: string | null = null
   const rawText = (l: Line): string => buf.toString('utf8', l.start - winStart, l.end - winStart)
   const rewrite = (changeStart: number, stats: JsonlRepairStats): Plan => {
@@ -134,7 +158,8 @@ export async function analyseWindow(buf: Buffer, winStart: number, canGrow = tru
         if (raw[raw.length - 1] !== 0x0a) parts.push(Buffer.from('\n'))
       }
     }
-    return { changeStart, replacement: Buffer.concat(parts), stats }
+    for (const failure of failures) failure.parentUuid = keptParent(failure.parentUuid)
+    return { changeStart, replacement: Buffer.concat(parts), stats, failures }
   }
 
   if (lines.some((l) => isForeign(l.obj))) return null
@@ -159,11 +184,8 @@ export async function analyseWindow(buf: Buffer, winStart: number, canGrow = tru
       l.rewritten = JSON.stringify(l.obj)
       renamedIds = true
     } else if (unsendable && !isCompactCheckpoint(e)) {
-      l.drop = true
+      drop(l, e)
       droppedSynthetic++
-      if (typeof e.uuid === 'string' && e.uuid) {
-        droppedParent.set(e.uuid, typeof e.parentUuid === 'string' ? e.parentUuid : null)
-      }
       continue
     }
     if (typeof e.uuid === 'string' && e.uuid) lastKeptUuid = e.uuid
@@ -187,11 +209,8 @@ export async function analyseWindow(buf: Buffer, winStart: number, canGrow = tru
     const e = l.obj as Entry
     if (isBrokenAssistant(e)) for (const id of toolCallIds(e)) unfinishedCalls.add(id)
     else if (!answersOnly(e, unfinishedCalls)) continue
-    l.drop = true
+    drop(l, e)
     droppedUnfinished++
-    if (typeof e.uuid === 'string' && e.uuid) {
-      droppedParent.set(e.uuid, typeof e.parentUuid === 'string' ? e.parentUuid : null)
-    }
   }
 
   let relinkedParents = 0
@@ -199,13 +218,7 @@ export async function analyseWindow(buf: Buffer, winStart: number, canGrow = tru
     if (l.drop || !l.obj) continue
     const e = l.obj as Entry
     if (typeof e.parentUuid !== 'string' || !droppedParent.has(e.parentUuid)) continue
-    let p: string | null = e.parentUuid
-    const seen = new Set<string>()
-    while (p !== null && droppedParent.has(p) && !seen.has(p)) {
-      seen.add(p)
-      p = droppedParent.get(p) ?? null
-    }
-    e.parentUuid = p
+    e.parentUuid = keptParent(e.parentUuid)
     l.rewritten = JSON.stringify(l.obj)
     relinkedParents++
   }
