@@ -38,8 +38,6 @@ fn chats_that_missed_nothing_are_there_at_once(cx: &mut TestAppContext) {
     root.update(cx, |root, cx| {
         root.change_zen(ZenEvent::Toggle, cx);
         assert!(root.zen_shown() && root.zen.passage.is_none());
-        root.change_zen(ZenEvent::Toggle, cx);
-        assert!(!root.zen_shown() && root.zen.passage.is_none());
     });
 }
 
@@ -103,10 +101,15 @@ fn a_silent_page_stands_under_its_cover_and_holds_up_nobody(cx: &mut TestAppCont
     });
 }
 
+// The one test that leaves the canvas: what the panel has missed is one for the
+// whole process, and tests run side by side.
 #[gpui::test]
 fn the_way_back_waits_for_the_panel_of_the_chat(cx: &mut TestAppContext) {
     let root = open(cx, &["passage-g", "passage-h"]);
     root.update(cx, |root, cx| {
+        root.change_zen(ZenEvent::Toggle, cx);
+        root.change_zen(ZenEvent::Toggle, cx);
+        assert!(!root.zen_shown() && root.zen.passage.is_none());
         root.change_zen(ZenEvent::Toggle, cx);
         outdated::missed(CHAT_VIEW_ID, 7);
         root.change_zen(ZenEvent::Alone("passage-h".into()), cx);
