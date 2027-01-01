@@ -185,6 +185,34 @@ it('new chat rows after the local copy come on top of it, not instead of it', as
   expect(sent).toContain('u3')
 })
 
+
+// The copy takes the rows of the server's part as they come. It ends behind them
+// then, and a page that asked later got those rows alone, one of 76.
+it.each([
+  ['a prompt', chat('u3', 400)],
+  ['a row that only the permissions list reads', { uuid: 'mode', type: 'permission-mode', _pos: 400, _posEnd: 500 }],
+])('a page that asks after the local copy took %s still gets what the copy had before', async (_, row) => {
+  const { m, internal } = reattached()
+  const live = vi.fn()
+  ;(internal.session.history.window.webContents as { send: unknown }).send = live
+  await m.getMirrorCursor()
+  internal.session.dispatchMessage({ type: 'jsonl:entries', entries: [row], replay: true, ...stamp })
+  const end = { type: 'jsonl:status', status: 'watching', replayComplete: true, fileHead: 'head', fileSize: 500, ...stamp }
+  internal.session.dispatchMessage(end)
+  await internal.session.history.mirror.queue
+  expect((await m.getMirrorCursor())!.pos).toBe(500)
+  const sent = await reload(m)
+  expect(sent.slice(0, 4)).toEqual(['u1', 'a1', 'u2', 'a2'])
+  expect(sent).toContain(row.uuid)
+  // The server's part alone is not the chat, also when its end is said again.
+  live.mockClear()
+  internal.session.dispatchMessage(end)
+  expect(live.mock.calls.flat().filter((arg: any) => arg?.copyEnd !== undefined)).toEqual([expect.objectContaining({ copyEnd: 400 })])
+  // Emptied memory has none of it, whatever was added to the copy before.
+  internal.session.history.clearJsonlCache()
+  expect(await reload(m)).toEqual(['u1', 'a1', 'u2', 'a2', row.uuid])
+})
+
 it('paints the chat also after the local copy took in what the server added', async () => {
   const { m, internal } = reattached()
   await m.getMirrorCursor()
@@ -206,6 +234,7 @@ it('does not read the copy when memory has as many rows as it would give', async
   internal.session.dispatchMessage({ type: 'jsonl:entries', entries: rows, replay: true, ...stamp })
   expect(await m.replayFromMirror(undefined, () => {})).toBe(0)
 })
+
 
 it('says with the end of the server\'s part that the local copy is still to come', async () => {
   const { m, internal } = reattached()
