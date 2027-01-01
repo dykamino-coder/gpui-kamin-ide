@@ -716,8 +716,8 @@ impl TaffyLayoutEngine {
     /// видимое переполнение потомков) без округления к физической точке.
     pub fn layout_content_size_unrounded(&self, id: LayoutId, scale_factor: f32) -> Size<Pixels> {
         let layout = self.taffy.layout(id.into()).expect(EXPECT_MESSAGE);
-        // От края РАМКИ, у которого начинается прокрутка: прямоугольник taffy
-        // физический, от угла отбивки; у обращённой оси её начало у дальнего края.
+        // From the border edge where scrolling starts: taffy's rectangle is physical,
+        // from the padding corner; a reversed axis starts at the far edge.
         let (r, border) = (layout.scrollable_overflow_rect, layout.border);
         let reversed = r.is_reversed();
         let width = if reversed.x { layout.size.width - border.left - r.left() } else { border.left + r.right() };

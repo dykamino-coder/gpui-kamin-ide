@@ -35,7 +35,7 @@ fn item(replaced: bool, compressible: bool) -> GridItem {
 #[test]
 fn only_replaced_items_compress_a_cyclic_maximum_in_both_axes() {
     for axis in [AbstractAxis::Inline, AbstractAxis::Block] {
-        // Браузеры не применяют правило CSS Sizing 3 к полям формы (csswg-drafts#6348).
+        // Browsers do not apply the CSS Sizing 3 rule to form controls (csswg-drafts#6348).
         for (label, replaced, compressible) in [
             ("image", true, true),
             ("input-text", false, true),
