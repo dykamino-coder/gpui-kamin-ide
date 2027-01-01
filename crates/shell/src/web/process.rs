@@ -220,6 +220,8 @@ pub fn init() {
     // Наш HTML (чат Bridge, вью расширений) грузится не из сети: отдаём его
     // обработчиком схемы на хост `kamin.localhost`.
     super::scheme::register();
+    #[cfg(windows)]
+    super::input::run_on_cef(session::install);
     LIVE.store(true, Ordering::Relaxed);
 }
 
@@ -236,3 +238,6 @@ pub(crate) fn shutdown(save_and_stop_host: impl FnOnce(bool) -> bool) {
         save_and_stop_host(true);
     }
 }
+
+#[cfg(windows)]
+mod session;

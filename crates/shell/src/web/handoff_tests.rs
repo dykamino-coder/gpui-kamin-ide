@@ -30,6 +30,22 @@ fn renderer(input: Value) -> Value {
 }
 
 #[test]
+fn session_query_keeps_the_document_writable_with_an_outstanding_post() {
+    let responses = renderer(json!({
+        "id":"session-query", "checkpoint":true,
+        "bootstrap":"window.__kaminDocument=17",
+        "transport":include_str!("../host/webview_transport.js")
+    }));
+    assert_eq!(responses[0]["checkpoint"], 19);
+    assert_eq!(responses[0]["state"]["text"], "before");
+    assert_eq!(responses[1]["token"], 20);
+    assert_eq!(responses[1]["state"]["text"], "after cancellation");
+    assert!(
+        responses[1]["sequence"].as_u64().unwrap() > responses[0]["sequence"].as_u64().unwrap()
+    );
+}
+
+#[test]
 fn host_audit_handoff_last_pending_value_and_clear_reach_next_document() {
     let _serial = view_resolution::serial_test();
     let _cef = super::super::input::test_dispatch::capture();
