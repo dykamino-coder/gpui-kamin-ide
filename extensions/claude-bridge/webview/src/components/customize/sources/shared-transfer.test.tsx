@@ -201,6 +201,32 @@ it('keeps saying in Settings what was put off, and opens the choice there', asyn
   expect(root.textContent).toBe('')
 })
 
+it('counts in Settings what is there now, not on the day it was put off', async () => {
+  const said = () => /\d+ items?/.exec(root.textContent!)?.[0]
+  const there = (...names: string[]) => bridge.listSource.mockResolvedValue(listOf(...names.map(name => skill(name)), skill('mine', 'same')))
+  bridge.getSourceOffer.mockResolvedValue({ left: 1 })
+  there('a', 'b', 'c')
+  await show(<SourceLeftNotice />)
+  await settle()
+  expect(said()).toBe('3 items')
+  // Nothing is read while nobody does anything.
+  there('a', 'b', 'c', 'd')
+  await act(async () => { await vi.advanceTimersByTimeAsync(600_000) })
+  expect([said(), bridge.listSource.mock.calls.length]).toEqual(['3 items', 1])
+  await act(() => { window.dispatchEvent(new Event('focus')) })
+  await settle()
+  expect(said()).toBe('4 items')
+  there('a', 'b', 'c', 'd', 'e')
+  await click('Choose items…')
+  expect(said()).toBe('5 items')
+})
+
+it('reads no folder in Settings when nothing was put off', async () => {
+  bridge.getSourceOffer.mockResolvedValue({ left: 0 })
+  await show(<SourceLeftNotice />)
+  expect(bridge.listSource).not.toHaveBeenCalled()
+})
+
 it('shows the result while the directory is still being read after a transfer', async () => {
   bridge.listSource.mockResolvedValueOnce(listOf(skill('a'))).mockReturnValueOnce(new Promise(() => {}))
   bridge.takeFromSource.mockResolvedValueOnce({ brought: ['skill/a'], failed: [] })

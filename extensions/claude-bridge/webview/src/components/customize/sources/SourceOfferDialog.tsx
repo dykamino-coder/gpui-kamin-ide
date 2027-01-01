@@ -12,7 +12,7 @@ import { SourceSummary } from './SourceSummary'
 import { Outcome, SourceTransferBar } from './SourceTransferBar'
 import { QuestionHeader, useQuestionSize } from '../Question'
 import q from '../Question.module.css'
-import { count, needsChoice, wasInUse } from './source-choice'
+import { count, countNew, needsChoice, wasInUse } from './source-choice'
 import { useSource } from './useSource'
 import styles from './SourceOffer.module.css'
 
@@ -40,7 +40,7 @@ interface Props extends SourceQuestion {
 export function SourceOfferDialog(props: Props): JSX.Element | null {
   const { from, choosing, onClose, list } = props
   const remote = useProgramQuestion({ kind: 'source', id: from.id, requested: !!choosing }, props.open !== false,
-    reply => onClose(reply.left ?? list.items.filter(item => item.state === 'new').length))
+    reply => onClose(reply.left ?? countNew(list.items)))
   return remote ? null : <Offer {...props} />
 }
 
@@ -85,7 +85,7 @@ function Offer({ from, list, fresh, open = true, choosing = false, onWork, onClo
 
   async function close(): Promise<void> {
     if (progress || decided) return onClose(0)
-    const left = view.items.filter(({ state }) => state === 'new').length
+    const left = countNew(view.items)
     if (programDialog) return tellDialog('later', { left })
     void bridge.putOffSource(from.id).catch(() => {})
     onClose(left)

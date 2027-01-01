@@ -8,7 +8,7 @@ import { showToast } from '../../../signals/toasts'
 import { Button } from '../../ui/Button'
 import { SourceOfferDialog, type SourceQuestion } from './SourceOfferDialog'
 import { TransferProgress } from './SourceTransferBar'
-import { count } from './source-choice'
+import { count, countNew } from './source-choice'
 import styles from './Sources.module.css'
 import { errorText, ownErrors } from '../../../lib/own-errors'
 
@@ -23,21 +23,40 @@ function LeftIn({ from }: { from: SourceInfo }): JSX.Element | null {
 
   const visible = useLongWait(!!running)
   useEffect(() => {
-    const read = () => bridge.getSourceOffer(from.id).then((offer) => {
-      setLeft(offer.left)
-      setFresh(!!offer.fresh)
-      setRunning(offer.running)
-    }, () => { /* nothing to say */ })
-    void read()
-    return bridge.onSourceProgress((at) => {
+    let run = 0
+    const read = async (): Promise<void> => {
+      const turn = ++run
+      try {
+        const offer = await bridge.getSourceOffer(from.id)
+        if (turn !== run) return
+        // That number is of the day the choice was put off. Until it is counted
+        // again the one on the screen is the better of the two.
+        setLeft(shown => offer.left && shown ? shown : offer.left)
+        setFresh(!!offer.fresh)
+        setRunning(offer.running)
+        if (!offer.left || offer.running) return
+        const { items } = await bridge.listSource(from.id)
+        if (turn === run) setLeft(countNew(items))
+      } catch { /* nothing to say */ }
+    }
+    const back = () => void read()
+    back()
+    // The folder is another program's: the person was there, and comes back.
+    window.addEventListener('focus', back)
+    const unheard = bridge.onSourceProgress((at) => {
       if (at.source !== from.id) return
       if (at.result || at.error) { setRunning(undefined); void read() }
       else setRunning(at)
     })
+    return () => { run = -1; window.removeEventListener('focus', back); unheard() }
   }, [bridge, from])
 
   async function choose(): Promise<void> {
-    try { setQuestion({ from, fresh, list: await ownErrors(bridge).listSource(from.id) }) } catch (error) {
+    try {
+      const list = await ownErrors(bridge).listSource(from.id)
+      setLeft(countNew(list.items))
+      setQuestion({ from, fresh, list })
+    } catch (error) {
       showToast({ type: 'error', title: from.name, message: errorText(error) })
     }
   }
