@@ -1,8 +1,7 @@
 //! Политика арен глобального аллокатора (mimalloc v3) для процесса.
 //!
 //! Вход: вызов [`configure`] первой строкой `main`, до первой крупной
-//! аллокации. Выход: размер резервирования арены и коммит страниц по мере
-//! надобности. Инвариант:
+//! аллокации. Выход: размер резервирования арены mimalloc. Инвариант:
 //! переменная окружения `MIMALLOC_ARENA_RESERVE` по-прежнему побеждает —
 //! политика ставится как значение по умолчанию (`mi_option_set_default`),
 //! а не как явная установка.
@@ -27,12 +26,12 @@ use mimalloc as _;
 /// mimalloc, чтобы обновление библиотеки не сдвинуло опцию молча.
 const ARENA_RESERVE: c_int = 23;
 
-/// Индекс `mi_option_page_commit_on_demand` там же; сверяет тот же тест.
+/// Index of `mi_option_page_commit_on_demand` there; the same test checks it.
 ///
-/// Страница mimalloc под блоки больше 64 KiB занимает до 4 MiB и без этой
-/// опции закоммичена целиком с первого блока: один буфер сокета стоил 4 MiB,
-/// а таких страниц после старта больше десятка. С опцией коммитится то, до
-/// чего дошло выделение, шагами `MI_PAGE_MIN_COMMIT_SIZE`.
+/// A mimalloc page for blocks over 64 KiB takes up to 4 MiB and is otherwise
+/// committed whole with its first block: one socket buffer cost 4 MiB, and more
+/// than ten such pages exist after start. With the option only what allocation
+/// has reached is committed, in steps of `MI_PAGE_MIN_COMMIT_SIZE`.
 const PAGE_COMMIT_ON_DEMAND: c_int = 40;
 
 /// Резервирование одной арены, KiB (единица опции `arena_reserve`).
@@ -48,7 +47,7 @@ unsafe extern "C" {
 /// зарезервированные арены не меняются, поэтому звать до первой аллокации.
 pub fn configure() {
     // SAFETY: опция в пределах `_mi_option_last` (проверяет тест);
-    // mimalloc читает значения при резервировании арены и при выдаче страницы.
+    // mimalloc reads them when it reserves an arena and when it hands out a page.
     unsafe {
         mi_option_set_default(ARENA_RESERVE, ARENA_RESERVE_KIB);
         mi_option_set_default(PAGE_COMMIT_ON_DEMAND, 1);
