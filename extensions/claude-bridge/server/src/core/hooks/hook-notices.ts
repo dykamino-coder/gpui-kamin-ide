@@ -1,8 +1,7 @@
-// Service notices about the user's hooks and configuration. Everything a
-// session start learns about declarations it cannot honour is ONE collapsed
-// conversation entry (subtype hook_summary), identical for every engine; its
-// UUID is derived from the conversation and the set, so a repeated start with
-// the same set (a switch back and forth, a reconnect) never shows it twice.
+// Service notices about the user's hooks and configuration. What a session start
+// cannot honour is ONE collapsed entry (subtype hook_summary), identical for every
+// engine; its UUID comes from the conversation and the set, so a repeated start
+// with the same set (a switch back and forth, a reconnect) never shows it twice.
 import { createHash, randomUUID } from 'node:crypto'
 import { runtimeCounter } from '../utils/runtime-counters'
 import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
@@ -34,9 +33,8 @@ function keyOf(sessionId: string): string {
   return continuing.get(sessionId) ?? sessionId
 }
 
-/** A session started by an engine switch takes over the notices of the chat
- *  it replaces, before its engine queues anything: one summary per switch,
- *  held until the leaving engine settles, whatever the session ids. */
+/** A session started by an engine switch takes over the notices of the chat it replaces
+ *  before its engine queues anything: one summary per switch, whatever the session ids. */
 export function continueHookNotices(sessionId: string, replacedId: string): void {
   const key = keyOf(replacedId)
   continuing.set(sessionId, key)
@@ -138,9 +136,8 @@ export function queueConfigurationNotice(session: Pick<PtySession, 'id'>, source
   addItem(notices(session.id), { kind: 'component', source, reason })
 }
 
-/** A hook Bridge ran failed or gave no receipt: one entry per hook and kind of failure in a session,
- *  or per `occasion` where each one is news of its own. `record` is the CLI's own record of this
- *  failure: a client that shows the entry leaves that record out. */
+/** A hook failed or gave no receipt: one entry per hook and kind of failure in a session, or per
+ *  `occasion`. `record` is the CLI's own record of it, which a client then leaves out. */
 export function queueHookExecutionNotice(
   sessionId: string,
   hook: Pick<RegisteredHook, 'event' | 'source' | 'matcher'>,
