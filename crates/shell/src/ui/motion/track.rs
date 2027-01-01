@@ -122,7 +122,7 @@ impl Track {
 
     pub(super) fn moves(&mut self) -> bool {
         let moving = self.drop.moves();
-        if self.side.arrived(0.4, 8.0) {
+        if self.side.stands() {
             self.side.rest();
             moving
         } else {
