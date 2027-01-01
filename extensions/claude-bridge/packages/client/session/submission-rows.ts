@@ -70,8 +70,9 @@ export function pendingSubmissionRows(
   const queue: LocalQueueItem[] = []
   let confirmed: Set<string> | undefined
   for (const item of items) {
+    if (item.state === 'cancelled') continue
     if (item.localResponse === undefined) {
-      if (item.committed || item.state === 'cancelled' || item.state === 'fallback') continue
+      if (item.committed || item.state === 'fallback') continue
       if (item.uuid) {
         confirmed ??= confirmedReceiptIds(entries, items)
         if (confirmed.has(item.id)) continue

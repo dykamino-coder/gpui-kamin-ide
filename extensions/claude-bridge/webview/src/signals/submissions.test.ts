@@ -937,3 +937,15 @@ it('replaces queue actions on every receipt and never retains stale Send now cap
   receiveSubmission('tab', receipt)
   expect(submissions.value.get('tab')![0].actions).toEqual([])
 })
+
+it('shows nothing of a side question whose conversation the chat has left, and keeps it for any lesser word', () => {
+  const rows = () => pendingSubmissionRows([], submissions.value.get('tab') ?? []).map((row) => row.message.content)
+  const answered = { id: 'side', text: '/btw what is this', state: 'read' as const, committed: true, localResponse: 'a file' }
+  receiveSubmission('tab', answered)
+  receiveSubmission('tab', { id: 'side', state: 'cancelled', committed: true })
+  expect(rows()).toEqual(['/btw what is this', 'a file'])
+  receiveSubmission('tab', { id: 'side', state: 'cancelled', committed: true, left: true })
+  expect(rows()).toEqual([])
+  receiveSubmission('tab', { ...answered, snapshot: true })
+  expect(rows()).toEqual([])
+})

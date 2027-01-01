@@ -112,6 +112,7 @@ const receiptSchema = {
   localResponseTitle: optional(string),
   afterMessage: optional(string),
   receiptMissing: optional(boolean),
+  left: optional(boolean),
   dialogEpoch: optional(string),
   rejected: optional(boolean),
   restore: optional(draft),
