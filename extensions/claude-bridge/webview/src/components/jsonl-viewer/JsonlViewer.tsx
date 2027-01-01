@@ -26,6 +26,7 @@ import { displayRows, type DisplayRows } from '@kamin/bridge-client/chat-view'
 import { turnBoundaryContext } from './turn-boundary-context'
 import { shortAbove } from './fill-viewport'
 import { useFirstRows } from './first-rows'
+import { HISTORY_LATE_MS, useHistoryComing } from './history-coming'
 import { historyLoad } from './history-load'
 import { HistoryPageStatus } from './HistoryPageStatus'
 import { HistoryLoadState } from './HistoryLoadState'
@@ -41,7 +42,6 @@ import { useFilledViewport } from './useFilledViewport'
 import { useNearRows } from './useNearRows'
 import { pageRange, useOlderPages } from './useOlderPages'
 import { useRestingTail } from './useRestingTail'
-import { askedHistories, copyComes, openingTabs } from '../../signals/tab-load'
 import { FeedFrame, QuietWait, useOldFrame } from './open-frame'
 import { railState } from './rail-groups'
 import { useShownChat } from './useShownChat'
@@ -51,9 +51,6 @@ import styles from './JsonlViewer.module.css'
 // Rows are let go only after a sustained return to the bottom, where their removal is not seen.
 const CAP_SHRINK_DELAY_MS = 3000
 const NO_ROWS: ReturnType<typeof getJsonlEntries> = []
-
-/** A history that takes longer no longer hides what the person has sent. */
-const HISTORY_LATE_MS = 3_000
 
 /** The chat: a sliding window of rows around the reading position. */
 export function JsonlViewer(): JSX.Element {
@@ -72,12 +69,7 @@ export function JsonlViewer(): JSX.Element {
   // inputs stay the same keeps the closures of an old render. So no closure of
   // this component may use a list of rows: it would hold the whole history the
   // reader once scrolled through (INC-2026-0177).
-  const copyAwaited = !!currentTabId && copyComes(currentTabId, getJsonlEntries(currentTabId))
-  const copyLate = useLongWait(copyAwaited && currentTabId, HISTORY_LATE_MS)
-  const early = !!currentTabId && askedHistories.value.has(currentTabId) && getJsonlEntries(currentTabId).length > 0
-  const answerLate = useLongWait(early && currentTabId, HISTORY_LATE_MS)
-  const ahead = early && !answerLate
-  const gathering = !!currentTabId && (openingTabs.value.has(currentTabId) || (copyAwaited && !copyLate))
+  const { gathering, ahead } = useHistoryComing(currentTabId)
   const segment = currentTabId ? archivedRange(currentTabId) : null
   const generation = currentTabId ? getJsonlGeneration(currentTabId) : 0
   const hasRows = !!currentTabId && !gathering && !ahead && getJsonlEntries(currentTabId).some((row) => row._pos !== undefined)

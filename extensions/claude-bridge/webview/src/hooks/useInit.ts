@@ -1,12 +1,10 @@
-import { batch } from '@preact/signals'
 import { useEffect } from 'preact/hooks'
 
 import type { KaminBridgeApi, LayoutState, PersistedTabState, StartState, TabInfo } from '@kamin/bridge-contracts/types'
 
 import { subagentTileState, tabJsonlLive } from '../signals/agents'
 import { jsonlEntriesByTab, tabNeedsRefill } from '../signals/jsonl'
-import { isClosedTab, mergeInitialTabSnapshot, startReadiness } from '../signals/tab-connection-reconcile'
-import { tabPromptReady } from '../signals/connection'
+import { isClosedTab } from '../signals/tab-connection-reconcile'
 import { activeTabId, tabs, applyTabSwitch } from '../signals/tabs'
 import {
   hasToken, onePage,
@@ -22,6 +20,7 @@ import { hostEditorSelection, hydrateAttachActiveFile } from '../signals/file-vi
 import { keepModelNames } from '../signals/agent'
 import { applyRestoredState, failTabsRestore } from '../lib/tabs-persist'
 import { TabsAccountChanged, ensureSavedTabs, savedTabsRead, savedTabsWereRead } from '../lib/tabs-read'
+import { showStartTabs } from './start-tabs'
 import type { WebviewRole, ToolsSection } from './useBridgeListeners'
 import { setFrameRetentionProvider } from '../lib/host-ready'
 import { askHost, onPageShown } from '../lib/page-shown'
@@ -177,13 +176,7 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
 
       stage = 'tab:list'
       existingTabs ??= await readWithRetry('tab:list', () => ownErrors(bridge).listTabs())
-      if (existingTabs.length > 0) {
-        const previous = tabs.peek()
-        batch(() => {
-          tabs.value = mergeInitialTabSnapshot(previous, existingTabs!)
-          tabPromptReady.value = startReadiness(tabPromptReady.peek(), tabs.value, previous, startWorking)
-        })
-      }
+      if (existingTabs.length > 0) showStartTabs(existingTabs, startWorking)
       stopWatching?.()
       if (!disposed && role === 'chat') stopWatching = watchReading(bridge, existingTabs)
       // The active chat must not wait for a lost reply about pins. An older
@@ -214,8 +207,7 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
         stopHistory?.()
         stopHistory = activeTabId.subscribe(showHistory)
       }
-      // No chat to draw: nothing the page asks waits for one.
-      if (existingTabs.length === 0) firstScreenShown()
+      if (!existingTabs.length) firstScreenShown() // no chat to draw: nothing waits for one
     }
     // `shown`: the page already shows sessions, so a re-read keeps them on screen
     // instead of the start-up loader.
