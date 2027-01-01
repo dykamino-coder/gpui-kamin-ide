@@ -47,6 +47,30 @@ export function readRange(fd: number, from: number, to: number): Buffer {
   return buf.subarray(0, read)
 }
 
+const READ_STEP = 256 * 1024
+
+/** The whole lines of [from, to) in order, each with its place. The file is read
+ *  as far as they are asked for; an unfinished last line is not one of them. */
+export function* linesFrom(fd: number, from: number, to: number): Generator<LineRange & { line: Buffer }> {
+  let parts: Buffer[] = []
+  let offset = from
+  for (let pos = from; pos < to;) {
+    const chunk = readRange(fd, pos, Math.min(to, pos + READ_STEP))
+    if (!chunk.length) return
+    let at = 0
+    for (let nl = chunk.indexOf(10); nl !== -1; nl = chunk.indexOf(10, at)) {
+      const part = chunk.subarray(at, nl + 1)
+      at = nl + 1
+      const line = parts.length ? Buffer.concat([...parts, part]) : part
+      parts = []
+      yield { line, offset, end: pos + at }
+      offset = pos + at
+    }
+    if (at < chunk.length) parts.push(chunk.subarray(at))
+    pos += chunk.length
+  }
+}
+
 /** Hash of a line of `length` bytes: of both its ends when it is long. */
 function hashOf(length: number, bytes: (from: number, to: number) => Buffer): string {
   const hash = createHash('sha1').update(bytes(0, Math.min(length, MARK_BYTES)))

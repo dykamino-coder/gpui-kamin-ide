@@ -4,7 +4,17 @@ import { dirname, join } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import { RenderModels, type ChatRow } from '@kamin/bridge-client/chat-view'
 import * as logging from '../logging'
-import { line, prompt, prose, read, reply, start, streamEntry, visible } from './interrupted-preview.test-support'
+import {
+  line,
+  prompt,
+  prose,
+  read,
+  reply,
+  start,
+  stored,
+  streamEntry,
+  visible,
+} from './interrupted-preview.test-support'
 import { interruptedTurn, noticesBefore, withBridgeNotices } from './restart-notice'
 import { forgetStream, streamDelta } from './stream-delivery'
 
@@ -139,7 +149,7 @@ it.each(['changed', 'missing', 'wrong parent', 'torn'])('reports a failed replay
   const { s, file } = start()
   streamEntry(s, frame, 'ONE')
   interruptedTurn(s, 'chat_closed', true)!()
-  const original = read(file)
+  const original = stored(file)
   const sidecar = file + '.bridge-notices.jsonl'
   const saved = JSON.parse(fs.readFileSync(sidecar, 'utf8'))
   if (mode === 'changed') fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('ONE', 'TWO'))

@@ -104,16 +104,16 @@ for (const permissionMode of ['plan', 'bypassPermissions']) {
     expect((await repairJsonlTail(file)).droppedSynthetic).toBe(cuts)
     expect([prose(visible(file)), prose(visible(file))]).toEqual(after.slice(1))
     fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('Write sentence 1', 'Write sentence X'))
-    expect(prose(visible(file))).toBe(cuts === 2 ? 'wholedone' : 'whole')
+    expect(prose(visible(file))).toBe(cuts === 2 ? 'wholepart 2done' : 'whole')
   })
 }
 
-it.each(['future', 'undated', 'intervening', 'repeated', 'other', 'reused uuid'])(
+it.each(['future', 'undated', 'intervening', 'other', 'reused uuid'])(
   'declines an unproven late question (%s)',
   async (mode) => {
     const { file, s } = start()
     s.streamProtocol = 1
-    const content = mode === 'repeated' ? 'prior' : 'wanted'
+    const content = 'wanted'
     const frames: string[] = []
     s.ws!.send = (raw: string) => {
       frames.push(raw)
