@@ -1,9 +1,10 @@
 //! KaminIDE patch: a path batch costs the pixels its paths can reach, not the
 //! window.
 //!
-//! Paths rasterize with 4x MSAA into a window-sized intermediate, and the
-//! sprite pass then writes each covered pixel's samples, averaged, into the
-//! target. Upstream cleared and resolved the whole intermediate for every
+//! Paths rasterize with 4x MSAA into an intermediate of one tile (`path_tiles`),
+//! and the sprite pass then writes each covered pixel's samples, averaged, into
+//! the target, tile after tile. Upstream's intermediate has the size of the
+//! window, and it cleared and resolved the whole of it for every
 //! batch, and a frame redrawn within a rectangle did so for every path batch
 //! of the scene: a fixed cost of the window's area times the batch count,
 //! whatever the damage. Here a batch works within its area only: the pixels
@@ -15,6 +16,7 @@
 //! the area just cleared and drawn: their rectangles are the clipped bounds,
 //! or the union of them for a batch of several draw orders.
 
+use super::path_tiles::{PathTile, path_tiles, tile_size, vertices_within};
 use super::*;
 use windows::Win32::Foundation::RECT;
 
@@ -40,11 +42,10 @@ impl DirectXRenderer {
         let Some(area) = area else {
             return Ok(());
         };
-        self.ensure_path_target()?;
+        let (width, height) = tile_size(area);
+        self.ensure_path_target(width, height)?;
         let original = self.begin_scissor(area)?;
-        let drawn = self
-            .draw_paths_to_intermediate(paths, area)
-            .and_then(|()| self.draw_paths_from_intermediate(paths));
+        let drawn = self.draw_path_tiles(paths, area);
         unsafe {
             dc.RSSetState(&original);
             dc.RSSetScissorRects(Some(old));
@@ -52,30 +53,36 @@ impl DirectXRenderer {
         drawn
     }
 
-    /// Clear `area` of the multisampled intermediate and rasterize the
-    /// batch into it, under the scissor on `area`.
-    fn draw_paths_to_intermediate(
-        &mut self,
-        paths: &[Path<ScaledPixels>],
-        area: Region,
-    ) -> Result<()> {
-        let devices = self.devices.as_ref().context("devices missing")?;
-        let resources = self.resources.as_ref().context("resources missing")?;
-        let view = resources
-            .path_intermediate_msaa_view
-            .as_ref()
-            .context("path view missing")?;
-        let dc1: ID3D11DeviceContext1 = devices.device_context.cast()?;
-        unsafe {
-            devices
-                .device_context
-                .RSSetViewports(Some(slice::from_ref(&resources.viewport)));
-            dc1.ClearView(view, &[0.0; 4], Some(&[area_rect(area)]));
-            devices.device_context.OMSetRenderTargets(
-                Some(slice::from_ref(&resources.path_intermediate_msaa_view)),
-                None,
-            );
+    /// Every tile of `area`: its part of the batch into the intermediate, then
+    /// from there into the target.
+    fn draw_path_tiles(&mut self, paths: &[Path<ScaledPixels>], area: Region) -> Result<()> {
+        self.upload_path_vertices(paths)?;
+        let sprites = self.upload_path_sprites(paths)?;
+        for tile in path_tiles(area) {
+            let Some((first, count)) = vertices_within(paths, tile.part) else {
+                continue;
+            };
+            update_buffer(
+                &self.dev().device_context,
+                self.globals
+                    .batch_params_buffer
+                    .as_ref()
+                    .context("batch parameters missing")?,
+                &[BatchParams {
+                    start_index: first,
+                    tile_origin: [tile.origin.0 as i32, tile.origin.1 as i32],
+                    ..Default::default()
+                }],
+            )?;
+            self.draw_paths_to_intermediate(tile, count)?;
+            self.set_scissor(tile.part);
+            self.draw_paths_from_intermediate(sprites)?;
         }
+        Ok(())
+    }
+
+    fn upload_path_vertices(&mut self, paths: &[Path<ScaledPixels>]) -> Result<()> {
+        let devices = self.devices.as_ref().context("devices missing")?;
         let mut vertices = Vec::new();
         for path in paths {
             vertices.extend(path.vertices.iter().map(|v| {
@@ -96,11 +103,36 @@ impl DirectXRenderer {
             &devices.device,
             &devices.device_context,
             &vertices,
-        )?;
+        )
+    }
+
+    /// Clear the tile's part of the multisampled intermediate and rasterize
+    /// `count` vertices of the batch into it. The viewport is the target's, moved
+    /// so that the tile's corner is the intermediate's.
+    fn draw_paths_to_intermediate(&mut self, tile: PathTile, count: u32) -> Result<()> {
+        let devices = self.devices.as_ref().context("devices missing")?;
+        let resources = self.resources.as_ref().context("resources missing")?;
+        let view = resources
+            .path_intermediate_msaa_view
+            .as_ref()
+            .context("path view missing")?;
+        let dc1: ID3D11DeviceContext1 = devices.device_context.cast()?;
+        let mut viewport = resources.viewport;
+        viewport.TopLeftX -= tile.origin.0 as f32;
+        viewport.TopLeftY -= tile.origin.1 as f32;
+        self.set_scissor(tile.local());
+        unsafe {
+            devices.device_context.RSSetViewports(Some(&[viewport]));
+            dc1.ClearView(view, &[0.0; 4], Some(&[area_rect(tile.local())]));
+            devices.device_context.OMSetRenderTargets(
+                Some(slice::from_ref(&resources.path_intermediate_msaa_view)),
+                None,
+            );
+        }
         self.pipelines.path_rasterization_pipeline.draw(
             &devices.device_context,
             D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST,
-            vertices.len() as u32,
+            count,
             1,
         )?;
         unsafe {
@@ -114,9 +146,10 @@ impl DirectXRenderer {
         Ok(())
     }
 
-    fn draw_paths_from_intermediate(&mut self, paths: &[Path<ScaledPixels>]) -> Result<()> {
+    /// The rectangles the batch is copied in; how many there are.
+    fn upload_path_sprites(&mut self, paths: &[Path<ScaledPixels>]) -> Result<u32> {
         let Some(first_path) = paths.first() else {
-            return Ok(());
+            return Ok(0);
         };
         // When copying paths from the intermediate texture to the drawable,
         // each pixel must only be copied once, in case of transparent paths.
@@ -140,12 +173,17 @@ impl DirectXRenderer {
             vec![PathSprite { bounds }]
         };
         let devices = self.devices.as_ref().context("devices missing")?;
-        let resources = self.resources.as_ref().context("resources missing")?;
         self.pipelines.path_sprite_pipeline.update_buffer(
             &devices.device,
             &devices.device_context,
             &sprites,
         )?;
+        Ok(sprites.len() as u32)
+    }
+
+    fn draw_paths_from_intermediate(&mut self, sprites: u32) -> Result<()> {
+        let devices = self.devices.as_ref().context("devices missing")?;
+        let resources = self.resources.as_ref().context("resources missing")?;
         let dc = &devices.device_context;
         unsafe {
             dc.PSSetShaderResources(
@@ -157,9 +195,9 @@ impl DirectXRenderer {
             dc,
             &[None],
             slice::from_ref(&self.globals.sampler),
-            sprites.len() as u32,
+            sprites,
         );
-        // The next batch renders into the intermediate: unbind it as an input.
+        // The next tile renders into the intermediate: unbind it as an input.
         unsafe { dc.PSSetShaderResources(PATH_SAMPLES_SLOT, Some(&[None])) };
         drawn
     }

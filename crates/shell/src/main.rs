@@ -150,6 +150,8 @@ fn main() {
     startup::run(ahead, move |cx| {
         startup::configure(cx);
         startup::on_exit(cx);
+        #[cfg(feature = "probe")]
+        probe::memory::serve(cx);
         web::diag_held::start();
 
         // Насос CEF: очередь событий и перерисовка по приходу кадра.

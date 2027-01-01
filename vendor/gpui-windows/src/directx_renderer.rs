@@ -49,6 +49,7 @@ mod group_stage;
 // KaminIDE patch: a path batch works within the pixels its paths reach.
 mod path_pass;
 mod path_target;
+mod path_tiles;
 mod effect_targets;
 mod mask_uploads;
 mod gaussian;
@@ -2628,7 +2629,9 @@ fn global_params(font_info: &FontInfo, viewport_size: [f32; 2]) -> GlobalParams 
 #[repr(C, align(16))]
 struct BatchParams {
     start_index: u32,
-    _padding: [u32; 3],
+    /// KaminIDE patch: the path tile's corner in the target (`path_tiles`).
+    tile_origin: [i32; 2],
+    _padding: u32,
 }
 
 const _: () = assert!(std::mem::size_of::<BatchParams>() == 16);
@@ -3328,7 +3331,7 @@ fn update_batch_start(
         buffer,
         &[BatchParams {
             start_index: first_instance,
-            _padding: [0; 3],
+            ..Default::default()
         }],
     )
 }

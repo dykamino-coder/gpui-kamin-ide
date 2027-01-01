@@ -12,7 +12,8 @@ cbuffer GlobalParams: register(b0) {
 
 cbuffer BatchParams: register(b1) {
     uint batch_start_index;
-    uint3 batch_pad;
+    int2 batch_tile_origin; // KaminIDE patch: the path tile's corner in the target (`path_tiles.rs`)
+    uint batch_pad;
 };
 
 Texture2D<float4> t_sprite: register(t0);
@@ -1445,6 +1446,7 @@ struct PathVertexOutput {
     float4 position: SV_Position;
     float2 st_position: TEXCOORD0;
     nointerpolation uint vertex_id: TEXCOORD1;
+    nointerpolation int2 tile_origin: TEXCOORD2;
     float4 clip_distance: SV_ClipDistance;
 };
 
@@ -1452,15 +1454,19 @@ struct PathFragmentInput {
     float4 position: SV_Position;
     float2 st_position: TEXCOORD0;
     nointerpolation uint vertex_id: TEXCOORD1;
+    nointerpolation int2 tile_origin: TEXCOORD2;
 };
 
-PathVertexOutput path_rasterization_vertex(uint vertex_id: SV_VertexID) {
+// KaminIDE patch: a draw starts at the tile's first vertex; SV_VertexID does not.
+PathVertexOutput path_rasterization_vertex(uint tile_vertex_id: SV_VertexID) {
+    uint vertex_id = batch_start_index + tile_vertex_id;
     PathRasterizationSprite sprite = path_rasterization_sprites[vertex_id];
 
     PathVertexOutput output;
     output.position = to_device_position_impl(sprite.xy_position);
     output.st_position = sprite.st_position;
     output.vertex_id = vertex_id;
+    output.tile_origin = batch_tile_origin;
     output.clip_distance = distance_from_clip_rect_impl(sprite.xy_position, sprite.bounds);
 
     return output;
@@ -1483,12 +1489,14 @@ float4 path_rasterization_fragment(PathFragmentInput input): SV_Target {
         float distance = f / length(gradient);
         alpha = saturate(0.5 - distance);
     }
-    alpha *= corner_clip_coverage(sprite.corner_clip, input.position.xy);
+    // KaminIDE patch: where the pixel lies in the target, not in the tile.
+    float2 pixel = input.position.xy + float2(input.tile_origin);
+    alpha *= corner_clip_coverage(sprite.corner_clip, pixel);
 
     GradientColor gradient = prepare_gradient_color(
         background.tag, background.color_space, background.solid, background.colors);
 
-    float2 color_position = mul(input.position.xy, sprite.color_transform.rotation_scale)
+    float2 color_position = mul(pixel, sprite.color_transform.rotation_scale)
         + sprite.color_transform.translation;
     float4 color = gradient_color(background, color_position, bounds,
         gradient.solid, gradient.color0, gradient.color1);
@@ -1507,6 +1515,7 @@ struct PathSprite {
 
 struct PathSpriteVertexOutput {
     float4 position: SV_Position;
+    nointerpolation int2 tile_origin: TEXCOORD0;
 };
 
 StructuredBuffer<PathSprite> path_sprites: register(t1);
@@ -1521,6 +1530,7 @@ PathSpriteVertexOutput path_sprite_vertex(uint vertex_id: SV_VertexID, uint spri
     // Don't apply content mask because it was already accounted for when rasterizing the path
     PathSpriteVertexOutput output;
     output.position = to_device_position(unit_vertex, sprite.bounds);
+    output.tile_origin = batch_tile_origin;
     return output;
 }
 
@@ -1528,7 +1538,7 @@ PathSpriteVertexOutput path_sprite_vertex(uint vertex_id: SV_VertexID, uint spri
 // 8-bit sample once, their sum rounded half up. The same bytes on every
 // adapter and in every frame, whatever part of the intermediate a batch used.
 float4 path_sprite_fragment(PathSpriteVertexOutput input): SV_Target {
-    int2 texel = int2(input.position.xy);
+    int2 texel = int2(input.position.xy) - input.tile_origin;
     uint4 sum = uint4(0, 0, 0, 0);
     [unroll] for (int i = 0; i < 4; i++) {
         sum += uint4(round(t_path_samples.Load(texel, i) * 255.0));

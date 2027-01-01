@@ -16,7 +16,7 @@
 //! занятым и отдают его целыми аренами. Аналоги: суперстраницы 2 MiB
 //! PartitionAlloc, чанки mozjemalloc, decay jemalloc у Servo.
 
-use std::ffi::{c_int, c_long};
+use std::ffi::{CStr, c_char, c_int, c_long, c_void};
 
 // Символы `mi_option_*` даёт статическая библиотека из `libmimalloc-sys`.
 use mimalloc as _;
@@ -41,6 +41,8 @@ unsafe extern "C" {
     fn mi_option_set_default(option: c_int, value: c_long);
     fn mi_option_get(option: c_int) -> c_long;
     fn mi_collect(force: bool);
+    fn mi_stats_get_json(size: usize, buffer: *mut c_char) -> *mut c_char;
+    fn mi_free(block: *mut c_void);
 }
 
 /// Ставит политику арен процесса. Повторный вызов безвреден; уже
@@ -79,6 +81,22 @@ pub fn release_idle_memory() {
     // SAFETY: `mi_collect` без условий на вызывающего; принудительная сборка
     // трогает только свободную память кучи текущего потока и арен процесса.
     unsafe { mi_collect(true) }
+}
+
+/// The allocator's own account of the process as JSON: what it reserved and
+/// committed, in pages and in all. For diagnostics, not for a hot path.
+pub fn statistics() -> Option<String> {
+    // SAFETY: with no buffer mimalloc allocates a zero-terminated string, which
+    // is copied here and given back to the same allocator.
+    unsafe {
+        let text = mi_stats_get_json(0, std::ptr::null_mut());
+        if text.is_null() {
+            return None;
+        }
+        let copy = CStr::from_ptr(text).to_string_lossy().into_owned();
+        mi_free(text.cast());
+        Some(copy)
+    }
 }
 
 #[cfg(test)]

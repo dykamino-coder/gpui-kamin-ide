@@ -22,6 +22,8 @@ pub mod keyboard;
 pub mod keys;
 pub mod registry;
 #[cfg(feature = "probe")]
+pub mod memory;
+#[cfg(feature = "probe")]
 pub mod resources;
 pub mod shot;
 #[cfg(feature = "probe")]
