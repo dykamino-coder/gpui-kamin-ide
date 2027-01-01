@@ -36,6 +36,11 @@ export class TurnStop {
     if (this.state && lastStop && this.ids.has(lastStop)) this.become('asked')
   }
 
+  /** Somebody stopped the turn, and it is not known what came of it. */
+  get open(): boolean {
+    return this.state !== undefined
+  }
+
   /** The server has said whether the chat works. */
   answered(works: boolean): void {
     if (!works) this.forget()

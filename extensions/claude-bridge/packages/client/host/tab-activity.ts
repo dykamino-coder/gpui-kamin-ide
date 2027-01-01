@@ -39,12 +39,12 @@ export class TabActivity extends SessionActivity {
   }
 
   /** The server has sent all it holds: what it did not speak of is as it was. Or
-   *  `silent`: it is older, and says nothing at the end. The chat is shown as it
-   *  was then too, but that answers no Stop. */
+   *  `silent`: it is older, and says nothing at the end. Then too, unless the
+   *  person stopped the turn: silence does not say that it runs on. */
   settled(silent = false): SessionActivityUpdate | undefined {
-    if (!this.unconfirmed || !this.process) return
+    if (!this.unconfirmed || !this.process || (silent && this.stop.open)) return
     this.unconfirmed = false
-    if (!silent) this.stop.answered(this.works)
+    this.stop.answered(this.works)
     return this.same(this.process)
   }
 
