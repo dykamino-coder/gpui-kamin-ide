@@ -1,130 +1,35 @@
-import fs from 'node:fs'
-import os from 'node:os'
-import path from 'node:path'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { BridgeHost } from './bridge-host'
+import { cfg, dir, emptyDisk, handlers, startProgram, type } from './draft-starts.test-support'
+import { k } from './fake-program.test-support'
+import { beforeEach, expect, it, vi } from 'vitest'
+import type { NativeDrafts } from '@kamin/bridge-host/main/ipc/drafts'
+import { NativeSubmissions } from '@kamin/bridge-host/main/native-submissions'
+import { acceptSent, bindSentDrafts } from '@kamin/bridge-host/main/sent-draft'
 
 // An accepted message and the draft it was sent from are one fact: after a
 // stop at any point the input never holds a message that is already on its way
 // (a second Enter would send it twice), and the message is filed once.
 
-const k = vi.hoisted(() => ({
-  sessions: [] as any[],
-  active: undefined as any,
-  activeListener: undefined as undefined | ((s: any) => void),
-  sessionsListener: undefined as undefined | ((e: any) => void),
-  created: 0,
-  handlers: new Map<string, (...args: unknown[]) => unknown>(),
-}))
-vi.mock('kaminide', () => {
-  const sessions = {
-    get active() {
-      return k.active
-    },
-    get all() {
-      return k.sessions
-    },
-    projects: [{ id: 'none', folderPath: null }],
-    updateSession: vi.fn(async (id: string, patch: { metadata?: Record<string, unknown> }) => {
-      const s = k.sessions.find((x) => x.id === id)
-      if (s) Object.assign(s, { metadata: { ...s.metadata, ...patch.metadata } })
-      return s
-    }),
-    setActiveSession: vi.fn((id: string) => {
-      k.active = k.sessions.find((x) => x.id === id)
-      k.activeListener?.(k.active)
-    }),
-    createSession: vi.fn(async () => {
-      const s = { id: `native-${++k.created}`, name: 'New', projectId: 'none', open: true, lastOpened: 0, metadata: {} }
-      k.sessions.push(s)
-      return s
-    }),
-    onDidChangeActiveSession: (fn: (s: any) => void) => {
-      k.activeListener = fn
-      return { dispose() {} }
-    },
-    onDidChangeSessions: (fn: (e: any) => void) => {
-      k.sessionsListener = fn
-      return { dispose() {} }
-    },
-  }
-  return { sessions }
-})
-vi.mock('@kaminide/host-compat', () => ({
-  ipcMain: { removeListener: vi.fn(), on: vi.fn(), handle: (channel: string, fn: (...args: unknown[]) => unknown) => k.handlers.set(channel, fn) },
-}))
-vi.mock('@kamin/bridge-host/main/ws/kaminide-tab', () => ({
-  ConnectionManager: class {
-    constructor(private config: { engine?: string }) {}
-    connect = vi.fn()
-    disconnect = vi.fn()
-    dispose = vi.fn()
-    setRendererMuted = vi.fn()
-    getState = () => ({ status: 'disconnected', authority: 'synthetic', revision: 1 })
-    getExtendedState = () => ({ status: 'disconnected' })
-    getWorkspacePermission = () => 'bypassPermissions' as const
-    getPermissionSelection = () => undefined
-    getEngine = () => this.config.engine ?? 'claude'
-    replayJsonlToRenderer = vi.fn()
-  },
-}))
-vi.mock('@kamin/bridge-host/main/sync/sync-client', () => ({ syncUserData: vi.fn(), syncProjectData: vi.fn(), resetSyncTimers: vi.fn() }))
-import { TabManager } from '@kamin/bridge-host/main/tab-manager'
-import { SessionsBridge } from './sessions-bridge'
-import { registerDraftsIPC, type NativeDrafts } from '@kamin/bridge-host/main/ipc/drafts'
-import { NativeSubmissions } from '@kamin/bridge-host/main/native-submissions'
-import { acceptSent, bindSentDrafts } from '@kamin/bridge-host/main/sent-draft'
-
-const cfg = { serverUrl: 'ws://synthetic.invalid', token: 'synthetic-not-a-credential' }
-let dir: string
-let bridge: SessionsBridge | undefined
-/** One KaminIDE start over the same disk: tabs, drafts, the message ledger. */
+/** One start with the message ledger over the same disk. */
 function start() {
-  bridge?.dispose()
-  const tm = new TabManager({ isDestroyed: () => false, webContents: { send: vi.fn() } } as any)
-  const drafts = registerDraftsIPC({
-    storageDir: () => dir,
-    config: () => cfg,
-    published: vi.fn(),
-    tabIds: () => tm.listTabs().map((tab) => tab.id),
-  })
-  const submissions = new NativeSubmissions({
-    storageDir: () => dir,
-    config: () => cfg,
-    publish: vi.fn(),
-    entries: () => [],
-    chat: (tabId) => drafts.chat(tabId),
-  })
-  bindSentDrafts(submissions, drafts)
-  const h = {
-    getTabManager: () => tm,
-    getConfigStore: () => ({ onDidChange: () => () => {}, get: () => cfg, getDefaultEngine: () => 'claude' }),
-    getDrafts: () => drafts,
-  }
-  bridge = new SessionsBridge(h as unknown as BridgeHost, vi.fn())
-  bridge.install()
+  let submissions!: NativeSubmissions
+  const { tm, drafts } = startProgram({ beforeChats: (drafts) => {
+    submissions = new NativeSubmissions({
+      storageDir: () => dir,
+      config: () => cfg,
+      publish: vi.fn(),
+      entries: () => [],
+      chat: (tabId) => drafts.chat(tabId),
+    })
+    bindSentDrafts(submissions, drafts)
+  } })
   return { tab: tm.getActiveTabId()!, drafts, submissions }
 }
-const draft = async (tab: string) => (await k.handlers.get('workspace:draft:get')!({}, tab) as { value: { text: string } }).value.text
-async function type(tab: string, text: string) {
-  const { revision } = await k.handlers.get('workspace:draft:get')!({}, tab) as { revision: number }
-  expect(await k.handlers.get('workspace:draft:update')!({}, tab, revision, { text, attachments: [] })).toMatchObject({ accepted: true })
-}
+/** Waits while the draft of an accepted message is being cleared. */
+const draft = async (tab: string) => (await handlers.get('workspace:draft:get')!({}, tab) as { value: { text: string } }).value.text
 const filed = (s: NativeSubmissions, id: string) =>
   s.snapshot().filter((frame) => frame.channel === 'session:submission' && (frame.args as Array<{ id?: string } | undefined> | undefined)?.[1]?.id === id).length
 
-beforeEach(() => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sent-draft-'))
-  k.sessions = [{ id: 'native-a', name: 'A', projectId: 'none', open: true, lastOpened: 2, metadata: {} }]
-  k.active = k.sessions[0]
-  k.created = 0
-  k.handlers.clear()
-})
-afterEach(() => {
-  bridge?.dispose()
-  bridge = undefined
-  fs.rmSync(dir, { recursive: true, force: true })
-})
+beforeEach(() => { k.sessions.length = 1 })
 
 it('accepting a message clears its draft at once; a stop before any draft frame leaves the input empty', async () => {
   const first = start()
@@ -164,8 +69,8 @@ it('the user\'s next text stays: only the very draft the message was sent from i
 it('a message composed with editor context or attachments clears the draft it came from', async () => {
   const first = start()
   const attachments = [{ path: 'C:/synthetic/shot.png', name: 'shot.png', ext: 'png' }]
-  const { revision } = k.handlers.get('workspace:draft:get')!({}, first.tab) as { revision: number }
-  await k.handlers.get('workspace:draft:update')!({}, first.tab, revision, { text: 'look', attachments })
+  const { revision } = handlers.get('workspace:draft:get')!({}, first.tab) as { revision: number }
+  await handlers.get('workspace:draft:update')!({}, first.tab, revision, { text: 'look', attachments })
   const message = 'look\nC:/synthetic/shot.png'
   expect(await acceptSent(first.submissions, first.drafts, 'pty-submit-text', [first.tab, message, 'sub-4', { text: 'look', attachments }])).toBe(true)
   expect(await draft(first.tab)).toBe('')
@@ -174,11 +79,11 @@ it('a message composed with editor context or attachments clears the draft it ca
 it('a send before the page saved its text: that save is cleared when it lands, and a stop then leaves the input empty', async () => {
   const first = start()
   await type(first.tab, 'half typ')
-  const { revision } = k.handlers.get('workspace:draft:get')!({}, first.tab) as { revision: number }
+  const { revision } = handlers.get('workspace:draft:get')!({}, first.tab) as { revision: number }
   expect(await acceptSent(first.submissions, first.drafts, 'pty-submit-text', [first.tab, 'half typed and sent', 'sub-6'])).toBe(true)
   expect(await draft(first.tab)).toBe('half typ')
   // The page's save of the whole text was on its way: it lands after the send.
-  expect(await k.handlers.get('workspace:draft:update')!({}, first.tab, revision, { text: 'half typed and sent', attachments: [] }))
+  expect(await handlers.get('workspace:draft:update')!({}, first.tab, revision, { text: 'half typed and sent', attachments: [] }))
     .toMatchObject({ accepted: true, state: { value: { text: '' } } })
   expect(await draft(start().tab)).toBe('')
 })
@@ -186,9 +91,9 @@ it('a send before the page saved its text: that save is cleared when it lands, a
 it('after such a send, the user\'s next text is kept', async () => {
   const first = start()
   await type(first.tab, 'draft before')
-  const { revision } = k.handlers.get('workspace:draft:get')!({}, first.tab) as { revision: number }
+  const { revision } = handlers.get('workspace:draft:get')!({}, first.tab) as { revision: number }
   expect(await acceptSent(first.submissions, first.drafts, 'pty-submit-text', [first.tab, 'sent from elsewhere', 'sub-7'])).toBe(true)
-  await k.handlers.get('workspace:draft:update')!({}, first.tab, revision, { text: 'something else', attachments: [] })
+  await handlers.get('workspace:draft:update')!({}, first.tab, revision, { text: 'something else', attachments: [] })
   expect(await draft(first.tab)).toBe('something else')
 })
 
@@ -201,15 +106,14 @@ it('a queued message given back to the input right after its send stays there (E
   ]
   for (const giveBack of back) {
     const first = start()
-    const { revision } = k.handlers.get('workspace:draft:get')!({}, first.tab) as { revision: number }
+    const { revision } = handlers.get('workspace:draft:get')!({}, first.tab) as { revision: number }
     expect(await acceptSent(first.submissions, first.drafts, 'pty-submit-text', [first.tab, 'queued then taken back', 'sub-8'])).toBe(true)
     await giveBack(first)
     // The page puts the text back and saves it on the store it last saw.
-    expect(await k.handlers.get('workspace:draft:update')!({}, first.tab, revision, { text: 'queued then taken back', attachments: [] }))
+    expect(await handlers.get('workspace:draft:update')!({}, first.tab, revision, { text: 'queued then taken back', attachments: [] }))
       .toMatchObject({ accepted: true, state: { value: { text: 'queued then taken back' } } })
     expect(await draft(start().tab)).toBe('queued then taken back')
-    fs.rmSync(dir, { recursive: true, force: true })
-    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sent-draft-'))
+    emptyDisk()
   }
 })
 
@@ -237,7 +141,7 @@ it('Escape saves original drafts before dismissal, once even with two views and 
   expect(await escape(drafts)).toBe(true)
   expect(await escape(drafts)).toBe(true)
   expect(submissions.submissionDraft(tab, 'one', true)).toBeUndefined()
-  expect(k.handlers.get('workspace:draft:get')!({}, tab)).toMatchObject({
+  expect(handlers.get('workspace:draft:get')!({}, tab)).toMatchObject({
     value: { text: 'one\ntwo\nnext', attachments: [attachment] },
   })
   await submissions.flush()

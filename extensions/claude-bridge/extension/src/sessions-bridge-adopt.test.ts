@@ -1,65 +1,11 @@
+import './fake-connection.test-support'
+import { k, session, startWith } from './fake-program.test-support'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { BridgeHost } from './bridge-host'
 // The KaminIDE session strip is the one list of chats: a chat opened from the
 // chat view itself (createTab, a resumed saved conversation) gets its session
 // there, and becomes the active one when it is the chat on screen.
-const k = vi.hoisted(() => ({
-  sessions: [] as any[],
-  active: undefined as any,
-  activeListener: undefined as undefined | ((s: any) => void),
-  created: 0,
-  activateOnCreate: false,
-}))
-vi.mock('kaminide', () => {
-  const sessions = {
-    get active() { return k.active },
-    get all() { return k.sessions },
-    projects: [
-      { id: 'none', folderPath: null },
-      { id: 'work', folderPath: '/work' },
-    ],
-    updateSession: vi.fn(async (id: string, patch: { name?: string; metadata?: Record<string, unknown> }) => {
-      const s = k.sessions.find((x) => x.id === id)
-      if (s) Object.assign(s, { ...(patch.name ? { name: patch.name } : {}), metadata: { ...s.metadata, ...patch.metadata } })
-      return s
-    }),
-    setActiveSession: vi.fn((id: string) => {
-      k.active = k.sessions.find((x) => x.id === id)
-      k.activeListener?.(k.active)
-    }),
-    createSession: vi.fn(async (opts: { projectId?: string } = {}) => {
-      const s = { id: `native-${++k.created}`, name: 'New', projectId: opts.projectId ?? 'none', open: true, lastOpened: 0, createdAt: 0, metadata: {} }
-      k.sessions.push(s)
-      // The host may activate a session it creates before the caller hears back.
-      if (k.activateOnCreate) sessions.setActiveSession(s.id)
-      return s
-    }),
-    onDidChangeActiveSession: (fn: (s: any) => void) => {
-      k.activeListener = fn
-      return { dispose() {} }
-    },
-    onDidChangeSessions: () => ({ dispose() {} }),
-  }
-  return { sessions }
-})
 vi.mock('@kaminide/host-compat', async () => ({ ipcMain: new (await import('node:events')).EventEmitter() }))
-vi.mock('@kamin/bridge-host/main/ws/kaminide-tab', () => ({
-  ConnectionManager: class {
-    status = 'disconnected'
-    constructor(private config: { engine?: string }) {}
-    connect = vi.fn()
-    disconnect = vi.fn()
-    dispose = vi.fn()
-    setRendererMuted = vi.fn()
-    getState = () => ({ status: this.status, authority: 'synthetic', revision: 1 })
-    getExtendedState = () => ({ status: this.status })
-    getWorkspacePermission = () => 'bypassPermissions' as const
-    getPermissionSelection = () => undefined
-    getEngine = () => this.config.engine ?? 'claude'
-    replayJsonlToRenderer = vi.fn()
-  },
-}))
-vi.mock('@kamin/bridge-host/main/sync/sync-client', () => ({ syncUserData: vi.fn(), syncProjectData: vi.fn(), resetSyncTimers: vi.fn() }))
 import * as kaminide from 'kaminide'
 import { ipcMain } from '@kaminide/host-compat'
 import { activateSessionForTab } from '@kamin/bridge-host/session-activation'
@@ -83,10 +29,7 @@ const settle = async () => {
   for (let i = 0; i < 5; i++) await Promise.resolve()
 }
 beforeEach(() => {
-  k.sessions = [{ id: 'native-a', name: 'A', projectId: 'none', open: true, lastOpened: 1, createdAt: 0, metadata: {} }]
-  k.active = k.sessions[0]
-  k.created = 0
-  k.activateOnCreate = false
+  startWith(session('native-a', 'A', 1))
   vi.mocked(kaminide.sessions.setActiveSession).mockClear()
 })
 afterEach(() => bridge.dispose())
