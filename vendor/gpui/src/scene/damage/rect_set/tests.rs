@@ -44,21 +44,30 @@ fn a_set_is_disjoint_bounded_and_covers_all_it_was_given() {
         seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
         (seed >> 16) % n
     };
-    for _ in 0..200 {
-        let given: Vec<[u32; 4]> = (0..1 + next(40))
+    for round in 0..200 {
+        let mut given: Vec<[u32; 4]> = (0..1 + next(if round % 2 == 0 { 40 } else { 400 }))
             .map(|_| [next(1900), next(1000), 1 + next(120), 1 + next(80)])
             .collect();
+        // In any order.
+        if round % 3 == 0 {
+            given.sort();
+        }
         let got = set(&given);
-        assert!(got.0.len() <= DAMAGE_RECTS);
+        assert!(got.rects.len() <= DAMAGE_RECTS);
         for (i, a) in got.iter().enumerate() {
             assert!(got.iter().skip(i + 1).all(|b| !overlap(a, b)), "{got:?}");
         }
         for [x, y, w, h] in given {
-            let r = [x, y, x + w, y + h].map(|v| v as f32);
-            assert!(
-                got.iter().any(|o| union(o, &r) == *o),
-                "{r:?} is not in {got:?}"
-            );
+            // What is left of it after every rectangle of the set.
+            let mut left = vec![[x, y, x + w, y + h].map(|v| v as f32)];
+            for o in got.iter() {
+                let cut = |r: [f32; 4]| match overlap(&r, o) {
+                    true => minus(&r, o).collect(),
+                    false => vec![r],
+                };
+                left = left.into_iter().flat_map(cut).collect();
+            }
+            assert!(left.is_empty(), "{left:?} is not in {got:?}");
         }
     }
 }
@@ -84,4 +93,46 @@ fn an_unknown_target_stays_unknown() {
     region.merge(&DamageRegion::Unknown);
     region.merge(&DamageRegion::unchanged());
     assert_eq!(region, DamageRegion::Unknown);
+}
+
+/// The gaps between six panels, a little wider than in the last frame.
+#[test]
+fn strips_that_cross_a_window_do_not_become_the_window() {
+    let (mut got, tile) = (RectSet::default(), DAMAGE_TILE as f32);
+    let (across, down) = ([92f32, 700., 1340.], [632f32, 1160., 1990., 2490.]);
+    for y in (0..1380).step_by(64).map(|v| v as f32) {
+        for x in (0..2560).step_by(64).map(|v| v as f32) {
+            // As the frame comparison does: one rectangle around what changed in a tile.
+            let mut tight: Option<[f32; 4]> = None;
+            let strips = across.map(|at| [600., at, 2560., at + 8.]);
+            for s in strips
+                .into_iter()
+                .chain(down.map(|at| [at, 92., at + 8., 1348.]))
+            {
+                let r = [
+                    s[0].max(x),
+                    s[1].max(y),
+                    s[2].min(x + tile),
+                    s[3].min(y + tile),
+                ];
+                if r[0] < r[2] && r[1] < r[3] {
+                    tight = Some(tight.map_or(r, |t| union(&t, &r)));
+                }
+            }
+            tight.into_iter().for_each(|r| got.add(r));
+        }
+    }
+    // Around all of them are 2.5 million pixels.
+    assert!(got.area() < 150_000., "{}: {got:?}", got.area());
+    assert!(got.rects.len() < 40, "{got:?}");
+}
+
+#[test]
+fn a_set_with_too_many_far_rectangles_fills_wider_gaps() {
+    let far: Vec<[u32; 4]> = (0..200)
+        .map(|k| [(k % 20) * 190, (k / 20) * 200, 2, 2])
+        .collect();
+    let got = set(&far);
+    assert!(got.rects.len() <= DAMAGE_RECTS, "{}", got.rects.len());
+    assert!(!got.nearly_full((3840, 2160)), "{got:?}");
 }
