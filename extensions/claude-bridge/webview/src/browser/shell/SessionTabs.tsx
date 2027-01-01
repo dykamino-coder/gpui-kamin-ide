@@ -8,6 +8,7 @@ import { togglePinTab, moveTopTab, scheduleSaveTabsState } from '../../lib/tabs-
 import { sessionNames } from './session-names'
 import { ChatMark } from './ChatMark'
 import { activateSession, closeSession, newSession, renameSession, wakeSession } from './session-actions'
+import { letterForChat } from './panel-keys'
 
 export function SessionTabs({ onOpen }: { onOpen?: () => void }) {
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null)
@@ -17,6 +18,7 @@ export function SessionTabs({ onOpen }: { onOpen?: () => void }) {
   useLayoutEffect(() => {
     strip.current?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
   }, [active, tabs.value.length])
+  const open = (id: string) => { activateSession(id); onOpen?.() }
   const order = topTabsOrder.value
   const list = [...tabs.value].sort((a, b) => {
     const ai = order.indexOf(a.id), bi = order.indexOf(b.id)
@@ -35,10 +37,13 @@ export function SessionTabs({ onOpen }: { onOpen?: () => void }) {
         draggable onDragStart={e => { e.dataTransfer?.setData('application/x-workspace-session', tab.id) }}
         onDragOver={e => { if (e.dataTransfer?.types.includes('application/x-workspace-session')) e.preventDefault() }}
         onDrop={e => { e.preventDefault(); const id = e.dataTransfer?.getData('application/x-workspace-session'); if (id) moveTopTab(id, tab.id) }}
-        onClick={() => { activateSession(tab.id); onOpen?.() }} onDblClick={() => renameSession(tab.id)}
+        onClick={() => open(tab.id)} onDblClick={() => renameSession(tab.id)}
         onMouseDown={e => keepChatWriter(e, 2)}
         onContextMenu={e => { e.preventDefault(); opener.current = e.currentTarget; setMenu({ id: tab.id, x: e.clientX, y: e.clientY }) }}
-        onKeyDown={e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); activateSession(tab.id); onOpen?.() } }}>
+        onKeyDown={e => {
+          if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); open(tab.id) }
+          else letterForChat(e, tab.id, () => open(tab.id))
+        }}>
         <Button size="bare" class={'ws-pin' + (pinnedTabs.value.has(tab.id) ? ' pinned' : '')} aria-label={pinnedTabs.value.has(tab.id) ? 'Unpin tab' : 'Pin tab'}
           onClick={e => { e.stopPropagation(); togglePinTab(tab.id) }}>
           <ChatMark chat={tab} pinned={pinnedTabs.value.has(tab.id)} />

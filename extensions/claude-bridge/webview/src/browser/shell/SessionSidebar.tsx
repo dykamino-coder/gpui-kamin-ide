@@ -13,6 +13,7 @@ import { sessionNames } from './session-names'
 import { ChatMark } from './ChatMark'
 import { activateSession, newSession, renameSession, resumeSession } from './session-actions'
 import { keepChatWriter, returnTarget } from '../../lib/chat-focus'
+import { letterForChat } from './panel-keys'
 
 function SessionAge({ createdAt }: { createdAt: string }) {
   const minutes = Math.max(0, Math.floor((Date.now() - Date.parse(createdAt)) / 60000))
@@ -50,6 +51,7 @@ export function SessionSidebar({ onOpen }: { onOpen?: () => void }) {
   useEffect(() => {
     if (pendingDelete) cancelBtnRef.current?.focus()
   }, [pendingDelete])
+  const open = (id: string) => { activateSession(id); onOpen?.() }
   const live = tabs.value
   const opened = new Set(live.map(t => t.conversationId).filter(Boolean))
   const saved = savedSessions.filter(s => !opened.has(s.conversationId))
@@ -77,7 +79,7 @@ export function SessionSidebar({ onOpen }: { onOpen?: () => void }) {
             <small>{sessions.length + history.length}</small>
           </Button>
           {sessions.map(tab => <div class={'ws-session-row' + (activeTabId.value === tab.id ? ' selected' : '')} key={tab.id}>
-            <Button size="bare" class="ws-session-open" onClick={() => { activateSession(tab.id); onOpen?.() }} onDblClick={() => renameSession(tab.id)} title={tab.sessionTitle || tab.label}>
+            <Button size="bare" class="ws-session-open" onClick={() => open(tab.id)} onKeyDown={e => letterForChat(e, tab.id, () => open(tab.id))} onDblClick={() => renameSession(tab.id)} title={tab.sessionTitle || tab.label}>
               <ChatMark chat={tab} sidebar />
               <span>{sessionNames.value.get(tab.id)}</span><SessionAge createdAt={tab.createdAt} />
             </Button>
