@@ -186,7 +186,7 @@ impl Browser {
         let start = ActionStart::current(window, Source::ApplicationInput);
         #[cfg(test)]
         crate::origin::test_work("key");
-        let key = event.keystroke.unparse();
+        let key = event.keystroke.unparse(gpui::OperatingSystem::Windows);
         self.record(start, |r, start| {
             r.action_input("key", start, (r.os_time)(), json!({"key": key}))
         });
