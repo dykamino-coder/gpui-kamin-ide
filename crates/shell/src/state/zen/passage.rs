@@ -3,7 +3,6 @@
 //! first, behind what is on the screen, and then everything changes at once.
 
 use crate::host::webview_documents::{CHAT_VIEW_ID, chat_view_of};
-use crate::host_link::ShellEvent;
 use crate::root::RootView;
 use crate::web::{held, outdated};
 use gpui::{Context, Task};
@@ -22,6 +21,15 @@ pub(super) struct Passage {
     _limit: Task<()>,
 }
 
+/// Where the person writes in this chat: on the canvas or in the panel.
+fn page_of(chat: &str, zen: bool) -> String {
+    if zen {
+        chat_view_of(chat)
+    } else {
+        CHAT_VIEW_ID.to_owned()
+    }
+}
+
 impl RootView {
     /// The side the person has chosen: the buttons show it at once.
     pub(crate) fn zen_wanted(&self) -> bool {
@@ -33,6 +41,33 @@ impl RootView {
     /// waited for.
     pub(crate) fn zen_leaves(&self) -> bool {
         (self.zen.passage.as_ref()).is_some_and(|passage| !passage.on)
+    }
+
+    /// Whose the keys are is decided by the canvas: it is there, comes or leaves.
+    pub(crate) fn zen_keeps_keys(&self) -> bool {
+        self.zen.passage.is_some() || self.zen_shown()
+    }
+
+    /// This chat was chosen in the strip or elsewhere outside of the canvas. On the
+    /// way from one to the other it is the last choice that counts.
+    pub(crate) fn zen_front(&mut self, id: &str) {
+        let zen = !self.zen_leaves();
+        if let Some(passage) = self.zen.passage.as_mut() {
+            passage.alone = None;
+        }
+        if zen {
+            self.zen.reveal = Some(id.to_owned());
+            self.zen.typing = Some(id.to_owned());
+        }
+        held::begin(&page_of(id, zen), id);
+    }
+
+    /// The host names another chat. The one the person wants alone stays his choice.
+    pub(crate) fn zen_follows(&mut self, id: &str) {
+        let alone = (self.zen.passage.as_ref()).is_some_and(|passage| passage.alone.is_some());
+        if held::waits() && !alone {
+            self.zen_front(id);
+        }
     }
 
     /// The pages that catch up before they come on the screen.
@@ -55,9 +90,10 @@ impl RootView {
             self.zen_turns_to(on, alone, cx);
             return;
         }
-        if on && let Some(chat) = self.active_session() {
-            // What is typed since the press is for the page that comes.
-            held::begin(&chat_view_of(chat), chat);
+        // What is typed since the press is for the page that comes, and for the chat
+        // that was pressed, while the one before still has the keyboard.
+        if let Some(chat) = alone.as_ref().or_else(|| self.active_session()) {
+            held::begin(&page_of(chat, on), chat);
         }
         let limit = cx.background_executor().timer(LIMIT);
         self.zen.passage = Some(Passage {
@@ -94,12 +130,7 @@ impl RootView {
         if on {
             self.cz.customize_open = false;
         }
-        self.set_zen(on, cx);
-        if let Some(id) = alone
-            && self.active_session() != Some(&id)
-        {
-            self.apply_sessions(ShellEvent::ActivateSession(id), cx);
-        }
+        self.set_zen(on, alone, cx);
         cx.notify();
     }
 }

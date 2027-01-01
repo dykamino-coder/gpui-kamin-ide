@@ -27,7 +27,7 @@ impl RootView {
             .sessions
             .as_ref()
             .and_then(|s| s.active_session_id.clone());
-        if self.zen_shown() {
+        if self.zen_keeps_keys() {
             self.zen_front(&id);
         } else if prev.as_ref().is_some_and(|pv| *pv != id) {
             self.chat_comes(&id);
