@@ -36,11 +36,10 @@ CRATES = {
     "gpui-base-0.7.1": "3cf698677b253118459f552fe15513858c669d79a25837a94e480db2ae330050",
     "gpui-component-0.7.1": "bc8b7def8e74b0d822d3e96f6b28fb5a2c20eb7a83d30d22fa59ca8088d1159b",
     "html5ever-0.40.1": "456a1a377e608e555d22ddab27ac0114bc7a7b4199078108e34c2aeae6c9b130",
-    "markup5ever_rcdom-0.39.0+unofficial": "3ac010f19d6c4af81eeb4018a39d7a115de9d285af45c126a4ac02e6fc5716b7",
-    "resvg-0.48.1": "67e3803f97b999e80cbf7c6ecdd07a8102204d92e1633cf48783720c521196bd",
-    "usvg-0.48.1": "977d0a4abdef933f424a99fe09f95576e089b90aebc6f016a3bc813762493e91",
+    "markup5ever_rcdom-0.40.1+unofficial": "64206f12eb431c03d9b6f293846f8b0517578905b6c0cac266aa52f09c11ad7c",
+    "resvg-0.51.0": "30b1d5d388d99fc4d575e4bb7c649638990e4468b1f4ac17ac6a92f974f96851",
+    "usvg-0.51.0": "df9fda038c83cfdaa2e872e0ca3256df6e5c31961285e316e642520c66d72074",
 }
-RESVG_GIT = ("https://github.com/linebender/resvg", "77b12f4951a7b75d759c42e8c9497cff7c839c3c")
 TAFFY_GIT = ("https://github.com/DioxusLabs/taffy", "2d936b7701f64b0fe95e50f1bfdcfc65a9f88f6f")
 
 # vendor crate -> archive it starts from (taffy is packaged from Git instead).
@@ -52,9 +51,9 @@ ARCHIVE_BASES = {
     "gpui-base": "gpui-base-0.7.1",
     "gpui-component": "gpui-component-0.7.1",
     "html5ever": "html5ever-0.40.1",
-    "markup5ever_rcdom": "markup5ever_rcdom-0.39.0+unofficial",
-    "resvg": "resvg-0.48.1",
-    "usvg": "usvg-0.48.1",
+    "markup5ever_rcdom": "markup5ever_rcdom-0.40.1+unofficial",
+    "resvg": "resvg-0.51.0",
+    "usvg": "usvg-0.51.0",
 }
 ALL = [*ARCHIVE_BASES, "taffy"]
 
@@ -96,16 +95,6 @@ def fetch_git(url, commit, work):
     return dest
 
 
-def svg_base(crate, work):
-    """crates.io 0.48.1 archive whose src/ is replaced by the pinned resvg commit."""
-    archive = fetch_crate(ARCHIVE_BASES[crate], work)
-    base = work / "bases" / crate
-    shutil.copytree(archive, base)
-    shutil.rmtree(base / "src")
-    shutil.copytree(fetch_git(*RESVG_GIT, work) / "crates" / crate / "src", base / "src")
-    return base
-
-
 def taffy_base(work):
     """`cargo package` of the pinned Taffy commit (docs/VENDORING.md)."""
     checkout = fetch_git(*TAFFY_GIT, work)
@@ -134,8 +123,6 @@ def taffy_base(work):
 def base_for(crate, work):
     if crate == "taffy":
         return taffy_base(work)
-    if crate in ("resvg", "usvg"):
-        return svg_base(crate, work)
     return fetch_crate(ARCHIVE_BASES[crate], work)
 
 

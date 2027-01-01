@@ -13,8 +13,8 @@ export function typedCommands(host: Pick<BridgeHost, 'getDrafts'>, sessions: Pic
   const place = (kaminId: string) => sessions.chatOf(kaminId) ??
     (kaminide.sessions.all.some(session => session.id === kaminId) ? sessionDraftKey(kaminId) : undefined)
   return [
-    vscode.commands.registerCommand('claude-bridge.showsSession', (kaminId: unknown, detail?: unknown) => {
-      if (typeof kaminId !== 'string' || !sessions.shown.shows(kaminId)) return false
+    vscode.commands.registerCommand('claude-bridge.showsSession', async (kaminId: unknown, detail?: unknown) => {
+      if (typeof kaminId !== 'string' || !await sessions.shown.shows(kaminId)) return false
       return detail === 'tab' ? sessions.chatOf(kaminId) ?? false : true
     }),
     // False: the session is not known yet, or the disk refused. The program asks again.

@@ -434,7 +434,7 @@ package = "gpui-pre-refineable"
 version = "1.5"
 
 [dependencies.resvg]
-version = "0.48.0"
+version = "0.51.0"
 features = [
     "text",
     "system-fonts",
@@ -506,7 +506,7 @@ version = "0.25"
 version = "2.2"
 
 [dependencies.usvg]
-version = "0.48.0"
+version = "0.51.0"
 default-features = false
 
 [dependencies.unicode-linebreak]

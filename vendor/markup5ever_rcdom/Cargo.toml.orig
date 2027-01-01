@@ -1,6 +1,6 @@
 [package]
 name = "markup5ever_rcdom"
-version = "0.39.0+unofficial"
+version = "0.40.1+unofficial"
 description = "Basic, unsupported DOM structure for use by tests in html5ever/xml5ever"
 readme = "README.md"
 documentation = "https://docs.rs/markup5ever_rcdom"
@@ -9,6 +9,7 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 publish = true
 include = ["/*.rs", "/LICENSE*"]
 
@@ -22,9 +23,14 @@ tendril = { workspace = true }
 xml5ever = { workspace = true }
 
 [dev-dependencies]
+criterion = { workspace = true }
 env_logger = { workspace = true }
 libtest-mimic = { workspace = true }
 serde_json = { workspace = true }
+
+[[bench]]
+name = "deserialize-serialize"
+harness = false
 
 [[test]]
 name = "html-tokenizer"

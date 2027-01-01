@@ -94,7 +94,7 @@ image = { version = "0.25", default-features = false, features = [
 ] }
 
 # Тот же CPU-растеризатор, что у GPUI; шрифты передаёт документ.
-resvg = { version = "0.48.0", default-features = false, features = ["text", "raster-images"] }
+resvg = { version = "0.51.0", default-features = false, features = ["text", "raster-images"] }
 
 [dev-dependencies]
 # Native file notifications keep an unchanged viewer asleep.

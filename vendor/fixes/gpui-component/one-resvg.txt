@@ -1,0 +1,3 @@
+Cargo.toml: resvg 0.51.0 instead of 0.45.1. The menus rasterize their SVG icons
+with the same resvg that draws every other SVG, and the program no longer
+links a second copy of it and its fourteen dependencies.

@@ -2,11 +2,14 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import tls from 'node:tls'
 import { describe, expect, it } from 'vitest'
 import { terminalEnv } from './terminal-env'
 import { launchEngineCommand } from '../engine/admin-commands'
 import { defaultCodexHome } from '../codex/codex-home'
 import { engineDescriptor } from '../engine/engines'
+import { setSharedInterception } from '../network/shared-interception'
+import { ENGINE_CAPABILITIES } from '@kamin/bridge-contracts/engine-capabilities'
 
 describe('admin terminal CODEX_HOME', () => {
   it('overrides inherited personal CODEX_HOME with the Bridge default without changing the shell HOME', () => {
@@ -23,6 +26,28 @@ describe('admin terminal CODEX_HOME', () => {
     const base = { BRIDGE_CODEX_HOME: '/home/bridge/.codex', CODEX_HOME: '/wrong', BRIDGE_CONTAINER: '1' }
     expect(terminalEnv(base).CODEX_HOME).toBe('/home/bridge/.codex')
     expect(terminalEnv(base, '/bridge/runtime-home').CODEX_HOME).toBe('/bridge/runtime-home')
+  })
+})
+
+describe('admin terminal behind the shared Bridge proxy', () => {
+  it('lets every CLI trust the proxy the terminal sends it through', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-terminal-ca-'))
+    const authority = tls.rootCertificates[0]!
+    const caCertPath = path.join(root, 'ca.pem')
+    fs.writeFileSync(caCertPath, authority)
+    setSharedInterception({ port: 45_999, caCertPath })
+    try {
+      const env = terminalEnv({ HOME: root, CLAUDE_CONFIG_DIR: root }, '/c', () => {})
+      expect(env.HTTPS_PROXY).toBe('http://127.0.0.1:45999')
+      for (const { network } of Object.values(ENGINE_CAPABILITIES)) {
+        const trusted = env[network.caEnv[0]!]
+        expect(trusted, network.caEnv[0]).toBeDefined()
+        expect(fs.readFileSync(trusted!, 'utf8')).toContain(authority.trim())
+      }
+    } finally {
+      setSharedInterception(undefined)
+      fs.rmSync(root, { recursive: true, force: true })
+    }
   })
 })
 

@@ -1,5 +1,15 @@
 # Runtime backlog: что осталось и как продолжать
 
+## KaminADE 1.1.13 / Bridge 6.3.290 delivery — 2027-01-01
+
+Release commit `dff5290bb`, published in [kaminide-v1.1.13](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.1.13). The candidate started eight times of eight with its chat loaded.
+
+- Closed by this release: [0386](runtime-issues/INC-2026-0386.md), [0387](runtime-issues/INC-2026-0387.md), [0388](runtime-issues/INC-2026-0388.md).
+- Published, but a check is missing, named in the card: [0281](runtime-issues/INC-2026-0281.md).
+- Repaired without a card: the Claude sign-in from the Bridge terminal failed with a certificate error in 6.3.289 ([#2612](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2612)).
+- Found by the live pass and not fixed in it: after the answer to `/btw` the chat says for a moment, or until a running answer ends, that it waits for the person. Owner: opstand2, next: the pull request of the next build.
+- Not checked live: Antigravity, which has no sign-in on the test server, a network disk and AMD graphics.
+
 ## KaminIDE 1.1.12 / Bridge 6.3.289 delivery — 2026-12-30
 
 Release commit `f55d43f5f`, published in [kaminide-v1.1.12](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.1.12). The candidate started eight times of eight with its chat loaded. The published server image answers in a Claude chat and a ChatGPT chat.

@@ -1,0 +1,1 @@
+SVG font resolver: gpui 0.3.8 renders through resvg and usvg 0.51, whose resolvers are borrowed per parse instead of living in the options; the icon and image parses share one resolver that loads the font database only for an SVG with text and keeps the sans-serif and emoji fallbacks.
