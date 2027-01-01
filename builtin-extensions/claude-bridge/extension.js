@@ -61265,8 +61265,8 @@ var JsonlBatcher = class {
   wipe = null;
   wipeTimer = null;
   /** The rows from here on replace the ones the views show. `wipe` tells the
-   *  views so together with the first of them, not one batch earlier: the chat
-   *  used to go empty in between. Without a row it goes out alone. */
+   *  views so together with the first of them, not one batch earlier: in
+   *  between the chat would be empty. Without a row it goes out alone. */
   replaceMain(wipe) {
     this.clear();
     if (this.muted) {
@@ -61360,18 +61360,12 @@ var JsonlBatcher = class {
   }
   /** Send `entries` in bounded, YIELDING chunks, then run `after`.
    *
-   *  WHY this exists: `replayJsonlToRenderer` used to `webContents.send` the
-   *  ENTIRE cached transcript in ONE ipc, bypassing MAX_ENTRIES_PER_IPC — the
-   *  only jsonl-entries send that did. Measured on a real session: a 46MB frame,
-   *  191ms just to JSON.parse in the renderer; at the 20k cache cap ≈169MB and
-   *  ≈985ms of serialization in ONE uninterruptible task. Prod freeze logs show
-   *  its signature exactly: `lastCh=kamin:webview:post`, `counts=[]` (the
-   *  renderer processed NOTHING — one long task, not a flood) and heap spiking
-   *  to ~105MB against a 27MB baseline.
+   *  A whole cached transcript in one frame blocks the renderer in one task: 46
+   *  MB took 191 ms just to parse, the 20k-row cap is about 169 MB and 985 ms.
    *
-   *  The hard part is ORDER, not chunking. Once the snapshot itself yields, the
-   *  caller's trailing sends would overtake the still-draining chunks — so they
-   *  must ride `after`, not the next line of the caller. */
+   *  Because the snapshot yields, whatever the caller sends next would overtake
+   *  the chunks still draining: it must ride `after`, not the next line of the
+   *  caller. */
   drainMainThen(entries4, after2) {
     this.flushMain();
     this.mainBatch.append(entries4);
@@ -85107,7 +85101,7 @@ var Connections = class {
   /** Connects under way, by server id. */
   inFlight = /* @__PURE__ */ new Map();
   /** A second caller gets the connect already under way: of two first calls to
-   *  a stopped connector, the later one used to find none and lose its call. */
+   *  a stopped connector, the later one must not find none and lose its call. */
   connect(id) {
     if (this.disposed) return Promise.resolve();
     const { servers: servers2 } = this.host;
