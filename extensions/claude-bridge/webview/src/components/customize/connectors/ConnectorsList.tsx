@@ -29,6 +29,14 @@ export function ConnectorsList({ servers, filter, selectedId, onSelect }: Props)
   const notAllowed = idle.filter(s => s.consent?.given === false)
   const sleeping = idle.filter(s => !s.onDemand && s.consent?.given !== false)
 
+  const groups: { title: string; note?: string; servers: ExternalMcpServerInfo[] }[] = [
+    { title: 'Not allowed yet', note: "From the project's files. Starts only after you allow it.", servers: notAllowed },
+    { title: 'Connected', servers: connected },
+    { title: 'On demand', note: 'Starts on the first tool call.', servers: onDemand },
+    { title: 'Errors', servers: errored },
+    { title: 'Not connected', servers: sleeping },
+  ]
+
   const toolName = toolQuery(q)
   const showBuiltin = !q || 'user tools'.includes(q) || BUILTIN_TOOLS.some(name => name.toLowerCase().includes(toolName))
 
@@ -50,62 +58,14 @@ export function ConnectorsList({ servers, filter, selectedId, onSelect }: Props)
         </ConnectorGroup>
       )}
 
-      {notAllowed.length > 0 && (
-        <ConnectorGroup title="Not allowed yet">
-          <div class={styles.groupNote}>From the project's files. Starts only after you allow it.</div>
-          {notAllowed.map(s => (
+      {groups.filter(group => group.servers.length > 0).map(({ title, note, servers: listed }) => (
+        <ConnectorGroup key={title} title={title}>
+          {note && <div class={styles.groupNote}>{note}</div>}
+          {listed.map(s => (
             <ConnectorItem key={s.id} server={s} isActive={selectedId === s.id} onClick={() => onSelect(s.id)} />
           ))}
         </ConnectorGroup>
-      )}
-
-      {connected.length > 0 && (
-        <ConnectorGroup title="Connected">
-          {connected.map((s) => (
-            <ConnectorItem
-              key={s.id}
-              server={s}
-              isActive={selectedId === s.id}
-              onClick={() => onSelect(s.id)}
-            />
-          ))}
-        </ConnectorGroup>
-      )}
-
-      {onDemand.length > 0 && (
-        <ConnectorGroup title="On demand">
-          <div class={styles.groupNote}>Starts on the first tool call.</div>
-          {onDemand.map(s => (
-            <ConnectorItem key={s.id} server={s} isActive={selectedId === s.id} onClick={() => onSelect(s.id)} />
-          ))}
-        </ConnectorGroup>
-      )}
-
-      {errored.length > 0 && (
-        <ConnectorGroup title="Errors">
-          {errored.map((s) => (
-            <ConnectorItem
-              key={s.id}
-              server={s}
-              isActive={selectedId === s.id}
-              onClick={() => onSelect(s.id)}
-            />
-          ))}
-        </ConnectorGroup>
-      )}
-
-      {sleeping.length > 0 && (
-        <ConnectorGroup title="Not connected">
-          {sleeping.map((s) => (
-            <ConnectorItem
-              key={s.id}
-              server={s}
-              isActive={selectedId === s.id}
-              onClick={() => onSelect(s.id)}
-            />
-          ))}
-        </ConnectorGroup>
-      )}
+      ))}
     </div>
   )
 }
