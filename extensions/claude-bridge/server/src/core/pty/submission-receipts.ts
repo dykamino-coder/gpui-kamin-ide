@@ -21,12 +21,14 @@ import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { combinedDraft } from './combined-draft'
 import { titleSnippet } from './session-title'
 import { AcceptedTurns } from './accepted-turns'
+import { receiptPlace, type ReceiptPlace } from './receipt-place'
 
 interface Entry extends AttachmentSend {
   uploads?: SubmissionUploads
   sentAsFile?: boolean
   delivering?: boolean
   recordedUuid?: string
+  place?: ReceiptPlace | undefined
   /** A line for the sender about how the message was handled (never part of its text). */
   notice?: string
 }
@@ -164,9 +166,11 @@ export function publishSubmission(session: PtySession, receipt: PublishedSubmiss
   // Delivered into the running turn: every later receipt of that delivery says so.
   const cutIn = receipt.cutIn || (receipt.state !== 'queued' && !receipt.rejected && entry.receipt?.cutIn)
   turns.observe(session, entry, receipt, !!cutIn)
+  entry.place = receiptPlace(session, entry.text, receipt, entry.place)
   entry.receipt = {
     ...receipt,
     ...(cutIn ? { cutIn: true } : {}),
+    ...entry.place,
     actions: receipt.actions ?? (receipt.state === 'uncertain' && !receipt.committed ? ['dismiss'] : []),
     text: entry.text,
     ...(entry.sentAsFile ? { sentAsFile: true } : {}),
