@@ -29,6 +29,8 @@ fn canvas(
     cx: &mut TestAppContext,
     run: impl FnOnce(&mut RootView, &Queue, &mut Window, &mut Context<RootView>),
 ) {
+    // A tab that another test has given the keyboard would take the letters.
+    let _scope = crate::ui::focus_ring::test_scope::isolate(cx);
     cx.update(gpui_component::init);
     let (tx, rx) = smol::channel::unbounded();
     let root = cx.new(|cx| RootView::initial_state(tx, cx));
