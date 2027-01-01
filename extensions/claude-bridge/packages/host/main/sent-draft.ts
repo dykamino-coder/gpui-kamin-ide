@@ -155,7 +155,7 @@ export function bindSentDrafts(
 // Match the page contracts, not arbitrary string arguments. A file name,
 // token or connector id can happen to be the same string as a tab id.
 const tabFirst = new Set([
-  'pty-submit-text', 'pty-input', 'pty-resize', 'pty-drawn', 'pty-attach', 'pty-visible', 'session:interrupt', 'session:escape',
+  'pty-submit-text', 'pty-input', 'pty-resize', 'pty-drawn', 'pty-attach', 'pty-visible', 'session:interrupt', 'session:escape', 'session:stop-dismiss',
   'session:warm', 'session:choose-new', 'session:retry-stored', 'commands:action', 'tab:close', 'tab:switch',
   'tab:disconnect', 'tab:reconnect', 'chat:bound', 'bridge:open-console', 'bridge:regenerate-title',
   'submission-action', 'submission:claim-restores', 'submission:resolve-kept', 'submission:draft',

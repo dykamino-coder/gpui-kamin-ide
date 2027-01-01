@@ -1,3 +1,7 @@
+/** The person's Stop of the running turn. `asked`: on its way, or arrived; `lost`:
+ *  its connection went, and nobody knows yet; `missed`: the agent works on without it. */
+export type TurnStopState = 'asked' | 'lost' | 'missed'
+
 /** One activity update as the host hands it to the page (session:activity). */
 export interface SessionActivityUpdate {
   hookDriven: boolean

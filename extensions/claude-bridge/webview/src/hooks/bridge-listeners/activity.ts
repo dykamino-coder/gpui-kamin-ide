@@ -7,7 +7,7 @@ import { tabPromptReady, lastSendAt } from '../../signals/connection'
 import { notePendingPlugins, noteUnconfirmedWork, tabActivity, tabWaiting, setTabHibernation } from '../../signals/ui'
 import { clearStreamRetry } from '../../signals/stream-retry'
 import { noteCliLink } from '../../signals/cli-link'
-import { stopAnswered } from '../../signals/unheard-stop'
+import { stopAnswered, stopTold } from '../../signals/unheard-stop'
 import { isClosedTab } from '../../signals/tab-connection-reconcile'
 import type { ListenerPage } from './page'
 
@@ -138,8 +138,11 @@ export function listenToActivity({ bridge, promptDebounceTimers }: ListenerPage,
     }
   })
 
+  const unsubSessionStop = bridge.onSessionStop?.((tabId: string, stop) => { if (!isClosedTab(tabId)) stopTold(tabId, stop) })
+
   return () => {
     unsubSessionActivity()
+    unsubSessionStop?.()
     for (const id of promptDebounceTimers.current.keys()) cancelPrompt(id)
     stuckIdleTimers.forEach(clearTimeout)
     stuckIdleTimers.clear()

@@ -37,6 +37,8 @@ export interface SessionInputFrame {
 /** User pressed Stop: abort the in-flight upstream stream AND SIGINT the CLI. */
 export interface SessionInterruptFrame {
   type: 'session:interrupt'
+  /** Names this press: a client that comes back is told the last one that arrived (`lastStop`). */
+  stopId?: string
   /** Escape: also return every message Bridge still holds to its sender. */
   returnQueue?: boolean
 }

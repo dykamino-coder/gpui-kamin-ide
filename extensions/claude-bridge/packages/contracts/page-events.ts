@@ -83,6 +83,7 @@ export const EVENT = {
   onMonitorStopped: 'monitor:stopped',
   onMonitorStatus: 'monitor:status',
   onSessionActivity: 'session:activity',
+  onSessionStop: 'session:stop',
   onPtyData: 'pty:data',
   onPtyExit: 'pty:exit',
   onFileViewerExternalChange: 'file-viewer:external-change',

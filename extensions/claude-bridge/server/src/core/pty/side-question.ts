@@ -17,8 +17,12 @@ const ANSWER_MS = 90_000
 const COPY_MS = 100
 /** A panel that is still there so long after its answer is the person's to close. */
 const CLOSE_MS = 2_000
-const IN_CONSOLE = 'The answer is in the console.'
-const STOPPED = 'Stopped before the answer.'
+/** What the chat says of an answer that did not come to its end: in its place, and
+ *  beside the name of one that had begun. Never in its text, which is the model's. */
+const IN_CONSOLE = { none: 'The answer is in the console.', cut: 'the rest is in the console' }
+const STOPPED = { none: 'Stopped before the answer.', cut: 'stopped before the end' }
+/** Bridge's own words for an answer whose stream broke (entry-synthesizer.ts). */
+const BROKEN = new Set<unknown>(['upstream-error', 'sse-event-too-large', 'error'])
 
 interface Asked {
   id: string
@@ -77,7 +81,7 @@ export class SideQuestion {
       if (this.item !== item) return
       clearTimeout(this.timer)
       item.text = entry.message.content.map((block) => (block.type === 'text' ? block.text : '')).join('')
-      if (!entry.__streaming) return this.finish(!!item.text)
+      if (!entry.__streaming) return this.finish(!!item.text && !BROKEN.has(entry.message.stop_reason))
       if (Date.now() - told < COPY_MS) return
       told = Date.now()
       this.tell(item, item.text, false)
@@ -125,18 +129,19 @@ export class SideQuestion {
   private finish(answered: boolean): void {
     clearTimeout(this.timer)
     this.stage = answered ? 'answered' : undefined
-    this.end(IN_CONSOLE)
+    this.end(answered ? undefined : IN_CONSOLE)
     this.settle()
     this.panel.changed()
   }
 
-  private end(unanswered: string): void {
+  /** `why`: the answer is not whole. */
+  private end(why?: typeof STOPPED): void {
     const { item } = this
     this.item = undefined
-    if (item) this.tell(item, item.text || unanswered, true)
+    if (item) this.tell(item, item.text || (why?.none ?? ''), true, item.text && why ? why.cut : undefined)
   }
 
-  private tell({ id, userText, createdAt }: Asked, localResponse: string, done: boolean): void {
+  private tell({ id, userText, createdAt }: Asked, localResponse: string, done: boolean, cut?: string): void {
     publishSubmission(this.session, {
       type: 'session:submission',
       sessionId: this.session.id,
@@ -147,7 +152,7 @@ export class SideQuestion {
       cancelable: false,
       ...(done ? { committed: true } : {}),
       localResponse,
-      localResponseTitle: 'Side question',
+      localResponseTitle: cut ? `Side question · ${cut}` : 'Side question',
     })
   }
 }

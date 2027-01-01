@@ -10,6 +10,7 @@ interface Frame {
   state?: string
   committed?: boolean
   localResponse?: string
+  localResponseTitle?: string
   waiting?: boolean
   warning?: string
   dialogEpoch?: string
@@ -52,14 +53,14 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-const row = () => frames.filter((frame) => frame.id === 'q').at(-1)
+const row = (id = 'q') => frames.filter((frame) => frame.id === id).at(-1)
 const waiting = () => frames.filter((frame) => frame.type === 'session:activity').at(-1)?.waiting
 /** Whether the chat was ever told that its CLI waits for the person. */
 const everWaited = () => frames.some((frame) => frame.type === 'session:activity' && frame.waiting)
 const said = (text: string, streaming = false) =>
   ({ __streaming: streaming, message: { content: [{ type: 'text', text }] } }) as unknown as SynthAssistantEntry
-function ask(text = '/btw what is this') {
-  control.submit(text, 'q')
+function ask(text = '/btw what is this', id = 'q') {
+  control.submit(text, id)
   mod.onInputState('dialog')
 }
 
@@ -131,6 +132,34 @@ it('Stop ends a side question that has no answer yet', () => {
   expect(row()).toMatchObject({ state: 'read', localResponse: 'Stopped before the answer.' })
   mod.onInputState('ready')
   expect(everWaited()).toBe(false)
+})
+
+it('an answer that had begun keeps its words, and says that they are not all', () => {
+  const begun = (words: string, id?: string) => {
+    ask('/btw what is this', id)
+    const answer = control.dialog.side.answer('what is this')!
+    answer(said(words, true))
+    return answer
+  }
+  const late = begun('Yes, but')
+  control.closeIdleDialog()
+  const stopped = { state: 'read', localResponse: 'Yes, but', localResponseTitle: 'Side question · stopped before the end' }
+  expect(row()).toMatchObject(stopped)
+  late(said('Yes, but not'))
+  expect(row()).toMatchObject(stopped)
+  mod.onInputState('ready')
+  // The stream broke: the CLI asks again in its own panel, which is not closed.
+  write.mockClear()
+  const broken = begun('Yes, if', 'broken')
+  const entry = said('Yes, if')
+  entry.message.stop_reason = 'upstream-error'
+  broken(entry)
+  expect(row('broken')).toMatchObject({ state: 'read', localResponse: 'Yes, if', localResponseTitle: 'Side question · the rest is in the console' })
+  expect(write).not.toHaveBeenCalled()
+  expect(waiting()).toBe(true)
+  mod.onInputState('ready')
+  begun('Yes', 'whole')(said('Yes, it is'))
+  expect(row('whole')).toMatchObject({ localResponse: 'Yes, it is', localResponseTitle: 'Side question' })
 })
 
 it('a panel that the person uses in the console is left alone', () => {
