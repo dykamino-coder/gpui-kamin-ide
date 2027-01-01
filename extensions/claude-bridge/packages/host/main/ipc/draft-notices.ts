@@ -4,14 +4,14 @@
 import { ipcMain } from '@kaminide/host-compat'
 import type { DraftNotice } from '../../draft-recovery'
 import type { WorkspaceDrafts } from '../../draft-state'
-import { noticeText } from '../../recovery-place'
+import { noticeNow } from '../../recovery-place'
 
 export class DraftNotices {
   /** Tabs whose recovered draft no page was told of yet. */
   private readonly untold = new Set<string>()
 
   constructor(private readonly store: () => WorkspaceDrafts, private readonly key: (tabId: string) => string,
-    private readonly say: (tabId: string, text: string, recovered?: boolean) => void) {
+    private readonly say: (tabId: string, text: string, recovered?: { folders?: string[] | undefined }) => void) {
     ipcMain.handle('workspace:draft:dismiss', async (_event: unknown, id: unknown) => {
       await store().dismiss(key(String(id)))
       say(String(id), '')
@@ -32,7 +32,7 @@ export class DraftNotices {
     const current = () => this.store().notice(this.key(tabId))
     const notice = current()
     if (!notice) return
-    const text = await noticeText(notice)
-    if (current() === notice) this.say(tabId, text, true)
+    const { text, folders } = await noticeNow(notice)
+    if (current() === notice) this.say(tabId, text, { folders })
   }
 }

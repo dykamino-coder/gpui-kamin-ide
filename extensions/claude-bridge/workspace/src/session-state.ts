@@ -87,7 +87,8 @@ function project(tab: OpenSession): OpenSession {
 
 /** Host-owned open set, independent of browser lifetime and renderer pin/order state. */
 export class WorkspaceSessionState {
-  readonly recovery = { skipped: 0, reasons: {} as Record<string, number>, notices: [] as string[] }
+  /** `drafts`: the chat each kept draft is in now, and why its own did not open. */
+  readonly recovery = { skipped: 0, reasons: {} as Record<string, number>, drafts: {} as Record<string, string>, notices: [] as string[] }
   private readonly file: string
   private readonly scope: string
   private last?: { key: string; stamp?: string }
@@ -109,8 +110,9 @@ export class WorkspaceSessionState {
     this.report(`Skipped ${JSON.stringify(id)}: ${reason}`)
   }
 
-  recordKeptDrafts(count: number): void {
-    this.notice(count === 1 ? 'An unsent draft is now in a new chat.' : `${count} unsent drafts are now in new chats.`)
+  recordKeptDraft(chat: string, reason: string): void {
+    this.recovery.drafts[chat] = reason
+    this.report(`An unsent draft is now in ${JSON.stringify(chat)}`)
   }
 
   private notice(message: string): void {
@@ -124,6 +126,7 @@ export class WorkspaceSessionState {
     this.committed = new Map()
     this.recovery.skipped = 0
     this.recovery.reasons = {}
+    this.recovery.drafts = {}
     this.recovery.notices = []
     const empty = { active: null, tabs: [] }
     this.checked = true

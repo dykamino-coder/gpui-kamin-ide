@@ -23,12 +23,14 @@ export async function recoveryPlace(folder: string, project: string, closed: str
   const found = folder ? await look(folder) : 'there'
   if (found === 'there') return { cwd: folder, notice: { text: closed } }
   if (found === 'away') return { cwd: folder, notice: { text: closed, away: folder } }
-  return { cwd: project, notice: { text:
-    `The folder ${path.normalize(folder)} is gone. This draft is now in ${project ? path.normalize(project) : 'a chat without a folder'}. ${closed}` } }
+  const gone = path.normalize(folder), now = project && path.normalize(project)
+  return { cwd: project, notice: { folders: now ? [gone, now] : [gone],
+    text: `The folder ${gone} is gone. This draft is now in ${now || 'a chat without a folder'}. ${closed}` } }
 }
 
 /** What the notice says now: a folder that is back needs no word. */
-export async function noticeText({ text, away }: DraftNotice): Promise<string> {
-  if (!away || await look(away) === 'there') return text
-  return `The folder ${path.normalize(away)} is not available now. Connect its disk before sending, or copy this draft to another chat. ${text}`
+export async function noticeNow({ text, away, folders }: DraftNotice): Promise<Pick<DraftNotice, 'text' | 'folders'>> {
+  if (!away || await look(away) === 'there') return { text, folders }
+  const folder = path.normalize(away)
+  return { folders: [folder], text: `The folder ${folder} is not available now. Connect its disk before sending, or copy this draft to another chat. ${text}` }
 }

@@ -31,6 +31,9 @@ import { LostLinkNotice } from '../components/chat-header/LostLinkNotice'
 import './shell/workspace-shell.css'
 import './shell/workspace-dock.css'
 
+/** What a draft needs to say stands in its own chat. */
+const draftNotice = () => <DraftNotice />
+
 /** Browser frame around the current tool roots; workspace host owns layout. */
 export function WorkspaceShell({ signOut }: { signOut: () => void }) {
   useEffect(connectShell, [])
@@ -130,9 +133,8 @@ export function WorkspaceShell({ signOut }: { signOut: () => void }) {
         <ShellDivider size="sidebarWidth" />
       </div>}
       <main class="ws-main" data-workspace-draft={draftProgress} hidden={compact && drawer}>
-        <DraftNotice />
         {shellError.value && <div class="ws-layout-error" role="status">{shellError.value}</div>}
-        <div class="ws-work-area" hidden={settings}><PanelDock single={compact ? panel : undefined}>{{ chat: <ChatRoot Empty={WorkspaceWelcome} />, console: <WorkspaceConsole requested={!settings && !(compact && drawer) && !panelCovered(state, 'console', compact ? panel : undefined)} />, agents: <AgentsPanel section={section} select={setSection} /> }}</PanelDock></div>
+        <div class="ws-work-area" hidden={settings}><PanelDock single={compact ? panel : undefined}>{{ chat: <ChatRoot Empty={WorkspaceWelcome} renderAboveInput={draftNotice} />, console: <WorkspaceConsole requested={!settings && !(compact && drawer) && !panelCovered(state, 'console', compact ? panel : undefined)} />, agents: <AgentsPanel section={section} select={setSection} /> }}</PanelDock></div>
         {(settings || !activeTabId.value) && <LostLinkNotice place={settings ? 'settings' : 'welcome'} />}
         {settings && <div class="ws-settings-content">{settingsPanels.content}</div>}
       </main>

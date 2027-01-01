@@ -41,9 +41,9 @@ export function messageLedgers({ config, history, tabs, broadcast, root, submiss
     else tabs.attachDormant(id)
   }
   // A recovered draft names its chat's choice too: the page says when that model is not there.
-  const notice = (tabId: string, text: string, recovered?: boolean) => {
+  const notice = (tabId: string, text: string, recovered?: { folders?: string[] | undefined }) => {
     const { engine, model } = recovered && tabs.listTabs().find(tab => tab.id === tabId) || {}
-    broadcast('workspace:draft:notice', tabId, text, engine && { engine, model: model ?? '' })
+    broadcast('workspace:draft:notice', tabId, text, engine && { engine, model: model ?? '' }, ...(recovered?.folders ? [recovered.folders] : []))
   }
   const drafts = registerDraftsIPC({
     storageDir, config, root,

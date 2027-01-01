@@ -7,12 +7,15 @@ export interface DraftReturn { kind: ReturnKind; ids: readonly string[] }
 export type Returned = (tabId: string) => ReturnMarker | undefined
 
 /** What the person is told beside a recovered draft until it is sent, emptied or
- *  dismissed. `away`: its folder could not be reached when it was recovered. */
-export interface DraftNotice { text: string; away?: string }
+ *  dismissed. `away`: its folder could not be reached when it was recovered.
+ *  `folders`: the full paths `text` names, which a page may show by their names. */
+export interface DraftNotice { text: string; away?: string; folders?: string[] }
 
 export function readNotice(value: unknown): DraftNotice | undefined {
-  const { text, away } = (value ?? {}) as Partial<Record<keyof DraftNotice, unknown>>
-  return typeof text === 'string' && text ? { text, ...(typeof away === 'string' && { away }) } : undefined
+  const { text, away, folders } = (value ?? {}) as Partial<Record<keyof DraftNotice, unknown>>
+  if (typeof text !== 'string' || !text) return
+  const named = Array.isArray(folders) ? folders.filter(folder => typeof folder === 'string') : []
+  return { text, ...(typeof away === 'string' && { away }), ...(named.length && { folders: named }) }
 }
 
 const digest = (id: string) => createHash('sha256').update(id).digest('base64url')
