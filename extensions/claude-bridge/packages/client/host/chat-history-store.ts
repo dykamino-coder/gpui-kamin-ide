@@ -98,7 +98,7 @@ export class ChatHistoryStore {
     to?: (channel: string, ...args: unknown[]) => void,
   ): Promise<number> { return replayFromMirror.call(this, maxRecords, to) }
 
-  memoryReaches(copyEnd: number): boolean { return memoryReaches.call(this, copyEnd) }
+  memoryReaches(): boolean { return memoryReaches.call(this) }
 
   ensureMirror(): void { return ensureMirror.call(this) }
 
@@ -128,7 +128,10 @@ export class ChatHistoryStore {
 
   clearJsonlCache(): void {
     this.historyId = newId()
-    if (!this.disposed) this.stopImageProgress()
+    if (!this.disposed) {
+      this.stopImageProgress()
+      this.mirror?.keepAll()
+    }
     this.jsonlKeys.reset()
     this.chatWindow.reset()
     this.todos.historyChanged(true)

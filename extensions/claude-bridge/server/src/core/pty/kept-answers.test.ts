@@ -62,3 +62,25 @@ it('lets the next session take it along, and end it when the chat leaves the con
     expect(later.of('side')).toBeUndefined()
   }
 })
+
+it.each([
+  ['a chat of one engine', undefined],
+  ['a chat of several engines', { id: 'S', dir: '' }],
+])('files what is asked after /clear under the new conversation only: %s', (_, shared) => {
+  const token = `t${next++}`
+  const session = resumed(token, 'X', client().ws)
+  session.conversation = shared
+  declareConversationIdentity(session, 'X')
+  publishSubmission(session, { ...answer, localResponse: 'before' })
+  session.conversation = undefined
+  declareConversationIdentity(session, 'Z', undefined, false)
+  publishSubmission(session, { ...answer, id: 'after', localResponse: 'because' })
+  keepLeftWindow(session, false)()
+  const opened = (name: string) => {
+    const { ws, of } = client()
+    publishOpeningWindow(ws, { tokenId: token, sessionId: 's', names: [name], asleep: false })
+    return ['side', 'after'].map((id) => of(id)?.localResponse)
+  }
+  expect(['X', 'S'].map(opened)).toEqual([[undefined, undefined], [undefined, undefined]])
+  expect(opened('Z')).toEqual([undefined, 'because'])
+})
