@@ -30,6 +30,14 @@ pub(crate) fn put_to_sleep(tx: &Tx, id: &str) {
     let _ = tx.try_send(ShellEvent::Chosen(press));
 }
 
+/// The same for all chats without a pin: the one in front may be among them.
+pub(crate) fn close_unpinned(tx: &Tx) {
+    let press = crate::web::held::expect();
+    let close = ShellEvent::HostRpc("kamin:sessions:closeUnpinned", vec![], None);
+    let _ = tx.try_send(close);
+    let _ = tx.try_send(ShellEvent::Chosen(press));
+}
+
 /// A tab and its overflow row perform the exact same operation.
 pub(super) fn disconnect(
     session: &str,
