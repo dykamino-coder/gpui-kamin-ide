@@ -129,7 +129,7 @@ pub(crate) fn has_keyboard(view: &str) {
 pub(crate) fn nudge(view: &str) {
     let state = state();
     let held = state.held.as_ref();
-    if let Some(held) = held.filter(|held| held.there && held.view == view) {
+    if let Some(held) = held.filter(|held| held.takes(view)) {
         errands::ask_page(view, held.number, held.tab.as_deref());
     }
 }
@@ -142,8 +142,7 @@ pub(crate) fn answered(view: &str, document: u64, number: u64, line: bool) {
         return;
     };
     let mut state = state();
-    let ready = |held: &mut rules::Held| held.there && held.view == view;
-    if !state.waiting(number).is_some_and(ready) {
+    if !state.waiting(number).is_some_and(|held| held.takes(view)) {
         return;
     }
     if line {

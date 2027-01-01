@@ -23,7 +23,8 @@ export function discardUnopened(draft: Unopened): void {
 let release: (() => void) | undefined
 export function leaveOpening(): void { release?.() }
 
-export function keepTyped(destination: string) {
+/** `coming`: the id of the new chat. The host may bring it to the front before it answers. */
+export function keepTyped(destination: string, coming?: string) {
   leaveOpening()
   const opener = document.activeElement
   const from = activeTabId.peek()
@@ -66,7 +67,8 @@ export function keepTyped(destination: string) {
     const field = fieldOf(event.target)
     if (field && field !== opener && !isWriter(field)) return
     // Команда или уведомление тоже могут переключить чат без нажатия на вкладку.
-    if (field && isWriter(field) && activeTabId.peek() !== (chat ?? from)) { end(); return }
+    const shown = activeTabId.peek()
+    if (field && isWriter(field) && shown !== (chat ?? from) && shown !== (chat ?? coming)) { end(); return }
     if (letter(event) && event.key.length === 1 && (text || event.key !== ' ')) text += event.key
     else if (event.key === 'Backspace') text = text.slice(0, -1)
     else if (event.key !== 'Enter') return

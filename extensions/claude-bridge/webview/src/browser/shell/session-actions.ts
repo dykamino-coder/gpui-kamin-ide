@@ -21,8 +21,8 @@ function show(id: string): void {
 /** `open` answers with the chat it has opened; it gets what was typed since the press. */
 async function opening(target: string, failure: string,
   open: (tabId: string, claim: (target: string) => void) => Promise<string | null | undefined>): Promise<void> {
-  const typed = keepTyped(target)
   const request = beginTabOpen()
+  const typed = keepTyped(target, request.tabId)
   const pick: typeof choice = {}
   choice = pick
   let id: string | null | undefined

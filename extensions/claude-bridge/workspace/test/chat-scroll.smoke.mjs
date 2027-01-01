@@ -47,7 +47,7 @@ test('long assistant prose stays complete and readable across streaming and cano
   const browser = await chromium.launch({ headless: true })
   t.after(() => browser.close())
   for (const name of ['ide-chat-html', 'browser-shell']) await t.test(name, async () => {
-    const context = await browser.newContext({ viewport: { width: 1100, height: 800 } })
+    const context = await browser.newContext({ viewport: { width: 1100, height: 900 } })
     try {
       await context.route('**/*', route => ['127.0.0.1', 'localhost'].includes(new URL(route.request().url()).hostname)
         ? route.continue() : route.abort())

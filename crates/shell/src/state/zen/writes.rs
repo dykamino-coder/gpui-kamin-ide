@@ -70,9 +70,9 @@ impl Place {
 }
 
 impl RootView {
-    /// The canvas is there with nothing over it that asks for an answer.
+    /// The canvas is there with nothing over it that asks for an answer, and stays.
     pub(crate) fn zen_free(&self) -> bool {
-        self.zen_shown() && self.modal.is_none() && !self.page_windows.open()
+        self.zen_shown() && !self.zen_leaves() && self.modal.is_none() && !self.page_windows.open()
     }
 
     /// Before anything in the window hears the key. True: nothing else has to.

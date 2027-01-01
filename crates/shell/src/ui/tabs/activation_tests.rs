@@ -143,6 +143,8 @@ fn nested_actions_do_not_choose_the_chat_on_release(cx: &mut TestAppContext) {
             match event {
                 ShellEvent::LocalSessionPinned(id, false) => took = pin && id == "a",
                 ShellEvent::LocalSessionClosed(id) => took = !pin && id == "a",
+                // Closing it decides whose the next letters are; a pin does not.
+                ShellEvent::Chosen(_) if !pin => {}
                 ShellEvent::ChipPress(..)
                 | ShellEvent::PressReleased
                 | ShellEvent::Chosen(_)

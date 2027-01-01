@@ -99,8 +99,9 @@ it.each([true, false])('the host announces creation before the reply, switched a
     applyTabSwitch('b', undefined, 0, { request: pendingPick.peek()?.request })
   }
   tabs.value = [...tabs.value, chat(id)]
-  expect(applyTabSwitch(id)).toBe(false)
-  expect(activeTabId.value).toBe(away ? 'b' : 'a')
+  // The page goes along with the host, as the chat's history is asked for then.
+  expect(applyTabSwitch(id)).toBe(!away)
+  expect(activeTabId.value).toBe(away ? 'b' : id)
   field().focus()
   type('!')
   await act(async () => finish(id))
@@ -108,8 +109,6 @@ it.each([true, false])('the host announces creation before the reply, switched a
     expect(drafts()).toEqual([[id, 'new']])
     expect([activeTabId.value, field().value]).toEqual(['b', '!'])
   } else {
-    field().blur()
-    field().focus()
     expect([activeTabId.value, field().value]).toEqual([id, 'new!'])
   }
 })

@@ -149,6 +149,10 @@ impl RootView {
                 if self.active_session() != Some(&id) {
                     self.apply_sessions(ShellEvent::ActivateSession(id.clone()), cx);
                 }
+                if self.zen_leaves() {
+                    self.zen_front(&id);
+                    return;
+                }
                 // It is under the pointer: the canvas stays where it is, and
                 // its page has the keyboard since the press.
                 self.zen.reveal = None;
@@ -184,13 +188,6 @@ impl RootView {
         self.sessions.as_ref()?.active_session_id.as_ref()
     }
 
-    /// This chat was chosen in the strip or elsewhere outside of the canvas.
-    pub(crate) fn zen_front(&mut self, id: &str) {
-        self.zen.reveal = Some(id.to_owned());
-        self.zen.typing = Some(id.to_owned());
-        held::begin(&chat_view_of(id), id);
-    }
-
     /// The press on a chat of the canvas gave its page the keyboard already.
     fn zen_picks(&self, id: &str) {
         let press = held::expect();
@@ -198,7 +195,8 @@ impl RootView {
         let _ = self.tx.try_send(ShellEvent::Chosen(press));
     }
 
-    fn set_zen(&mut self, on: bool, cx: &mut Context<Self>) {
+    /// `alone`: the chat to leave for, if it is not the active one.
+    fn set_zen(&mut self, on: bool, alone: Option<String>, cx: &mut Context<Self>) {
         if self.zen.on == on {
             return;
         }
@@ -213,12 +211,20 @@ impl RootView {
         if on {
             self.zen.comes = true;
             self.zen.reveal = None;
-            self.chat_stays_away();
+            self.chat_cover = None;
             // Entering Zen changes pages even when the chat stays the same.
-            // Hold its keys until frame_focus gives that page the keyboard.
-            if let Some(chat) = active {
-                held::begin(&chat_view_of(&chat), &chat);
+            // Hold its keys until frame_focus gives that page the keyboard. What
+            // is typed on the way stays with them, in one piece.
+            match active {
+                Some(chat) => held::begin(&chat_view_of(&chat), &chat),
+                None => held::leave(),
             }
+        } else if let Some(chat) =
+            alone.filter(|id| active.as_ref() != Some(id) && self.is_open(id))
+        {
+            // Not by way of the chat before: what is typed is for this one already.
+            self.apply_sessions(ShellEvent::ActivateSession(chat), cx);
+            self.watch_chat_cover(cx);
         } else if let Some(chat) = active {
             // It is told already, and shows another chat until it has this one.
             self.chat_comes(&chat);
@@ -242,6 +248,11 @@ impl RootView {
     /// the words for it stand in the list of the chats.
     fn zen_awaits_chats(&self) -> bool {
         self.sessions.is_none() && self.list_message().is_none()
+    }
+
+    fn is_open(&self, id: &str) -> bool {
+        (self.sessions.as_ref())
+            .is_some_and(|snap| snap.sessions.iter().any(|it| it.open && it.id == id))
     }
 
     fn has_open_chat(&self) -> bool {
