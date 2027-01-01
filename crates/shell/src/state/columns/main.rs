@@ -44,42 +44,54 @@ impl RootView {
                         .flex_1()
                         .min_h(px(0.))
                         .min_w(px(0.))
-                        .child(gap_wrap({
-                            let slot = crate::activity::PanelSlot::MainBottom;
-                            let body = self.tool_body(slot, p, window, cx);
-                            crate::ui::card::card(
-                                p,
-                                div()
-                                    .id("main-bottom")
-                                    .relative()
-                                    .size_full()
-                                    .child(probe_area("main-bottom"))
-                                    .children(self.card_drop_hint_top(
-                                        crate::activity::PanelSlot::MainBottom,
-                                        p,
-                                    ))
-                                    .child(crate::ui::slot_panel::slot_panel(
-                                        slot,
-                                        self.activity.state(slot),
-                                        "Left Bottom",
-                                        crate::ui::panel_placeholder::SlotIcon::MainBottom,
-                                        true, // нижняя панель → пикер вверх
-                                        self.tool_drag_over_index(slot),
-                                        self.tool_dragging_in(slot),
-                                        body,
-                                        &self.tx,
-                                        p,
-                                    ))
-                                    .into_any_element(),
-                            )
-                            .into_any_element()
-                        }))
+                        .child(self.lower_card(
+                            crate::activity::PanelSlot::MainBottom,
+                            ("main-bottom", "Left Bottom"),
+                            crate::ui::panel_placeholder::SlotIcon::MainBottom,
+                            window,
+                            cx,
+                            p,
+                        ))
                         .child(self.splitter(DragKind::MainBottom, cx)),
                 )
                 .into_any_element()
         } else {
             gap_wrap(chat_content)
         }
+    }
+
+    /// Карта нижней панели: табы слота и его тул. `id` видят стенды, `title`
+    /// стоит в пустой панели.
+    pub(super) fn lower_card(
+        &mut self,
+        slot: crate::activity::PanelSlot,
+        (id, title): (&'static str, &'static str),
+        icon: crate::ui::panel_placeholder::SlotIcon,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        p: &'static Palette,
+    ) -> AnyElement {
+        let body = self.tool_body(slot, p, window, cx);
+        let panel = crate::ui::slot_panel::slot_panel(
+            slot,
+            self.activity.state(slot),
+            title,
+            icon,
+            true, // нижняя панель → пикер вверх
+            self.tool_drag_over_index(slot),
+            self.tool_dragging_in(slot),
+            body,
+            &self.tx,
+            p,
+        );
+        let content = div()
+            .id(id)
+            .relative()
+            .size_full()
+            .child(probe_area(id))
+            .children(self.card_drop_hint_top(slot, p))
+            .child(panel);
+        gap_wrap(crate::ui::card::card(p, content.into_any_element()).into_any_element())
     }
 
     pub(crate) fn chat_content(
@@ -134,26 +146,7 @@ impl RootView {
         {
             crate::ui::welcome::welcome(
                 env!("CARGO_PKG_VERSION"),
-                move |_w, cx| {
-                    let rx = cx.prompt_for_paths(gpui::PathPromptOptions {
-                        files: false,
-                        directories: true,
-                        multiple: false,
-                        prompt: None,
-                    });
-                    cx.spawn(async move |_| {
-                        if let Ok(Ok(Some(paths))) = rx.await
-                            && let Some(path) = paths.first()
-                        {
-                            let path = path.to_string_lossy().to_string();
-                            crate::host_link::send_rpc(
-                                "kamin:sessions:newSessionInFolder",
-                                vec![serde_json::json!(path)],
-                            );
-                        }
-                    })
-                    .detach();
-                },
+                |_, cx| crate::state::events::sessions::pick_session_folder(cx),
                 p,
             )
         }
