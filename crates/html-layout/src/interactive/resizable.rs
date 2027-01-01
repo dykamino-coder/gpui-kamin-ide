@@ -5,7 +5,7 @@
 
 use gpui::{
     AnyElement, App, Bounds, Element, ElementId, GlobalElementId, Hitbox, InspectorElementId,
-    IntoElement, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Window, px,
+    LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Window, px,
 };
 use std::rc::Rc;
 
@@ -165,13 +165,5 @@ impl Element for Resizable {
 
             ((), st.get())
         });
-    }
-}
-
-impl IntoElement for Resizable {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
     }
 }

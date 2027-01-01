@@ -1,0 +1,1 @@
+Windows open at once: `App::open_window_sync` is public. On Windows a window is ready before the call returns, and a program whose first view borrows what it holds, or that goes on with the window in the same turn, needs no task for it.

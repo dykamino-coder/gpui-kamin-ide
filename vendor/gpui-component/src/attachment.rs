@@ -1,3 +1,4 @@
+use gpui_base::LogicalStyledExt as _;
 use std::{rc::Rc, time::Duration};
 
 use gpui::{
@@ -19,8 +20,10 @@ use crate::{
     button::{Button, ButtonCustomVariant, ButtonVariants as _},
     h_flex,
     progress::ProgressCircle,
+    scroll::ScrollableMask,
     shimmer::{ShimmerStyle, ShimmerText},
     spinner::Spinner,
+    styled::is_focus_visible,
     tooltip::Tooltip,
     v_flex,
 };
@@ -294,9 +297,15 @@ impl Attachment {
     ///
     /// While [`AttachmentStatus::Uploading`], the media shows a progress ring
     /// instead of the spinner, a horizontal card draws a thin bar along its
-    /// bottom edge, and a typed description gains the percentage.
+    /// bottom edge, and a typed description gains the percentage. Values
+    /// outside the range are clamped, and `NaN` is treated as `0.0`, as
+    /// [`Progress::value`](crate::progress::Progress::value) does.
     pub fn progress(mut self, percent: f32) -> Self {
-        self.progress = Some(percent.clamp(0., 100.));
+        self.progress = Some(if percent.is_nan() {
+            0.
+        } else {
+            percent.clamp(0., 100.)
+        });
         self
     }
 
@@ -395,7 +404,7 @@ impl Attachment {
 }
 
 impl RenderOnce for Attachment {
-    fn render(mut self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let tokens = cx.theme().semantic_tokens();
         let size = self.size;
         let axis = self.axis;
@@ -411,12 +420,23 @@ impl RenderOnce for Attachment {
         let metrics = card_metrics(size);
         let radius = card_radius(size, cx);
         let flush = axis == Axis::Vertical && !has_content;
+        // A clickable card is a tab stop, so Enter and Space open it too.
+        let click_focus = self.id.clone().filter(|_| clickable).map(|id| {
+            window
+                .use_keyed_state((id, "click-focus"), cx, |_, cx| cx.focus_handle())
+                .read(cx)
+                .clone()
+                .tab_stop(true)
+        });
+        let focus_visible = click_focus
+            .as_ref()
+            .is_some_and(|handle| is_focus_visible(handle, window));
 
         self.layout_slots();
 
         let card = div()
             .relative()
-            .flex()
+            .flex_row_dir(cx)
             .flex_none()
             .max_w_full()
             .min_w_0()
@@ -448,11 +468,11 @@ impl RenderOnce for Attachment {
                     .items_center()
                     .h(metrics.height)
                     .gap(metrics.gap)
-                    .pl(metrics.padding_start)
-                    .pr(metrics.padding_end)
+                    .ps(metrics.padding_start, cx)
+                    .pe(metrics.padding_end, cx)
                     .when(has_content, |this| this.w(metrics.chip_width))
                     .when(!has_content && !has_media, |this| {
-                        this.pl(metrics.padding_end)
+                        this.ps(metrics.padding_end, cx)
                     }),
                 // An image tile: a square the media fills edge to edge.
                 Axis::Vertical if flush => this.size(metrics.height),
@@ -479,11 +499,14 @@ impl RenderOnce for Attachment {
                         .id(id)
                         .absolute()
                         .inset_0()
+                        .when_some(click_focus, |this, handle| this.track_focus(&handle))
                         .on_click(move |event, window, cx| on_click(event, window, cx)),
                 )
             })
             .when_some(self.actions, |this, actions| this.child(actions))
-            .refine_style(&self.style);
+            .refine_style(&self.style)
+            // After the caller's style, which may set its own border color.
+            .when(focus_visible, |this| this.border_color(tokens.colors.ring));
         let card = match tooltip {
             Some((id, text)) => card
                 .id((id, "card"))
@@ -504,13 +527,13 @@ impl RenderOnce for Attachment {
             .min_w_0()
             .group(REMOVE_GROUP)
             .pt(REMOVE_OVERHANG)
-            .pr(REMOVE_OVERHANG)
+            .pe(REMOVE_OVERHANG, cx)
             .child(card)
             .child(
                 div()
                     .absolute()
                     .top_0()
-                    .right_0()
+                    .inset_e(px(0.), cx)
                     .when(!is_mobile(), |this| {
                         this.invisible()
                             .group_hover(REMOVE_GROUP, |this| this.visible())
@@ -546,7 +569,7 @@ fn upload_bar(percent: f32, radius: Pixels, color: Hsla) -> impl IntoElement {
 /// rectangle: both ends are sampled along the corner arcs. An absolutely
 /// positioned child is laid out in the card's padding box, so `bounds` already
 /// sits inside the border; only the corner radius shrinks by the border width.
-fn upload_bar_path(bounds: Bounds<Pixels>, percent: f32, radius: Pixels) -> Option<Path<Pixels>> {
+fn upload_bar_path(bounds: Bounds<Pixels>, percent: f32, radius: Pixels) -> Option<Path> {
     const STEPS: usize = 6;
     let width = bounds.size.width.as_f32();
     let height = bounds.size.height.as_f32();
@@ -769,6 +792,10 @@ impl RenderOnce for AttachmentMedia {
         let has_source = source.is_some();
         let failed_media = status.is_failed() && !has_source;
         let corner_radii = self.style.corner_radii.clone();
+        let image_id: ElementId = match self.id.clone() {
+            Some(id) => (id, "image").into(),
+            None => "attachment-image".into(),
+        };
         let ring_id: ElementId = match self.id {
             Some(id) => (id, "progress").into(),
             None => "attachment-progress".into(),
@@ -851,7 +878,10 @@ impl RenderOnce for AttachmentMedia {
                 // gpui clips rectangularly, so the slot's `overflow_hidden` cannot
                 // round the image: it carries the slot's radius itself, including
                 // a caller's `.rounded()` refinement.
+                // gpui keeps an animated image's current frame in element state,
+                // so without an id it stays on the first frame.
                 let mut image = img(source)
+                    .id(image_id)
                     .absolute()
                     .inset_0()
                     .size_full()
@@ -1200,15 +1230,15 @@ impl Styled for AttachmentActions {
 }
 
 impl RenderOnce for AttachmentActions {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         div()
             .relative()
-            .flex()
+            .flex_row_dir(cx)
             .flex_shrink_0()
             .items_center()
             .gap_1()
             .when(self.vertical_layout, |this| {
-                this.absolute().top_3().right_3()
+                this.absolute().top_3().inset_e(rems(0.75), cx)
             })
             // The actions cluster owns its presses: an action (or the gap
             // between actions) must not also arm the whole-card click layer
@@ -1341,7 +1371,7 @@ impl RenderOnce for AttachmentGroup {
             .track_scroll(&handle)
             // Scrolling only moves the offset; the fades need a render to follow.
             .when(fades.is_some(), |this| {
-                this.on_scroll_wheel(move |_, _, cx| cx.notify(view_id))
+                this.on_scroll(move |_, _, cx| cx.notify(view_id))
             })
             .refine_style(&self.style)
             .children(self.children);
@@ -1369,15 +1399,18 @@ impl RenderOnce for AttachmentGroup {
                 ))
         };
 
-        div().relative().w_full().min_w_0().child(row).when_some(
-            fades,
-            |this, (color, leading, trailing)| {
+        div()
+            .relative()
+            .w_full()
+            .min_w_0()
+            .child(row)
+            .child(ScrollableMask::vertical_wheel(&handle))
+            .when_some(fades, |this, (color, leading, trailing)| {
                 this.when(leading > 0., |this| this.child(fade(color, leading, true)))
                     .when(trailing > 0., |this| {
                         this.child(fade(color, trailing, false))
                     })
-            },
-        )
+            })
     }
 }
 
@@ -1440,6 +1473,56 @@ mod tests {
         assert!(clickable.on_click.is_some());
     }
 
+    #[gpui::test]
+    fn a_clickable_card_opens_from_the_keyboard(cx: &mut gpui::TestAppContext) {
+        use gpui::{AppContext as _, Context, Render, VisualTestContext};
+        use std::cell::Cell;
+
+        struct Cards {
+            clicks: Rc<Cell<usize>>,
+        }
+
+        impl Render for Cards {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let clicks = self.clicks.clone();
+                div().child(Attachment::new().id("plain")).child(
+                    Attachment::new()
+                        .id("report")
+                        .on_click(move |_, _, _| clicks.set(clicks.get() + 1)),
+                )
+            }
+        }
+
+        cx.update(crate::init);
+        let clicks = Rc::new(Cell::new(0));
+        let view = cx.new(|_| Cards {
+            clicks: clicks.clone(),
+        });
+        let window = cx.update(|cx| {
+            cx.open_window(Default::default(), {
+                let view = view.clone();
+                move |window, cx| cx.new(|cx| crate::Root::new(view.clone(), window, cx))
+            })
+        });
+        let window = cx.foreground_executor().block_test(window).unwrap();
+        let mut cx = VisualTestContext::from_window(window.into(), cx);
+        cx.update(|window, cx| {
+            window.activate_window();
+            window.draw(cx).clear(cx);
+        });
+        cx.update(|window, cx| window.focus_next(cx));
+        for (key, count) in [("enter", 1), ("space", 2)] {
+            let keystroke = gpui::Keystroke::parse(key).unwrap();
+            cx.simulate_event(gpui::KeyDownEvent {
+                keystroke: keystroke.clone(),
+                is_held: false,
+                prefer_character_input: false,
+            });
+            cx.simulate_event(gpui::KeyUpEvent { keystroke });
+            assert_eq!(clicks.get(), count, "{key}");
+        }
+    }
+
     #[test]
     fn test_attachment_corner_controls_builder() {
         assert!(Attachment::new().on_remove.is_none());
@@ -1488,6 +1571,9 @@ mod tests {
         assert!(Attachment::new().tooltip.is_none());
         assert_eq!(Attachment::new().progress(130.).progress, Some(100.));
         assert_eq!(Attachment::new().progress(-5.).progress, Some(0.));
+        // A NaN, say from a zero-byte file's sent / total, reads as no progress
+        // rather than a full bar under a 0% label.
+        assert_eq!(Attachment::new().progress(f32::NAN).progress, Some(0.));
         assert_eq!(
             Attachment::new().tooltip("Network error").tooltip,
             Some("Network error".into())

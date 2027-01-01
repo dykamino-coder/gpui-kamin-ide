@@ -1,7 +1,6 @@
 //! Tabs that keep their names while there is room for all of them; in a narrow
 //! panel only the active one keeps its name.
 
-use gpui::prelude::*;
 use gpui::{
     AnyElement, App, Bounds, Element, ElementId, GlobalElementId, HitboxBehavior,
     InspectorElementId, LayoutId, Pixels, Style, Window, px,
@@ -39,14 +38,6 @@ impl FitTabs {
     /// Known once they are laid out.
     pub(crate) fn unused(&self) -> Unused {
         self.unused.clone()
-    }
-}
-
-impl IntoElement for FitTabs {
-    type Element = Self;
-
-    fn into_element(self) -> Self {
-        self
     }
 }
 
@@ -120,7 +111,7 @@ impl Element for FitTabs {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui::{TestAppContext, canvas, div, point, size};
+    use gpui::{TestAppContext, canvas, div, point, prelude::*, size};
 
     /// `room` for the tabs: whether only one has its name, how wide they are.
     #[gpui::test]

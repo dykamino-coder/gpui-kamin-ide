@@ -1,1 +1,1 @@
-Tests: use crate-local markdown and initialize extended GPUI font/run fields so standalone regressions compile.
+Text runs and glyph runs carry the fields of the extended GPUI types, justified text stands at the left, and the tests read files of this repository.

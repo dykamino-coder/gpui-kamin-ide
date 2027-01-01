@@ -10,7 +10,7 @@
 //! iterative: documents are deeper than the native stack allows recursion.
 
 use crate::LayoutInputCounts;
-use collections::{FxHashMap, FxHashSet};
+use gpui_util::collections::{FxHashMap, FxHashSet};
 use taffy::{TaffyTree, TraversePartialTree as _, tree::NodeId};
 
 /// The inputs of the noted boxes of a pass, by path; kept for the next pass.

@@ -138,13 +138,6 @@ fn depth_frame_probe() {
 
 struct FrameProbe(gpui::AnyElement, String);
 
-impl IntoElement for FrameProbe {
-    type Element = Self;
-    fn into_element(self) -> Self {
-        self
-    }
-}
-
 impl gpui::Element for FrameProbe {
     type RequestLayoutState = ();
     type PrepaintState = ();

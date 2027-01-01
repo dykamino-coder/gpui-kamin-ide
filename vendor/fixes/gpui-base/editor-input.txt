@@ -1,1 +1,1 @@
-Editor input: minimap/scroll coordinates, incremental highlighting and run traversal.
+Editor minimap: an input can be a mirror of its text without input: it sets no mouse listeners and no input handler, paints no selection or caret, shows the ordinary pointer and takes its line height from its parent. The built-in scrollbar can be left out.

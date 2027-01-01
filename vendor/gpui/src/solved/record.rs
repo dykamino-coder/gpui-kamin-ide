@@ -1,7 +1,7 @@
 //! KaminIDE patch: the record of a window's solved layouts (`crate::solved`):
 //! what a frame laid out, by identity, for frames that lay nothing out.
 
-use collections::FxHashMap;
+use gpui_util::collections::FxHashMap;
 use std::any::Any;
 use std::cell::RefCell;
 use std::rc::Rc;

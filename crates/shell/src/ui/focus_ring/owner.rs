@@ -41,13 +41,6 @@ impl<E: InteractiveElement> InteractiveElement for Owner<E> {
 }
 impl<E: StatefulInteractiveElement> StatefulInteractiveElement for Owner<E> {}
 
-impl<E: Element + InteractiveElement> IntoElement for Owner<E> {
-    type Element = Self;
-    fn into_element(self) -> Self {
-        self
-    }
-}
-
 impl<E: Element + InteractiveElement> Element for Owner<E> {
     type RequestLayoutState = E::RequestLayoutState;
     type PrepaintState = E::PrepaintState;

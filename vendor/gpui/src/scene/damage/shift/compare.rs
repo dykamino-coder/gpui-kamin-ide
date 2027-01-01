@@ -12,7 +12,7 @@ use super::Item;
 use crate::color::BackgroundTag;
 use crate::scene::{CornerClip, CurveId, Quad, Scene};
 use crate::{Bounds, ContentMask, Point, ScaledPixels, TransformationMatrix, point, size};
-use collections::FxHashMap;
+use gpui_util::collections::FxHashMap;
 
 /// What a pair of primitives paints, compared once for all cells.
 #[derive(Clone, Copy, Debug, PartialEq)]

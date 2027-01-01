@@ -1,5 +1,7 @@
-//! WASM stub implementation for highlighter module.
-//! Provides empty/no-op implementations since tree-sitter is not available in WASM.
+//! The highlighter module without tree-sitter: for WASM, or a native build
+//! that chose `syntect` or no highlighter at all. Syntax highlighting itself
+//! comes from `syntect_backend` when that feature is on; the theme types here
+//! are shared either way.
 //!
 //! Note: diagnostics.rs is available in WASM, only syntax highlighting requires stubs.
 
@@ -7,12 +9,18 @@ use gpui::{HighlightStyle, SharedString};
 use std::ops::Range;
 use std::time::Duration;
 
-// Syntax highlighter stub
-pub struct SyntaxHighlighter;
+// Syntax highlighter stub. With `syntect` it names highlights for the
+// presentations that resolve styles themselves, such as a diff.
+pub struct SyntaxHighlighter {
+    #[cfg_attr(not(feature = "syntect"), allow(dead_code))]
+    language: SharedString,
+}
 
 impl SyntaxHighlighter {
-    pub fn new(_language: impl AsRef<str>) -> Self {
-        Self
+    pub fn new(language: impl AsRef<str>) -> Self {
+        Self {
+            language: language.as_ref().to_owned().into(),
+        }
     }
 
     pub fn highlight(&self, _text: &ropey::Rope) -> Vec<(Range<usize>, HighlightStyle)> {
@@ -36,6 +44,16 @@ impl SyntaxHighlighter {
     ) -> bool {
         // No-op in WASM
         true
+    }
+
+    pub(crate) fn capture_names(
+        &mut self,
+        _text: &ropey::Rope,
+    ) -> Vec<(Range<usize>, SharedString)> {
+        #[cfg(feature = "syntect")]
+        return super::syntect_backend::capture_names(&self.language, &_text.to_string());
+        #[cfg(not(feature = "syntect"))]
+        Vec::new()
     }
 
     pub fn edit_tree(&mut self, _edit: Option<crate::input::InputEdit>, _text: &ropey::Rope) {
@@ -131,6 +149,7 @@ pub enum FontWeightContent {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, JsonSchema, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ThemeStyle {
     pub color: Option<gpui::Hsla>,
     pub font_style: Option<FontStyle>,
@@ -157,12 +176,19 @@ impl From<ThemeStyle> for HighlightStyle {
                 FontStyle::Italic => gpui::FontStyle::Italic,
                 FontStyle::Underline => gpui::FontStyle::Normal,
             }),
+            underline: matches!(style.font_style, Some(FontStyle::Underline)).then(|| {
+                gpui::UnderlineStyle {
+                    thickness: gpui::px(1.),
+                    ..Default::default()
+                }
+            }),
             ..Default::default()
         }
     }
 }
 
 #[derive(Debug, Default, Clone, PartialEq, Eq, Hash, JsonSchema, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct SyntaxColors {
     pub attribute: Option<ThemeStyle>,
     pub boolean: Option<ThemeStyle>,
@@ -399,15 +425,34 @@ impl StatusColors {
     pub fn hint_border(&self, _cx: &gpui::App) -> gpui::Hsla {
         gpui::Hsla::default()
     }
+
+    pub fn created(&self, _cx: &gpui::App) -> gpui::Hsla {
+        gpui::Hsla::default()
+    }
+
+    pub fn modified(&self, _cx: &gpui::App) -> gpui::Hsla {
+        gpui::Hsla::default()
+    }
+
+    pub fn deleted(&self, _cx: &gpui::App) -> gpui::Hsla {
+        gpui::Hsla::default()
+    }
 }
 
 #[derive(Debug, Default, Clone, PartialEq, Eq, Hash, JsonSchema, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct HighlightThemeStyle {
+    #[serde(rename = "editor.background")]
     pub editor_background: Option<gpui::Hsla>,
+    #[serde(rename = "editor.foreground")]
     pub editor_foreground: Option<gpui::Hsla>,
+    #[serde(rename = "editor.active_line.background")]
     pub editor_active_line: Option<gpui::Hsla>,
+    #[serde(rename = "editor.line_number")]
     pub editor_line_number: Option<gpui::Hsla>,
+    #[serde(rename = "editor.active_line_number")]
     pub editor_active_line_number: Option<gpui::Hsla>,
+    #[serde(rename = "editor.invisible")]
     pub editor_invisible: Option<gpui::Hsla>,
     // KaminIDE patch: the guides have a colour of their own.
     pub editor_indent_guide: Option<gpui::Hsla>,
@@ -420,6 +465,7 @@ pub struct HighlightThemeStyle {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, JsonSchema, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct HighlightTheme {
     pub name: String,
     #[serde(default)]
@@ -488,6 +534,34 @@ impl LanguageRegistry {
 
     pub fn language(&self, name: &str) -> Option<GrammarConfig> {
         self.languages.lock().unwrap().get(name).cloned()
+    }
+}
+
+#[cfg(test)]
+mod theme_style_tests {
+    use super::*;
+
+    #[test]
+    fn editor_keys_match_the_theme_format() {
+        let style: HighlightThemeStyle = serde_json::from_value(serde_json::json!({
+            "editor.background": "#101010",
+            "editor.foreground": "#202020",
+            "editor.active_line.background": "#303030",
+            "editor.line_number": "#404040",
+            "editor.active_line_number": "#505050",
+            "editor.invisible": "#606060",
+            "editor.gutter.background": "#707070",
+            "syntax": {},
+        }))
+        .unwrap();
+        assert!(style.editor_background.is_some());
+        assert!(style.editor_foreground.is_some());
+        assert!(style.editor_active_line.is_some());
+        assert!(style.editor_line_number.is_some());
+        assert!(style.editor_active_line_number.is_some());
+        assert!(style.editor_invisible.is_some());
+        assert!(style.editor_gutter_background.is_some());
+        assert_ne!(style.editor_background, style.editor_active_line);
     }
 }
 

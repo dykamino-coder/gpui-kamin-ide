@@ -79,7 +79,7 @@ impl Window {
 
     /// Replay the kept root tree into the next frame (prepaint half).
     pub(super) fn reuse_root_prepaint(&mut self, kept: &RootRanges, cx: &mut App) {
-        cx.entities.extend_accessed(&self.last_accessed_entities);
+        cx.entities.extend_accessed(self.last_accessed_entities.iter().copied());
         self.next_frame.window_control_hitboxes =
             self.rendered_frame.window_control_hitboxes.clone();
         self.reuse_prepaint(kept.prepaint.clone());

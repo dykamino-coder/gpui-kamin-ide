@@ -1,0 +1,1 @@
+Platform window: the hidden top-level window that receives the system's broadcasts ignores WM_CLOSE. `taskkill` and similar tools send it to every top-level window of a process, and the default handling would destroy the window that runs the foreground tasks while the application still asks about unsaved work.

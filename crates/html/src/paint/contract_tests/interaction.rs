@@ -3,8 +3,8 @@
 use super::collect;
 use crate::paint::coordinator::PaintLast;
 use gpui::{
-    Bounds, Hitbox, HitboxBehavior, IntoElement, ScrollDelta, ScrollWheelEvent, TestAppContext,
-    canvas, point, px, size,
+    Bounds, Hitbox, HitboxBehavior, IntoElement, ScrollDelta, ScrollEvent, TestAppContext, canvas,
+    point, px, size,
 };
 use std::{cell::RefCell, rc::Rc};
 
@@ -37,7 +37,7 @@ fn deferred_paint_keeps_hitboxes_and_scroll_listener_priority() {
                     assert_eq!(hitbox.bounds, original.bounds);
                     painted.borrow_mut().push(name);
                     let scrolled = scrolled.clone();
-                    window.on_mouse_event::<ScrollWheelEvent>(move |_, phase, window, _| {
+                    window.on_mouse_event::<ScrollEvent>(move |_, phase, window, _| {
                         if phase.bubble() && hitbox.should_handle_scroll(window) {
                             scrolled.borrow_mut().push(name);
                         }
@@ -63,7 +63,7 @@ fn deferred_paint_keeps_hitboxes_and_scroll_listener_priority() {
         ["positioned", "flow"]
     );
     assert_eq!(*painted.borrow(), ["flow", "positioned"]);
-    cx.simulate_event(ScrollWheelEvent {
+    cx.simulate_event(ScrollEvent {
         position: point(px(1.), px(1.)),
         delta: ScrollDelta::Pixels(point(px(0.), px(-1.))),
         ..Default::default()

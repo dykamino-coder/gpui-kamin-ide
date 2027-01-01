@@ -9,7 +9,7 @@
 
 use super::{DirectXRenderer, PipelineState, create_buffer, create_buffer_view};
 use anyhow::Result;
-use collections::HashMap;
+use gpui_util::collections::FxHashMap as HashMap;
 use gpui::Scene;
 use windows::Win32::Graphics::Direct3D11::{ID3D11Buffer, ID3D11Device, ID3D11ShaderResourceView};
 

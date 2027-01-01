@@ -82,12 +82,6 @@ fn plot_appear_easing(t: f32) -> f32 {
 
 /// How long the scrollbar stays visible after the last scroll, drag, or hover.
 const SCROLLBAR_IDLE: Duration = Duration::from_secs(2);
-/// How long the scrollbar takes to appear.
-const SCROLLBAR_ENTER: Duration = Duration::from_millis(300);
-/// How long the scrollbar takes to fade away once the idle hold expires.
-const SCROLLBAR_EXIT: Duration = Duration::from_millis(500);
-/// How long the thumb takes to reach its hovered or resting width.
-const SCROLLBAR_EXPAND: Duration = Duration::from_millis(300);
 
 /// The resting thumb width on iOS and Android, matching the 3pt indicator
 /// those platforms draw. Hover and drag keep Base's desktop widths, so a
@@ -131,12 +125,18 @@ fn plot_motion(motion: &MotionTokens) -> gpui_base::PlotMotion {
 ///
 /// Scrolling and track hover reveal a scrollbar by fading it in place. In hover
 /// mode, pointing at the thumb slides it in from the nearest edge as it fades.
-fn scrollbar_motion(mode: ScrollbarMode) -> gpui_base::ScrollbarMotion {
+///
+/// The timing comes from the motion tokens, so an application that changes
+/// them changes the scrollbar with everything else. It appears on the fast
+/// tier and fades out and widens its thumb on the normal one: macOS shows
+/// overlay scrollers at once and fades them out in about a fifth of a second.
+/// The idle hold before the fade is not motion and stays [`SCROLLBAR_IDLE`].
+fn scrollbar_motion(mode: ScrollbarMode, motion: &MotionTokens) -> gpui_base::ScrollbarMotion {
     gpui_base::ScrollbarMotion::default()
         .with_idle(SCROLLBAR_IDLE)
-        .with_enter(SCROLLBAR_ENTER)
-        .with_exit(SCROLLBAR_EXIT)
-        .with_expand(SCROLLBAR_EXPAND)
+        .with_enter(motion.duration_fast)
+        .with_exit(motion.duration_normal)
+        .with_expand(motion.duration_normal)
         .with_entrance(gpui_base::ScrollbarEntrance::Fade)
         .with_thumb_hover_entrance(match mode {
             ScrollbarMode::Scrolling | ScrollbarMode::Always => gpui_base::ScrollbarEntrance::Fade,
@@ -144,8 +144,50 @@ fn scrollbar_motion(mode: ScrollbarMode) -> gpui_base::ScrollbarMotion {
         })
 }
 
+/// The platform whose scrollbar convention [`Theme::sync_scrollbar_appearance`]
+/// follows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ScrollbarConvention {
+    /// Overlay scrollers appear while scrolling; legacy scrollers, chosen by
+    /// "Show scroll bars: Always" or a connected mouse, are always shown.
+    MacOs,
+    /// Auto-hidden scrollbars appear on hover; otherwise they are always shown.
+    Windows,
+    /// Any other platform: auto-hidden scrollbars appear while scrolling,
+    /// others on hover.
+    Other,
+}
+
+impl ScrollbarConvention {
+    fn current() -> Self {
+        if cfg!(target_os = "macos") {
+            Self::MacOs
+        } else if cfg!(target_os = "windows") {
+            Self::Windows
+        } else {
+            Self::Other
+        }
+    }
+}
+
+/// Maps the system's auto-hide setting to the platform's scrollbar mode.
+fn system_scrollbar_mode(auto_hide: bool, convention: ScrollbarConvention) -> ScrollbarMode {
+    match (convention, auto_hide) {
+        (ScrollbarConvention::MacOs, true) => ScrollbarMode::Scrolling,
+        (ScrollbarConvention::MacOs, false) => ScrollbarMode::Always,
+        (ScrollbarConvention::Windows, true) => ScrollbarMode::Hover,
+        (ScrollbarConvention::Windows, false) => ScrollbarMode::Always,
+        (ScrollbarConvention::Other, true) => ScrollbarMode::Scrolling,
+        (ScrollbarConvention::Other, false) => ScrollbarMode::Hover,
+    }
+}
+
 /// The global theme configuration.
+///
+/// Construct with [`Theme::default`] and assign fields; new fields may be
+/// added without a breaking change.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[non_exhaustive]
 pub struct Theme {
     pub colors: ThemeColor,
     /// Component-specific resolved tokens retained for legacy compatibility.
@@ -187,6 +229,14 @@ pub struct Theme {
     pub radius: Pixels,
     /// Radius for the large elements, e.g.: Dialog, Notification border radius.
     pub radius_lg: Pixels,
+    /// Corner radius of client-decorated windows, default 0 (square).
+    pub window_radius: Pixels,
+    /// Draw the shadow of custom buttons that ask for one, see
+    /// [`ButtonCustomVariant::shadow`](crate::button::ButtonCustomVariant::shadow),
+    /// default is true. Menus, notifications and other popups keep their own
+    /// shadow.
+    ///
+    /// When false, [`Theme::shadow_tokens`] is also empty.
     pub shadow: bool,
     /// Whether focused controls draw a ring outside their border, default true.
     ///
@@ -215,6 +265,9 @@ pub struct Theme {
     /// Semantic motion policy for styled components.
     #[serde(skip)]
     pub motion: MotionTokens,
+    /// Application-wide caret blink behavior.
+    #[serde(skip)]
+    pub cursor_blink: gpui_base::input::CursorBlink,
 }
 
 impl Default for Theme {
@@ -333,7 +386,18 @@ impl Theme {
         let fonts_changed =
             (&theme.font_family, &theme.mono_font_family) != (&fonts_before.0, &fonts_before.1);
         if mode_changed || reload_mode || fonts_changed {
-            system_font::resolve_default_font(cx);
+            // Probed once the current update is done, so an app that names its
+            // own UI font right after `init` is never probed: GPUI logs a
+            // warning resolving `.SystemUIFont` where its platform font is not
+            // installed (#4125).
+            cx.defer(|cx| {
+                let before = Theme::global(cx).font_family.clone();
+                system_font::resolve_default_font(cx);
+                if Theme::global(cx).font_family != before {
+                    Self::sync_base(cx);
+                    cx.refresh_windows();
+                }
+            });
             mono_font::resolve_default_mono_font(cx);
         }
         Self::sync_base(cx);
@@ -370,11 +434,10 @@ impl Theme {
 
     /// Sync the Scrollbar showing behavior with the system
     pub fn sync_scrollbar_appearance(cx: &mut App) {
-        let mode = if cx.should_auto_hide_scrollbars() {
-            ScrollbarMode::Scrolling
-        } else {
-            ScrollbarMode::Hover
-        };
+        let mode = system_scrollbar_mode(
+            cx.should_auto_hide_scrollbars(),
+            ScrollbarConvention::current(),
+        );
         Self::set_scrollbar_mode(mode, cx);
     }
 
@@ -414,63 +477,58 @@ impl Theme {
     /// This theme projected onto the Base layer, which owns the scrollbar and
     /// resize handles and reads the semantic tokens.
     fn base_theme(&self) -> gpui_base::Theme {
-        gpui_base::Theme {
-            appearance: if self.mode.is_dark() {
-                gpui_base::ThemeAppearance::Dark
-            } else {
-                gpui_base::ThemeAppearance::Light
-            },
-            tokens: self.semantic_tokens(),
-            scrollbar: gpui_base::ScrollbarTheme::new()
-                .with_mode(self.scrollbar_mode)
-                .with_motion(scrollbar_motion(self.scrollbar_mode))
-                .with_styles(
-                    self.resolve_scrollbar_style(
-                        gpui_base::ScrollbarStyles::default()
-                            .track(|style| style.bg(self.scrollbar))
-                            .track_hover(|style| style.bg(self.scrollbar))
-                            .track_active(|style| {
-                                style.bg(self.scrollbar).border_color(self.border)
-                            })
-                            .thumb(|style| {
+        let mut theme = gpui_base::Theme::default();
+        theme.appearance = if self.mode.is_dark() {
+            gpui_base::ThemeAppearance::Dark
+        } else {
+            gpui_base::ThemeAppearance::Light
+        };
+        theme.tokens = self.semantic_tokens();
+        theme.scrollbar = gpui_base::ScrollbarTheme::new()
+            .with_mode(self.scrollbar_mode)
+            .with_motion(scrollbar_motion(self.scrollbar_mode, &self.motion))
+            .with_styles(self.resolve_scrollbar_style(
+                gpui_base::ScrollbarStyles::default()
+                    .track(|style| style.bg(self.scrollbar))
+                    .track_hover(|style| style.bg(self.scrollbar))
+                    .track_active(|style| style.bg(self.scrollbar).border_color(self.border))
+                    .thumb(|style| {
+                        style
+                            .bg(self.tokens.scrollbar_thumb)
+                            .radius(self.radius)
+                            .when(gpui_base::is_mobile(), |style| {
                                 style
-                                    .bg(self.tokens.scrollbar_thumb)
-                                    .radius(self.radius)
-                                    .when(gpui_base::is_mobile(), |style| {
-                                        style
-                                            .width(MOBILE_SCROLLBAR_THUMB_WIDTH)
-                                            .inset(MOBILE_SCROLLBAR_THUMB_INSET)
-                                            .radius(RADIUS_FULL)
-                                    })
+                                    .width(MOBILE_SCROLLBAR_THUMB_WIDTH)
+                                    .inset(MOBILE_SCROLLBAR_THUMB_INSET)
+                                    .radius(RADIUS_FULL)
                             })
-                            .thumb_hover(|style| {
+                    })
+                    .thumb_hover(|style| {
+                        style
+                            .bg(self.tokens.scrollbar_thumb_hover)
+                            .radius(self.radius)
+                            .when(gpui_base::is_mobile(), |style| {
                                 style
-                                    .bg(self.tokens.scrollbar_thumb_hover)
-                                    .radius(self.radius)
-                                    .when(gpui_base::is_mobile(), |style| {
-                                        style
-                                            .width(SCROLLBAR_THUMB_HOVER_WIDTH)
-                                            .inset(SCROLLBAR_THUMB_INSET)
-                                    })
+                                    .width(SCROLLBAR_THUMB_HOVER_WIDTH)
+                                    .inset(SCROLLBAR_THUMB_INSET)
                             })
-                            .thumb_active(|style| {
+                    })
+                    .thumb_active(|style| {
+                        style
+                            .bg(self.tokens.scrollbar_thumb_hover)
+                            .radius(self.radius)
+                            .when(gpui_base::is_mobile(), |style| {
                                 style
-                                    .bg(self.tokens.scrollbar_thumb_hover)
-                                    .radius(self.radius)
-                                    .when(gpui_base::is_mobile(), |style| {
-                                        style
-                                            .width(SCROLLBAR_THUMB_ACTIVE_WIDTH)
-                                            .inset(SCROLLBAR_THUMB_INSET)
-                                    })
-                            }),
-                    ),
-                ),
-            resizable: gpui_base::ResizableTheme {
-                handle: Some(self.border),
-                active_handle: Some(self.drag_border),
-            },
-            plot: gpui_base::PlotTheme::new().with_motion(plot_motion(&self.motion)),
-        }
+                                    .width(SCROLLBAR_THUMB_ACTIVE_WIDTH)
+                                    .inset(SCROLLBAR_THUMB_INSET)
+                            })
+                    }),
+            ));
+        theme.resizable.handle = Some(self.border);
+        theme.resizable.active_handle = Some(self.drag_border);
+        theme.plot = gpui_base::PlotTheme::new().with_motion(plot_motion(&self.motion));
+        theme.cursor_blink = self.cursor_blink;
+        theme
     }
 
     /// Push the current theme down to the Base layer.
@@ -520,13 +578,13 @@ impl Theme {
     /// theme. The snapshot is computed from the legacy public fields so direct
     /// mutations of those fields are reflected immediately.
     pub fn semantic_tokens(&self) -> SemanticThemeTokens {
-        SemanticThemeTokens {
-            colors: self.color_tokens(),
-            radius: self.radius_tokens(),
-            spacing: self.spacing_tokens(),
-            typography: self.typography_tokens(),
-            shadow: self.shadow_tokens(),
-        }
+        let mut tokens = SemanticThemeTokens::default();
+        tokens.colors = self.color_tokens();
+        tokens.radius = self.radius_tokens();
+        tokens.spacing = self.spacing_tokens();
+        tokens.typography = self.typography_tokens();
+        tokens.shadow = self.shadow_tokens();
+        tokens
     }
 
     /// Returns the styled layer's semantic motion policy.
@@ -535,26 +593,26 @@ impl Theme {
     }
 
     pub fn color_tokens(&self) -> ColorTokens {
-        ColorTokens {
-            background: self.background,
-            foreground: self.foreground,
-            surface: self.popover,
-            surface_foreground: self.popover_foreground,
-            primary: self.primary,
-            primary_foreground: self.primary_foreground,
-            secondary: self.secondary,
-            secondary_foreground: self.secondary_foreground,
-            muted: self.muted,
-            muted_foreground: self.muted_foreground,
-            accent: self.accent,
-            accent_foreground: self.accent_foreground,
-            destructive: self.danger,
-            destructive_foreground: self.danger_foreground,
-            border: self.border,
-            input: self.input,
-            ring: self.ring,
-            selection: self.selection,
-        }
+        let mut colors = ColorTokens::default();
+        colors.background = self.background;
+        colors.foreground = self.foreground;
+        colors.surface = self.popover;
+        colors.surface_foreground = self.popover_foreground;
+        colors.primary = self.primary;
+        colors.primary_foreground = self.primary_foreground;
+        colors.secondary = self.secondary;
+        colors.secondary_foreground = self.secondary_foreground;
+        colors.muted = self.muted;
+        colors.muted_foreground = self.muted_foreground;
+        colors.accent = self.accent;
+        colors.accent_foreground = self.accent_foreground;
+        colors.destructive = self.danger;
+        colors.destructive_foreground = self.danger_foreground;
+        colors.border = self.border;
+        colors.input = self.input;
+        colors.ring = self.ring;
+        colors.selection = self.selection;
+        colors
     }
 
     /// The radius of a shape that reads as a circle or a pill — an avatar, a
@@ -592,14 +650,14 @@ impl Theme {
     }
 
     pub fn radius_tokens(&self) -> RadiusTokens {
-        RadiusTokens {
-            none: px(0.),
-            sm: self.radius / 2.,
-            md: self.radius,
-            lg: self.radius_lg,
-            xl: self.radius * 2.,
-            full: self.radius_full(),
-        }
+        let mut radius = RadiusTokens::default();
+        radius.none = px(0.);
+        radius.sm = self.radius / 2.;
+        radius.md = self.radius;
+        radius.lg = self.radius_lg;
+        radius.xl = self.radius * 2.;
+        radius.full = self.radius_full();
+        radius
     }
 
     pub fn spacing_tokens(&self) -> SpacingTokens {
@@ -695,7 +753,7 @@ impl Theme {
 mod semantic_token_tests {
     use gpui::{Hsla, IsZero as _, px};
 
-    use super::{RADIUS_FULL, Theme};
+    use super::{RADIUS_FULL, ScrollbarConvention, ScrollbarMode, Theme, system_scrollbar_mode};
 
     #[test]
     fn semantic_colors_are_a_live_projection_of_legacy_fields() {
@@ -768,6 +826,18 @@ mod semantic_token_tests {
     }
 
     #[test]
+    fn system_scrollbar_mode_follows_the_platform_convention() {
+        use ScrollbarConvention::{MacOs, Other, Windows};
+
+        assert_eq!(system_scrollbar_mode(true, MacOs), ScrollbarMode::Scrolling);
+        assert_eq!(system_scrollbar_mode(false, MacOs), ScrollbarMode::Always);
+        assert_eq!(system_scrollbar_mode(true, Windows), ScrollbarMode::Hover);
+        assert_eq!(system_scrollbar_mode(false, Windows), ScrollbarMode::Always);
+        assert_eq!(system_scrollbar_mode(true, Other), ScrollbarMode::Scrolling);
+        assert_eq!(system_scrollbar_mode(false, Other), ScrollbarMode::Hover);
+    }
+
+    #[test]
     fn disabled_legacy_shadows_project_to_empty_elevations() {
         let mut theme = Theme::default();
         theme.shadow = false;
@@ -790,6 +860,7 @@ impl From<&ThemeColor> for Theme {
             mono_font_size: px(13.),
             radius: px(6.),
             radius_lg: px(8.),
+            window_radius: px(0.),
             shadow: true,
             focus_ring: true,
             scrollbar_mode: ScrollbarMode::default(),
@@ -803,6 +874,7 @@ impl From<&ThemeColor> for Theme {
             highlight_theme: HighlightTheme::default_light(),
             sheet: SheetSettings::default(),
             motion: MotionTokens::default(),
+            cursor_blink: gpui_base::input::CursorBlink::default(),
         }
     }
 }
@@ -862,6 +934,19 @@ mod update_tests {
             from,
             linear_gradient(135., linear_color_stop(from, 0.), linear_color_stop(to, 1.)),
         )
+    }
+
+    /// The UI font probe waits until the update that ran `init` is done, so
+    /// an app that names its own family right after `init` keeps it and is
+    /// never probed for `.SystemUIFont` (#4125).
+    #[gpui::test]
+    fn an_app_font_named_after_init_is_not_probed(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            init(cx);
+            assert_eq!(Theme::global(cx).font_family, ".SystemUIFont");
+            Theme::global_mut(cx).font_family = "Noto Sans".into();
+        });
+        cx.update(|cx| assert_eq!(Theme::global(cx).font_family, "Noto Sans"));
     }
 
     /// A color edited on `colors` reaches the token the components paint
@@ -1014,6 +1099,32 @@ mod update_tests {
         });
     }
 
+    /// A theme file that leaves `highlight` out gets the default editor colors
+    /// of its mode, not the ones of the theme before it.
+    #[gpui::test]
+    fn a_config_without_highlight_uses_the_defaults_of_its_mode(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            init(cx);
+            for (mode, default) in [
+                ("dark", HighlightTheme::default_dark()),
+                ("light", HighlightTheme::default_light()),
+            ] {
+                let config: ThemeConfig = serde_json::from_value(serde_json::json!({
+                    "name": "Plain",
+                    "mode": mode,
+                    "colors": { "primary": "#4F46E5" }
+                }))
+                .unwrap();
+                let config = Rc::new(config);
+                Theme::update(cx, |theme| theme.apply_config(&config));
+
+                let theme = Theme::global(cx);
+                assert_eq!(theme.highlight_theme.appearance, config.mode);
+                assert_eq!(theme.highlight_theme.style, default.style);
+            }
+        });
+    }
+
     #[gpui::test]
     fn update_returns_the_closure_result(cx: &mut TestAppContext) {
         cx.update(|cx| {
@@ -1052,6 +1163,29 @@ mod base_theme_projection_tests {
     }
 
     #[gpui::test]
+    fn cursor_blink_survives_theme_updates_and_mode_changes(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            init(cx);
+            Theme::update(cx, |theme| {
+                theme.cursor_blink = gpui_base::input::CursorBlink::steady();
+            });
+            assert_eq!(
+                gpui_base::Theme::global(cx).cursor_blink,
+                gpui_base::input::CursorBlink::steady()
+            );
+            Theme::change(ThemeMode::Dark, None, cx);
+            assert_eq!(
+                Theme::global(cx).cursor_blink,
+                gpui_base::input::CursorBlink::steady()
+            );
+            assert_eq!(
+                gpui_base::Theme::global(cx).cursor_blink,
+                gpui_base::input::CursorBlink::steady()
+            );
+        });
+    }
+
+    #[gpui::test]
     fn scrollbar_motion_is_owned_here_and_projected_onto_base(cx: &mut TestAppContext) {
         cx.update(|cx| {
             init(cx);
@@ -1064,10 +1198,11 @@ mod base_theme_projection_tests {
 
             Theme::set_scrollbar_mode(ScrollbarMode::Scrolling, cx);
             let motion = gpui_base::Theme::global(cx).scrollbar.motion();
+            let tokens = MotionTokens::default();
             assert_eq!(motion.idle(), SCROLLBAR_IDLE);
-            assert_eq!(motion.enter(), SCROLLBAR_ENTER);
-            assert_eq!(motion.exit(), SCROLLBAR_EXIT);
-            assert_eq!(motion.expand(), SCROLLBAR_EXPAND);
+            assert_eq!(motion.enter(), tokens.duration_fast);
+            assert_eq!(motion.exit(), tokens.duration_normal);
+            assert_eq!(motion.expand(), tokens.duration_normal);
             assert_eq!(
                 motion.entrance(),
                 gpui_base::ScrollbarEntrance::Fade,
@@ -1081,6 +1216,27 @@ mod base_theme_projection_tests {
                 motion.thumb_hover_entrance(),
                 gpui_base::ScrollbarEntrance::SlideAndFade
             );
+        });
+    }
+
+    #[gpui::test]
+    fn the_scrollbar_follows_the_motion_tokens_an_application_sets(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            init(cx);
+
+            Theme::update(cx, |theme| {
+                theme.motion.duration_fast = Duration::ZERO;
+                theme.motion.duration_normal = Duration::from_millis(90);
+            });
+            let motion = gpui_base::Theme::global(cx).scrollbar.motion();
+            assert_eq!(motion.enter(), Duration::ZERO);
+            assert_eq!(motion.exit(), Duration::from_millis(90));
+            assert_eq!(motion.expand(), Duration::from_millis(90));
+
+            // A theme change rebuilds the Base theme; the timing stays.
+            Theme::change(ThemeMode::Dark, None, cx);
+            let motion = gpui_base::Theme::global(cx).scrollbar.motion();
+            assert_eq!(motion.exit(), Duration::from_millis(90));
         });
     }
 
@@ -1105,7 +1261,7 @@ mod base_theme_projection_tests {
         assert_eq!(base.scrollbar.mode(), theme.scrollbar_mode);
         assert_eq!(
             base.scrollbar.motion(),
-            scrollbar_motion(theme.scrollbar_mode)
+            scrollbar_motion(theme.scrollbar_mode, &theme.motion)
         );
         assert_eq!(base.resizable.handle, Some(theme.border));
         assert_eq!(base.resizable.active_handle, Some(theme.drag_border));

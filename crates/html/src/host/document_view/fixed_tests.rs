@@ -6,9 +6,7 @@
 use super::paint_compare::{painted, same_paint};
 use super::tests::{frame, open};
 use super::*;
-use gpui::{
-    Entity, Modifiers, ScrollDelta, ScrollWheelEvent, TestAppContext, VisualTestContext, point,
-};
+use gpui::{Entity, Modifiers, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, point};
 
 pub(super) const RED: &str = "width:50px;height:50px;background:red";
 
@@ -27,11 +25,12 @@ pub(super) fn fixed_box() -> String {
 }
 
 pub(super) fn wheel(cx: &mut VisualTestContext) {
-    cx.simulate_event(ScrollWheelEvent {
+    cx.simulate_event(ScrollEvent {
         position: point(px(200.), px(20.)),
         delta: ScrollDelta::Pixels(point(px(0.), px(-120.))),
         modifiers: Modifiers::default(),
         touch_phase: gpui::TouchPhase::Moved,
+        source: gpui::ScrollSource::Pointer,
     });
 }
 

@@ -101,6 +101,7 @@ impl WindowsWindowState {
             offscreen,
             direct_manipulation,
             a11y: RefCell::new(None),
+            mouse_position: Cell::new(Point::default()),
         })
     }
 }

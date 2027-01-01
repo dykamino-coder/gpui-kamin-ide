@@ -1,9 +1,7 @@
 //! Drives real input and unchanged redraws; all measurements belong to `why`.
 
 use crate::{app::Browser, cli::TimeOptions, folder, paths, viewport};
-use gpui::{
-    App, Entity, Modifiers, PlatformInput, ScrollDelta, ScrollWheelEvent, Window, point, px,
-};
+use gpui::{App, Entity, Modifiers, PlatformInput, ScrollDelta, ScrollEvent, Window, point, px};
 use kamin_html::why::WindowJournal;
 use std::time::{Duration, Instant};
 
@@ -142,11 +140,12 @@ pub(super) fn wheel(
     let x = if plain { 0. } else { viewport::SIDEBAR_WIDTH };
     let y = if plain { 0. } else { viewport::TOOLBAR_HEIGHT };
     window.dispatch_event(
-        PlatformInput::ScrollWheel(ScrollWheelEvent {
+        PlatformInput::Scroll(ScrollEvent {
             position: point(px(x + 40.), px(y + 40.)),
             delta: ScrollDelta::Lines(point(0., -3.)),
             modifiers: Modifiers::default(),
             touch_phase: gpui::TouchPhase::Moved,
+            source: gpui::ScrollSource::Pointer,
         }),
         cx,
     );

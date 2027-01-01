@@ -62,9 +62,10 @@ fn layout(cx: &mut TestAppContext, items: Vec<Toast>) -> (Vec<Bounds<Pixels>>, B
         slot: slot.clone(),
     });
     cx.update(|window, cx| window.draw(cx).clear(cx));
-    // The slide-in (mr < 0 for TOAST_OUT_MS, wall clock) must be over before
+    // The slide-in (mr < 0 for TOAST_OUT_MS, test clock) must be over before
     // the edges are measured.
-    std::thread::sleep(Duration::from_millis(TOAST_OUT_MS + 60));
+    cx.executor()
+        .advance_clock(Duration::from_millis(TOAST_OUT_MS + 60));
     for _ in 0..2 {
         cx.update(|window, cx| window.draw(cx).clear(cx));
     }

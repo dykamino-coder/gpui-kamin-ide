@@ -6,7 +6,7 @@
 use super::record::{AnswerKey, LeafOutputs, Read, SolvedMode, SolvedNode};
 use super::work::{count, miss};
 use crate::LayoutId;
-use collections::FxHashMap;
+use gpui_util::collections::FxHashMap;
 use std::any::Any;
 use std::rc::Rc;
 

@@ -47,7 +47,7 @@ pub fn run(ahead: super::ahead::Ahead, on_launch: impl FnOnce(&mut gpui::App) + 
     #[cfg(not(windows))]
     let app = {
         let _ = ahead;
-        gpui_platform::application()
+        gpui_windows::application()
     };
     app.with_instrumentation(super::instrumentation())
         .with_assets(super::assets::Assets)

@@ -118,7 +118,7 @@ impl Styled for Bubble {
 }
 
 impl RenderOnce for Bubble {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let variant = self.variant;
         let mut content = self.content;
         content.variant = variant;
@@ -135,9 +135,12 @@ impl RenderOnce for Bubble {
             .when(variant == BubbleVariant::Ghost, |this| {
                 this.w_full().max_w_full()
             })
-            .when_some(self.alignment, |this, alignment| match alignment {
-                MessageAlignment::Start => this.self_start().mr_auto(),
-                MessageAlignment::End => this.self_end().ml_auto(),
+            .when_some(self.alignment, |this, alignment| {
+                if alignment.is_right(cx) {
+                    this.self_end().ml_auto()
+                } else {
+                    this.self_start().mr_auto()
+                }
             })
             .refine_style(&self.style)
             .child(content)
@@ -206,9 +209,12 @@ impl RenderOnce for BubbleContent {
             .py_2()
             .text_sm()
             .line_height(relative(1.625))
-            .when_some(self.alignment, |this, alignment| match alignment {
-                MessageAlignment::Start => this.self_start(),
-                MessageAlignment::End => this.self_end(),
+            .when_some(self.alignment, |this, alignment| {
+                if alignment.is_right(cx) {
+                    this.self_end()
+                } else {
+                    this.self_start()
+                }
             })
             .map(|this| match self.variant {
                 BubbleVariant::Filled => this
@@ -409,11 +415,12 @@ impl RenderOnce for BubbleReactions {
             .when(self.side == BubbleReactionSide::Bottom, |this| {
                 this.bottom(-rems(1.25))
             })
-            .when(self.alignment == MessageAlignment::Start, |this| {
-                this.left_3()
-            })
-            .when(self.alignment == MessageAlignment::End, |this| {
-                this.right_3()
+            .map(|this| {
+                if self.alignment.is_right(cx) {
+                    this.right_3()
+                } else {
+                    this.left_3()
+                }
             })
             .refine_style(&self.style)
             .children(children)
@@ -468,5 +475,166 @@ mod tests {
             reactions.children.get(1),
             Some(BubbleReactionChild::Element(_))
         ));
+    }
+
+    struct InlineBadgePlugin;
+
+    impl crate::text::MarkdownPlugin for InlineBadgePlugin {
+        fn name(&self) -> &str {
+            "inline-badge"
+        }
+
+        fn parse(
+            &self,
+            node: &crate::text::markdown_ast::Node,
+            _: &crate::text::MarkdownParseContext<'_>,
+        ) -> Option<crate::text::MarkdownNode> {
+            let crate::text::markdown_ast::Node::InlineMath(math) = node else {
+                return None;
+            };
+            Some(crate::text::MarkdownNode::new("inline-badge", ()).text(math.value.clone()))
+        }
+
+        fn render_inline(
+            &self,
+            node: &crate::text::MarkdownNode,
+            _: &crate::text::InlineRenderContext,
+            _: &mut Window,
+            _: &mut App,
+        ) -> Option<crate::text::InlineElement> {
+            Some(crate::text::InlineElement::new(
+                div().px_1().child(node.as_text().to_string()),
+            ))
+        }
+    }
+
+    /// Shrink-to-fit `Bubble` containing wrapped `InlineFlow` paragraphs (inline
+    /// code, multi-paragraph with inline code + plain text, and custom inline
+    /// objects) must never clip the final line, while short single-line prompts
+    /// with inline code stay compact.
+    #[gpui::test]
+    fn bubble_shrink_to_fit_never_clips_inline_flow_text(cx: &mut gpui::TestAppContext) {
+        use crate::text::{CaretAffinity, MarkdownExtensions, TextView, TextViewState};
+        use gpui::{AppContext as _, Context, Entity, InteractiveElement as _, Pixels, Render, px};
+
+        struct BubbleHarness {
+            width: Pixels,
+            state: Entity<TextViewState>,
+            extensions: MarkdownExtensions,
+        }
+
+        impl Render for BubbleHarness {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().w(self.width).flex().flex_col().child(
+                    div()
+                        .debug_selector(|| "bubble-row".into())
+                        .w_full()
+                        .flex()
+                        .flex_col()
+                        .child(
+                            Bubble::new().alignment(MessageAlignment::End).content(
+                                BubbleContent::new().self_stretch().px_4().py_3().child(
+                                    div().debug_selector(|| "bubble-inner".into()).child(
+                                        TextView::new(&self.state)
+                                            .markdown_extensions(self.extensions.clone())
+                                            .selectable(true),
+                                    ),
+                                ),
+                            ),
+                        ),
+                )
+            }
+        }
+
+        cx.update(crate::init);
+
+        let single_inline_code = format!("prefix `a` {}", "word ".repeat(30));
+        let multi_paragraph = "Run `/ship <additional instructions>` to commit these changes, \
+            push the branch to the intended remote, and monitor the PR until it is merged.\n\n\
+            This second paragraph is plain text without inline code and should also stay fully \
+            visible inside the bubble at every container width.";
+        let custom_inline_object = format!("prefix $badge$ {}", "word ".repeat(30));
+        let extensions = MarkdownExtensions::default().plugin(InlineBadgePlugin);
+
+        let (view, cx) = cx.add_window_view(|_, cx| BubbleHarness {
+            width: px(600.),
+            state: cx.new(|cx| TextViewState::markdown(&single_inline_code, cx).hit_testable(true)),
+            extensions: extensions.clone(),
+        });
+
+        let cases = [
+            ("single_inline_code", single_inline_code.as_str()),
+            ("multi_paragraph", multi_paragraph),
+            ("custom_inline_object", custom_inline_object.as_str()),
+        ];
+
+        let mut failures = Vec::new();
+        for (label, source) in cases {
+            view.update(cx, |harness, cx| {
+                harness.state.update(cx, |state, cx| {
+                    state.set_text(source, cx);
+                });
+                cx.notify();
+            });
+            cx.run_until_parked();
+
+            let last_offset = source.trim_end().len();
+            for width_int in (300..=1000).step_by(3) {
+                let width = px(width_int as f32);
+                view.update(cx, |harness, cx| {
+                    harness.width = width;
+                    cx.notify();
+                });
+                cx.update(|window, cx| window.draw(cx).clear(cx));
+
+                let row_bounds = cx.debug_bounds("bubble-row").expect("bubble row bounds");
+                let inner_bounds = cx
+                    .debug_bounds("bubble-inner")
+                    .expect("bubble inner bounds");
+                let last_bounds = view.read_with(cx, |harness, cx| {
+                    harness
+                        .state
+                        .read(cx)
+                        .bounds_for_source_offset(last_offset, CaretAffinity::Upstream)
+                });
+                let Some(last_bounds) = last_bounds else {
+                    failures.push((label, width, row_bounds, inner_bounds, None));
+                    continue;
+                };
+                // The last character's bottom must stay inside the bubble's
+                // inner content box (above the bottom padding).
+                if last_bounds.bottom() > inner_bounds.bottom() + px(0.5)
+                    || last_bounds.bottom() > row_bounds.bottom() - px(12.) + px(0.5)
+                {
+                    failures.push((label, width, row_bounds, inner_bounds, Some(last_bounds)));
+                }
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "bubble clipped InlineFlow text (first 10 of {}): {:#?}",
+            failures.len(),
+            &failures[..failures.len().min(10)]
+        );
+
+        // Short single-line prompt with inline code must stay compact (shrink-to-fit).
+        let short = "Run `ls` now";
+        view.update(cx, |harness, cx| {
+            harness.width = px(800.);
+            harness.state.update(cx, |state, cx| {
+                state.set_text(short, cx);
+            });
+            cx.notify();
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let inner_bounds = cx
+            .debug_bounds("bubble-inner")
+            .expect("bubble inner bounds");
+        assert!(
+            inner_bounds.size.width < px(260.),
+            "short single-line bubble with inline code should stay compact, got {:?}",
+            inner_bounds.size.width
+        );
     }
 }

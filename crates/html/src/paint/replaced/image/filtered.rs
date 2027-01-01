@@ -8,8 +8,8 @@ use crate::style::computed::Computed;
 use crate::style::values::value::Len;
 use crate::values::ValueCx;
 use gpui::{
-    App, Bounds, Element, ElementId, GlobalElementId, Img, InspectorElementId, IntoElement,
-    LayoutId, Pixels, Window, px,
+    App, Bounds, Element, ElementId, GlobalElementId, Img, InspectorElementId, LayoutId, Pixels,
+    Window, px,
 };
 
 pub(super) struct FilteredImage {
@@ -52,12 +52,6 @@ impl FilteredImage {
             ),
             size: gpui::size(px(w), px(h)),
         }
-    }
-}
-impl IntoElement for FilteredImage {
-    type Element = Self;
-    fn into_element(self) -> Self {
-        self
     }
 }
 impl Element for FilteredImage {

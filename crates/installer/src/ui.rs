@@ -135,9 +135,9 @@ impl Render for Setup {
 /// Открыть окно и крутить цикл, пока установка не завершится. Возвращается
 /// после закрытия окна (DONE выставляет фоновый поток → закрываем сами).
 pub fn run_window(version: String) {
-    let app = gpui_platform::application();
+    let app = gpui_windows::application();
     app.run(move |cx: &mut App| {
-        // Серые глифы, как до gpui-pre 0.3.8 (ClearType меняет вид всего текста
+        // Серые глифы (ClearType меняет вид всего текста
         // и не пишет альфу — в прозрачных слоях текст бы пропадал).
         cx.set_text_rendering_mode(gpui::TextRenderingMode::Grayscale);
         cx.text_system()
@@ -174,7 +174,7 @@ pub fn run_window(version: String) {
         };
         let _ = black();
         let handle = cx
-            .open_window(opts, |_w, cx| {
+            .open_window_sync(opts, |_w, cx| {
                 cx.new(|_| Setup {
                     version: version.clone(),
                     shield: std::sync::Arc::new(gpui::Image::from_bytes(

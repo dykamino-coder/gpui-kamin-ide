@@ -6,8 +6,7 @@
 
 use crate::{app::Browser, hud::record::JOURNAL, viewport};
 use gpui::{
-    Entity, Modifiers, ScrollDelta, ScrollWheelEvent, TestAppContext, VisualTestContext, point, px,
-    size,
+    Entity, Modifiers, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, point, px, size,
 };
 use kamin_html::{Document, host::document_view::DocumentView, metrics::FontContext};
 use serde_json::Value;
@@ -73,7 +72,7 @@ fn a_session_records_actions_with_their_element_and_the_engine_answer(cx: &mut T
     cx.run_until_parked();
     cx.simulate_click(link, Modifiers::default());
     draw(cx);
-    cx.simulate_event(ScrollWheelEvent {
+    cx.simulate_event(ScrollEvent {
         position: link,
         delta: ScrollDelta::Lines(point(0., -3.)),
         ..Default::default()

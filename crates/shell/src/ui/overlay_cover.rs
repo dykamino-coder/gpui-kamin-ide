@@ -63,14 +63,6 @@ fn defer(menu: impl IntoElement, priority: usize) -> gpui::Deferred {
 /// Оверлей в своих собственных границах: раскладку не добавляет.
 struct Cover(AnyElement);
 
-impl IntoElement for Cover {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
-    }
-}
-
 impl gpui::Element for Cover {
     type RequestLayoutState = ();
     type PrepaintState = ();

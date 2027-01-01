@@ -41,7 +41,7 @@ fn at(view: &gpui::Entity<View>, vcx: &mut VisualTestContext, x: f32, y: f32) ->
 
 /// Turn the wheel by `dy` pixels with the pointer at (x, y).
 fn wheel(vcx: &mut VisualTestContext, x: f32, y: f32, dy: f32) {
-    vcx.simulate_event(gpui::ScrollWheelEvent {
+    vcx.simulate_event(gpui::ScrollEvent {
         position: point(px(x), px(y)),
         delta: gpui::ScrollDelta::Pixels(point(px(0.), px(-dy))),
         ..Default::default()

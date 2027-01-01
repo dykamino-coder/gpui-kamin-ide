@@ -4,7 +4,7 @@ use gpui::{
 };
 use smallvec::SmallVec;
 
-use gpui_base::{Toolbar as BaseToolbar, ToolbarGroup as BaseToolbarGroup};
+use gpui_base::{LogicalStyledExt as _, Toolbar as BaseToolbar, ToolbarGroup as BaseToolbarGroup};
 
 use crate::{Sizable, Size, StyleSized as _, StyledExt as _};
 
@@ -135,9 +135,9 @@ impl RenderOnce for ToolbarGroup {
 ///
 /// The bar exposes `Toolbar` semantics to assistive technology and owns
 /// roving keyboard focus: when focus is on one of its controls, the arrow
-/// keys move focus along the bar, wrapping around at the ends. Hosted inputs
-/// keep their own arrow-key caret behavior; place them at the trailing end of
-/// the bar.
+/// keys move focus along the bar, wrapping around at the ends, and Home and End
+/// move it to the first and last control. Hosted inputs keep these keys for
+/// their caret; place them at the trailing end of the bar.
 ///
 /// `child` accepts [`Sizable`] controls and automatically applies the toolbar's
 /// final size, regardless of builder order. Use `content` for separators,
@@ -240,19 +240,19 @@ impl Sizable for Toolbar {
 }
 
 impl RenderOnce for Toolbar {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let size = self.size;
         let items = self.items.into_iter().map(|item| item.into_element(size));
 
         BaseToolbar::new(self.id)
             .disabled(self.disabled)
-            .flex()
+            .flex_row_dir(cx)
             .items_center()
             .flex_shrink_0()
             .map(|this| match size {
-                Size::XSmall => this.h_7().p_1().gap_1().text_xs(),
-                Size::Small => this.h_8().p_1().gap_1().text_sm(),
-                _ => this.h_12().p_2().gap_2().text_sm(),
+                Size::XSmall => this.min_h_7().p_1().gap_1().text_xs(),
+                Size::Small => this.min_h_8().p_1().gap_1().text_sm(),
+                _ => this.min_h_12().p_2().gap_2().text_sm(),
             })
             .refine_style(&self.style)
             .children(items)

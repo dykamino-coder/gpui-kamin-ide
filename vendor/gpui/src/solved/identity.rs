@@ -15,7 +15,7 @@
 //! the later ones and their descendants (spd1 DESIGN-STRUCT 1b replaces the
 //! path with box, fragment and local ordinal).
 
-use collections::FxHashSet;
+use gpui_util::collections::FxHashSet;
 use std::cell::{Cell, RefCell};
 
 #[derive(Clone, Copy)]

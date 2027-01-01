@@ -59,7 +59,6 @@ arboard = "3.6.1"
 open = "5.4.0"
 
 [target.'cfg(not(windows))'.dependencies]
-gpui-platform.workspace = true
 notify = "8.2.0"
 
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
@@ -73,7 +72,7 @@ libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
 kamin-folder-watch.workspace = true
-gpui-windows = { package = "gpui-pre-windows", version = "=0.3.8", default-features = false }
+gpui-windows = { package = "gpui_platform_windows", version = "=0.3.0", default-features = false }
 # Visual hosting: CompositionController поверх dcomp-underlay
 windows-core = "0.62"
 windows = { version = "0.62", features = [

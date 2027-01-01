@@ -8,10 +8,10 @@
 
 | Каталог | Чистая база патча |
 | --- | --- |
-| `gpui` | crates.io `gpui-pre` 0.3.8, снимок zed `279fe070bb389b79652e52065b2f001edcc0b11b` |
-| `gpui-windows` | crates.io `gpui-pre-windows` 0.3.8, тот же снимок |
-| `gpui-base` | crates.io `gpui-base` 0.7.1, longbridge/gpui-kit `87d10ae5e1299d1be18670a37570c5402f952e34`, `crates/base` |
-| `gpui-component` | crates.io `gpui-component` 0.7.1, тот же commit, `crates/component` |
+| `gpui` | crates.io `gpui` 0.3.0, commit `531fd5df2f7fb9c6f8406f885c5254dfa5755ba9`, `crates/gpui` |
+| `gpui-windows` | crates.io `gpui_platform_windows` 0.3.0, тот же commit, `crates/gpui_platform_windows` |
+| `gpui-base` | crates.io `gpui-base` 1.2.0, longbridge/gpui-kit `418ca9386eed10fc33e1d2bf778fb987180366b5`, `crates/base` |
+| `gpui-component` | crates.io `gpui-component` 1.2.0, тот же commit, `crates/component` |
 | `taffy` | crates.io `taffy` 0.16.1, DioxusLabs/taffy `d0ab9cf7344d702d2d24774d31e5237bde989c14` |
 | `html5ever` | crates.io `html5ever` 0.40.1 |
 | `tendril` | crates.io `tendril` 0.5.1; fallible storage с leases, подключён через path override |
@@ -120,10 +120,10 @@ features и корневыми patches, на копии корневого `Carg
 инвариант «кадр, перерисованный по повреждению, побайтно равен полному».
 CI запускает его отдельным job `vendor GPUI forks standalone targets`
 при изменениях этих форков, платформы и зависимых форков. Архив crates.io
-`gpui-pre` 0.3.8 не содержит upstream `[dev-dependencies]` (они были
+`gpui` 0.3.0 не содержит upstream `[dev-dependencies]` (они были
 path-зависимостями монорепозитория), хотя сохраняет примеры; форк
 восстанавливает их опубликованными крейтами того же snapshot
-(`gpui-pre-platform` и др.). Сетевой клиент (`gpui-pre-reqwest-client`)
+(`gpui_platform` и др.). Сетевой клиент (`gpui_reqwest_client`)
 собирает нативный `aws-lc-sys`, поэтому он не объявлен: два сетевых примера
 GPUI требуют feature `http-examples`, неиспользуемая dev-зависимость
 gpui-base удалена. Standalone-сборки не добавляют `-sys`-крейтов сверх
@@ -196,8 +196,8 @@ theirs в ours. Так Git видит исходную базу, удалени�
 Из корня репозитория, с чистым распакованным upstream-крейтом вне worktree:
 
 ```sh
-python vendor/regenerate-patch.py gpui /tmp/upstream/gpui-pre-0.3.8
-python vendor/regenerate-patch.py gpui /tmp/upstream/gpui-pre-0.3.8 --check
+python vendor/regenerate-patch.py gpui /tmp/upstream/gpui-0.3.0
+python vendor/regenerate-patch.py gpui /tmp/upstream/gpui-0.3.0 --check
 python vendor/regenerate-patch.py taffy /tmp/upstream/taffy-0.16.1 --out /tmp/taffy.patch
 ```
 

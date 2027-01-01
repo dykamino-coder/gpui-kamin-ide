@@ -96,7 +96,7 @@ fn click(cx: &mut VisualTestContext, tool: &'static str) {
     draw(cx);
 }
 
-fn letter(cx: &mut VisualTestContext, text: &str) {
+fn letter(cx: &mut VisualTestContext, text: &'static str) {
     let mut stroke = Keystroke::parse(if text == " " { "space" } else { text }).unwrap();
     stroke.key_char = Some(text.into());
     cx.update(|window, cx| window.dispatch_keystroke(stroke, cx));

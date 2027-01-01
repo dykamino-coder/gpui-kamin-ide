@@ -54,7 +54,7 @@
 
 use super::{LayoutId, NodeContext, NodeMeasureFn, TaffyLayoutEngine, node_measure};
 use crate::RetainedSubtree;
-use collections::{FxHashMap, FxHashSet};
+use gpui_util::collections::{FxHashMap, FxHashSet};
 use std::any::Any;
 use std::rc::Rc;
 use taffy::tree::NodeId;

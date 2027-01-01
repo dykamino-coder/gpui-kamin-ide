@@ -109,7 +109,7 @@ impl Render for RootView {
             .key_context(self.keys_go_to())
             // `window.addEventListener("scroll", …, true)` оригинала
             // (`FileContextMenu.tsx:50,53`): ЛЮБОЕ прокручивание закрывает
-            // файловое контекст-меню. `on_scroll_wheel` тут не годится — он
+            // файловое контекст-меню. `on_scroll` тут не годится — он
             // работает в bubble-фазе и только когда никакой вложенный
             // скроллер колесо не забрал; регистрируем оконный слушатель
             // капчур-фазы через канвас
@@ -133,7 +133,7 @@ impl Render for RootView {
             })
             .when(self.file_menu.is_some(), |root| {
                 let tx = self.tx.clone();
-                root.child(before_all(move |_: &gpui::ScrollWheelEvent| {
+                root.child(before_all(move |_: &gpui::ScrollEvent| {
                     let _ = tx.try_send(ShellEvent::Ed(EdEvent::CloseFileMenu));
                 }))
             })

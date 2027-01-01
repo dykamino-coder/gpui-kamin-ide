@@ -2,7 +2,7 @@
 
 use super::*;
 
-fn of(key: &str, has_selection: bool, mode: TermMode) -> Option<Shortcut> {
+fn of(key: &'static str, has_selection: bool, mode: TermMode) -> Option<Shortcut> {
     shortcut(&gpui::Keystroke::parse(key).unwrap(), has_selection, mode)
 }
 

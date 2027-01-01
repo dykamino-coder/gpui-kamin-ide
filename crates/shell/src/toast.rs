@@ -172,9 +172,13 @@ pub(crate) fn open_window(id: u64, slot: usize, opts: ToastOpts, cx: &mut App) {
         is_resizable: false,
         is_minimizable: false,
         window_background: WindowBackgroundAppearance::Transparent,
+        // A notice never takes the focus: the limit for inactive windows would
+        // halve the frames of its arrival.
+        inactive_frame_interval: None,
+        low_power_frame_interval: None,
         ..Default::default()
     };
-    match cx.open_window(options, |window, cx| {
+    match cx.open_window_sync(options, |window, cx| {
         let view = cx.new(|cx| ToastView::new(id, opts, window, cx));
         if let Ok(mut inner) = STATE.lock() {
             inner.active.push(Active {

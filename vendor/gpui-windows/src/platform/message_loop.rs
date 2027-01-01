@@ -20,7 +20,7 @@ const TURN: Duration = Duration::from_millis(8);
 const MOVES: usize = 8;
 
 /// The messages of the window thread until it has to quit.
-pub(super) fn run() {
+pub(super) fn run(platform: &WindowsPlatformInner) {
     let mut msg = MSG::default();
     // The other threads of a busy machine must not push the window aside in the
     // middle of a frame. It works in short pieces and sleeps between them.
@@ -29,12 +29,12 @@ pub(super) fn run() {
     // SAFETY: plain calls on the queue of this thread.
     while unsafe { GetMessageW(&mut msg, None, 0, 0) }.as_bool() {
         if msg.message == WM_GPUI_FRAME_REQUEST {
-            let frames = before_the_frame(msg, take, |msg| shutdown::dispatch_message(msg));
+            let frames = before_the_frame(msg, take, |msg| platform.dispatch_message(msg));
             for frame in frames {
-                shutdown::dispatch_message(&frame);
+                platform.dispatch_message(&frame);
             }
         } else {
-            shutdown::dispatch_message(&msg);
+            platform.dispatch_message(&msg);
         }
     }
 }

@@ -11,7 +11,7 @@ pub use raster_env::{RasterCaptures, RasterPaintCtx};
 pub struct PaintCtx {
     identity: paint_scope::Identity,
     layout_owner: RetainedLayout,
-    element_id_stack: SmallVec<[ElementId; 32]>,
+    element_id_stack: super::ElementIdStack,
     text_style_stack: TextStyleScope,
     render_contexts: render_context::Snapshot,
     rendered_entity_stack: Vec<EntityId>,
