@@ -109,6 +109,14 @@ export function streamDelta(session: PtySession, delta: StreamingTextDelta) {
   )
 }
 
+/** The answer of the main conversation that is being written now. */
+export function writtenAnswer(session: PtySession): string | undefined {
+  let id: string | undefined
+  for (const { entry } of live.get(session)?.values() ?? [])
+    if (entry.__streaming && entry.type === 'assistant' && !entry.isSidechain) id = entry.message.id
+  return id
+}
+
 export function replayStreams(session: PtySession) {
   for (const cursor of live.get(session)?.values() ?? []) snapshot(session, cursor)
 }

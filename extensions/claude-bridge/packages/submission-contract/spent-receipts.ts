@@ -8,6 +8,7 @@ import type { SubmissionUpdate } from './submission-wire.js'
 /** Over, with nothing of its own to show. A terminal fallback is not among
  *  them: the page keeps its queue by the receipt, whatever a late frame says. */
 export function spentReceipt(receipt: SubmissionUpdate): boolean {
+  if (receipt.left) return true
   if (receipt.localResponse !== undefined || receipt.navigation || receipt.kept || receipt.cutIn) return false
   if (receipt.state === 'cancelled') return true
   // A stored row can still carry the caption of any other state.

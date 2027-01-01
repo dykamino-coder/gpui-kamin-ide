@@ -23,6 +23,8 @@ export interface PendingSubmission extends SubmissionUpdate {
   sentWhileReady?: boolean
   /** Its engine can store the row before it says that it took the message. */
   rowMayLead?: boolean
+  /** A command its engine took without a word of a row to come: see command-rows.ts. */
+  stays?: boolean
 }
 
 interface OrderedRow {
@@ -32,6 +34,8 @@ interface OrderedRow {
   localCommand?: boolean
   unconfirmedSubmission?: boolean
   submissionAfterOrd?: number
+  /** The answer this row stands below. */
+  afterMessage?: string | undefined
 }
 
 /** A display-only row. It is never written to the journal. */
@@ -68,8 +72,13 @@ export function pendingSubmissionRows(
   const queue: LocalQueueItem[] = []
   let confirmed: Set<string> | undefined
   for (const item of items) {
+    if (item.state === 'cancelled') continue
     if (item.localResponse === undefined) {
-      if (item.committed || item.state === 'cancelled' || item.state === 'fallback') continue
+      if (item.stays ? item.matchedRow : item.committed || item.state === 'fallback') continue
+      if (item.stays) {
+        visible.push(item)
+        continue
+      }
       if (item.uuid) {
         confirmed ??= confirmedReceiptIds(entries, items)
         if (confirmed.has(item.id)) continue
@@ -95,16 +104,21 @@ export function pendingSubmissionRows(
   for (const item of visible) {
     if (hidden.has(item.id)) continue
     const { attachmentKinds } = item
+    const local = item.localResponse !== undefined || !!item.stays
+    // The view that sent it and one that opens later must agree on its place: both go by the server's word.
+    const place = local ? { afterMessage: item.afterMessage } : {}
+    const timestamp = local && item.createdAt !== undefined ? new Date(item.createdAt).toISOString() : item.timestamp
     result.push({
       type: 'user',
       uuid: item.uuid ?? item.id,
-      timestamp: item.timestamp,
+      timestamp,
+      ...place,
       message: { role: 'user', content: item.text },
       submissionId: item.id,
       ...(attachmentKinds ? { attachmentKinds } : {}),
       ...(item.sentAsFile ? { sentAsFile: true } : {}),
-      localCommand: item.localResponse !== undefined,
-      ...(precedesReply(item) && item.localResponse === undefined
+      localCommand: local,
+      ...(precedesReply(item) && !local
         ? { submissionAfterOrd: item.afterOrd ?? -1 } : {}),
       ...(item.state === 'uncertain' ? { unconfirmedSubmission: true } : {}),
     })
@@ -114,7 +128,8 @@ export function pendingSubmissionRows(
         type: 'assistant',
         engine: item.engine,
         uuid: item.id + ':local',
-        timestamp: item.timestamp,
+        timestamp,
+        ...place,
         localCommand: true,
         localResponseKind: item.localResponseKind,
         localResponseTitle: item.localResponseTitle,
@@ -127,13 +142,22 @@ export function pendingSubmissionRows(
 }
 
 /** Keep journal order. A queued send waits at the end, while an idle send
- *  that started a turn precedes its first streamed reply. */
+ *  that started a turn precedes its first streamed reply. What was asked beside
+ *  an answer stays below it, also once the answer is stored with a later time. */
 export function mergeSubmissionRows<T extends OrderedRow, U extends OrderedRow>(
   committed: T[],
   pending: readonly U[],
 ): (T | U)[] {
   if (!pending.length) return committed
-  const before = (local: U, row: T) => {
+  const answers = new Map<string, number>()
+  for (const { afterMessage } of pending) if (afterMessage) answers.set(afterMessage, -1)
+  if (answers.size) for (const [at, row] of committed.entries()) {
+    const id = (row as { message?: { id?: string } }).message?.id
+    if (id && answers.has(id)) answers.set(id, at)
+  }
+  const before = (local: U, row: T, at: number) => {
+    const answer = local.afterMessage ? answers.get(local.afterMessage)! : -1
+    if (answer >= 0) return at > answer
     if (local.submissionAfterOrd !== undefined) {
       if (row.__streaming) return true
       if (row._ord !== undefined) return local.submissionAfterOrd < row._ord
@@ -149,8 +173,8 @@ export function mergeSubmissionRows<T extends OrderedRow, U extends OrderedRow>(
   local.sort((a, b) => (a.timestamp ?? '').localeCompare(b.timestamp ?? ''))
   const merged: (T | U)[] = []
   let index = 0
-  for (const row of committed) {
-    while (index < local.length && before(local[index]!, row)) merged.push(local[index++]!)
+  for (const [at, row] of committed.entries()) {
+    while (index < local.length && before(local[index]!, row, at)) merged.push(local[index++]!)
     merged.push(row)
   }
   while (index < local.length) merged.push(local[index++]!)

@@ -53,7 +53,12 @@ export interface SubmissionReceiptFields {
   localResponseKind?: LocalResponseKind
   localResponseEngine?: string
   localResponseTitle?: string
+  /** The answer (its message id) the engine was writing when it took this command: what only
+   *  this receipt keeps stands right below that answer, in every view and after a restart. */
+  afterMessage?: string
   receiptMissing?: boolean
+  /** The chat went on to another conversation: what only this receipt keeps goes with the old one. */
+  left?: boolean
   dialogEpoch?: string
   rejected?: boolean
   /** Rejected because the person took it back (Escape, Cancel): it joins what they typed since. */

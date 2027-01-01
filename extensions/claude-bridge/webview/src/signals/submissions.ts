@@ -22,14 +22,13 @@ import { signal } from '@preact/signals'
 import { tabPromptReady } from './connection'
 import { tabActivity } from './ui'
 import { tabs } from './tabs'
-import type { PendingSubmission } from '@kamin/bridge-client/transcript'
+import { claimCommandRows, commandStays, type PendingSubmission } from '@kamin/bridge-client/transcript'
 import type { AgentEngine, SubmissionUpdate } from '@kamin/bridge-contracts/types'
 import type { JsonlEntryData } from '../types/jsonl'
 import { enqueueLocal, reconcileQueueWithEntries, removeLocalQueueItem } from './queue'
 import { jsonlEntriesByTab } from './jsonl'
 import type { WorkspaceDraft } from '@kamin/bridge-contracts/workspace-draft'
 export { setRefusalRestorer, type RefusalRestorer } from './submission-receipt'
-
 // A submission's states and who moves them:
 //   draft -> queued        the composer (optimisticSubmission), which keeps the
 //                          draft it sent under the id until the outcome is known;
@@ -149,6 +148,7 @@ function updateSubmission(tabId: string, receipt: SubmissionUpdate, originatedHe
     // settles items directly even when the matching row is outside the replay window.
     reconcileQueueWithEntries(tabId)
   }
+  if (commandStays(existing, item)) item.stays = true
   // The outcome is known: nothing can be returned to the composer any more.
   if (isFinal(item)) delete item.draft
   const next = existing ? current.map((old) => (old.id === item.id ? item : old)) : [...current, item]
@@ -183,7 +183,6 @@ function updateSubmission(tabId: string, receipt: SubmissionUpdate, originatedHe
 }
 
 export { shouldToastDelivery, shouldToastNotice } from './submission-notices'
-
 export function optimisticSubmission(tabId: string, text: string, draft?: WorkspaceDraft, actions: SubmissionUpdate['actions'] = []): string {
   const id = crypto.randomUUID()
   rememberOptimisticPrompt(id, tabId, tabActivity.value.get(tabId), tabPromptReady.value.get(tabId) === true)
@@ -196,7 +195,8 @@ export { pendingSubmissionRows, mergeSubmissionRows } from './submission-rows'
 /** The transcript settled these sends without a final host update: a fallback
  *  leaves the local queue and the prompt this view held for it is released. */
 function settleFromTranscript(tabId: string, list: Submission[], arrived?: JsonlEntryData[]): Submission[] {
-  const { list: next, settled } = settleReceipts(list, jsonlEntriesByTab.peek().get(tabId) ?? [], arrived)
+  const entries = jsonlEntriesByTab.peek().get(tabId) ?? []
+  const { list: next, settled } = settleReceipts(claimCommandRows(list, arrived ?? entries), entries, arrived)
   for (const item of settled) {
     if (item.state === 'fallback') removeLocalQueueItem(tabId, item.id)
     optimisticPrompts.delete(item.id)

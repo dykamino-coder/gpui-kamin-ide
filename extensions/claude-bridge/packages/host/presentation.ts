@@ -60,7 +60,7 @@ export class WorkspacePresentation {
     if (channel === 'session:submission' && args[1]?.id) {
       let held = this.submissions.get(args[0], args[1].id)
       if (held?.receipt === args[1]) return
-      if (!held && this.submissions.identity(args[0], args[1].id) !== undefined) return false
+      if (!held && this.submissions.identity(args[0], args[1].id) !== undefined) return args[1].left ? undefined : false
       if (obsoleteSubmission(held?.receipt, args[1])) return false
       // Re-enter once the draft and its marker commit, before settling the receipt.
       if (args[1].rejected && held?.delivery?.attempt) held.delivery.attempt.answered = true

@@ -20,6 +20,7 @@ export type {
   ToolResultBlock,
   ToolUseBlock,
 } from './session/transcript-model.js'
+export { claimCommandRows, commandStays } from './session/command-rows.js'
 export { pendingSubmissionRows, mergeSubmissionRows, type PendingSubmission, type PendingSubmissionRow } from './session/submission-rows.js'
 export { appendStreamingText, STREAM_STUB_TTL_MS, type StreamingTextDelta } from './session/streaming-delta.js'
 
