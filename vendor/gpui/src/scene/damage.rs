@@ -17,7 +17,7 @@
 
 use super::{PaintGroup, PaintSurface, Path, Primitive, Scene, TransformationMatrix};
 use crate::{Bounds, ScaledPixels, point, size};
-use collections::FxHashMap;
+use gpui_util::collections::FxHashMap;
 
 mod clipped;
 mod group_match;

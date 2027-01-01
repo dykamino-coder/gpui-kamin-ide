@@ -60,7 +60,7 @@ impl DirectManipulationEventHandler {
 mod tests {
     use super::DirectManipulationEventHandler;
     use crate::{FrameDemand, FramePacer};
-    use gpui::{Modifiers, PlatformInput, ScrollDelta, ScrollWheelEvent, TouchPhase, point, px};
+    use gpui::{Modifiers, PlatformInput, ScrollDelta, ScrollEvent, ScrollSource, TouchPhase, point, px};
     use std::{
         cell::{Cell, RefCell},
         rc::Rc,
@@ -93,8 +93,9 @@ mod tests {
     #[test]
     fn ready_retains_queued_events_even_after_active_motion_ends() {
         let demand = Arc::new(FrameDemand::new(Arc::new(FramePacer::default())));
-        let events = Rc::new(RefCell::new(vec![PlatformInput::ScrollWheel(
-            ScrollWheelEvent {
+        let events = Rc::new(RefCell::new(vec![PlatformInput::Scroll(
+            ScrollEvent {
+                source: ScrollSource::Pointer,
                 position: point(px(0.0), px(0.0)),
                 delta: ScrollDelta::Pixels(point(px(0.0), px(0.0))),
                 modifiers: Modifiers::default(),

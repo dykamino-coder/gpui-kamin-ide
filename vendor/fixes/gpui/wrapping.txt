@@ -1,1 +1,1 @@
-Wrapping: keep the upstream editor continuation-state contract separate from CSS previous-character tracking across wrap boundaries.
+Wrapping: editor text wraps by the upstream 0.3.0 rules (`wrap_line`: Unicode line breaking opportunities, a grapheme cluster is never cut), with the break opportunities from `unicode-linebreak`, the table the layout of text already uses. HTML text keeps a wrapper of its own (`wrap_css_line`): spaces that end a line hang, and CSS no-break punctuation and glue stay with their neighbours.

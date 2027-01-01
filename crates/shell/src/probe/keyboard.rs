@@ -59,7 +59,8 @@ fn request(key: &str) -> Result<(Request, mpsc::Receiver<Result<bool, String>>),
     if key.is_empty() {
         return Err("key is required (GPUI syntax: enter, f2, ctrl-a)".into());
     }
-    let key = Keystroke::parse(key).map_err(|err| err.to_string())?;
+    let key = Keystroke::parse_with_os(key, gpui::OperatingSystem::Windows)
+        .map_err(|err| err.to_string())?;
     let (reply, rx) = mpsc::channel();
     Ok((
         Request {

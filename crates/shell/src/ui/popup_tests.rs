@@ -45,7 +45,7 @@ fn every_menu_fits_short_and_narrow_windows(cx: &mut TestAppContext) {
 #[gpui::test]
 fn constrained_popup_can_scroll_to_and_activate_the_last_item(cx: &mut TestAppContext) {
     let _scope = crate::ui::focus_ring::test_scope::isolate(cx);
-    use gpui::{Modifiers, ScrollDelta, ScrollWheelEvent, TouchPhase, point, px, size};
+    use gpui::{Modifiers, ScrollDelta, ScrollEvent, TouchPhase, point, px, size};
     cx.update(crate::startup::configure);
     let (tx, rx) = smol::channel::unbounded();
     let (_, visual) = cx.add_window_view(|_, _| super::popup_fixture::Fixture { kind: 4, tx });
@@ -54,11 +54,12 @@ fn constrained_popup_can_scroll_to_and_activate_the_last_item(cx: &mut TestAppCo
     let popup = visual.debug_bounds("shell-popup").unwrap();
     let last_before = visual.debug_bounds("web-ctx-29").unwrap();
     assert!(last_before.origin.y > popup.bottom());
-    visual.simulate_event(ScrollWheelEvent {
+    visual.simulate_event(ScrollEvent {
         position: popup.center(),
         delta: ScrollDelta::Pixels(point(px(0.), px(-10000.))),
         modifiers: Modifiers::default(),
         touch_phase: TouchPhase::Moved,
+        source: gpui::ScrollSource::Pointer,
     });
     visual.update(|window, cx| window.draw(cx).clear(cx));
     let last = visual.debug_bounds("web-ctx-29").unwrap();

@@ -117,7 +117,7 @@ impl RasterEnv {
 /// next replay of a shared environment fills them instead of allocating.
 #[derive(Default)]
 struct ReplayBuffers {
-    ids: SmallVec<[ElementId; 32]>,
+    ids: crate::window::ElementIdStack,
     contexts: render_context::Snapshot,
     rendered: Vec<EntityId>,
     offsets: Vec<Point<Pixels>>,

@@ -60,7 +60,7 @@ fn an_initially_empty_lifted_box_can_gain_ink(cx: &mut TestAppContext) {
 #[gpui::test]
 fn lifted_edits_after_scroll_match_a_fresh_document(cx: &mut TestAppContext) {
     use super::tests::{frame, open};
-    use gpui::{ScrollDelta, ScrollWheelEvent, point, px};
+    use gpui::{ScrollDelta, ScrollEvent, point, px};
     for nested in [false, true] {
         let page = |class: &str| {
             let html = page(class).replace("height:80px", "height:1200px");
@@ -79,7 +79,7 @@ fn lifted_edits_after_scroll_match_a_fresh_document(cx: &mut TestAppContext) {
             }
         };
         let scroll = |vcx: &mut gpui::VisualTestContext| {
-            vcx.simulate_event(ScrollWheelEvent {
+            vcx.simulate_event(ScrollEvent {
                 position: point(px(100.), px(100.)),
                 delta: ScrollDelta::Pixels(point(px(0.), px(-120.))),
                 ..Default::default()

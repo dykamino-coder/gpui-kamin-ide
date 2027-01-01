@@ -1,8 +1,8 @@
 use refineable::Refineable as _;
 
 use crate::{
-    App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, IntoElement, LayoutId,
-    Pixels, Style, StyleRefinement, Styled, TransformationMatrix, Window, px,
+    App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, LayoutId, Pixels, Style,
+    StyleRefinement, Styled, TransformationMatrix, Window, px,
 };
 
 /// Construct a canvas element with the given paint callback.
@@ -41,14 +41,6 @@ pub struct Canvas<T> {
     unrounded: bool,
     layout_id: Option<LayoutId>,
     unrounded_paint_bounds: Option<Bounds<Pixels>>,
-}
-
-impl<T: 'static> IntoElement for Canvas<T> {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
-    }
 }
 
 impl<T: 'static> Element for Canvas<T> {

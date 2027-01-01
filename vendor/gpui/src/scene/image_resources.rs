@@ -2,7 +2,7 @@
 
 use super::{Primitive, Scene};
 use crate::{AtlasKey, AtlasTextureId, AtlasTile, PlatformAtlas};
-use collections::FxHashMap;
+use gpui_util::collections::FxHashMap;
 use std::{
     rc::Rc,
     sync::{Arc, Weak},

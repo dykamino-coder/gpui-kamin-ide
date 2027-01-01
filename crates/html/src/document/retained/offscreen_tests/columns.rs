@@ -60,8 +60,8 @@ fn styled(at: usize, edit: &str, item: &str) -> String {
 
 /// The root scrolled into the list in one step, past its top.
 fn jumped(_: &gpui::Entity<View>, cx: &mut VisualTestContext) {
-    use gpui::{ScrollDelta, ScrollWheelEvent, point};
-    cx.simulate_event(ScrollWheelEvent {
+    use gpui::{ScrollDelta, ScrollEvent, point};
+    cx.simulate_event(ScrollEvent {
         position: point(px(100.), px(100.)),
         delta: ScrollDelta::Pixels(point(px(0.), px(-2150.))),
         ..Default::default()
@@ -96,8 +96,8 @@ fn a_band_on_a_box_no_fragment_places_waits_in_its_ancestor_ink_and_shows_as_fre
 
 /// The root scrolled by `dy` pixels in one step.
 fn scrolled(cx: &mut VisualTestContext, dy: f32) {
-    use gpui::{ScrollDelta, ScrollWheelEvent, point};
-    cx.simulate_event(ScrollWheelEvent {
+    use gpui::{ScrollDelta, ScrollEvent, point};
+    cx.simulate_event(ScrollEvent {
         position: point(px(100.), px(100.)),
         delta: ScrollDelta::Pixels(point(px(0.), px(-dy))),
         ..Default::default()

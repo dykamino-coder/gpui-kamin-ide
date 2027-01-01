@@ -143,7 +143,7 @@ fn main() {
     host.application()
         .with_instrumentation(instrumentation)
         .run(move |cx| {
-            // Серые (не ClearType) глифы: как до gpui-pre 0.3.8, точный RGB стенда.
+            // Серые (не ClearType) глифы: точный RGB стенда.
             cx.set_text_rendering_mode(gpui::TextRenderingMode::Grayscale);
             if let Some(elapsed) = animation_elapsed {
                 eprintln!("WPT animation elapsed override: {} ms", elapsed.as_millis());
@@ -160,7 +160,7 @@ fn main() {
                     .expect("static empty runner document"),
             );
             let window = cx
-                .open_window(
+                .open_window_sync(
                     WindowOptions {
                         window_bounds: Some(WindowBounds::Windowed(Bounds {
                             // An off-screen origin here made GPUI fall back to a

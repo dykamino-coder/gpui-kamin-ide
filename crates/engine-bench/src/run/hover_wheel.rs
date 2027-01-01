@@ -123,14 +123,15 @@ pub(super) async fn run(
         let (before, dispatch) = window.update(cx, |view, window, cx| {
             let before = std::mem::replace(&mut view.phases, fresh);
             let started = Instant::now();
-            let wheel = gpui::ScrollWheelEvent {
+            let wheel = gpui::ScrollEvent {
                 position: gpui::point(gpui::px(x), gpui::px(y)),
                 // A mouse wheel notch: discrete lines, a smooth trajectory.
                 delta: gpui::ScrollDelta::Lines(gpui::point(0.0, -3.0)),
                 modifiers: gpui::Modifiers::default(),
                 touch_phase: gpui::TouchPhase::Moved,
+                source: gpui::ScrollSource::Pointer,
             };
-            window.dispatch_event(gpui::PlatformInput::ScrollWheel(wheel), cx);
+            window.dispatch_event(gpui::PlatformInput::Scroll(wheel), cx);
             (before, started.elapsed())
         })?;
         if index > 0 {

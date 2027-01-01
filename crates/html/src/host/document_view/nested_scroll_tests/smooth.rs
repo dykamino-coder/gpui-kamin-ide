@@ -60,7 +60,7 @@ fn nested_and_reversed_smooth_frames_only_translate(cx: &mut TestAppContext) {
         let (view, vcx) = open(&mut app, &html);
         at(vcx, 0);
         let (_guard, _reader) = crate::why::test_reader();
-        vcx.simulate_event(ScrollWheelEvent {
+        vcx.simulate_event(ScrollEvent {
             position: point(px(100.), px(40.)),
             delta: ScrollDelta::Lines(if reversed {
                 point(-3., 0.)
@@ -69,6 +69,7 @@ fn nested_and_reversed_smooth_frames_only_translate(cx: &mut TestAppContext) {
             }),
             modifiers: Modifiers::default(),
             touch_phase: gpui::TouchPhase::Moved,
+            source: gpui::ScrollSource::Pointer,
         });
         for ms in (16..=224).step_by(16) {
             let before = vcx.update(|_, cx| view.read(cx).document.retained_frames().0);

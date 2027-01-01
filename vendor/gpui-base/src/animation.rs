@@ -12,6 +12,15 @@ use smallvec::SmallVec;
 ///
 /// https://cubic-bezier.com
 pub fn cubic_bezier(x1: f32, y1: f32, x2: f32, y2: f32) -> impl Fn(f32) -> f32 {
+    // Keep the [0, 1] output this function has always had for
+    // `Animation::with_easing` callers; clamp away solver and rounding error.
+    let ease = unclamped_cubic_bezier(x1, y1, x2, y2);
+    move |t: f32| ease(t).clamp(0.0, 1.0)
+}
+
+/// [`cubic_bezier`] without the output clamp, so y control points outside
+/// `0..=1` keep their anticipation and overshoot. Input progress stays clamped.
+pub(crate) fn unclamped_cubic_bezier(x1: f32, y1: f32, x2: f32, y2: f32) -> impl Fn(f32) -> f32 {
     // Polynomial form of the unit bezier, where p0 = (0, 0) and p3 = (1, 1).
     let (cx, cy) = (3.0 * x1, 3.0 * y1);
     let (bx, by) = (3.0 * (x2 - x1) - cx, 3.0 * (y2 - y1) - cy);
@@ -54,11 +63,19 @@ pub fn cubic_bezier(x1: f32, y1: f32, x2: f32, y2: f32) -> impl Fn(f32) -> f32 {
 
     move |t: f32| {
         let t = t.clamp(0.0, 1.0);
+        // The curve passes through (0, 0) and (1, 1). Return those endpoints
+        // exactly: the polynomial's rounding error otherwise leaves them a
+        // few ULP off, e.g. 0.99999994 at t = 1.
+        if t == 0.0 {
+            return 0.0;
+        }
+        if t == 1.0 {
+            return 1.0;
+        }
         // `t` is elapsed progress along x, not the curve parameter: solve
         // `x(s) = t` before sampling y, otherwise the curve reads much slower
-        // than the same control points do in CSS. GPUI asserts easing deltas
-        // stay within [0, 1], so clamp away solver and rounding error.
-        sample_y(solve_s(t)).clamp(0.0, 1.0)
+        // than the same control points do in CSS.
+        sample_y(solve_s(t))
     }
 }
 
@@ -257,7 +274,7 @@ pub type Transition = EffectTransition;
 
 #[cfg(test)]
 mod tests {
-    use super::cubic_bezier;
+    use super::{cubic_bezier, unclamped_cubic_bezier};
 
     #[test]
     fn cubic_bezier_matches_engine_published_values() {
@@ -374,9 +391,27 @@ mod tests {
                     (y - expected).abs() < 5e-4,
                     "cubic_bezier({x1}, {y1}, {x2}, {y2})({t}) = {y}, CSS = {expected}"
                 );
-                // GPUI panics when an easing delta leaves [0, 1].
+                // The public `cubic_bezier` keeps its output in [0, 1].
                 assert!((0.0..=1.0).contains(&y), "ease({t}) = {y} out of range");
             }
+        }
+    }
+
+    #[test]
+    fn cubic_bezier_hits_exact_endpoints() {
+        // The polynomial's rounding error leaves t = 1 at 0.99999994 for
+        // (0, 0.1, 0, 0); the curve is defined to pass through (0, 0) and
+        // (1, 1).
+        for (x1, y1, x2, y2) in [
+            (0.0, 0.1, 0.0, 0.0),
+            (0.0, 0.1, 0.0, 2.0),
+            (1.0, -0.4, 0.35, 0.95),
+            (0.175, 0.885, 0.32, 1.275),
+        ] {
+            assert_eq!(cubic_bezier(x1, y1, x2, y2)(0.0), 0.0);
+            assert_eq!(cubic_bezier(x1, y1, x2, y2)(1.0), 1.0);
+            assert_eq!(unclamped_cubic_bezier(x1, y1, x2, y2)(0.0), 0.0);
+            assert_eq!(unclamped_cubic_bezier(x1, y1, x2, y2)(1.0), 1.0);
         }
     }
 
@@ -390,6 +425,79 @@ mod tests {
         for step in 0..=100 {
             let current = ease(step as f32 / 100.);
             assert!(current >= previous - 1e-4, "not monotonic at {step}");
+            previous = current;
+        }
+    }
+}
+
+#[cfg(test)]
+mod easing_preset_tests {
+    use super::ease_in_out_cubic;
+
+    #[test]
+    fn ease_in_out_cubic_hits_its_exact_anchor_points() {
+        // These inputs are exact binary fractions, so the cubics stay exact in
+        // f32. The curve passes through the midpoint and the quarter points on
+        // either side of it.
+        assert_eq!(ease_in_out_cubic(0.0), 0.0);
+        assert_eq!(ease_in_out_cubic(0.25), 0.0625);
+        assert_eq!(ease_in_out_cubic(0.5), 0.5);
+        assert_eq!(ease_in_out_cubic(0.75), 0.9375);
+        assert_eq!(ease_in_out_cubic(1.0), 1.0);
+    }
+
+    #[test]
+    fn ease_in_out_cubic_clamps_input_outside_the_unit_interval() {
+        for (input, expected) in [
+            (-f32::INFINITY, 0.0),
+            (-1.0, 0.0),
+            (-0.001, 0.0),
+            (1.001, 1.0),
+            (2.0, 1.0),
+            (f32::INFINITY, 1.0),
+        ] {
+            assert_eq!(ease_in_out_cubic(input), expected, "{input}");
+        }
+        assert!(ease_in_out_cubic(f32::NAN).is_nan());
+    }
+
+    #[test]
+    fn ease_in_out_cubic_is_symmetric_about_the_midpoint() {
+        for step in 0..=100 {
+            let t = step as f32 / 100.0;
+            let eased = ease_in_out_cubic(t);
+            let mirrored = ease_in_out_cubic(1.0 - t);
+            assert!(
+                (eased + mirrored - 1.0).abs() < 1e-6,
+                "{t}: {eased} + {mirrored} != 1"
+            );
+        }
+    }
+
+    #[test]
+    fn ease_in_out_cubic_is_slow_at_the_start_and_the_end() {
+        for step in 1..50 {
+            let t = step as f32 / 100.0;
+            assert!(ease_in_out_cubic(t) < t, "{t} should ease in below linear");
+        }
+        for step in 51..100 {
+            let t = step as f32 / 100.0;
+            assert!(ease_in_out_cubic(t) > t, "{t} should ease out above linear");
+        }
+        assert_eq!(ease_in_out_cubic(0.5), 0.5);
+    }
+
+    #[test]
+    fn ease_in_out_cubic_is_monotonic_and_stays_in_the_unit_interval() {
+        let mut previous = 0.0;
+        for step in 0..=1000 {
+            let t = step as f32 / 1000.0;
+            let current = ease_in_out_cubic(t);
+            assert!(
+                (0.0..=1.0).contains(&current),
+                "{t}: {current} out of range"
+            );
+            assert!(current >= previous, "{t}: {current} < {previous}");
             previous = current;
         }
     }

@@ -1,8 +1,10 @@
 use gpui::Corners;
 use gpui::{
     Anchor, App, Context, Edges, ElementId, InteractiveElement as _, IntoElement, ParentElement,
-    RenderOnce, StyleRefinement, Styled, Window, div, prelude::FluentBuilder,
+    RenderOnce, SharedString, StyleRefinement, Styled, Window, div, prelude::FluentBuilder,
 };
+use gpui_base::LogicalStyledExt as _;
+use rust_i18n::t;
 
 use crate::{
     Disableable, Selectable, Sizable, Size, StyledExt as _,
@@ -30,6 +32,7 @@ pub struct DropdownButton {
         Option<Box<dyn Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static>>,
     selected: bool,
     disabled: bool,
+    menu_accessibility_label: Option<SharedString>,
     // The button props, applied to both halves. Unset means the inner
     // [`Button`] keeps whatever it was given.
     outline: bool,
@@ -48,6 +51,7 @@ impl DropdownButton {
             menu: None,
             selected: false,
             disabled: false,
+            menu_accessibility_label: None,
             outline: false,
             variant: None,
             size: None,
@@ -95,6 +99,16 @@ impl DropdownButton {
     ) -> Self {
         self.menu = Some(Box::new(menu));
         self.anchor = anchor.into();
+        self
+    }
+
+    /// Set the name a screen reader announces for the menu trigger. Defaults
+    /// to the localized "More options".
+    ///
+    /// The trigger shows only a caret, so it has no visible label to read.
+    /// The inner [`Button`] names the action half.
+    pub fn menu_accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.menu_accessibility_label = Some(label.into());
         self
     }
 
@@ -166,6 +180,7 @@ impl RenderOnce for DropdownButton {
             .id(self.id)
             .when(is_ghost, |this| this.group(HALVES_GROUP))
             .h_flex()
+            .flex_row_dir(cx)
             .refine_style(&self.style)
             .when_some(self.button, |this, button| {
                 let disabled = self.disabled || button.is_disabled();
@@ -193,6 +208,10 @@ impl RenderOnce for DropdownButton {
                 this.child(
                     Button::new("popup")
                         .dropdown_caret(true)
+                        .accessibility_label(
+                            self.menu_accessibility_label
+                                .unwrap_or_else(|| t!("DropdownButton.more_options").into()),
+                        )
                         .border_corners(Corners {
                             top_left: false,
                             top_right: true,
@@ -207,6 +226,7 @@ impl RenderOnce for DropdownButton {
                         })
                         .selected(selected)
                         .disabled(self.disabled)
+                        .aria_expanded(is_menu_open)
                         .when(self.outline, |this| this.outline())
                         .with_size(size)
                         .with_variant(variant)
@@ -277,5 +297,125 @@ mod tests {
             .dropdown_menu(|menu, _, _| menu);
 
         assert_eq!(dropdown.effective_size(), Size::Small);
+    }
+
+    /// The trigger that owns a menu must expose whether that menu is open,
+    /// as Select and DatePicker triggers already do.
+    #[cfg(feature = "test-support")]
+    #[gpui::test]
+    fn the_menu_trigger_reports_whether_its_menu_is_expanded(cx: &mut gpui::TestAppContext) {
+        use gpui::{Context, Modifiers, MouseButton, Render, actions};
+
+        actions!(dropdown_button_test, [OpenSettings]);
+
+        struct Harness;
+
+        impl Render for Harness {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                DropdownButton::new("expanded-dropdown")
+                    .button(Button::new("action").label("Action"))
+                    .dropdown_menu(|menu, _, _| menu.menu("Settings", Box::new(OpenSettings)))
+            }
+        }
+
+        cx.update(crate::init);
+        let (_, cx) = cx.add_window_view(|_, _| Harness);
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+
+        let trigger = |cx: &mut gpui::VisualTestContext| {
+            cx.update(|window, _| {
+                gpui_base::test_support::find(window, &[], &ElementId::from("popup"))
+                    .expect("the menu trigger is painted")
+            })
+        };
+
+        assert_eq!(
+            trigger(cx).expanded(),
+            Some(false),
+            "a closed menu trigger reports a collapsed menu"
+        );
+
+        let position = trigger(cx).bounds().center();
+        cx.simulate_mouse_down(position, MouseButton::Left, Modifiers::default());
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+
+        assert_eq!(
+            trigger(cx).expanded(),
+            Some(true),
+            "an open menu trigger reports an expanded menu"
+        );
+    }
+
+    /// A long dropdown menu must stay capped to the window and scroll to its
+    /// last item.
+    ///
+    /// The height cap and the scroll container only applied to menus that
+    /// went through `with_menu_items`, so a menu assembled item by item -
+    /// every `DropdownButton` menu - grew past the window, and its trailing
+    /// items could be reached by neither pointer nor keyboard.
+    #[cfg(feature = "test-support")]
+    #[gpui::test]
+    fn a_long_dropdown_menu_stays_on_screen_and_scrolls(cx: &mut gpui::TestAppContext) {
+        use crate::menu::PopupMenuItem;
+        use gpui::{Context, Modifiers, MouseButton, Render, px};
+
+        const ITEMS: usize = 24;
+
+        struct Harness;
+
+        impl Render for Harness {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                DropdownButton::new("long-dropdown")
+                    .button(Button::new("action").label("Action"))
+                    .dropdown_menu(|mut menu, _, _| {
+                        for ix in 0..ITEMS {
+                            menu = menu.item(PopupMenuItem::new(format!("Item {ix}")));
+                        }
+                        menu
+                    })
+            }
+        }
+
+        cx.update(crate::init);
+        let (_, cx) = cx.add_window_view(|_, _| Harness);
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+
+        let trigger = cx.update(|window, _| {
+            gpui_base::test_support::find(window, &[], &ElementId::from("popup"))
+                .expect("the menu trigger is painted")
+                .bounds()
+                .center()
+        });
+        cx.simulate_mouse_down(trigger, MouseButton::Left, Modifiers::default());
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+
+        let (menu, viewport) = cx.update(|window, _| {
+            (
+                gpui_base::test_support::find(window, &[], &ElementId::from("popup-menu"))
+                    .expect("the menu is open")
+                    .bounds(),
+                window.viewport_size(),
+            )
+        });
+        // The menu caps itself to half the window, or 450px, plus its padding.
+        let cap = (viewport.height * 0.5).min(px(450.)) + px(10.);
+        assert!(
+            menu.size.height <= cap,
+            "a long menu is capped instead of running off the window, got {menu:?}"
+        );
+
+        let downs = vec!["down"; ITEMS].join(" ");
+        cx.simulate_keystrokes(&downs);
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+
+        let last = cx.update(|window, _| {
+            gpui_base::test_support::find(window, &[], &ElementId::from(ITEMS - 1))
+                .expect("the last item is drawn")
+                .visible()
+        });
+        assert!(last, "the last item scrolled into view");
     }
 }

@@ -12,7 +12,7 @@ use std::{
 };
 
 use anyhow::{Context, Result};
-use collections::HashMap;
+use gpui_util::collections::FxHashMap as HashMap;
 use gpui_util::{ResultExt, maybe};
 use parking_lot::{RwLock, RwLockUpgradableReadGuard};
 use windows::{
@@ -463,7 +463,18 @@ impl DirectWriteState {
                 family: components.system_ui_font_name.clone(),
                 ..font.clone()
             };
-            font_id = select_font(self, &substitute);
+            // KaminIDE patch: every missing family of one style is the same font, so
+            // its glyphs are kept once, and a family is known to be missing by it.
+            font_id = match self.font_to_font_id.get(&substitute) {
+                Some(font_id) => Some(*font_id),
+                None => {
+                    let font_id = select_font(self, &substitute);
+                    if let Some(font_id) = font_id {
+                        self.font_to_font_id.insert(substitute, font_id);
+                    }
+                    font_id
+                }
+            };
         }
         // KaminIDE patch: пустое/битое имя семейства роняло рендер целиком
         // (`font: 0 x` в WPT); первый зарегистрированный шрифт всегда

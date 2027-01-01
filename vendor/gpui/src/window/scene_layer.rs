@@ -244,6 +244,8 @@ impl Window {
                 *at = Some(std::time::Instant::now());
             }
             self.needs_present.set(false);
+            #[cfg(feature = "profiler")]
+            self.window_profiler.record_present_skipped();
             return;
         }
         self.present();

@@ -22,6 +22,7 @@ pub(crate) struct DirectXAtlas(
     std::sync::atomic::AtomicU64,
     // KaminIDE patch: repainted rectangles of external textures.
     Mutex<external_damage::ExternalDamage>,
+    gpui::AtlasInvalidationFlag,
 );
 
 mod external_damage;
@@ -51,17 +52,19 @@ struct DirectXAtlasTexture {
 
 impl DirectXAtlas {
     pub(crate) fn new(device: &ID3D11Device, device_context: &ID3D11DeviceContext) -> Self {
-        let state = Mutex::new(AtlasState::new(DirectXAtlasTextures {
+        let state = AtlasState::new(DirectXAtlasTextures {
             device: device.clone(),
             device_context: device_context.clone(),
             monochrome_textures: Default::default(),
             polychrome_textures: Default::default(),
             subpixel_textures: Default::default(),
-        }));
+        });
+        let glyphs_invalidated = state.glyphs_invalidated_flag();
         DirectXAtlas(
-            state,
+            Mutex::new(state),
             std::sync::atomic::AtomicU64::new(0),
             Mutex::new(Default::default()),
+            glyphs_invalidated,
         )
     }
 
@@ -263,12 +266,26 @@ impl PlatformAtlas for DirectXAtlas {
         self.0.lock().remove(key);
         self.bump();
     }
+
+    fn remove_where(&self, predicate: &mut dyn FnMut(&AtlasKey) -> bool) {
+        self.0.lock().remove_where(predicate);
+        self.bump();
+    }
+
+    fn texture_bytes(&self, texture_id: AtlasTextureId) -> usize {
+        self.0.lock().backend.texture_bytes(texture_id)
+    }
+
+    fn take_glyphs_invalidated(&self) -> bool {
+        self.3.take()
+    }
 }
 
 impl AtlasBackend for DirectXAtlasTextures {
     fn insert(
         &mut self,
         kind: AtlasTextureKind,
+        _is_image: bool,
         size: Size<DevicePixels>,
         bytes: &[u8],
     ) -> anyhow::Result<AtlasTile> {
@@ -300,6 +317,11 @@ impl AtlasBackend for DirectXAtlasTextures {
                 textures.remove(id.index);
             }
         }
+    }
+
+    fn texture_bytes(&self, texture_id: AtlasTextureId) -> usize {
+        self.texture(texture_id)
+            .map_or(0, |texture| crate::directx_renderer::texture_bytes(&texture.texture) as usize)
     }
 }
 

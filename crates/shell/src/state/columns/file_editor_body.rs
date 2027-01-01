@@ -96,7 +96,7 @@ impl RootView {
                         .child(
                             // appearance(false): без рамки/
                             // фона компонента
-                            // 0.7.1: код-редактор — `Editor` над
+                            // код-редактор — `Editor` над
                             // `EditorState`; он ставит моно-шрифт и
                             // кегль темы и строку 1.5em, поэтому кегль,
                             // семейство и строку задаём ему самому.
@@ -107,6 +107,9 @@ impl RootView {
                                 .font_family("JetBrains Mono")
                                 .text_size(px(m::EDITOR_FONT_SIZE))
                                 .line_height(px(m::EDITOR_LINE_HEIGHT))
+                                .gutter_style(
+                                    gpui_component::input::GutterStyle::default().with_gap(px(18.)),
+                                )
                                 // единственный скроллбар —
                                 // наш, правее глиф-бара
                                 .hide_scrollbar(),

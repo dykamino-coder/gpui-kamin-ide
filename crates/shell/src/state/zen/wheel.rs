@@ -5,7 +5,7 @@ use crate::events::ZenEvent;
 use crate::host_link::ShellEvent;
 use crate::root::RootView;
 use gpui::prelude::*;
-use gpui::{Bounds, Pixels, ScrollWheelEvent, canvas, point, px, size};
+use gpui::{Bounds, Pixels, ScrollEvent, canvas, point, px, size};
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -53,7 +53,7 @@ impl RootView {
         canvas(
             |_, _, _| {},
             move |area, (), window, _| {
-                window.on_mouse_event(move |event: &ScrollWheelEvent, phase, window, cx| {
+                window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
                     if phase != gpui::DispatchPhase::Capture || !area.contains(&event.position) {
                         return;
                     }

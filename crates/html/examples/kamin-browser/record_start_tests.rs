@@ -8,7 +8,7 @@ use crate::{
     hud::record::JOURNAL,
     origin::{Origin, Source, WORK},
 };
-use gpui::{Modifiers, ScrollDelta, ScrollWheelEvent, TestAppContext, point, px, size};
+use gpui::{Modifiers, ScrollDelta, ScrollEvent, TestAppContext, point, px, size};
 use std::time::{Duration, Instant};
 
 #[gpui::test]
@@ -48,7 +48,7 @@ fn every_action_producer_starts_before_its_expensive_work(cx: &mut TestAppContex
             "pointer" => {
                 cx.simulate_mouse_move(point(px(20.), px(120.)), None, Modifiers::default())
             }
-            "wheel" => cx.simulate_event(ScrollWheelEvent {
+            "wheel" => cx.simulate_event(ScrollEvent {
                 position: point(px(20.), px(250.)),
                 delta: ScrollDelta::Pixels(point(px(0.), px(-100.))),
                 ..Default::default()

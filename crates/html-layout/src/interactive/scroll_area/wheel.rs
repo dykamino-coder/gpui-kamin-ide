@@ -1,7 +1,7 @@
 //! Consume wheel input only when this CSS scrollport actually moves.
 
 use crate::interactive::scroll_animation::{Scroll, ScrollBehavior, Source};
-use gpui::{DispatchPhase, Hitbox, ScrollHandle, ScrollWheelEvent, Window, point, px};
+use gpui::{DispatchPhase, Hitbox, ScrollEvent, ScrollHandle, Window, point, px};
 use std::cell::Cell;
 
 /// `wheel`: the axes a wheel scrolls (`overflow: hidden` ones scroll only by script).
@@ -13,7 +13,7 @@ pub(super) fn listen(
     window: &mut Window,
 ) {
     let before = Cell::new(handle.offset());
-    window.on_mouse_event(move |event: &ScrollWheelEvent, phase, window, cx| {
+    window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
         if !hitbox.should_handle_scroll(window) {
             return;
         }

@@ -2,7 +2,7 @@
 
 use crate::scene::image_resources::ImageLease;
 use crate::{PlatformAtlas, RenderImage, RenderImageParams};
-use collections::FxHashMap;
+use gpui_util::collections::FxHashMap;
 use std::{
     rc::Rc,
     sync::{Arc, Weak},

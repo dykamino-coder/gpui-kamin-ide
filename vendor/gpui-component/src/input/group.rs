@@ -8,6 +8,9 @@
 //! caller keeps the `InputState` or `TextareaState`; the group owns only
 //! composition and the frame.
 
+use std::time::Duration;
+
+use gpui_base::LogicalStyledExt as _;
 use gpui_base::TestSupportExt as _;
 
 use gpui::{
@@ -22,6 +25,7 @@ use crate::{
     button::{Button, ButtonCustomVariant, ButtonVariant, ButtonVariants},
     h_flex,
     input::{Input, Textarea},
+    styled::{DISABLED_OPACITY, Faded},
     v_flex,
 };
 
@@ -42,6 +46,7 @@ pub struct InputGroup {
     invalid: bool,
     focus_ring: bool,
     aria_label: Option<SharedString>,
+    accessibility_id: Option<SharedString>,
 }
 
 impl InputGroup {
@@ -57,6 +62,7 @@ impl InputGroup {
             invalid: false,
             focus_ring: true,
             aria_label: None,
+            accessibility_id: None,
         }
     }
 
@@ -93,6 +99,12 @@ impl InputGroup {
     /// Set a name for the group. Name its text control separately with `aria_label`.
     pub fn aria_label(mut self, label: impl Into<SharedString>) -> Self {
         self.aria_label = Some(label.into());
+        self
+    }
+
+    /// Sets the author-provided identifier exposed to accessibility clients (AXIdentifier on macOS, AutomationId on Windows, AT-SPI id on Linux).
+    pub fn accessibility_id(mut self, id: impl Into<SharedString>) -> Self {
+        self.accessibility_id = Some(id.into());
         self
     }
 }
@@ -144,7 +156,7 @@ impl RenderOnce for InputGroup {
         let focused = !disabled
             && state
                 .as_ref()
-                .is_some_and(|state| state.presentation(cx).focus_handle().is_focused(window));
+                .is_some_and(|state| state.has_selection_focus(window, cx));
         let multiline = state
             .as_ref()
             .is_some_and(|state| state.presentation(cx).is_multi_line());
@@ -173,7 +185,7 @@ impl RenderOnce for InputGroup {
         }
         let control = self
             .control
-            .map(|input| render_control(input, presentation, multiline));
+            .map(|input| render_control(input, presentation, multiline, cx));
         let theme = cx.theme();
         let appearance = GroupAppearance::new(theme, focused, disabled, self.invalid);
         let radius = theme.radius;
@@ -183,9 +195,14 @@ impl RenderOnce for InputGroup {
         let duration = motion.duration_fast;
         let easing = motion.easing_move.clone();
         // The border and background colors transition; the ring outside them
-        // changes immediately, like the standalone input's.
+        // changes immediately, like the standalone input's. A color cannot
+        // overshoot its target, so the theme curve is clamped.
         let (border, background) = window.with_id(self.id.clone(), |window| {
-            let transition = || gpui_base::Transition::new(duration).easing(easing.clone());
+            let transition = || {
+                let easing = easing.clone();
+                gpui_base::Transition::new(duration)
+                    .ease(move |progress| easing.sample(progress).clamp(0., 1.))
+            };
             (
                 gpui_base::transition("border-color", appearance.border, transition(), window, cx),
                 gpui_base::transition(
@@ -202,6 +219,7 @@ impl RenderOnce for InputGroup {
             .test_support()
             .role(Role::Group)
             .when_some(self.aria_label, |this, label| this.aria_label(label))
+            .when_some(self.accessibility_id, |this, id| this.accessibility_id(id))
             .relative()
             .w_full()
             .min_w_0()
@@ -226,7 +244,7 @@ impl RenderOnce for InputGroup {
                     })
             })
             .refine_style(&self.style)
-            .when(disabled, |this| this.bg(background).opacity(0.5))
+            .when(disabled, |this| this.bg(background))
             .when(appearance.ring.is_some(), |this| this.border_color(border))
             .when_some(appearance.ring.filter(|_| show_ring), |this, ring| {
                 crate::styled::focus_ring(this, window, ring)
@@ -244,6 +262,8 @@ impl RenderOnce for InputGroup {
             .children(block_start)
             .child(
                 h_flex()
+                    // Inline addons sit on the logical sides of the control.
+                    .flex_row_dir(cx)
                     .w_full()
                     .min_w_0()
                     .items_center()
@@ -266,6 +286,7 @@ fn render_control(
     mut input: Input,
     presentation: GroupPresentation,
     multiline: bool,
+    cx: &App,
 ) -> AnyElement {
     let style = std::mem::take(input.style());
     input
@@ -278,8 +299,8 @@ fn render_control(
         .min_w_0()
         .when(multiline, |this| this.min_h_16())
         .when(!multiline, |this| {
-            this.when(presentation.inline_start, |this| this.pl_2())
-                .when(presentation.inline_end, |this| this.pr_2())
+            this.when(presentation.inline_start, |this| this.ps(rems(0.5), cx))
+                .when(presentation.inline_end, |this| this.pe(rems(0.5), cx))
         })
         .refine_style(&style)
         .into_any_element()
@@ -293,9 +314,7 @@ struct GroupAppearance {
 
 impl GroupAppearance {
     fn new(theme: &crate::Theme, focused: bool, disabled: bool, invalid: bool) -> Self {
-        let background = if disabled {
-            theme.input.opacity(if theme.is_dark() { 0.8 } else { 0.5 })
-        } else if theme.is_dark() {
+        let background = if theme.is_dark() {
             theme.input.opacity(0.3)
         } else {
             theme.transparent
@@ -316,10 +335,12 @@ impl GroupAppearance {
         } else {
             (theme.input, None)
         };
+        // The control and the addons fade themselves.
+        let opacity = if disabled { DISABLED_OPACITY } else { 1. };
         Self {
-            background,
-            border,
-            ring,
+            background: background.opacity(opacity),
+            border: border.opacity(opacity),
+            ring: ring.map(|ring| ring.opacity(opacity)),
         }
     }
 }
@@ -388,6 +409,7 @@ impl InputGroupAddon {
         // lines up with the text.
         let block_px = presentation.size.input_px();
         h_flex()
+            .flex_row_dir(cx)
             .id(self.id)
             .test_support()
             .flex_none()
@@ -403,23 +425,29 @@ impl InputGroupAddon {
             .text_color(cx.theme().muted_foreground)
             .cursor_text()
             .map(|this| match self.alignment {
-                InputGroupAddonAlignment::InlineStart => this.pl_1p5(),
-                InputGroupAddonAlignment::InlineEnd => this.pr_1p5(),
+                InputGroupAddonAlignment::InlineStart => this.ps(rems(0.375), cx),
+                InputGroupAddonAlignment::InlineEnd => this.pe(rems(0.375), cx),
                 InputGroupAddonAlignment::BlockStart => this
                     .w_full()
-                    .justify_start()
+                    .justify_flex_start()
                     .px(block_px)
                     .pt_2()
                     .when(border_bottom, |this| this.pb_2()),
                 InputGroupAddonAlignment::BlockEnd => this
                     .w_full()
-                    .justify_start()
+                    .justify_flex_start()
                     .px(block_px)
                     .pb_2()
                     .when(border_top, |this| this.pt_2()),
             })
             .refine_style(&self.style)
-            .children(self.children.into_iter().map(addon_child))
+            .children(self.children.into_iter().map(|child| {
+                if presentation.disabled {
+                    disabled_addon_child(child)
+                } else {
+                    addon_child(child)
+                }
+            }))
             .into_any_element()
     }
 }
@@ -504,6 +532,11 @@ impl InputGroupButton {
         self
     }
 
+    pub fn tooltip_show_delay(mut self, delay: Duration) -> Self {
+        self.button = self.button.tooltip_show_delay(delay);
+        self
+    }
+
     pub fn loading(mut self, loading: bool) -> Self {
         self.button = self.button.loading(loading);
         self
@@ -578,8 +611,7 @@ impl InputGroupButton {
                         .hover(hover)
                         .active(if selected { muted } else { hover }),
                 )
-                .text_color(cx.theme().foreground)
-                .when(disabled, |this| this.opacity(0.5))
+                .when(!disabled, |this| this.text_color(cx.theme().foreground))
             })
             .when(disabled, |this| this.focus_ring(false))
             .text_sm()
@@ -697,11 +729,22 @@ impl Styled for InputGroupText {
 impl RenderOnce for InputGroupText {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         h_flex()
+            .flex_row_dir(cx)
             .gap_2()
             .text_sm()
             .text_color(cx.theme().muted_foreground)
             .refine_style(&self.style)
             .children(self.children.into_iter().map(addon_child))
+    }
+}
+
+/// An [`InputGroupButton`] is told that it is disabled and fades itself. Nothing
+/// else can see the group's state.
+fn disabled_addon_child(mut child: AnyElement) -> AnyElement {
+    if button_element::InputGroupButtonElement::from_element(&mut child).is_some() {
+        child
+    } else {
+        Faded::new(addon_child(child)).into_any_element()
     }
 }
 

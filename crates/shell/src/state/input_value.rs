@@ -1,8 +1,8 @@
 //! Программная запись значения инпута с событием `Change`.
 //!
-//! gpui-component 0.7.1: `set_value` больше не шлёт `InputEvent::Change`, а
-//! подписчики (dirty таба, фильтр палитр, адресная строка) ждут его, как в
-//! 0.5.1. Здесь — одна точка, которая шлёт событие сама.
+//! gpui-component: `set_value` не шлёт `InputEvent::Change`, а
+//! подписчики (dirty таба, фильтр палитр, адресная строка) ждут его.
+//! Здесь — одна точка, которая шлёт событие сама.
 
 use gpui::{Context, Entity, Window};
 use gpui_component::input::{EditorState, InputEvent, InputState};

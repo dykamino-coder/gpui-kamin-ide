@@ -71,10 +71,10 @@ fn main() {
         std::process::exit(1);
     });
 
-    gpui_platform::application()
+    gpui_windows::application()
         .with_instrumentation(kamin_html::host::instrumentation::from_env())
         .run(move |cx| {
-            // Серые (не ClearType) глифы: как до gpui-pre 0.3.8, точный RGB стенда.
+            // Серые (не ClearType) глифы: точный RGB стенда.
             cx.set_text_rendering_mode(gpui::TextRenderingMode::Grayscale);
             // Тот же служебный шрифт, что и в прогоне reftest-ов: без него замер
             // против Chrome врал бы на шрифте, а не на раскладке.
@@ -109,7 +109,7 @@ fn main() {
             };
             kamin_html::diagnostics::console::write_batch(&mut lines, "", &batch);
             eprint!("{lines}");
-            cx.open_window(
+            cx.open_window_sync(
                 WindowOptions {
                     // Точка в углу экрана и точный размер: снимок сравнивается с
                     // браузерным по координатам, поэтому окно не должно

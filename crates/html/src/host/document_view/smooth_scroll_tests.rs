@@ -5,8 +5,8 @@ use super::tests::{LONG, open};
 use super::*;
 use crate::document::ScrollBehavior;
 use gpui::{
-    AnimationElapsedTime, Modifiers, ScrollDelta, ScrollWheelEvent, TestAppContext,
-    VisualTestContext, point,
+    AnimationElapsedTime, Modifiers, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext,
+    point,
 };
 use std::time::Duration;
 
@@ -20,7 +20,7 @@ fn at(cx: &mut VisualTestContext, ms: u64) {
 }
 
 fn wheel(cx: &mut VisualTestContext, precise: bool) {
-    cx.simulate_event(ScrollWheelEvent {
+    cx.simulate_event(ScrollEvent {
         position: point(px(200.), px(20.)),
         delta: if precise {
             ScrollDelta::Pixels(point(px(0.), px(-30.)))
@@ -29,6 +29,7 @@ fn wheel(cx: &mut VisualTestContext, precise: bool) {
         },
         modifiers: Modifiers::default(),
         touch_phase: gpui::TouchPhase::Moved,
+        source: gpui::ScrollSource::Pointer,
     });
 }
 

@@ -377,9 +377,10 @@ mod tests {
 
     #[test]
     fn finished_divs_with_equal_styles_share_and_styling_after_copies() {
-        use crate::{InteractiveElement, IntoElement, Styled, div};
-        let mut a = div().w(px(12.)).into_element();
-        let mut b = div().w(px(12.)).into_element();
+        use crate::{InteractiveElement, Styled, div};
+        let (mut a, mut b) = (div().w(px(12.)), div().w(px(12.)));
+        a.share_style();
+        b.share_style();
         let b_style = b.interactivity().base_style.clone();
         assert!(Rc::ptr_eq(&a.interactivity().base_style, &b_style));
         a.style().size.width = Some(px(13.).into());

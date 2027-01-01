@@ -99,14 +99,6 @@ impl Element for Isolated {
     }
 }
 
-impl IntoElement for Isolated {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
-    }
-}
-
 #[cfg(test)]
 #[path = "isolated_tests.rs"]
 mod tests;

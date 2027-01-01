@@ -1,1 +1,2 @@
 DirectWrite: CSS font selection, shaping, vertical glyphs and fallback metrics. Default-ignorable code points are dropped through gpui's shared `is_default_ignorable`.
+Every missing family of one style resolves to one font id, the interface font in that style, so its glyphs are kept once and `family_is_installed` can tell a missing family.

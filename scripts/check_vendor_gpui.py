@@ -36,8 +36,8 @@ def crate_features(manifest: dict) -> dict[str, str]:
     component = manifest["workspace"]["dependencies"]["gpui-component"]["features"]
     return {
         "gpui": "stacker,test-support,profiler",
-        "gpui-base": "gpui/stacker",
-        "gpui-component": ",".join(["gpui/stacker", *component]),
+        "gpui-base": "test-support,gpui/stacker",
+        "gpui-component": ",".join(["test-support", "gpui/stacker", *component]),
         "gpui-windows": "test-support,gpui/stacker,gpui/profiler",
     }
 

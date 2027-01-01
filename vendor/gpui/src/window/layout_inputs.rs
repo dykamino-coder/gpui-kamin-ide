@@ -17,6 +17,9 @@ impl Default for LayoutInputId {
 pub(super) struct PrepaintRoots {
     /// `None` when the previous root tree is kept (`kept_root`).
     pub(super) root_element: Option<AnyElement>,
+    /// How long the root asked for its layout, over every attempt of this draw.
+    #[cfg(feature = "profiler")]
+    pub(super) request_layout: std::time::Duration,
     pub(super) root_prepaint: Range<PrepaintStateIndex>,
     pub(super) kept_root: Option<RootRanges>,
     #[cfg(any(feature = "inspector", debug_assertions))]
@@ -73,6 +76,8 @@ impl Window {
         let text_index = self.text_system.layout_index();
         self.layout_inputs = Some(FxHashSet::default());
         let kept_root = self.kept_root(cx);
+        #[cfg(feature = "profiler")]
+        let mut request_layout = std::time::Duration::ZERO;
         loop {
             self.layout_retry = false;
             if self.a11y.is_active() {
@@ -88,7 +93,13 @@ impl Window {
                 None
             } else {
                 let mut root = self.root.as_ref().unwrap().clone().into_any_element();
+                #[cfg(feature = "profiler")]
+                let started = std::time::Instant::now();
                 let id = root.request_layout(self, cx);
+                #[cfg(feature = "profiler")]
+                {
+                    request_layout += started.elapsed();
+                }
                 self.layout_engine
                     .as_mut()
                     .unwrap()
@@ -134,6 +145,8 @@ impl Window {
                 counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 return PrepaintRoots {
                     root_element: root,
+                    #[cfg(feature = "profiler")]
+                    request_layout,
                     root_prepaint,
                     kept_root,
                     #[cfg(any(feature = "inspector", debug_assertions))]

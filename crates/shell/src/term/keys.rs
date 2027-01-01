@@ -151,11 +151,11 @@ fn latin_of_vk(vk: i32) -> Option<char> {
 mod tests {
     use super::*;
 
-    fn sent(key: &str) -> Option<String> {
+    fn sent(key: &'static str) -> Option<String> {
         sent_in(key, TermMode::NONE)
     }
 
-    fn sent_in(key: &str, mode: TermMode) -> Option<String> {
+    fn sent_in(key: &'static str, mode: TermMode) -> Option<String> {
         let bytes = encode(&Keystroke::parse(key).unwrap(), mode)?;
         Some(String::from_utf8(bytes).unwrap())
     }

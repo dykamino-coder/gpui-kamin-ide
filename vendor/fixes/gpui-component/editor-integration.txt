@@ -1,1 +1,1 @@
-Editor integration: root overlays and WebView hosting; expose a scrollbar policy hook so product geometry belongs to the application.
+Editor integration: the built-in scrollbar can be hidden, and a minimap takes its line height from its parent instead of the editor's own. The theme takes an application's scrollbar style, applied on every projection to the base layer; a scrollable element can be driven through a scroll handle of its host. The search bar keeps its field usable in an editor about 300 pixels wide.

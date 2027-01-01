@@ -43,14 +43,6 @@ mod tests {
         }
     }
 
-    impl IntoElement for PlainSelectableText {
-        type Element = Self;
-
-        fn into_element(self) -> Self::Element {
-            self
-        }
-    }
-
     impl Element for PlainSelectableText {
         type RequestLayoutState = ();
         type PrepaintState = Hitbox;
@@ -89,7 +81,8 @@ mod tests {
             self.selection.register(
                 TextSelectionRegistration::new(hitbox.clone(), bounds)
                     .with_document_order(self.document_order)
-                    .with_text_bounds(vec![bounds]),
+                    .with_text_bounds(vec![bounds])
+                    .with_rendered_element(&self.selection, window, cx),
                 window,
                 cx,
             );
@@ -473,6 +466,99 @@ mod tests {
         assert_eq!(selected.trim(), "Plain adapter\nTextView adapter");
     }
 
+    struct LabelSelectionView {
+        text_view: Entity<TextViewState>,
+        label: fn(&str) -> crate::label::Label,
+    }
+
+    impl Render for LabelSelectionView {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .size_full()
+                .pt(px(10.))
+                .child(
+                    div()
+                        .h(px(40.))
+                        .child((self.label)("Label before").id("before")),
+                )
+                .child(
+                    div()
+                        .h(px(40.))
+                        .child(TextView::new(&self.text_view).selectable(true)),
+                )
+                .child(
+                    div()
+                        .h(px(40.))
+                        .child((self.label)("Label after").id("after")),
+                )
+        }
+    }
+
+    fn drag_across_labels(
+        label: fn(&str) -> crate::label::Label,
+        cx: &mut TestAppContext,
+    ) -> String {
+        cx.update(crate::init);
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            let content = cx.new(|cx| LabelSelectionView {
+                text_view: cx.new(|cx| TextViewState::markdown("TextView body", cx)),
+                label,
+            });
+            Root::new(content, window, cx)
+        });
+        let cx: &mut VisualTestContext = cx;
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            let _ = window.draw(cx);
+        });
+
+        cx.simulate_mouse_down(
+            point(px(1.), px(15.)),
+            MouseButton::Left,
+            Modifiers::default(),
+        );
+        cx.simulate_mouse_move(
+            point(px(300.), px(110.)),
+            Some(MouseButton::Left),
+            Modifiers::default(),
+        );
+        cx.simulate_mouse_up(
+            point(px(300.), px(110.)),
+            MouseButton::Left,
+            Modifiers::default(),
+        );
+        cx.update(|window, cx| {
+            let _ = window.draw(cx);
+        });
+
+        cx.update(|window, cx| TextSelection::selected_text(window, cx))
+    }
+
+    #[gpui::test]
+    fn selectable_labels_share_a_selection_with_text_view(cx: &mut TestAppContext) {
+        let selected =
+            drag_across_labels(|text| crate::label::Label::new(text).selectable(true), cx);
+        // `TextView` already preserves a Markdown paragraph boundary on copy.
+        assert_eq!(selected, "Label before\nTextView body\n\nLabel after");
+    }
+
+    #[gpui::test]
+    fn ordinary_labels_do_not_start_a_selection(cx: &mut TestAppContext) {
+        assert_eq!(
+            drag_across_labels(|text| crate::label::Label::new(text), cx),
+            ""
+        );
+    }
+
+    #[gpui::test]
+    fn masked_labels_cannot_opt_into_selection(cx: &mut TestAppContext) {
+        let selected = drag_across_labels(
+            |text| crate::label::Label::new(text).selectable(true).masked(true),
+            cx,
+        );
+        assert_eq!(selected, "");
+    }
+
     #[gpui::test]
     fn clearing_base_state_leaves_no_root_owned_text_view_selection(cx: &mut TestAppContext) {
         cx.update(crate::init);
@@ -730,7 +816,9 @@ mod tests {
         let bounds = cx
             .debug_bounds("scrollable-text-view")
             .expect("scrollable TextView bounds");
-        let start = point(bounds.left() + px(30.), bounds.top() + px(30.));
+        // On the first paragraph's line: a drag that neither starts nor
+        // lands on text selects nothing, and the edge may sit in a gap.
+        let start = point(bounds.left() + px(30.), bounds.top() + px(10.));
         let edge = point(bounds.left() + px(60.), bounds.bottom() - px(2.));
         cx.simulate_mouse_down(start, MouseButton::Left, Modifiers::default());
         cx.simulate_mouse_move(edge, Some(MouseButton::Left), Modifiers::default());
@@ -1069,7 +1157,7 @@ mod tests {
 
     #[gpui::test]
     fn selection_spans_blocks_scrolled_past(cx: &mut TestAppContext) {
-        use gpui::{ScrollDelta, ScrollWheelEvent};
+        use gpui::{ScrollDelta, ScrollEvent};
 
         const BLOCKS: usize = 20;
 
@@ -1101,7 +1189,7 @@ mod tests {
             let _ = window.draw(cx);
         });
         for _ in 0..BLOCKS {
-            cx.simulate_event(ScrollWheelEvent {
+            cx.simulate_event(ScrollEvent {
                 position: point(px(10.), px(30.)),
                 delta: ScrollDelta::Pixels(point(px(0.), px(-40.))),
                 ..Default::default()
@@ -1144,7 +1232,7 @@ mod tests {
     /// selection of its own, and must still be copied — with its markup.
     #[gpui::test]
     fn source_selection_spans_blocks_scrolled_past(cx: &mut TestAppContext) {
-        use gpui::{ScrollDelta, ScrollWheelEvent};
+        use gpui::{ScrollDelta, ScrollEvent};
 
         const BLOCKS: usize = 20;
 
@@ -1175,7 +1263,7 @@ mod tests {
         });
         // Jump the whole document in one go, so the blocks in between never
         // paint at all and cannot leave a stale selection behind.
-        cx.simulate_event(ScrollWheelEvent {
+        cx.simulate_event(ScrollEvent {
             position: point(px(10.), px(30.)),
             delta: ScrollDelta::Pixels(point(px(0.), px(-40.) * BLOCKS as f32)),
             ..Default::default()
@@ -1459,14 +1547,6 @@ mod tests {
     /// painted without the highlight.
     struct SelectionPaintProbe {
         samples: Rc<RefCell<Vec<bool>>>,
-    }
-
-    impl IntoElement for SelectionPaintProbe {
-        type Element = Self;
-
-        fn into_element(self) -> Self::Element {
-            self
-        }
     }
 
     impl Element for SelectionPaintProbe {
@@ -1824,7 +1904,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn same_size_style_reflow_invalidates_finished_selection(cx: &mut TestAppContext) {
+    fn same_size_style_reflow_keeps_finished_selection(cx: &mut TestAppContext) {
         let (chat, cx) = setup(true, cx);
         drag(cx, point(px(0.), px(15.)), point(px(300.), px(15.)));
         assert_eq!(window_selected_text(cx).trim(), "Hello world");
@@ -1837,7 +1917,7 @@ mod tests {
             let _ = window.draw(cx);
         });
 
-        assert_eq!(window_selected_text(cx), "");
+        assert_eq!(window_selected_text(cx).trim(), "Hello world");
     }
 
     #[gpui::test]
@@ -2096,7 +2176,6 @@ mod tests {
         let b_notified = Rc::new(Cell::new(false));
         let _subscription = cx.update({
             let b_notified = b_notified.clone();
-            let second = second.clone();
             move |_, cx| cx.observe(&second, move |_, _| b_notified.set(true))
         });
         b_notified.set(false);
@@ -2174,7 +2253,7 @@ mod tests {
     /// subsequent drag.
     fn settle(cx: &mut VisualTestContext) {
         cx.executor().advance_clock(Duration::from_millis(500));
-        // KaminIDE patch: GPUI 0.3.8 runs unsynced element animations off the
+        // KaminIDE patch: GPUI runs unsynced element animations off the
         // wall clock (see `popover` tests), so the modal's slide-in is waited
         // out as well as stepped; under a loaded test run it was still moving
         // while the drag hit-tested its text.

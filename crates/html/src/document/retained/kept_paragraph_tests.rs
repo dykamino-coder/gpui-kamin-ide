@@ -4,7 +4,7 @@
 
 use super::tests::{View, frame, open};
 use crate::layout::reuse::paragraph::{KeepStats, Refusal};
-use gpui::{ScrollDelta, ScrollWheelEvent, TestAppContext, VisualTestContext, point, px};
+use gpui::{ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, point, px};
 
 fn resize(view: &gpui::Entity<View>, cx: &mut VisualTestContext, width: f32) {
     cx.update(|_, cx| view.update(cx, |v, _| v.viewport.0 = width));
@@ -188,7 +188,7 @@ fn atoms_scrolled_into_the_window_are_painted(cx: &mut TestAppContext) {
         "<body style='margin:0'><div style='overflow:auto;height:300px'>",
     );
     let scroll = |view: &gpui::Entity<View>, cx: &mut VisualTestContext| {
-        cx.simulate_event(ScrollWheelEvent {
+        cx.simulate_event(ScrollEvent {
             position: point(px(10.), px(10.)),
             delta: ScrollDelta::Pixels(point(px(0.), px(-200.))),
             ..Default::default()

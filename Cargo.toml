@@ -3,6 +3,8 @@ resolver = "2"
 members = ["crates/*"]
 # Keep upstream formatting in path dependencies outside workspace-wide rustfmt.
 exclude = [
+    # Seats of the same repository: their forks look for a workspace above them.
+    ".work",
   "vendor/gpui",
   "vendor/gpui-windows",
   "vendor/gpui-base",
@@ -38,15 +40,12 @@ print_stderr = "deny"
 style = { level = "allow", priority = -1 }
 
 [workspace.dependencies]
-# Пакет на crates.io — `gpui-pre` (снимок zed@279fe07), библиотека — `gpui`.
 # Обход построителя хранит продолжения на куче; GPUI проверяется на обычном стеке.
-gpui = { package = "gpui-pre", version = "=0.3.8" }
-# Платформа (Windows-бэкенд) вынесена из ядра: `gpui_platform::application()`.
-gpui-platform = { package = "gpui-pre-platform", version = "=0.3.8" }
+gpui = "=0.3.0"
 # Грамматики ровно тех языков, что выдаёт `file_names::editor_lang`. В 0.5.1
 # без фич была только JSON, и ею же (случайно) раскрашивался код остальных
-# языков; 0.7.1 для неизвестной грамматики не красит вовсе.
-gpui-component = { version = "=0.7.1", features = [
+# языков; с 0.7 неизвестная грамматика не красится вовсе.
+gpui-component = { version = "=1.2.0", features = [
   "tree-sitter",
   "tree-sitter-rust",
   "tree-sitter-typescript",
@@ -124,13 +123,13 @@ codegen-units = 16
 # Существующий узел зависимостей: fallible storage сохраняет leases до drop.
 tendril = { path = "vendor/tendril" }
 xml-rs = { path = "vendor/xml-rs" }
-# Vendored gpui (gpui-pre 0.3.8 + патчи KaminIDE: рендер CSS, текст, раскладка,
-# захват кадра). Windows-платформа в 0.3.8 — отдельный крейт, тоже с патчами
+# Vendored gpui (gpui 0.3.0 + патчи KaminIDE: рендер CSS, текст, раскладка,
+# захват кадра). Windows-платформа — отдельный крейт, тоже с патчами
 # (DirectX-рендерер, DirectWrite, dcomp/blit по окну).
-gpui-pre = { path = "vendor/gpui" }
-gpui-pre-windows = { path = "vendor/gpui-windows" }
-# Vendored gpui-component 0.7.1 и gpui-base 0.7.1 (движок ввода/Root переехали
-# туда): патчи редактора (миникарта, скроллбар, кэш подсветки).
+gpui = { path = "vendor/gpui" }
+gpui_platform_windows = { path = "vendor/gpui-windows" }
+# Vendored gpui-component 1.2.0 и gpui-base 1.2.0 (движок ввода/Root переехали
+# туда): патчи редактора (миникарта, скроллбар).
 gpui-component = { path = "vendor/gpui-component" }
 gpui-base = { path = "vendor/gpui-base" }
 # Вендорён ради базовой линии текста: замер ЛИСТА теперь может её отдать

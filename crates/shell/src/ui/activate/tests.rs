@@ -76,7 +76,7 @@ fn fixture(
     (calls, root, visual)
 }
 
-fn key(cx: &mut VisualTestContext, key: &str) {
+fn key(cx: &mut VisualTestContext, key: &'static str) {
     cx.update(|window, cx| window.dispatch_keystroke(Keystroke::parse(key).unwrap(), cx));
     draw(cx);
 }

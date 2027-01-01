@@ -6,8 +6,8 @@ mod build_in;
 mod frame_record;
 use crate::layout::reuse::FlowReuse;
 use gpui::{
-    AnyElement, App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, IntoElement,
-    LayoutId, Pixels, Window,
+    AnyElement, App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, LayoutId,
+    Pixels, Window,
 };
 use std::rc::Rc;
 
@@ -87,13 +87,6 @@ impl Retained {
             unbuilt: !candidate,
             deferred: None,
         }
-    }
-}
-
-impl IntoElement for Retained {
-    type Element = Self;
-    fn into_element(self) -> Self {
-        self
     }
 }
 

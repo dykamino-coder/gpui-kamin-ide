@@ -6,8 +6,8 @@ use super::{
 };
 use crate::{document::state::DocState, style::computed::AnimSpec};
 use gpui::{
-    AnyElement, App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, IntoElement,
-    LayoutId, Pixels, Window,
+    AnyElement, App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, LayoutId,
+    Pixels, Window,
 };
 use std::rc::Rc;
 
@@ -81,13 +81,5 @@ impl Element for Keyframe {
         cx: &mut App,
     ) {
         child.paint(window, cx);
-    }
-}
-
-impl IntoElement for Keyframe {
-    type Element = Self;
-
-    fn into_element(self) -> Self {
-        self
     }
 }

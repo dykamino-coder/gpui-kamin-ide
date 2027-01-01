@@ -1,7 +1,7 @@
 use crate::root::WindowState;
 use crate::{
     Placement,
-    dialog::{AlertDialog, Dialog},
+    dialog::{AlertDialog, Dialog, DialogId},
     input::AnyInputState,
     notification::Notification,
     sheet::Sheet,
@@ -12,11 +12,21 @@ use std::rc::Rc;
 /// Extension trait for [`Window`] to add dialog, sheet .. functionality.
 pub trait WindowExt: Sized {
     /// Opens a Sheet at right placement.
+    ///
+    /// The builder follows the same rendering contract as
+    /// [`WindowExt::open_dialog`]: it may run again when the sheet layer is
+    /// rebuilt. Keep it cheap and create persistent entities before opening,
+    /// not inside the builder.
     fn open_sheet<F>(&mut self, cx: &mut App, build: F)
     where
         F: Fn(Sheet, &mut Window, &mut App) -> Sheet + 'static;
 
     /// Opens a Sheet at the given placement.
+    ///
+    /// The builder follows the same rendering contract as
+    /// [`WindowExt::open_dialog`]: it may run again when the sheet layer is
+    /// rebuilt. Keep it cheap and create persistent entities before opening,
+    /// not inside the builder.
     fn open_sheet_at<F>(&mut self, placement: Placement, cx: &mut App, build: F)
     where
         F: Fn(Sheet, &mut Window, &mut App) -> Sheet + 'static;
@@ -28,7 +38,41 @@ pub trait WindowExt: Sized {
     fn close_sheet(&mut self, cx: &mut App);
 
     /// Opens a Dialog.
-    fn open_dialog<F>(&mut self, cx: &mut App, build: F)
+    ///
+    /// The builder is a render closure, not a one-shot constructor. It may
+    /// run again when the dialog layer is rebuilt while the dialog is open.
+    /// View caching means a displayed frame need not rebuild the layer; the
+    /// builder is not a periodic update callback. Keep it cheap and idempotent.
+    ///
+    /// Create persistent entities, such as an [`InputState`](crate::input::InputState)
+    /// or a child view, before opening and capture their handles in the builder.
+    /// Creating them with `cx.new(...)` inside the builder replaces them on
+    /// each rebuild and loses their editing state.
+    ///
+    /// `open_dialog` initially focuses the dialog shell, replacing any focus
+    /// set before the call. To choose initial content focus, set it only on
+    /// the builder's first invocation, with a guard captured separately for
+    /// each opening. Never focus unconditionally on subsequent rebuilds: that
+    /// would steal focus from another control or a nested dialog.
+    ///
+    /// # Examples
+    ///
+    /// ```ignore
+    /// use std::cell::Cell;
+    /// use gpui_kit::{AppContext as _, Focusable as _};
+    /// use gpui_kit::component::{WindowExt as _, input::{Input, InputState}};
+    ///
+    /// // Both the input and the one-time focus guard belong to this opening.
+    /// let input = cx.new(|cx| InputState::new(window, cx).placeholder("URL"));
+    /// let initial_focus = Cell::new(true);
+    /// window.open_dialog(cx, move |dialog, window, cx| {
+    ///     if initial_focus.replace(false) {
+    ///         input.focus_handle(cx).focus(window, cx);
+    ///     }
+    ///     dialog.title("Import").child(Input::new(&input))
+    /// });
+    /// ```
+    fn open_dialog<F>(&mut self, cx: &mut App, build: F) -> DialogId
     where
         F: Fn(Dialog, &mut Window, &mut App) -> Dialog + 'static;
 
@@ -36,6 +80,11 @@ pub trait WindowExt: Sized {
     ///
     /// This is a convenience method for opening an alert dialog with opinionated defaults.
     /// The footer buttons are center-aligned and include an icon based on the variant.
+    ///
+    /// The builder follows the same rendering contract as
+    /// [`WindowExt::open_dialog`]: it may run again when the dialog layer is
+    /// rebuilt. Keep it cheap and create persistent entities before opening,
+    /// not inside the builder.
     ///
     /// # Examples
     ///
@@ -49,15 +98,35 @@ pub trait WindowExt: Sized {
     ///         .show_cancel(true)
     /// });
     /// ```
-    fn open_alert_dialog<F>(&mut self, cx: &mut App, build: F)
+    fn open_alert_dialog<F>(&mut self, cx: &mut App, build: F) -> DialogId
     where
         F: Fn(AlertDialog, &mut Window, &mut App) -> AlertDialog + 'static;
 
+    /// Returns the [`DialogId`] of the top active Dialog, the one that
+    /// [`WindowExt::close_dialog`] closes.
+    ///
+    /// Compare it with a stored id to close that dialog only while nothing is open above it.
+    /// A dialog that is playing its exit transition is no longer active.
+    ///
+    /// The provided implementation returns `None`; [`Window`] overrides it.
+    fn active_dialog(&mut self, cx: &mut App) -> Option<DialogId> {
+        let _ = cx;
+        None
+    }
+
     /// Return true, if there is an active Dialog.
+    ///
+    /// A dialog that is playing its exit transition is no longer active: it
+    /// accepts no input and will unmount when the transition finishes.
     fn has_active_dialog(&mut self, cx: &mut App) -> bool;
 
     /// Closes the last active Dialog.
     fn close_dialog(&mut self, cx: &mut App);
+
+    /// Closes the Dialog `id` returned by [`WindowExt::open_dialog`], even when other
+    /// dialogs are open above it. Focus stays where it is unless that dialog is the top one.
+    /// Does nothing when it is already closed.
+    fn close_dialog_by_id(&mut self, id: DialogId, cx: &mut App);
 
     /// Closes all active Dialogs.
     fn close_all_dialogs(&mut self, cx: &mut App);
@@ -121,34 +190,51 @@ impl WindowExt for Window {
     }
 
     #[inline]
-    fn open_dialog<F>(&mut self, cx: &mut App, build: F)
+    fn open_dialog<F>(&mut self, cx: &mut App, build: F) -> DialogId
     where
         F: Fn(Dialog, &mut Window, &mut App) -> Dialog + 'static,
     {
         WindowState::update(self, cx, move |root, window, cx| {
-            root.open_dialog(build, window, cx);
+            root.open_dialog(build, window, cx)
         })
     }
 
     #[inline]
-    fn open_alert_dialog<F>(&mut self, cx: &mut App, build: F)
+    fn open_alert_dialog<F>(&mut self, cx: &mut App, build: F) -> DialogId
     where
         F: Fn(AlertDialog, &mut Window, &mut App) -> AlertDialog + 'static,
     {
-        self.open_dialog(cx, move |_, window, cx| {
-            build(AlertDialog::new(cx), window, cx).build_surface(window, cx)
+        self.open_dialog(cx, move |dialog, window, cx| {
+            let alert = AlertDialog::new(cx).with_default_button_focus(dialog.default_button_focus);
+            build(alert, window, cx).build_surface(window, cx)
         })
+    }
+
+    #[inline]
+    fn active_dialog(&mut self, cx: &mut App) -> Option<DialogId> {
+        let window_id = self.window_handle().window_id();
+        WindowState::read(self, cx).active_dialog(window_id)
     }
 
     #[inline]
     fn has_active_dialog(&mut self, cx: &mut App) -> bool {
-        !WindowState::read(self, cx).active_dialogs.is_empty()
+        WindowState::read(self, cx)
+            .active_dialogs
+            .iter()
+            .any(|dialog| !dialog.closing)
     }
 
     #[inline]
     fn close_dialog(&mut self, cx: &mut App) {
         WindowState::update(self, cx, |root, window, cx| {
             root.close_dialog(window, cx);
+        })
+    }
+
+    #[inline]
+    fn close_dialog_by_id(&mut self, id: DialogId, cx: &mut App) {
+        WindowState::update(self, cx, |root, window, cx| {
+            root.close_dialog_by_id(id, window, cx);
         })
     }
 

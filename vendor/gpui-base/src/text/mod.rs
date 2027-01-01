@@ -1,5 +1,11 @@
+#[cfg(test)]
+mod block_surface_tests;
+mod caret;
 mod document;
+pub mod editor_host;
+mod editor_seam;
 mod format;
+mod hit_test;
 mod inline;
 mod inline_element;
 mod inline_flow;
@@ -7,6 +13,9 @@ mod inline_object;
 #[cfg(test)]
 mod inline_virtual_tests;
 mod markdown_ext;
+mod measurement;
+#[cfg(test)]
+mod nesting_tests;
 mod node;
 mod range_highlight;
 pub(crate) mod selection;
@@ -17,7 +26,9 @@ mod style;
 mod text_view;
 mod utils;
 
+pub use editor_host::CaretAffinity;
 use gpui::{App, ElementId, IntoElement, RenderOnce, SharedString, Window};
+pub use hit_test::SourceHit;
 pub use inline_element::*;
 pub use markdown_ext::*;
 pub use node::{CodeBlock, TableData};
@@ -28,6 +39,7 @@ pub use style::*;
 pub use text_view::*;
 
 pub(crate) fn init(cx: &mut App) {
+    inline::init(cx);
     state::init(cx);
 }
 

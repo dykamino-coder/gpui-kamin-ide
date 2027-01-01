@@ -43,7 +43,7 @@ fn draw(cx: &mut VisualTestContext) {
     }
 }
 
-fn press(key: &str, cx: &mut VisualTestContext) {
+fn press(key: &'static str, cx: &mut VisualTestContext) {
     cx.update(|window, cx| window.dispatch_keystroke(Keystroke::parse(key).unwrap(), cx));
 }
 

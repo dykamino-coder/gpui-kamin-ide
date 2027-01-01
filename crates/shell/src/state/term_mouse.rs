@@ -144,7 +144,7 @@ impl RootView {
         }
     }
 
-    pub(crate) fn term_wheel(&mut self, ev: &gpui::ScrollWheelEvent, cx: &mut Context<Self>) {
+    pub(crate) fn term_wheel(&mut self, ev: &gpui::ScrollEvent, cx: &mut Context<Self>) {
         let Some(mode) = self.active_terminal().map(|term| term.mode()) else {
             return;
         };

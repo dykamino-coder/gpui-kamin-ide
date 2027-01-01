@@ -3,7 +3,7 @@ mod break_classes;
 mod wrap_modes;
 
 use crate::{FontId, FontRun, Pixels, SharedString, TextRun, TextSystem, px};
-use collections::HashMap;
+use gpui_util::collections::FxHashMap as HashMap;
 use std::{borrow::Cow, iter, sync::Arc};
 
 /// Determines whether to truncate text from the start or end.
@@ -140,12 +140,11 @@ impl LineWrapper {
         width
     }
 
-    fn wrap_line_policy<'a>(
+    fn wrap_css_line<'a>(
         &'a mut self,
         fragments: &'a [LineFragment],
         wrap_width: Pixels,
         indent_adjustment: IndentAdjustment,
-        css: bool,
     ) -> impl Iterator<Item = Boundary> + 'a {
         let mut width = px(0.);
         let mut first_non_whitespace_ix = None;
@@ -170,12 +169,7 @@ impl LineWrapper {
                             continue;
                         }
 
-                        let word = if css {
-                            Self::is_css_word_char(c)
-                        } else {
-                            Self::is_word_char(c)
-                        };
-                        if word {
+                        if Self::is_css_word_char(c) {
                             if prev_c == ' ' && c != ' ' && first_non_whitespace_ix.is_some() {
                                 last_candidate_ix = ix;
                                 last_candidate_width = width;
@@ -187,7 +181,7 @@ impl LineWrapper {
                             // not be left dangling at the end of a line.
                             if c != ' '
                                 && first_non_whitespace_ix.is_some()
-                                && (!css || !Self::is_no_break_after(prev_c))
+                                && !Self::is_no_break_after(prev_c)
                             {
                                 last_candidate_ix = ix;
                                 last_candidate_width = width;
@@ -223,16 +217,13 @@ impl LineWrapper {
                 // на строке-границе символ после переноса видит фантомный
                 // пробел и рождает ложный кандидат (слово ровно в ширину
                 // колонки рвалось как «x»+«xxxx»).
-                // Редактор сохраняет upstream-контракт состояния после переноса.
-                if css {
-                    prev_c = new_prev_c;
-                }
+                prev_c = new_prev_c;
                 width += item_width;
                 // KaminIDE patch: пробел за краем строки висит (css-text §3:
                 // trailing spaces hang) и сам перенос не вызывает — иначе он
                 // переезжает в начало следующей строки и крадёт её ширину.
                 let hanging_space =
-                    css && matches!(candidate, WrapBoundaryCandidate::Char { character: ' ' });
+                    matches!(candidate, WrapBoundaryCandidate::Char { character: ' ' });
                 // KaminIDE patch: АВАРИЙНЫЙ разрыв (слово шире строки,
                 // законного кандидата нет) не ставится перед знаком, которым
                 // строка начаться не может: UAX #14 LB11 `× WJ` и LB12a
@@ -243,8 +234,7 @@ impl LineWrapper {
                 // на вторую строку ряда. Законный кандидат
                 // (`last_candidate_ix > 0`) по-прежнему сильнее: там переносим
                 // как раньше.
-                let glue_ahead = css
-                    && last_candidate_ix == 0
+                let glue_ahead = last_candidate_ix == 0
                     && matches!(
                         candidate,
                         WrapBoundaryCandidate::Char { character: c }
@@ -311,7 +301,6 @@ impl LineWrapper {
 
                     return Some(Boundary::new(last_wrap_ix, next_indent));
                 }
-                prev_c = new_prev_c;
             }
 
             None
@@ -1841,12 +1830,16 @@ mod tests {
 
         // When base_indent + extra fits within wrap width (6 + 2 + 2 <= 10),
         // the extra indent is applied and not clamped.
+        // Spaces count toward the width, so the separators occupy their own rows
+        // rather than overflowing the preceding row or splitting the following word.
         //
         // Expected wrapped lines (10 columns):
         //   |      ab  |  (row 0: 6 spaces + "ab ", len 9)
         //   |        cd|  (row 1: 8 spaces + "cd", len 10)
-        //   |        ef|  (row 2: 8 spaces + "ef", len 10)
-        //   |        gh|  (row 3: 8 spaces + "gh", len 10)
+        //   |          |  (row 2: 8 spaces + " ", len 9)
+        //   |        ef|  (row 3: 8 spaces + "ef", len 10)
+        //   |          |  (row 4: 8 spaces + " ", len 9)
+        //   |        gh|  (row 5: 8 spaces + "gh", len 10)
         assert_eq!(
             wrapper
                 .wrap_line(
@@ -1858,7 +1851,8 @@ mod tests {
             &[
                 Boundary::new(9, 8),
                 Boundary::new(11, 8),
-                Boundary::new(13, 8),
+                Boundary::new(12, 8),
+                Boundary::new(14, 8),
                 Boundary::new(15, 8),
             ]
         );
