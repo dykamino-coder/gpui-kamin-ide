@@ -9,6 +9,8 @@ use crate::state::loader_cover::CoverFrame;
 use crate::web::{held, outdated};
 use gpui::{AppContext as _, Entity, TestAppContext};
 
+const CONSOLE: &str = "passage-console";
+
 fn open(cx: &mut TestAppContext, chats: &[&str]) -> Entity<RootView> {
     cx.update(gpui_component::init);
     let (tx, _rx) = smol::channel::unbounded();
@@ -101,6 +103,21 @@ fn a_silent_page_stands_under_its_cover_and_holds_up_nobody(cx: &mut TestAppCont
     });
 }
 
+#[gpui::test]
+fn a_chat_seen_as_a_console_stands_anew_each_time(cx: &mut TestAppContext) {
+    let root = open(cx, &["passage-i"]);
+    let view = chat_view_of("passage-i");
+    root.update(cx, |root, cx| {
+        for console in [false, true] {
+            root.zen.console = console;
+            root.zen.on = true;
+            root.zen.there.insert(view.clone(), (1, 1));
+            root.set_zen(false, cx);
+            assert_eq!(root.zen.there.contains_key(&view), !console);
+        }
+    });
+}
+
 // The one test that leaves the canvas: what the panel has missed is one for the
 // whole process, and tests run side by side.
 #[gpui::test]
@@ -125,12 +142,24 @@ fn the_way_back_waits_for_the_panel_of_the_chat(cx: &mut TestAppContext) {
         // And a late one stands under its cover.
         root.change_zen(ZenEvent::Toggle, cx);
         outdated::missed(CHAT_VIEW_ID, 8);
+        outdated::missed(CONSOLE, 1);
+        assert!(!root.zen_leaves() && !root.zen_left_behind(CONSOLE));
         root.change_zen(ZenEvent::Toggle, cx);
+        assert!(root.zen_leaves(), "the panels catch up from the press on");
+        assert_eq!(
+            root.zen_passage_pages(),
+            [CHAT_VIEW_ID],
+            "and hold up nobody"
+        );
     });
     cx.executor().advance_clock(LIMIT);
     cx.run_until_parked();
     root.update(cx, |root, cx| {
-        assert!(!root.zen_shown());
+        assert!(!root.zen_shown() && !root.zen_leaves());
+        assert!(root.zen_left_behind(CONSOLE), "not the picture from before");
+        assert!(!root.zen_left_behind("passage-other-panel"));
+        assert!(outdated::current(CONSOLE, 1));
+        assert!(!root.zen_left_behind(CONSOLE));
         assert_eq!(root.chat_cover_frame(), CoverFrame::Quiet);
         // The page had this chat all along, its picture is still the old one.
         let now = std::time::Instant::now();
