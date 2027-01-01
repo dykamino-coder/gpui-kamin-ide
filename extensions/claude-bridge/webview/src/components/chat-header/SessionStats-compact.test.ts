@@ -22,7 +22,7 @@ describe('compact boundary → context meter (INC-2026-0045)',()=>{
   expect(display).toContain('≈');add([turn(4,18000)]);display=text(SessionStats());expect(display).toContain('18K');expect(display).not.toContain('≈')
  })
  it('shows explicit pending context when a completed compact has no usable post-token metadata',()=>{
-  add([turn(1,978010),boundary(2),summary(3)]);const display=text(SessionStats());expect(display).toContain('Context pending');expect(display).not.toContain('978K');expect(display).not.toContain('0%')
+  add([turn(1,978010),boundary(2),summary(3)]);const display=text(SessionStats());expect(display).toContain('Context pending');expect(text(SessionStats({variant:'pills'}))).toMatch(/^Context\s+pending/);expect(display).not.toContain('978K');expect(display).not.toContain('0%')
  })
  it('preserves archived peak/cost while Current reflects the compact boundary',()=>{
   add([turn(1,978010),boundary(2,15098),summary(3)]);activeSegmentTsByTab.value=new Map([['a',time(2)]])

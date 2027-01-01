@@ -5,6 +5,7 @@
 // clock are combined, so client and server clocks never need to agree.
 
 import type { ClientTiming } from '@kamin/bridge-contracts/mcp-timing'
+import { keepLatest } from '@kamin/bridge-contracts/keep-latest'
 
 export interface McpPhases {
   /** CLI request received → mcp:call accepted by the socket (admission, task store). */
@@ -38,9 +39,7 @@ const traces = new Map<string, Trace>()
 
 /** Starts tracing the call that will be sent as `requestId`. */
 export function traceStart(requestId: string, startedAt: number): void {
-  traces.delete(requestId)
-  traces.set(requestId, { startedAt })
-  if (traces.size > MAX_TRACES) traces.delete(traces.keys().next().value!)
+  keepLatest(traces, requestId, { startedAt }, MAX_TRACES)
 }
 
 /** The mcp:call frame for `requestId` was accepted by the socket. */

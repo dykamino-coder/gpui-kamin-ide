@@ -5,7 +5,7 @@
 // An entry is found by its address. One without a token keeps the client that
 // was registered for the connector: some services let only known programs register.
 import fs from 'fs'
-import { retryHeld } from '../../move-folder'
+import { retryHeld } from '@kamin/bridge-client/node'
 import path from 'path'
 import crypto from 'crypto'
 import { app, safeStorage } from '@kaminide/host-compat'

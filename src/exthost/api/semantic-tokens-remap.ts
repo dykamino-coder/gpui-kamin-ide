@@ -2,7 +2,7 @@
 // STANDARD legend Monaco is registered with. Tokens whose type isn't in the
 // standard legend are dropped — but the LSP delta encoding (deltaLine,
 // deltaStartChar relative to the previous token) means we must track absolute
-// positions and re-delta the KEPT tokens, or the chain breaks. (B6n)
+// positions and re-delta the KEPT tokens, or the chain breaks.
 import type { SemanticTokensDto } from "../../api/language-feature-dtos.js"
 import { STANDARD_SEMANTIC_TOKEN_MODIFIERS, STANDARD_SEMANTIC_TOKEN_TYPES } from "../../api/semantic-tokens-legend.js"
 import type { SemanticTokensLegendLike } from "./language-feature-types.js"

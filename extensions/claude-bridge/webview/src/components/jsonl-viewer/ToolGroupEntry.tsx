@@ -17,11 +17,10 @@ interface ToolGroupEntryProps {
  *  that did nothing but call tools), collapsed into one block.
  *
  *  Shares its header with ToolUseGroup — the difference between "tools in one
- *  message" and "tools across messages" is ours, not the user's, and it used to
- *  leak out as two unrelated-looking blocks. What legitimately differs stays:
- *  this one spans several turns (so it can say so), carries the agent-lane
- *  accent + timestamp, and wears the assistant bubble shell so it fuses with
- *  the bubbles around it. */
+ *  message" and "tools across messages" is ours, not the user's. What
+ *  legitimately differs stays: this one spans several turns (so it can say so),
+ *  carries the agent-lane accent + timestamp, and wears the assistant bubble
+ *  shell so it fuses with the bubbles around it. */
 export function ToolGroupEntry({ entry, toolResults }: ToolGroupEntryProps): JSX.Element {
   const [expanded, setExpanded] = useStepExpansion(`group-${entry.uuid}`)
   const groupEntries = entry._groupEntries as JsonlEntryData[]

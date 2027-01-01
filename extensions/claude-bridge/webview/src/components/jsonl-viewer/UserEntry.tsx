@@ -12,6 +12,7 @@ import { GoalResultBlock, parseGoalResult } from './GoalResultBlock'
 import { ToolResultBlock } from './ToolResultBlock'
 import { BoundedUserText } from './BoundedUserText'
 import { activeTabId } from '../../signals/tabs'
+import { fileName } from '../../lib/file-name'
 
 interface EditorContext {
   openedFile?: string
@@ -40,7 +41,6 @@ function splitEditorContext(text: string): { body: string; ctx: EditorContext | 
   }
 }
 
-function basename(p: string): string { return p.replace(/^.*[/\\]/, '') }
 function rangeLabel(r: EditorContext['selectedRange']): string {
   if (!r) return ''
   if (typeof r.line === 'number') return `L${r.line}`
@@ -111,7 +111,7 @@ export function UserEntry({ entry }: { entry: JsonlEntryData }): JSX.Element | n
             style="margin-left:4px;display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:7px;background:var(--bg-surface);color:var(--accent-primary);font:500 11.5px var(--font-mono);max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle"
           >
             <i class="fas fa-paperclip" style="font-size:14px;flex-shrink:0" />
-            <span style="overflow:hidden;text-overflow:ellipsis">{basename(ctxFile)}</span>
+            <span style="overflow:hidden;text-overflow:ellipsis">{fileName(ctxFile)}</span>
             {ctxRange && <span style="opacity:0.75;flex-shrink:0">· {ctxRange}</span>}
           </span>
         )}

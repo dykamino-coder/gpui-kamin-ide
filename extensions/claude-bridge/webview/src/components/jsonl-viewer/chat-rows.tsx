@@ -44,14 +44,12 @@ export function chatRows(opts: {
   const activity = (fold?: TurnStepsEntry, index?: number) => liveActivity(tab, model, endOf, fold, index)
   const out: JSX.Element[] = []
   // `visibleMerged` (segment-scoped, visibility-filtered, interrupt/skip
-  // flagged) and `ver` come from the cached render model. Mount
-  // only drawable rows in the current viewport with a margin on
-  // both sides, so a huge session doesn't build
-  // thousands of DOM nodes in one synchronous pass. A row that renders
-  // nothing never takes a slot (render-window.ts, INC-2026-0071): a tail
-  // of counted-but-empty rows used to mount nothing under the pill.
-  // The trailing fold shares the status slot. Counting it against the row
-  // limit would evict the first mounted message when the first tool arrives.
+  // flagged) and `ver` come from the cached render model. Mount only drawable
+  // rows in the current viewport with a margin on both sides, so a huge session
+  // doesn't build thousands of DOM nodes in one synchronous pass. A row that
+  // renders nothing never takes a slot (render-window.ts). The trailing fold
+  // shares the status slot. Counting it against the row limit would evict the
+  // first mounted message when the first tool arrives.
   const last = displayedEntries.at(-1)
   const slots = showActivity && !viewport.bottom && last && isTurnSteps(last)
     ? { ...viewport, limit: viewport.limit + 1 }

@@ -9,7 +9,7 @@ import { progressNotes } from './progress-notes.js'
 import { isSubagentRecord } from './transcript-roles.js'
 import { SessionActivity } from './session-activity.js'
 import { appendStreamingText, type StreamingTextDelta } from './streaming-delta.js'
-import { Channel, keepLatest, type Unsubscribe } from './util.js'
+import { addLatest, Channel, keepLatest, type Unsubscribe } from './util.js'
 
 export interface AssistantReply {
   messageId: string
@@ -119,7 +119,7 @@ export class SessionReplies {
       id, content: typeof content === 'string' ? content : content.map(block => ({ ...block })),
     } }
     keepLatest(this.streaming, id, copy, MESSAGE_LIMIT)
-    remember(this.streamed, id)
+    addLatest(this.streamed, id, SEEN_LIMIT)
     this.emit(id, copy, false, false)
   }
 
@@ -136,7 +136,7 @@ export class SessionReplies {
     const id = record.message?.id ?? record.uuid
     const key = record.uuid ?? id
     if (!id || !key || this.committed.has(key)) return
-    remember(this.committed, key)
+    addLatest(this.committed, key, SEEN_LIMIT)
     const prior = this.messages.get(id)
     const message = prior ? mergeAssistantEntry(prior, record) : record
     keepLatest(this.messages, id, message, MESSAGE_LIMIT)
@@ -154,9 +154,4 @@ export class SessionReplies {
   private emit(messageId: string, record: Pick<TranscriptRecord, 'message'>, final: boolean, replayed: boolean): void {
     this.replies.emit({ messageId, ...recordText(record), final, replayed, conversationId: this.context.conversationId() })
   }
-}
-
-function remember(seen: Set<string>, id: string): void {
-  seen.add(id)
-  if (seen.size > SEEN_LIMIT) seen.delete(seen.values().next().value!)
 }

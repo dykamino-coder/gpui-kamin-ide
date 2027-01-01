@@ -11,8 +11,10 @@
 
 import { warnLog } from '../../logging'
 import { registeredTimers } from '../../utils/registered-timers'
+import { keepLatest } from '@kamin/bridge-contracts/keep-latest'
+import { within } from '@kamin/bridge-contracts/within'
 
-const { clearTimeout, setTimeout } = registeredTimers('core.stats.database.revision-cache')
+const timers = registeredTimers('core.stats.database.revision-cache')
 
 export interface Revisioned<T> {
   revision: string
@@ -49,9 +51,7 @@ export function createRevisionCache<T>(opts: {
         .then((data) => {
           const e = { revision, at: Date.now(), data }
           if (inflight.get(key) !== p) return e
-          entries.delete(key)
-          entries.set(key, e)
-          while (entries.size > opts.max) entries.delete(entries.keys().next().value!)
+          keepLatest(entries, key, e, opts.max)
           return e
         })
         .finally(() => {
@@ -70,17 +70,11 @@ export function createRevisionCache<T>(opts: {
         const started = !inflight.has(key)
         const fresh = refresh(key, revision, compute)
         if (started) fresh.catch((err) => warnLog('[stats] background refresh failed', { key, error: String(err) }))
-        let timer: ReturnType<typeof setTimeout> | undefined
-        const stale = new Promise<Revisioned<T>>((resolve) => {
-          timer = setTimeout(() => resolve(e), freshWaitMs)
-        })
         try {
-          return await Promise.race([fresh, stale])
+          return await within(fresh, freshWaitMs, e, timers)
         } catch {
           // `fresh.catch` above logs the refresh error once; serve the bounded stale entry.
           return e
-        } finally {
-          clearTimeout(timer)
         }
       }
       return refresh(key, revision, compute)

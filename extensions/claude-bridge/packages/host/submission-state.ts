@@ -179,7 +179,7 @@ export class WorkspaceSubmissionState implements SubmissionStorage {
           snapshot.consumedRows.length === 0 && snapshot.submissions.every(item =>
             !item.source && item.bytes <= 2048 && !item.receipt.warning && item.receipt.id.length <= 128)
         const data = small ? JSON.stringify(snapshot) : ledgerChunks(snapshot)
-        await replaceFile(this.file, data, true, false)
+        await replaceFile(this.file, data, { createDirectory: false })
       }
       catch (error) { this.failures++; throw error }
     }, this)

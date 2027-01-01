@@ -1,4 +1,5 @@
 import crypto from 'node:crypto'
+import { keepLatest } from '@kamin/bridge-contracts/keep-latest'
 
 // Process-local correlation only. Never persist this key or emit input strings.
 const key = crypto.randomBytes(32)
@@ -72,8 +73,7 @@ export function recordSkillsSnapshot(
     changed,
     count: Object.keys(snapshot).length,
   }
-  published.set(scope, context)
-  if (published.size > 4096) published.delete(published.keys().next().value!)
+  keepLatest(published, scope, context, 4096)
   append({ ...context, boot, at: Date.now(), stage: 'snapshot' })
   return context
 }

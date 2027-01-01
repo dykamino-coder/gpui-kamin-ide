@@ -6,6 +6,7 @@ import { anchorOf, type LineAnchor } from './pump-anchor'
 import type { PumpPosition, SegmentPumpOptions } from './pump-options'
 import type { PumpParents } from './pump-parents'
 import { KEEP_RAW_BYTES, type SkippedLines, type SkippedLine } from './skipped-lines'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 const READ_CHUNK = 64 * 1024
 /** Entries appended to the log per batch (source bytes). */
@@ -73,7 +74,7 @@ export function* lineBatches(
     try {
       batch.entries.push(JSON.parse(text) as JsonlEntry)
     } catch (error) {
-      skip(error instanceof Error ? error.message : String(error))
+      skip(errorText(error))
     }
   }
   for (let pos = from; pos < to;) {

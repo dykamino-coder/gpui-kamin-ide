@@ -72,18 +72,22 @@ impl RootView {
         }
     }
 
+    /// Карточка с этим id всё ещё та, чей это таймер.
+    fn is_toast_timer(
+        &self,
+        id: &str,
+        timer: &std::sync::Arc<crate::ui::toasts::ToastTimer>,
+    ) -> bool {
+        (self.toast_timers.get(id)).is_some_and(|current| std::sync::Arc::ptr_eq(current, timer))
+    }
+
     /// Повторная проверка на UI-потоке отменяет уже поставленное истечение при hover/focus.
     pub(crate) fn expire_toast(
         &mut self,
         id: String,
         timer: std::sync::Arc<crate::ui::toasts::ToastTimer>,
     ) {
-        if self
-            .toast_timers
-            .get(&id)
-            .is_some_and(|current| std::sync::Arc::ptr_eq(current, &timer))
-            && timer.expired()
-        {
+        if self.is_toast_timer(&id, &timer) && timer.expired() {
             self.dismiss_toast(id);
         }
     }
@@ -94,11 +98,7 @@ impl RootView {
         id: String,
         timer: std::sync::Arc<crate::ui::toasts::ToastTimer>,
     ) {
-        if self
-            .toast_timers
-            .get(&id)
-            .is_some_and(|current| std::sync::Arc::ptr_eq(current, &timer))
-        {
+        if self.is_toast_timer(&id, &timer) {
             self.toast_timers.remove(&id);
             self.finish_toast(&id);
         }

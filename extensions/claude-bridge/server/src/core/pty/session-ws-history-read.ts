@@ -17,6 +17,7 @@ import { ResumeNotFoundError } from './session-resume-not-found'
 import { startupStep } from './session-startup'
 import { sendFrameNow } from './session-wire'
 import type { SocketContext, SocketMessage } from './session-ws-context'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 /** Where the chat is read from. */
 interface Stored {
@@ -65,7 +66,7 @@ export async function handleHistoryRead(ctx: SocketContext, msg: SocketMessage<'
   } catch (error) {
     if (!ctx.ownsStartup(operation)) return
     if (error instanceof ResumeNotFoundError) return void sendFrameNow(ctx.ws, { type: 'session:resume-not-found' })
-    errorLog('Stored chat not read', { error: error instanceof Error ? error.message : String(error) })
+    errorLog('Stored chat not read', { error: errorText(error) })
     ctx.sendError(ctx.ws, storageFailure(error) ?? 'The history of this chat could not be read')
   } finally {
     release()

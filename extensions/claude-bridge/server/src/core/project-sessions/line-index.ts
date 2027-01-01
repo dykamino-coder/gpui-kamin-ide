@@ -1,17 +1,16 @@
-// Sparse line index of a transcript: the byte offset of every STRIDE-th line.
+// Sparse line index of a transcript: the byte offset of every STRIDE-th line,
+// so that a page of a 200 MB conversation is read without walking the file from
+// its start.
 //
-// `from_index` and `tail` used to walk the whole file on every call, so paging
-// through a 200 MB conversation read it again for each page. The index is built
-// once by a newline scan (no JSON parsing) and then only extended over the bytes
-// appended since: transcripts grow at the end. A different file (identity), a
-// shorter one, or a same-size rewrite starts it over. Memory is one number per
-// STRIDE lines; transcript text is never kept.
+// The index is built once by a newline scan (no JSON parsing) and then only
+// extended over the bytes appended since: transcripts grow at the end. A
+// different file (identity), a shorter one, or a same-size rewrite starts it
+// over. Memory is one number per STRIDE lines; transcript text is never kept.
 //
-// The offsets are also kept on disk, in the conversation digest next to the
-// log (engine/transcript-digest.ts): when it exists, the index starts from it
-// and scans only what follows; when it does not, the scan here serves the
-// call (the chat tools never write; the server builds the digest as the log
-// grows, engine/transcript-digest.ts).
+// The offsets are also kept on disk, in the conversation digest next to the log
+// (engine/transcript-digest.ts), which the server builds as the log grows. When
+// it exists, the index starts from it and scans only what follows; when it does
+// not, the scan here serves the call (the chat tools never write).
 
 import fs from 'node:fs'
 import type fsp from 'node:fs/promises'
@@ -19,6 +18,7 @@ import { DIGEST_STRIDE } from '../engine/digest-records'
 import { sidecarOf } from '../engine/digest-sidecar'
 import { digestOf } from '../engine/transcript-digest'
 import { CHUNK_BYTES, MAX_LINE_BYTES, readWindow, type Line } from './line-reader'
+import { keepLatest } from '@kamin/bridge-contracts/keep-latest'
 
 export const STRIDE = DIGEST_STRIDE
 const SCAN_CHUNK = 1024 * 1024
@@ -77,9 +77,7 @@ export async function lineIndex(file: string, fh: fsp.FileHandle, signal?: Abort
     const idx = await scan
     // An append or replacement may have started a newer scan in the meantime.
     if (pending.get(file)?.scan === scan && idx.size === st.size) {
-      cache.delete(file)
-      cache.set(file, idx)
-      if (cache.size > CACHE_LIMIT) cache.delete(cache.keys().next().value!)
+      keepLatest(cache, file, idx, CACHE_LIMIT)
     }
     signal?.throwIfAborted()
     return idx

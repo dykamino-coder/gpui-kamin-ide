@@ -62,6 +62,8 @@ mod os_open;
 mod output_log;
 mod overlay;
 mod probe;
+#[cfg(windows)]
+mod reg_query;
 mod root;
 mod shutdown;
 mod slot_toggle;
@@ -138,7 +140,7 @@ fn main() {
 
     let ahead = startup::begin_ahead();
     // CEF поднимаем в браузерном процессе; кадры и элементы — следующие фазы.
-    // ⚠ Отложить init за первый кадр НЕЛЬЗЯ: пробовано (#76, холодный старт) —
+    // ⚠ Отложить init за первый кадр НЕЛЬЗЯ: пробовано (холодный старт) —
     // окно рисуется ЧЁРНЫМ (init участвует в постановке D3D/подложки до окна);
     // откатано сразу по скрину.
     web::init();

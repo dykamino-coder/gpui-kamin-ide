@@ -28,6 +28,7 @@ export interface BridgeTransport {
 import { joinParts } from '@kamin/bridge-contracts/message-parts'
 import { historyDelivery, type HistoryBatch } from './history-delivery'
 import type { EventFrame, ReplyFrame, WaitFrame } from './transport-frames'
+import { keepLatest } from '@kamin/bridge-contracts/keep-latest'
 type Listener = Pick<Window, 'addEventListener'> & Partial<Pick<Window, 'removeEventListener'>>
 /** `window` receives window-message frames when the port has no private
  * subscription, and `pagehide` diagnostics. `reportFailure` learns of every
@@ -114,8 +115,7 @@ export function createBridgeTransport(
       if (!p) return
       pending.delete(msg.id)
       p.deadline.dispose()
-      recentlySettled.set(msg.id, p.channel)
-      if (recentlySettled.size > 64) recentlySettled.delete(recentlySettled.keys().next().value!)
+      keepLatest(recentlySettled, msg.id, p.channel, 64)
       if (msg.ok) p.resolve(msg.result)
       else
         p.reject(

@@ -92,24 +92,6 @@ export function reconcileQueueWithEntries(tabId: string): void {
   localQueue.value = next
 }
 
-// TTL sweep: anything older than 10 minutes without a matching JSONL entry
-// is likely stale (user aborted, CLI crashed, etc.) — drop it.
-const QUEUE_TTL_MS = 10 * 60 * 1000
-export function sweepStaleQueue(): void {
-  const now = Date.now()
-  let changed = false
-  const next = new Map(localQueue.value)
-  for (const [tabId, list] of next) {
-    const fresh = list.filter(i => i.hostOwned || now - i.enqueuedAt < QUEUE_TTL_MS)
-    if (fresh.length === list.length) continue
-    changed = true
-    claims.prune(tabId, fresh)
-    if (fresh.length === 0) next.delete(tabId)
-    else next.set(tabId, fresh)
-  }
-  if (changed) localQueue.value = next
-}
-
 export const activeLocalQueue = computed<LocalQueueItem[]>(() => {
   const id = activeTabId.value
   if (!id) return []

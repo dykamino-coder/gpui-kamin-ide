@@ -8,6 +8,7 @@ import type { McpServerState } from './transports/context'
 import { refreshCatalog, type Catalog } from './catalog-refresh'
 import { noteMcpProgress } from './transports/request-deadline'
 import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 export interface MessageHandlerCtx {
   servers: Map<string, McpServerState>
@@ -39,7 +40,7 @@ export function handleServerMessage(
       if (result === CANCELLED) return
       sendResponse({ jsonrpc: '2.0', id: msg.id, result })
     }).catch(err => {
-      sendResponse({ jsonrpc: '2.0', id: msg.id, error: { code: -32603, message: err instanceof Error ? err.message : String(err) } })
+      sendResponse({ jsonrpc: '2.0', id: msg.id, error: { code: -32603, message: errorText(err) } })
     })
     return
   }

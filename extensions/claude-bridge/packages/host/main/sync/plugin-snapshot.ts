@@ -11,6 +11,7 @@ import { addDeclaredCommands, collectComponentFiles, loadNonSensitiveOptions } f
 import { manifestPathRefs, readText } from './plugin-files'
 import { approvedPluginHooks, rewritePluginMcpMatchers } from './plugin-hooks'
 import { collectPluginModuleTree } from './plugin-modules'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 function proxyManifest(manifest: Record<string, unknown>, fallbackName: string): Record<string, unknown> {
   // `types` is the contract of a hooks module, which does run in the CLI.
@@ -69,7 +70,7 @@ export async function buildPluginSnapshots(
       const outputStyleRefs =
         manifest.outputStyles !== undefined ? manifestPathRefs(manifest.outputStyles) : ['output-styles']
       const experimental =
-        manifest.experimental && typeof manifest.experimental === 'object' && !Array.isArray(manifest.experimental)
+        isRecord(manifest.experimental)
           ? (manifest.experimental as Record<string, unknown>)
           : {}
       const themeSpec = experimental.themes ?? manifest.themes

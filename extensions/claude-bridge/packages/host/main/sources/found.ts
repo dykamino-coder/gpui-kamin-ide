@@ -3,6 +3,7 @@ import { presentOr } from '../components/folders'
 import { explain } from './failure'
 import type { Taken } from './ledger'
 import type { SourcePaths } from './moved-paths'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 /** Changes that survive a failed item, and non-fatal housekeeping notes. */
 export interface CopyReport {
@@ -54,8 +55,7 @@ export const held = <T>(read: Promise<T[]>, folder: string, failed: Failed): Pro
   presentOr(read, []).catch((error) => { failed(folder, error); return [] })
 
 export type Json = Record<string, unknown>
-export const isObject = (value: unknown): value is Json => !!value && typeof value === 'object' && !Array.isArray(value)
-export const objectOf = (value: unknown): Json => isObject(value) ? value : {}
+export const objectOf = (value: unknown): Json => isRecord(value) ? value : {}
 
 /** `__proto__` is a possible name: define, never assign. */
 export const put = (target: Json, name: string, value: unknown): void => {

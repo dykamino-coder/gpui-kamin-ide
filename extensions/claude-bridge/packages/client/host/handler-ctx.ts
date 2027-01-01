@@ -11,7 +11,7 @@ export interface CoreCtx {
   isIntentionallyDisconnected(): boolean
   noteSessionExit(code?: number): void
   noteIdentityConfirmed(): void
-  adoptConversationId(id: string, revision?: number, sessionId?: string): boolean
+  adoptConversationId(id: string, revision?: number, sessionId?: string, continues?: unknown): boolean
   terminateSessionWithError(error: string, awaitClosed?: boolean, reason?: ExtendedConnectionState['engineRefusal']): void
   holdRefusal(error: string): void
   noteRefusal(error: string, retry: boolean): void
@@ -53,7 +53,7 @@ export function createHandlerCtx(host: HandlerCtxHost): HandlerCtx {
     holdRefusal: (error) => core.holdRefusal(error),
     noteRefusal: (error, retry) => core.noteRefusal(error, retry),
     rejectConfiguration: (error) => core.rejectConfiguration(error),
-    setConversationId: (id, revision, sessionId) => core.adoptConversationId(id, revision, sessionId),
+    setConversationId: (id, revision, sessionId, continues) => core.adoptConversationId(id, revision, sessionId, continues),
     scheduleReconnect: () => core.scheduleReconnect(),
     noteSessionExit: (code) => core.noteSessionExit(code),
     noteIdentityConfirmed: () => core.noteIdentityConfirmed(),

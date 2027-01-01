@@ -2,10 +2,25 @@
 use std::{fs, io, io::Write as _, path::Path};
 
 pub(crate) fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    through_temporary(path, |tmp| write_through(tmp, bytes))
+}
+
+/// Как `replace`, но не ждёт диск: отключение питания может оставить файл
+/// пустым. Для того, что пишется десятками при закрытии и чего не жаль.
+pub(crate) fn replace_without_waiting(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    through_temporary(path, |tmp| {
+        if let Some(parent) = tmp.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(tmp, bytes)
+    })
+}
+
+fn through_temporary(path: &Path, write: impl FnOnce(&Path) -> io::Result<()>) -> io::Result<()> {
     let mut tmp = path.as_os_str().to_os_string();
     tmp.push(format!(".tmp.{}", std::process::id()));
     let tmp = std::path::PathBuf::from(tmp);
-    let result = write_through(&tmp, bytes).and_then(|_| fs::rename(&tmp, path));
+    let result = write(&tmp).and_then(|()| fs::rename(&tmp, path));
     if result.is_err() {
         // Ошибка очистки не должна подменять исходную ошибку записи/rename.
         let _ = fs::remove_file(tmp);

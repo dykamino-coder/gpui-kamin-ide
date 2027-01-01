@@ -20,6 +20,7 @@ import {
   approvalSelectionKey, handlerTypeLabel, formatHookDeclaration, formatReviewText,
   handlerTimeout, initiallySelectedHookHashes, isReviewableHandler, looksDangerous,
 } from './hook-approval-display'
+import { plural } from '@kamin/bridge-contracts/number-format'
 
 interface SelectionState {
   approvalKey: string
@@ -74,7 +75,7 @@ export function PluginHookApprovalModal({ requestedOnly = false, initial }: { re
 
   const commands = pending.hooks.every(h => handlerTypeLabel(h.handler) === 'command')
   const noun = commands ? 'command' : 'hook'
-  const amount = (n: number) => `${n} ${noun}${n === 1 ? '' : 's'}`
+  const amount = (n: number) => plural(n, noun)
   const owner = hookOwner(pending.pluginId)
   const reviewableHashes = pending.hooks.filter(h => isReviewableHandler(h.handler)).map(h => h.hash)
   const allSelected = reviewableHashes.length > 0 && reviewableHashes.every(hash => selected.has(hash))
@@ -92,7 +93,6 @@ export function PluginHookApprovalModal({ requestedOnly = false, initial }: { re
       return next
     })
   }
-
 
   return (
     <div class={modal.overlay} onClick={event => { if (event.target === event.currentTarget) notNow() }}>

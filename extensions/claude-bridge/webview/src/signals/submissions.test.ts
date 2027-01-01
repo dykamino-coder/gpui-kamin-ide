@@ -15,7 +15,7 @@ import {
 } from './submissions'
 
 import type { JsonlEntryData } from '../types/jsonl'
-import { clearLocalQueue, enqueueLocal, localQueue, reconcileQueueWithEntries, sweepStaleQueue } from './queue'
+import { clearLocalQueue, enqueueLocal, localQueue, reconcileQueueWithEntries } from './queue'
 import { storage } from '../lib/storage'
 import { KNOWN_ENGINES, type TabInfo } from '@kamin/bridge-contracts/types'
 import { tabs } from './tabs'
@@ -178,6 +178,18 @@ describe('submission transcript identity', () => {
     ])
   })
 
+  it('keeps a side question in its place while its answer grows, and after it', () => {
+    const asked = { id: 'side', text: '/btw what is this', createdAt: 1000, localResponseTitle: 'Side question' }
+    const rows = () => pendingSubmissionRows([], submissions.value.get('tab')!).map((row) => row.message?.content)
+    receiveSubmission('tab', { ...asked, state: 'sending' })
+    expect(rows()).toEqual(['/btw what is this'])
+    receiveSubmission('tab', { ...asked, state: 'sending', localResponse: '' })
+    expect(rows()).toEqual(['/btw what is this', ''])
+    receiveSubmission('tab', { ...asked, state: 'sending', localResponse: 'A te' })
+    expect(rows()).toEqual(['/btw what is this', 'A te'])
+    receiveSubmission('tab', { ...asked, state: 'read', committed: true, localResponse: 'A test' })
+    expect(rows()).toEqual(['/btw what is this', 'A test'])
+  })
   it('shows an unconfirmed message where it was sent, not below newer stored rows', () => {
     receiveSubmission('tab', {
       id: 'old',
@@ -645,7 +657,6 @@ describe('submission transcript identity', () => {
       fallbackQueue: { afterOrd: 10, enqueuedAt: 124 },
     })
     reconcileQueueWithEntries('tab')
-    sweepStaleQueue()
     expect(localQueue.value.get('tab')?.map((item) => item.id)).toEqual(['second'])
   })
 

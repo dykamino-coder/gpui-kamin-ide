@@ -9,6 +9,7 @@ import { explainServerError } from '@kamin/bridge-contracts/server-unreachable'
 import type { ExternalMcpServerInfo } from '@kamin/bridge-contracts/types'
 import { tokenHash } from '../../sync-namespace'
 import { onPluginState } from './plugin-state'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 export interface CompatibilitySources {
   config: () => { serverUrl?: string; token?: string } | null | undefined
@@ -96,7 +97,7 @@ export class CompatibilityReports {
         // A review is announced just before its upload starts: let it, so that `waiting` waits for it.
         await Promise.resolve()
         kept.again = false
-        next = await this.collect(kept).catch(error => failed(error instanceof Error ? error.message : String(error)))
+        next = await this.collect(kept).catch(error => failed(errorText(error)))
       } while (kept.again)
       const changed = kept.read !== undefined && JSON.stringify(kept.read) !== JSON.stringify(next)
       kept.read = next

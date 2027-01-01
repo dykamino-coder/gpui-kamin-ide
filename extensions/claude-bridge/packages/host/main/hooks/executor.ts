@@ -21,6 +21,7 @@ import { scriptInvocation, type ScriptInvocation } from '../utils/script-file'
 import { tryWarmShell, warmKey } from '../mcp/tools/warm-shell'
 import { captureEnv, capturedEnv, ENV_PROBE_COMMAND, simpleNodeArgs } from './direct-node'
 import { collectHookResult, type HookProcessResult } from '../../hook-process'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 export { HOOK_OUTPUT_CAP, HOOK_OUTPUT_DRAIN_MS } from '../../hook-process'
 
 export interface HookExecuteRequest {
@@ -129,7 +130,7 @@ export async function executeHook(
       shell = await resolveHookShell(req.shell)
     } catch (err) {
       return {
-        stdout: '', stderr: err instanceof Error ? err.message : String(err),
+        stdout: '', stderr: errorText(err),
         exitCode: 127, outcome: 'error', durationMs: Date.now() - start,
       }
     }
@@ -232,7 +233,7 @@ export async function executeHook(
   } catch (err) {
     script?.file.dispose()
     return {
-      stdout: '', stderr: `spawn failed: ${err instanceof Error ? err.message : String(err)}`,
+      stdout: '', stderr: `spawn failed: ${errorText(err)}`,
       exitCode: 127, outcome: 'error', durationMs: Date.now() - start,
     }
   }

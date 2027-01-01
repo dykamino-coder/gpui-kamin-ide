@@ -1,5 +1,3 @@
-/** Hook notifications patch a turn. Keep only its flags for replay, never the
- * last assistant message or terminal title. One instance per connection. */
 /** One activity update as the host hands it to the page (session:activity). */
 export interface SessionActivityUpdate {
   hookDriven: boolean
@@ -15,6 +13,8 @@ export interface SessionActivityUpdate {
   cliLink?: { state: 'lost' | 'never'; since: number } | null
 }
 
+/** Hook notifications patch a turn. Keep only its flags for replay, never the
+ * last assistant message or terminal title. One instance per connection. */
 export class SessionActivity {
   private sessionId?: string
   private working?: boolean | undefined

@@ -3,6 +3,7 @@ import type { JsonlEntryData } from '../../types/jsonl'
 import { JsonlTimestamp } from './JsonlTimestamp'
 import { engineName } from '../../lib/engine-icon'
 import { EngineIcon } from '../common/EngineIcon'
+import { plural } from '@kamin/bridge-contracts/number-format'
 
 interface Item {
   kind?: string
@@ -10,10 +11,6 @@ interface Item {
   source?: string
   reason?: string
   engine?: string
-}
-
-function plural(n: number, word: string): string {
-  return `${n} ${word}${n === 1 ? '' : 's'}`
 }
 
 /** The hooks and configuration components one engine start cannot honour

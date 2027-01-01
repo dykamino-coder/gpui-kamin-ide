@@ -32,8 +32,8 @@ export interface HttpAnswer {
 /** Why a request failed: the server answered with an error `status`, the
  *  answer is not what the route promises (`invalid-answer`), its body is over
  *  `maxBytes` (`too-large`), the deadline passed (`timeout`), a signal
- *  cancelled it (`aborted`), or the network failed (`transport`). */
-/** `wire`: the server and this client do not speak one HTTP wire; the error's
+ *  cancelled it (`aborted`), or the network failed (`transport`).
+ *  `wire`: the server and this client do not speak one HTTP wire; the error's
  *  body is the WireRefusal and its message says which side to update. */
 export type HttpFailure = 'status' | 'invalid-answer' | 'too-large' | 'timeout' | 'aborted' | 'transport' | 'wire'
 

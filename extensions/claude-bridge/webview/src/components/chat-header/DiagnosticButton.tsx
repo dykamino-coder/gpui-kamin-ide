@@ -54,7 +54,7 @@ function collectRenderDiag(tabId: string): unknown {
       ver: model.ver,
     }
   } catch (err) {
-    return { error: err instanceof Error ? err.message : String(err) }
+    return { error: errorText(err) }
   }
 }
 

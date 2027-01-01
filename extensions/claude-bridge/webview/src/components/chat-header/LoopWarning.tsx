@@ -10,6 +10,7 @@ import { tabs } from '../../signals/tabs'
 import { hasPendingQuestion } from '../../signals/widgets'
 import { loopSignal } from '../../utils/loop-observation'
 import styles from './LoopWarning.module.css'
+import { addLatest } from '@kamin/bridge-contracts/keep-latest'
 
 interface Props {
   bridge: KaminBridgeApi
@@ -42,8 +43,7 @@ export function LoopWarning({ bridge, tabId, connected, working }: Props) {
   const dismiss = () =>
     setDismissed((previous) => {
       const next = new Set(previous)
-      next.add(key)
-      if (next.size > 64) next.delete(next.values().next().value!)
+      addLatest(next, key, 64)
       return next
     })
   const text =

@@ -12,6 +12,7 @@ import { commitFileChange } from './file-mutation'
 import { errorResult, textResult, type McpResult, MAX_READ_BYTES, isBlockedDevicePath } from './fs-shared'
 import { decodeText } from './text-codec'
 import { renderNotebook, notebookPage, type Notebook, type NotebookCell } from './notebook-render'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 async function notebookStat(file: string) {
   const stat = await fsp.stat(file)
@@ -62,7 +63,7 @@ async function mutateNotebook(
 
 function failure(err: unknown, file: string): McpResult {
   if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') return errorResult('Notebook not found: ' + file)
-  const msg = err instanceof Error ? err.message : String(err)
+  const msg = errorText(err)
   return errorResult(err instanceof SyntaxError ? 'Failed to parse notebook JSON: ' + msg : msg)
 }
 

@@ -6,7 +6,6 @@ import fs from 'node:fs'
 import { withSyncSnapshotLock } from '../sync/lock'
 import { getProjectSyncDir, getUserSyncDir, syncTurnedOff } from '../sync/storage'
 import { projectSettingsFiles } from '../pty/user-config-snapshot'
-import { record } from '../pty/mcp-modern'
 import type { PtySession } from '../types/pty'
 import { mergeClientHooks, unavailableHooks } from './source-merger'
 import { removeSessionHooks, registerSessionHooks, listSession, registeredBy } from './registry'
@@ -31,6 +30,7 @@ import {
   type HookDecision,
 } from '@kamin/bridge-contracts/hook-decision'
 import { takeClientRan, withClientGaps } from './client-post-hooks'
+import { recordOf } from '@kamin/bridge-contracts/is-record'
 
 export const HOOK_SYNC_ERROR =
   'Workspace hooks could not be synchronized. Reconnect this chat after workspace sync succeeds.'
@@ -226,7 +226,7 @@ export function codexToolCall(session: PtySession, tool: string, input: Record<s
       preContext = decision.additionalContext
     },
     after: async (result: unknown) => {
-      const event = record(result)?.isError === true ? 'PostToolUseFailure' : 'PostToolUse'
+      const event = recordOf(result)?.isError === true ? 'PostToolUseFailure' : 'PostToolUse'
       const decision = await run(event, event === 'PostToolUse' ? { tool_response: result } : { error: result })
       return applyPostDecision(result, decision, (reason) => refusal(event, reason), [preContext])
     },

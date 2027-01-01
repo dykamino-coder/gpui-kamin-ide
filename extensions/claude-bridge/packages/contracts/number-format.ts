@@ -7,6 +7,9 @@ export const compactNumber = (n: number): string =>
   // Made on first use: the first formatter of a page loads the locale data.
   (compact ??= new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 })).format(n)
 
+/** 1 file, 2 files. */
+export const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`
+
 /** An hour of the day: 09:00. */
 export const hourLabel = (hour: number | null): string =>
   hour === null ? '—' : `${String(hour).padStart(2, '0')}:00`

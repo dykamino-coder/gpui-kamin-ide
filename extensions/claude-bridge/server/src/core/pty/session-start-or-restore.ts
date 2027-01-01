@@ -4,6 +4,7 @@ import { registeredTimers } from '../utils/registered-timers'
 import { storageFailure } from '../utils/file-state'
 import type { RestartSettings } from './session-restart'
 import { RestartFailedError } from './session-restart-error'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 const { setTimeout } = registeredTimers('core.pty.session-restart')
 const RESTORE_ATTEMPTS = 3
@@ -35,14 +36,11 @@ export async function startOrRestore(
       restored = await start(previous).catch((restoreError: unknown) => {
         warnLog('Restart: restoring the previous settings failed', {
           attempt: attempt + 1,
-          error: restoreError instanceof Error ? restoreError.message : String(restoreError),
+          error: errorText(restoreError),
         })
         return null
       })
     }
-    throw new RestartFailedError(
-      storageFailure(error) ?? (error instanceof Error ? error.message : String(error)),
-      restored,
-    )
+    throw new RestartFailedError(storageFailure(error) ?? errorText(error), restored)
   }
 }

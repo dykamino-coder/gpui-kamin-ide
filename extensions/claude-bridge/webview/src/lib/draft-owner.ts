@@ -9,6 +9,7 @@ import { draftSaveFailures, noteFailure } from './draft-save-failure'
 import { emptyDraft, type WorkspaceDraft } from '@kamin/bridge-contracts/workspace-draft'
 import { attachmentSnapshot, readLegacyDraft, writeDocumentDraft } from './legacy-drafts'
 import { ReturnOnce, withReturned, type ReturnedBlock } from '@kamin/bridge-submissions'
+import { errorText } from './own-errors'
 
 export { draftSaveFailures }
 export interface DraftOwner { readonly tabId: string; readonly generation: number }
@@ -31,7 +32,6 @@ const entries = new Map<string, Entry>()
 const states = new Map<DraftOwner, OwnedValue>()
 let retained: Set<string> | undefined
 export const draftOperations = signal<DraftOperation[]>([])
-const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 function publish(): void {
   draftOperations.value = [...draftOperations.peek()]
 }
@@ -185,7 +185,7 @@ export function flushOwnedDraft(owner: DraftOwner): void {
   try {
     writeDocumentDraft(tabId, value, e.persisted)
   } catch (error) {
-    noteFailure(tabId, { kind: 'save', reason: `Draft not saved: ${reasonOf(error)}` })
+    noteFailure(tabId, { kind: 'save', reason: `Draft not saved: ${errorText(error)}` })
     return
   }
   e.persisted = value; e.snapshot = attachmentSnapshot(tabId)
@@ -266,7 +266,7 @@ export function startDraftOperation(owner: DraftOwner, label: string,
       } catch (error) {
         if (op.status === 'cancelled' || !ownsDraft(owner)) return
         op.status = 'failed'
-        op.error = error instanceof Error ? error.message : String(error)
+        op.error = errorText(error)
         publish()
       } finally { running = false; release(owner.tabId) }
     })()

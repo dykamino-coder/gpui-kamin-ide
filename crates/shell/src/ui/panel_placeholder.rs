@@ -3,7 +3,7 @@
 //! подсвеченный слот) вместо SVG — currentColor берётся из text_muted.
 
 use gpui::prelude::*;
-use gpui::{AnyElement, div, px};
+use gpui::{AnyElement, Div, div, px};
 use kamin_metrics as m;
 use kamin_theme::Palette;
 
@@ -70,6 +70,33 @@ pub fn slot_glyph_small(slot: SlotIcon, p: &Palette) -> AnyElement {
     glyph(slot, 1.0, rgba(p.text_muted))
 }
 
+/// Знак, имя и подсказка посреди панели. `.placeholder { text-align: center }`:
+/// многострочное имя иначе прижимается влево.
+fn empty(sign: AnyElement, label: &str, hint: Div, p: &Palette) -> Div {
+    let name = div()
+        .text_size(px(m::FS_TITLE))
+        .font_weight(gpui::FontWeight(560.0))
+        .text_color(rgba(p.text_primary))
+        .child(label.to_string());
+    let hint = hint
+        .text_size(px(m::FS_LINE))
+        .line_height(px(m::FS_LINE * 1.45))
+        .text_center();
+    div()
+        .size_full()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(px(m::SPACE_2))
+        .p(px(m::SPACE_5))
+        .text_center()
+        .text_color(rgba(p.text_muted))
+        .child(div().mb(px(m::SPACE_1)).child(sign))
+        .child(name)
+        .child(hint)
+}
+
 /// Пустое состояние панели: иконка слота + label + hint (+ `extra` — напр.
 /// кнопка «Open Tool ▾» в конце колонки).
 pub fn panel_placeholder_ex(
@@ -79,37 +106,11 @@ pub fn panel_placeholder_ex(
     extra: Option<AnyElement>,
     p: &Palette,
 ) -> AnyElement {
-    div()
+    let hint = div().child(hint.to_string());
+    empty(slot_glyph(slot, p), label, hint, p)
         .relative()
         .child(crate::probe::registry::probe_area("panel-placeholder"))
-        .size_full()
-        .flex()
-        .flex_col()
-        .items_center()
-        .justify_center()
-        .gap(px(m::SPACE_2))
-        .p(px(m::SPACE_5))
         .overflow_hidden()
-        .text_color(rgba(p.text_muted))
-        // `.placeholder { text-align: center }` — многострочный label иначе
-        // прижимается влево
-        .text_center()
-        .child(div().mb(px(m::SPACE_1)).child(slot_glyph(slot, p)))
-        .child(
-            div()
-                .text_size(px(m::FS_TITLE))
-                .font_weight(gpui::FontWeight(560.0))
-                .text_color(rgba(p.text_primary))
-                .child(label.to_string()),
-        )
-        .child(
-            div()
-                .text_size(px(m::FS_LINE))
-                .text_color(rgba(p.text_muted))
-                .line_height(px(m::FS_LINE * 1.45))
-                .text_center()
-                .child(hint.to_string()),
-        )
         .when_some(extra, |d, extra| d.child(extra))
         .into_any_element()
 }
@@ -130,33 +131,6 @@ pub fn activity_placeholder(icon: &str, label: &str, p: &Palette) -> AnyElement 
     // вовсе — один тул давал «play» в теле панели и «file» в баре.
     let icon_el: AnyElement =
         crate::ui::activity_bar::tool_glyph_split(icon, GLYPH, 16.0, rgba(p.text_disabled));
-    div()
-        .size_full()
-        .flex()
-        .flex_col()
-        .items_center()
-        .justify_center()
-        .gap(px(m::SPACE_2))
-        .p(px(m::SPACE_5))
-        // `.placeholder { text-align: center }` — центрируется весь блок,
-        // не только хинт
-        .text_center()
-        .text_color(rgba(p.text_muted))
-        .child(div().mb(px(m::SPACE_1)).child(icon_el))
-        .child(
-            div()
-                .text_size(px(m::FS_TITLE))
-                .font_weight(gpui::FontWeight(560.0))
-                .text_color(rgba(p.text_primary))
-                .child(label.to_string()),
-        )
-        .child(
-            div()
-                .text_size(px(m::FS_LINE))
-                .line_height(px(m::FS_LINE * 1.45))
-                .max_w(px(240.0))
-                .text_center()
-                .child("Nothing to show here yet."),
-        )
-        .into_any_element()
+    let hint = div().max_w(px(240.0)).child("Nothing to show here yet.");
+    empty(icon_el, label, hint, p).into_any_element()
 }

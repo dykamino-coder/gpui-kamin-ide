@@ -1,13 +1,14 @@
 import fs from 'node:fs'
 import { isUtf8 } from 'node:buffer'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 // A missing newline does not by itself mean the last record is incomplete.
 export function finalRecord(bytes: Buffer): JsonlEntry | null {
   if (!isUtf8(bytes)) return null
   try {
-    const row: unknown = JSON.parse(bytes.toString('utf8'))
-    return row && typeof row === 'object' && !Array.isArray(row) ? (row as JsonlEntry) : null
+    const row = JSON.parse(bytes.toString('utf8')) as JsonlEntry
+    return isRecord(row) ? row : null
   } catch {
     return null
   }

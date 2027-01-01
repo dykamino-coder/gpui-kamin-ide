@@ -13,6 +13,7 @@ import { readSubagentMeta } from '../project-sessions/agent-metadata'
 import { AgentHistoryIndex, childJournalModel, type AgentLink } from '@kamin/bridge-client/transcript'
 import { readJsonlLines } from './jsonl-lines'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
+import { addLatest } from '@kamin/bridge-contracts/keep-latest'
 
 /** Journals followed per session; older ones beyond it are retired by id. */
 export const MAX_CHILD_AGENTS = 256
@@ -188,8 +189,7 @@ export class ChildAgentIndex {
       for (const [id, j] of this.journals)
         if (oldest === undefined || (j.startedAt ?? '') < (this.journals.get(oldest)!.startedAt ?? '')) oldest = id
       this.journals.delete(oldest!)
-      if (this.retired.size >= MAX_RETIRED) this.retired.delete(this.retired.values().next().value!)
-      this.retired.add(oldest!)
+      addLatest(this.retired, oldest!, MAX_RETIRED)
       changed = true
     }
     return changed

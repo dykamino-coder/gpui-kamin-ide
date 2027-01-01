@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileOfCall, ruleIsFor } from '../pty/rule-files'
+import { keepLatest } from '@kamin/bridge-contracts/keep-latest'
 
 type Rule = { patterns: string[]; body: string }
 const published = new Map<string, Rule[]>()
@@ -20,8 +21,7 @@ export function antigravityToolRules(
   const file = settingsDir ? fileOfCall(tool, args, output) : undefined
   if (file === undefined) return []
   const rules = published.get(settingsDir) ?? readRules(settingsDir)
-  published.set(settingsDir, rules)
-  if (published.size > 32) published.delete(published.keys().next().value!)
+  keepLatest(published, settingsDir, rules, 32)
   return rules.filter((rule) => ruleIsFor(rule.patterns, cwd, file)).map((rule) => rule.body)
 }
 function readRules(settingsDir: string): Rule[] {

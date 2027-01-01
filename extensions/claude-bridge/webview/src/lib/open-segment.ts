@@ -10,11 +10,10 @@ import { activeSegmentTsByTab, setActiveSegment } from '../signals/compact-segme
 import { setArchivedView, archivedViewTs, archivedRange } from '../signals/jsonl'
 import { activeTabId } from '../signals/tabs'
 import { beginSegmentNav, failSegmentNav, segmentNavByTab, settleSegmentNav } from '../signals/segment-nav'
+import { errorText } from './own-errors'
 
 /** How long an archived segment's page may take before the load is given up. */
 export const SEGMENT_LOAD_TIMEOUT_MS = 20_000
-
-const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
 /** Back to the view that was shown before a failed load: the live window, or the
  *  archived segment still held on screen (its page was never replaced). */
@@ -28,7 +27,7 @@ function askCurrent(bridge: KaminBridgeApi, tabId: string): void {
     settleSegmentNav(tabId)
   } catch (error) {
     // The live window is back on screen; only its refresh failed.
-    failSegmentNav(tabId, { kind: 'current' }, `Current conversation was not refreshed: ${reasonOf(error)}`)
+    failSegmentNav(tabId, { kind: 'current' }, `Current conversation was not refreshed: ${errorText(error)}`)
   }
 }
 
@@ -43,7 +42,7 @@ function loadArchived(bridge: KaminBridgeApi, tabId: string, seg: DisplaySegment
     bridge.loadSegment(tabId, seg.fromTs, seg.toTs)
   } catch (error) {
     restoreView(tabId, previous)
-    failSegmentNav(tabId, target, `This conversation could not be loaded: ${reasonOf(error)}`)
+    failSegmentNav(tabId, target, `This conversation could not be loaded: ${errorText(error)}`)
   }
 }
 

@@ -20,7 +20,8 @@ export class CliActivity {
     private readonly delivery: { mod: boolean; queue: boolean },
   ) {}
 
-  publish(submissions: CliSubmissions | undefined): void {
+  /** `answering`: the CLI writes the answer to a side question in the panel that is open. */
+  publish(submissions: CliSubmissions | undefined, answering = false): void {
     const { session, state, delivery } = this
     inputActivity(session)
     sessionPolicyChanged(session.id)
@@ -42,7 +43,7 @@ export class CliActivity {
       sessionId: session.id,
       hookDriven: true,
       isWorking: isWorking && !maintenanceLine(session, turnOpen),
-      waiting,
+      waiting: waiting && !answering,
       // The chat queue accepts the first message while the terminal guard still waits for a composer.
       promptReady: promptReady || (delivery.queue && screen === 'busy' && state.pristinePrompt()),
       rawTitle: '',

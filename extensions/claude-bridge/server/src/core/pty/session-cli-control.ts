@@ -38,7 +38,7 @@ export class SessionCliControl {
   private readonly state: CliState
   private readonly stop: TurnInterrupt
   private readonly activity: CliActivity
-  private readonly dialog: CliDialog
+  readonly dialog: CliDialog
   private submissions?: CliSubmissions
   /** Bridge's own queue takes every message with an id (terminal-delivery.ts). */
   private readonly holdQueue: boolean
@@ -60,8 +60,9 @@ export class SessionCliControl {
     this.activity = new CliActivity(session, state, { mod: !!mod, queue: this.holdQueue })
     this.dialog = new CliDialog(
       session,
-      () => ({ blocked: state.blocked, panel: state.screen?.kind === 'panel' }),
+      () => ({ ...state.shown, panel: state.screen?.kind === 'panel' }),
       () => this.submissions?.refreshDialog(),
+      () => controls.get(session) === this && this.snapshot(),
     )
     this.stop = new TurnInterrupt({
       working: () => state.working() || (!mod && state.blocked),
@@ -185,14 +186,14 @@ export class SessionCliControl {
 
   snapshot(): void {
     this.stop.settle()
-    this.activity.publish(this.submissions)
+    this.dialog.side.settle()
+    this.activity.publish(this.submissions, this.dialog.side.answering)
   }
 
   replay(): void {
     this.link?.publish()
     this.snapshot()
-    // Reattach publishes the shared receipt registry once, after control state.
-    // Queue and terminal lifecycles already write their live outcomes there.
+    // Reattach publishes the shared receipt registry once: every lifecycle writes its outcomes there.
     const localIds = replayLocalCommands(this.session)
     publishReceiptWindow(this.session, [
       ...(this.submissions?.ids() ?? []),
@@ -202,10 +203,9 @@ export class SessionCliControl {
   }
 
   rawInput(data: string): void {
-    // Up can withdraw a native queued item without an addressed receipt. Stop
-    // correlating this process rather than attach a later UUID to the wrong ID.
+    // Up can withdraw a native queued item unsaid: a later UUID must not attach to the wrong ID.
     if (!isTerminalResponseInput(data)) {
-      this.dialog.changed()
+      this.dialog.typed()
       this.state.line.typed = true
     }
     if (data.includes('\r') || data.includes('\n')) this.state.line.written(this.state.screen)
@@ -276,10 +276,6 @@ export class SessionCliControl {
     // Older clients retain native mid-turn semantics, including their queue mirror.
     if (this.busy()) return false
     return submitToEngine(this.session, this.mod, text, prepare)
-  }
-
-  replaySubmission(id: string): boolean {
-    return this.submissions?.replayId(id) ?? false
   }
 
   /** Ends what the CLI does (turn-interrupt.ts) or stops the message on its way (submission-stop.ts).

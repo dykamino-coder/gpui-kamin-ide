@@ -1,19 +1,13 @@
-// The chat's mounted render window (INC-2026-0071 / BR-22).
+// The chat's mounted render window.
 //
 // The viewer mounts only the most recent `renderCap` rows of the projected,
 // visibility-filtered list and shows "N earlier messages — scroll up to load"
-// for the rest. It used to take the last `renderCap` PROJECTED rows and only
-// then ask JsonlEntry to draw each one. Two predicates decided the same thing —
-// `entryIsVisible` (and the recent-tip bypass in the render model) said a row
-// occupies a slot, JsonlEntry said whether it draws — so a tail of rows that
-// were counted but drew nothing (e.g. ≥150 housekeeping rows after the last
-// assistant message) mounted NOTHING while the pill reported every older row:
-// an empty chat that came back once the tail moved on.
-//
-// The window is now defined by what draws: walk back from the end, render each
-// row, and stop once `cap` rows actually drew. A non-drawable row can never
-// occupy a slot, so a non-empty projection with at least one drawable row always
-// mounts its last drawable rows, whatever any predicate upstream decides.
+// for the rest. What counts is what draws: walk back from the end, render each
+// row, and stop once `cap` rows actually drew. Counting projected rows instead
+// would leave the chat empty under the pill whenever the tail is housekeeping
+// rows that draw nothing. This way a non-empty projection with at least one
+// drawable row always mounts its last drawable rows, whatever any predicate
+// upstream decides.
 
 // Mount a short tail first. Scroll and viewport fill expand it on demand.
 export const INITIAL_RENDER_CAP = 12

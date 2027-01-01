@@ -59,15 +59,11 @@ export function BashToolRender({ input }: { input: BashInput }): JSX.Element {
   )
 }
 
-/** Parse a bash tool-result string. CLI tags stderr via `<stderr>...`
- *  blocks and wraps the final exit-code announcement; returns a list of
- *  segments so we can colour them separately. Unwrapped text → stdout. */
-// Hard cap on how much of a bash/pwsh result is MOUNTED into the DOM. Every
-// other tool result caps (2000 chars), but this path used to render the FULL
-// text — a multi-MB stdout (`cat huge.log`, a verbose build) built a giant DOM +
-// re-ran parseBashResult/split over the whole string on every render and froze
-// the shared renderer thread. We mount only the tail (errors/warnings cluster at
-// the end); Copy / Share / Use-as-input still operate on the full text.
+// Hard cap on how much of a bash/pwsh result is MOUNTED into the DOM: a
+// multi-MB stdout (`cat huge.log`, a verbose build) would build a giant DOM and
+// be parsed again on every render, freezing the shared renderer thread. We
+// mount only the tail (errors/warnings cluster at the end); Copy / Share /
+// Use-as-input still operate on the full text.
 const MAX_RESULT_RENDER_CHARS = 200_000
 
 export function BashResultRender({ text, isError }: { text: string; isError: boolean }): JSX.Element {
@@ -143,6 +139,9 @@ function BlockAction({ icon, label, onClick, disabled, title }: {
 
 interface Segment { kind: 'stdout' | 'stderr'; text: string }
 
+/** Parse a bash tool-result string. CLI tags stderr via `<stderr>...`
+ *  blocks and wraps the final exit-code announcement; returns a list of
+ *  segments so we can colour them separately. Unwrapped text → stdout. */
 function parseBashResult(text: string): Segment[] {
   const re = /<stderr>([\s\S]*?)<\/stderr>/g
   const out: Segment[] = []

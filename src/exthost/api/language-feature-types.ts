@@ -1,6 +1,5 @@
-// Provider-shape interfaces + selector types for the LanguageFeatures registry
-// (B6). Split out of language-features.ts to keep that file under the 250-LOC
-// ceiling. Every provider is typed loosely at the extension boundary (the real
+// Provider-shape interfaces + selector types for the LanguageFeatures registry.
+// Every provider is typed loosely at the extension boundary (the real
 // callbacks are untyped); the registry guards each call at runtime.
 import type { Position } from "./classes-core.js"
 import type { TextDocument } from "./text-document.js"

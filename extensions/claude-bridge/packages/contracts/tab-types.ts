@@ -114,11 +114,11 @@ export interface LayoutState {
   engineModelNames?: Partial<Record<AgentEngine, readonly Pick<CodexModelInfo, 'id' | 'model' | 'displayName' | 'efforts'>[]>>
 }
 
-/** A page's start in one reply: the reads that gate its first screen. */
 /** What the page of one chat is for, also before the chat has a tab. `front`:
  *  it is the chat the program is in. */
 export interface OnePage { name: string; front: boolean }
 
+/** A page's start in one reply: the reads that gate its first screen. */
 export interface StartState {
   one?: OnePage
   /** Снимок для первого кадра Zen, до чтения истории и следующих событий. */

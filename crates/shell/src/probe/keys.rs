@@ -31,27 +31,6 @@ pub fn type_text_to(overlay: bool, text: &str) -> Result<(), String> {
     }
     Ok(())
 }
-/// Виртуальная клавиша по имени (для стрелок/Enter/Escape/Tab — WM_CHAR их
-/// не передаёт, а именно они двигают активную строку в оверлеях).
-fn vk_of(name: &str) -> Option<usize> {
-    Some(match name {
-        "up" => 0x26,
-        "down" => 0x28,
-        "left" => 0x25,
-        "right" => 0x27,
-        "enter" => 0x0D,
-        "escape" => 0x1B,
-        "tab" => 0x09,
-        "home" => 0x24,
-        "end" => 0x23,
-        "pageup" => 0x21,
-        "pagedown" => 0x22,
-        "backspace" => 0x08,
-        "delete" => 0x2E,
-        "space" => 0x20,
-        _ => return None,
-    })
-}
 /// Та же клавиша сообщением самому окну: на скрытом рабочем столе стенда
 /// системного ввода нет. Модификаторы так не передать, их gpui спрашивает у
 /// системы.
@@ -79,7 +58,8 @@ pub fn press_key_to(overlay: bool, name: &str, repeat: u32) -> Result<(), String
         INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP,
         SendInput, VIRTUAL_KEY,
     };
-    let vk = vk_of(name).ok_or_else(|| format!("unknown key: {name}"))? as u16;
+    let vk =
+        crate::web::windows_key_code(name).ok_or_else(|| format!("unknown key: {name}"))? as u16;
     let hwnd = crate::probe::shot::find_window(overlay).ok_or("window not found")?;
     unsafe {
         let _ = windows::Win32::UI::WindowsAndMessaging::SetForegroundWindow(hwnd);

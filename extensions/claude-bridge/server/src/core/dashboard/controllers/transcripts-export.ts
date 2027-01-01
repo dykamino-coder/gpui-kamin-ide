@@ -19,6 +19,7 @@ import fsp from 'fs/promises'
 import path from 'path'
 import { resolveToken } from '../../auth/tokens'
 import { projectsDir, transcriptIdOf } from '../../conversation/native-paths'
+import { keepLatest } from '@kamin/bridge-contracts/keep-latest'
 
 const PROJECTS_DIR = projectsDir()
 /** Hard ceiling on a single range request, so a bad `len` can't ask the server
@@ -94,12 +95,7 @@ async function listTokenTranscriptsCached(tokenId: string): Promise<Map<string, 
   const hit = listCache.get(tokenId)
   if (hit && now - hit.at < LIST_TTL_MS) return hit.map
   const map = await listTokenTranscripts(tokenId)
-  listCache.set(tokenId, { at: now, map })
-  while (listCache.size > 50) {
-    const oldest = listCache.keys().next().value
-    if (oldest === undefined) break
-    listCache.delete(oldest)
-  }
+  keepLatest(listCache, tokenId, { at: now, map }, 50)
   return map
 }
 

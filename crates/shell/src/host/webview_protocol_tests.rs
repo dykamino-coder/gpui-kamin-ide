@@ -7,7 +7,7 @@ use tungstenite::Message;
 /// The link generation of a fixture host that has no batch method.
 pub(super) const LEGACY_HOST: u64 = u64::MAX - 9;
 
-pub(super) struct Receiver {
+pub(crate) struct Receiver {
     pub(super) client: Arc<WsClient>,
     previous: Option<crate::host_link::Link>,
     received: mpsc::Receiver<(String, Vec<Value>)>,
@@ -17,7 +17,7 @@ impl Receiver {
     pub(super) fn new() -> Self {
         Self::with_reply(u64::MAX, true)
     }
-    pub(super) fn with_reply(generation: u64, accepted: bool) -> Self {
+    pub(crate) fn with_reply(generation: u64, accepted: bool) -> Self {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let (send, received) = mpsc::channel();

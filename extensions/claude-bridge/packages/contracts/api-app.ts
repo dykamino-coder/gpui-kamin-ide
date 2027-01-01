@@ -93,10 +93,7 @@ export interface AppApi {
   /** This page's retained transcript counts, for the incident log. */
   reportRendererSample(sample: RendererIncidentSample): void
   // ─── VS Code integration ──────────────────────────────────
-  /** Open the Bridge chat view. */
-  openChat(): void
   isVscodeAvailable(): Promise<boolean>
-  openInVscode(cwd: string): void
   /** Generic IPC pass-through used by a few panels that talk to dynamic
    *  channels (whisper, plugin auth modals). New code should add a typed
    *  method instead — this exists for parity with preload's open invoke. */

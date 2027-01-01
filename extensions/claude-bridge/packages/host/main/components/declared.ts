@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { readCatalogText } from '../ipc/catalog-read'
 import { presentOr } from './folders'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 export interface DeclaredEntry {
   name: string
@@ -36,13 +37,13 @@ export const declarations = (field: unknown): unknown[] => (Array.isArray(field)
 export function declaredEntries(pluginRoot: string, items: unknown[]): DeclaredEntry[] {
   const entries: DeclaredEntry[] = []
   for (const item of items) {
-    if (!item || typeof item !== 'object' || Array.isArray(item)) continue
+    if (!isRecord(item)) continue
     for (const [name, meta] of Object.entries(item)) {
       if (!meta || typeof meta !== 'object') continue
       const { source: ref } = meta as { source?: unknown }
       const source = typeof ref === 'string' ? insidePlugin(pluginRoot, ref) : null
       if (typeof ref === 'string' && !source) continue
-      entries.push({ name, meta, source })
+      entries.push({ name, meta: meta as Record<string, unknown>, source })
     }
   }
   return entries

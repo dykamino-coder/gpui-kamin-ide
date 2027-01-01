@@ -10,6 +10,7 @@ import { firstBodyLine, frontmatterFields } from '../frontmatter'
 import { skipComponentDirectory } from '../sync/component-resources'
 import { held, type Context, type Failed, type Found } from './found'
 import { copyTree, readTree } from './tree'
+import { replaceFile } from '../../state-writer'
 
 /** One such thing: where it is, where Bridge keeps it, and the files that say what it is. */
 export interface Place { kind: SourceItemKind; id: string; from: string; to: string; about: string[]; off?: boolean }
@@ -57,13 +58,7 @@ export function written({ mark, paths }: Context, { text, to, ...about }: Omit<F
     ...about, theirs: mark(text), leadsBack: paths.namedIn(Buffer.from(text)) || undefined,
     ours,
     async take() {
-      await fs.promises.mkdir(path.dirname(to), { recursive: true })
-      await fs.promises.writeFile(`${to}.part`, text)
-      if (current() !== ours) {
-        await fs.promises.unlink(`${to}.part`)
-        throw new ChangedCopy()
-      }
-      await fs.promises.rename(`${to}.part`, to)
+      await replaceFile(to, text, { check: () => { if (current() !== ours) throw new ChangedCopy() } })
       return mark(text)
     },
   }

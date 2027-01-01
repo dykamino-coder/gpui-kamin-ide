@@ -8,6 +8,7 @@ import { itemText } from '../../extensions/list-text'
 import type { Approve } from '../../extensions/review'
 import type { ToolCallContext } from '../tool-context'
 import { errorResult, textResult, type McpResult } from '../tool-result'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 const DONE: Record<ExtensionAction, string> = { install: 'Installed', update: 'Updated', enable: 'Turned on', disable: 'Turned off', remove: 'Removed' }
 const PICKUP: Record<ExtensionPickup, string> = {
@@ -86,7 +87,7 @@ export async function manageBridgeExtension(input: Record<string, unknown>, cont
     const change = does === 'update' ? await operations.update(id, undefined, approve) : await operations[does](id, approve)
     return textResult(answer(does, id, change, engine))
   } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error)
+    const reason = errorText(error)
     if (error instanceof NotApproved) return errorResult(`Nothing was changed. ${reason}. Do not try it another way unless the user asks for it.`)
     return errorResult(reason)
   }

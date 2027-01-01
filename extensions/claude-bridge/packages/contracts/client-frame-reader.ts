@@ -7,6 +7,7 @@
 // reach their handlers. Submissions and the question relay keep their own
 // contracts; their rows only name the envelope.
 import type { ClientMessage } from './client-frames'
+import { isRecord } from './is-record.js'
 
 type Kind = 'string' | 'number' | 'boolean' | 'object' | 'array' | 'present'
 type Fields = Readonly<Record<string, Kind>>
@@ -104,7 +105,7 @@ function fits(kind: Kind, value: unknown): boolean {
     case 'array':
       return Array.isArray(value)
     case 'object':
-      return !!value && typeof value === 'object' && !Array.isArray(value)
+      return isRecord(value)
     case 'present':
       return true
   }
@@ -113,7 +114,7 @@ function fits(kind: Kind, value: unknown): boolean {
 /** Check one parsed client frame. `field` is `type` for a value that is not a
  *  message; `known` is false for a frame type this contract does not declare. */
 export function readClientMessage(value: unknown): ClientFrameRead {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return { ok: false, field: '' }
+  if (!isRecord(value)) return { ok: false, field: '' }
   const frame = value as { type?: unknown; [field: string]: unknown }
   if (typeof frame.type !== 'string') return { ok: false, field: 'type' }
   const type = frame.type

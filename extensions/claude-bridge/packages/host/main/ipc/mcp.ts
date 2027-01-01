@@ -3,6 +3,7 @@ import type { McpServerManager } from '../mcp/manager'
 import type { ExternalMcpServerConfig } from '../../shared/types'
 import { listMcpRegistry } from '../mcp/registry'
 import { canonicalResource } from '../mcp/oauth-resource'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 export interface McpIpcContext {
   config: () => { serverUrl?: string; token?: string } | null | undefined
@@ -163,7 +164,7 @@ export function registerMcpIPC(ctx: McpIpcContext): void {
       await mcpServerManager.toggleServer(id, true)
       return { ok: true }
     } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+      return { ok: false, error: errorText(err) }
     } finally {
       if (signIns.get(id) === attempt) signIns.delete(id)
     }
@@ -188,7 +189,7 @@ export function registerMcpIPC(ctx: McpIpcContext): void {
       const result = await mgr()?.readResource(id, uri)
       return { ok: true, result }
     } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+      return { ok: false, error: errorText(err) }
     }
   })
   ipcMain.handle('mcp:get-prompts', (_event: IpcMainInvokeEvent, id: string) => {
@@ -199,7 +200,7 @@ export function registerMcpIPC(ctx: McpIpcContext): void {
       const result = await mgr()?.getPromptContent(id, name, args)
       return { ok: true, result }
     } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+      return { ok: false, error: errorText(err) }
     }
   })
 

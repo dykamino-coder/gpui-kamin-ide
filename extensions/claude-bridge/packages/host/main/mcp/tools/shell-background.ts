@@ -5,6 +5,7 @@ import { errorResult, textResult } from '../tool-result'
 import { OutputTail, type BackgroundOutput } from './shell-output-tail'
 import type { McpResult } from './shell-result'
 import { afterBackgroundDrain, spawnBackground } from './shell-stop'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 export const backgroundProcesses = new Map<number, ChildProcess>()
 export const backgroundOutput = new Map<number, BackgroundOutput>()
@@ -74,7 +75,7 @@ export function runBackgroundCommand(
     child = spawnBackground(shell, [...shellFlags, command], tool, env, context?.cwd)
   } catch (err) {
     onExit()
-    return errorResult(`Failed to execute command: ${err instanceof Error ? err.message : String(err)}`)
+    return errorResult(`Failed to execute command: ${errorText(err)}`)
   }
   child.once('error', onExit)
   child.once('exit', onExit)

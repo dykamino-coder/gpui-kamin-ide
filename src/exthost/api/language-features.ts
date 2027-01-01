@@ -1,5 +1,5 @@
-// Language-feature provider registry (B6). A single host-wide instance holds
-// every extension's `languages.register*Provider` so the renderer's Monaco
+// Language-feature provider registry. A single host-wide instance holds
+// every extension's `languages.register*Provider` so the renderer's editor
 // providers can query across all extensions over the existing renderer→host
 // RPC. Each entry carries the registering extension's `docFor` so the provider
 // callback receives that extension's TextDocument identity. DTO shapes +

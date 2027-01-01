@@ -23,7 +23,6 @@ export function rememberOriginal(tabId: string, message: string, draft: Workspac
  *  webview sends one semantic frame so maintenance cannot occupy the prompt
  *  between separate clear and submit frames. `promptReady` still flips
  *  optimistically so Send becomes Stop without waiting for the server. */
-
 export function sendMessageToTab(bridge: KaminBridgeApi, tabId: string, message: string, steer = false): string {
   // Taken first: a refused send must not hold the draft and its attachments.
   const original = originals.get(tabId)

@@ -1,8 +1,9 @@
 import fs from 'node:fs/promises'
-import { retryHeld } from './move-folder.js'
+import { retryHeld } from '@kamin/bridge-client/node'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { setImmediate as yieldTurn } from 'node:timers/promises'
+import { within } from '@kamin/bridge-contracts/within'
 
 type Write = () => Promise<void>
 interface Job {
@@ -52,18 +53,15 @@ async function drain(key: string, jobs: Job[]): Promise<void> {
 }
 
 export async function flushStateWrites(timeout = 8000): Promise<boolean> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const deadline = new Promise<false>(resolve => { timer = setTimeout(() => resolve(false), timeout) })
-  try {
-    while (queues.size) {
-      const pending = [...active.values(), ...Array.from(queues.values(), jobs => jobs.at(-1)?.done)]
-      if (!await Promise.race([Promise.allSettled(pending), deadline])) {
-        console.warn('[bridge] Timed out waiting for state writes')
-        return false
-      }
+  const end = performance.now() + timeout
+  while (queues.size) {
+    const pending = [...active.values(), ...Array.from(queues.values(), jobs => jobs.at(-1)?.done)]
+    if (!await within(Promise.allSettled(pending), end - performance.now(), null)) {
+      console.warn('[bridge] Timed out waiting for state writes')
+      return false
     }
-    return true
-  } finally { clearTimeout(timer) }
+  }
+  return true
 }
 
 export async function syncParent(file: string): Promise<void> {
@@ -72,8 +70,17 @@ export async function syncParent(file: string): Promise<void> {
   try { await directory.sync() } finally { await directory.close() }
 }
 
+interface Replacement {
+  /** On the disk itself when it returns, for what must outlive a power cut. */
+  durable?: boolean
+  createDirectory?: boolean
+  /** The last look before the new content takes the place; what it throws keeps the old one. */
+  check?: () => void
+}
+
 /** Run inside the path's queue. Each process owns only its exclusive temp. */
-export async function replaceFile(file: string, data: string | AsyncIterable<string>, durable = true, createDirectory = true): Promise<void> {
+export async function replaceFile(file: string, data: string | Uint8Array | AsyncIterable<string>,
+  { durable = true, createDirectory = true, check }: Replacement = {}): Promise<void> {
   if (createDirectory) await fs.mkdir(path.dirname(file), { recursive: true })
   const temp = file + '.' + randomUUID() + '.tmp'
   const handle = await fs.open(temp, 'wx', 0o600)
@@ -82,6 +89,7 @@ export async function replaceFile(file: string, data: string | AsyncIterable<str
       await handle.writeFile(data)
       if (durable) await handle.sync()
     } finally { await handle.close() }
+    check?.()
     await retryHeld(() => fs.rename(temp, file))
   } catch (error) {
     await fs.unlink(temp).catch(() => {})

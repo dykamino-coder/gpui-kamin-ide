@@ -4,12 +4,12 @@ import { action } from '../shared/controls'
 import { useEffect, useMemo, useState } from 'preact/compat'
 import { ask, tell } from '../../signals/ask'
 import { TOKEN_KEY } from '../../services/http'
-import { messageOf } from '../../utils/formatters'
 import { createJsonlDownloader } from '../../utils/jsonl-download'
 import { BuildProgress } from './BuildProgress'
 import { engineFilter, EngineFilterTabs, engineLabel } from './engine'
 import { cellStyle, TokenSessionRow } from './TokenSessionRow'
 import { TokenSessions, type SessionRow } from './token-sessions'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 const headStyle = {
   ...cellStyle,
@@ -50,7 +50,7 @@ export function TokenSessionsList({ tokenId, onCountChange }: TokenSessionsListP
     try {
       await downloader.start(sessionId, localStorage.getItem(TOKEN_KEY))
     } catch (error) {
-      tell('Download failed', messageOf(error))
+      tell('Download failed', errorText(error))
     }
   }
 
@@ -68,7 +68,7 @@ export function TokenSessionsList({ tokenId, onCountChange }: TokenSessionsListP
       const warning = await list.remove(sessionId)
       if (warning) tell('Check remaining files', `${chat}. ${warning}`)
     } catch (error) {
-      tell('Deletion not confirmed', `${chat}. ${messageOf(error)}. Check the refreshed list before trying again.`)
+      tell('Deletion not confirmed', `${chat}. ${errorText(error)}. Check the refreshed list before trying again.`)
     }
   }
 

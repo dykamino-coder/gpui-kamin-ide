@@ -22,9 +22,10 @@ import { noticeEndedPrompt, noticeStoppedCall } from './stopped-call-notice'
 import { typedPrompt } from './hook-context'
 import { parseHookDecision } from '@kamin/bridge-contracts/hook-decision'
 import { ranForCall, withClientGaps } from './client-post-hooks'
+import { keepLatest } from '@kamin/bridge-contracts/keep-latest'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
-const record = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === 'object' && !Array.isArray(value)
 const configurationErrors = new WeakMap<PtySession, string>()
 const executedOnce = new WeakSet<object>()
 const policyVersions = new WeakMap<PtySession, number>()
@@ -37,7 +38,7 @@ export const antigravityHookPolicy = (session: PtySession) => policyVersions.get
 
 /** Publication failures remain closed after the staging generation is released. */
 export function failAntigravityHookPolicy(session: PtySession, error: unknown): void {
-  configurationErrors.set(session, error instanceof Error ? error.message : String(error))
+  configurationErrors.set(session, errorText(error))
   policyVersions.set(session, (policyVersions.get(session) ?? 0) + 1)
 }
 
@@ -109,7 +110,7 @@ export function registerAntigravityHooks(
       if (consumed.has(identity(hook))) executedOnce.add(hook)
     }
   } catch (error) {
-    configurationErrors.set(session, error instanceof Error ? error.message : String(error))
+    configurationErrors.set(session, errorText(error))
     throw error
   }
 }
@@ -154,7 +155,7 @@ async function runHooks(
     event = end.event
   } else if (hookCapability('antigravity', nativeEvent as HookEvent).mode === 'native') event = nativeEvent as HookEvent
   else return {}
-  const call = record(native.toolCall) ? native.toolCall : {}
+  const call = isRecord(native.toolCall) ? native.toolCall : {}
   if (['PreToolUse', 'PostToolUse'].includes(nativeEvent) && (typeof call.id !== 'string' || !call.id)) {
     const reason = 'Native hook is missing a tool-call identity'
     return nativeEvent === 'PreToolUse' ? { decision: 'deny', reason } : { overwriteResult: reason }
@@ -163,8 +164,7 @@ async function runHooks(
   let calls = toolPolicies.get(session)
   if (!calls) toolPolicies.set(session, (calls = new Map()))
   if (nativeEvent === 'PreToolUse') {
-    calls.set(callIdentity, version)
-    if (calls.size > 1024) calls.delete(calls.keys().next().value!)
+    keepLatest(calls, callIdentity, version, 1024)
   } else if (nativeEvent === 'PostToolUse') {
     const authorized = calls.get(callIdentity)
     calls.delete(callIdentity)

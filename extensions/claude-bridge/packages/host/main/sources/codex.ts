@@ -9,10 +9,11 @@ import { pluginManifestObjectAsync } from '../plugins/manifest-file'
 import { agentOf, connectorOf, hooksOf, readToml, roleFiles, type CodexAgent } from './codex-form'
 import { connectorFiles, findConnectors } from './connectors'
 import { entries, findFiles, instructionsAt, written, type Place } from './files'
-import { failures, field, held, isObject, objectOf, put, type Context, type Failed, type Found, type Json } from './found'
+import { failures, field, held, objectOf, put, type Context, type Failed, type Found, type Json } from './found'
 import type { SourceFolder } from './moved-paths'
 import { findPlugins } from './plugins'
 import { findHooks } from './settings'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 export const codexFolders = (): SourceFolder[] => {
   const { root, skills } = codexHome()
@@ -25,7 +26,7 @@ const foldersIn = async (folder: string, failed: Failed): Promise<string[]> =>
 
 async function skills(config: Json, stays: string[], failed: Failed): Promise<Place[]> {
   const choices = objectOf(config.skills).config
-  const off = (Array.isArray(choices) ? choices : []).filter((choice) => isObject(choice) && choice.enabled === false)
+  const off = (Array.isArray(choices) ? choices : []).filter((choice) => isRecord(choice) && choice.enabled === false)
   const all = new Map<string, Place>()
   for (const folder of codexHome().skills) {
     for (const place of await entries('skill', folder, bridgeHome().skills, failed)) {
@@ -58,7 +59,7 @@ async function agents(config: Json, failed: Failed): Promise<CodexAgent[]> {
     } catch (error) { failed(file ?? home.config, error) }
   }
   for (const [name, role] of Object.entries(objectOf(config.agents))) {
-    if (!isObject(role)) continue // a setting of all agents
+    if (!isRecord(role)) continue // a setting of all agents
     const file = typeof role.config_file === 'string' ? path.resolve(home.root, role.config_file) : undefined
     if (file) declared.add(file)
     add(name, file, role)
@@ -77,7 +78,7 @@ async function pluginLists(config: Json, failed: Failed): Promise<{ marketplaces
   const home = codexHome()
   const marketplaces: Json = {}
   for (const [name, entry] of Object.entries(objectOf(config.marketplaces))) {
-    if (!isObject(entry) || typeof entry.source !== 'string') continue
+    if (!isRecord(entry) || typeof entry.source !== 'string') continue
     const local = entry.source_type === 'local'
     put(marketplaces, name, {
       source: local ? { source: 'directory', path: entry.source } : { source: 'git', url: entry.source, ...(entry.ref ? { ref: entry.ref } : {}) },

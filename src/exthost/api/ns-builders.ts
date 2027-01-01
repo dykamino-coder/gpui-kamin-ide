@@ -108,15 +108,15 @@ export interface NsHooks {
    *  flag. The renderer routes it to the host's shell-open. */
   openExternal: (target: string) => Promise<boolean>
   listExtensions: () => readonly ExtensionFacade[]
-  /** Host workspace surface (folder + fs) backing `vscode.workspace` (B1). */
+  /** Host workspace surface (folder + fs) backing `vscode.workspace`. */
   workspaceHost: WorkspaceHost
-  /** Shared host-wide language-feature provider registry (B6). */
+  /** Shared host-wide language-feature provider registry. */
   languageFeatures: LanguageFeatures
-  /** Shared host-wide diagnostic registry (B6c). */
+  /** Shared host-wide diagnostic registry. */
   diagnostics: Diagnostics
-  /** Shared host-wide webview registry (B7a). */
+  /** Shared host-wide webview registry. */
   webviews: Webviews
-  /** Shared host-wide status-bar registry (B8). */
+  /** Shared host-wide status-bar registry. */
   statusBar: StatusBar
   /** Shared host-wide tree-view registry (TreeDataProvider). */
   treeViews: TreeViews
@@ -163,7 +163,7 @@ function viewScope(h: NsHooks, extId: string, viewId: string): "window" | undefi
 
 export function buildWindow(h: NsHooks, extId: string, editors: EditorsApi) {
   // The calling extension's install dir — used as the default localResourceRoot
-  // for webviews (B7c-2), so bundled assets load via asWebviewUri without the
+  // for webviews, so bundled assets load via asWebviewUri without the
   // extension having to pass localResourceRoots explicitly.
   const extensionRoot = (): string | undefined => h.listExtensions().find((e) => e.id === extId)?.extensionPath
   return {
@@ -236,7 +236,7 @@ export function buildWindow(h: NsHooks, extId: string, editors: EditorsApi) {
       return h.statusBar.createItem(extId, typeof alignment === "number" ? alignment : 1, typeof priority === "number" ? priority : 0)
     },
     createTerminal: () => ({ name: "", sendText() {}, show() {}, hide() {}, dispose() {} }),
-    // B7a: real webview panels — html/postMessage broadcast to the renderer's
+    // real webview panels — html/postMessage broadcast to the renderer's
     // sandboxed iframe; onDidReceiveMessage fires on relayed iframe messages.
     createWebviewPanel: (viewType: string, title: string, showOptions: unknown, options?: CreateWebviewOptions) =>
       h.webviews.createPanel(viewType, title, showOptions, options ?? {}, extensionRoot(), undefined, extId),

@@ -27,6 +27,7 @@ import { openAsleep } from './session-ws-asleep-opening'
 import { createOpeningSession } from './session-ws-resume-opening'
 import { startupStep } from './session-startup'
 import { publishOpeningWindow } from './sleep-window'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 export async function handleSessionResume(ctx: SocketContext, msg: SocketMessage<'session:resume'>): Promise<void> {
   lifecycleLog('session_request', {
     requestKind: 'resume',
@@ -190,7 +191,7 @@ export async function handleSessionResume(ctx: SocketContext, msg: SocketMessage
         sendConfigurationError(ctx.ws, err.message)
         return
       }
-      const errMsg = err instanceof Error ? err.message : String(err)
+      const errMsg = errorText(err)
       if (err instanceof ResumeNotFoundError) {
         resumeEnd = 'not_found'
         sendFrameNow(ctx.ws, { type: 'session:resume-not-found' })

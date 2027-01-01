@@ -5,7 +5,8 @@ import { createHash } from 'node:crypto'
 import { resolveEnvVars } from '../mcp/discovery'
 import { changeOwn, readOwn } from '../own-files'
 import { changeTogether } from './paired'
-import { assertCopy, field, isObject, objectOf, put, type Context, type Found, type Json } from './found'
+import { assertCopy, field, objectOf, put, type Context, type Found, type Json } from './found'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 export interface ConnectorFiles {
   settings: Json
@@ -25,7 +26,7 @@ export function connectorFiles(translate: Translate, sources: unknown[]): Connec
   const notes = new Map<string, string[]>()
   for (const source of sources) {
     for (const [name, server] of Object.entries(objectOf(source))) {
-      if (!isObject(server)) continue
+      if (!isRecord(server)) continue
       const connector = translate(name, server)
       put(mcpServers, name, connector.entry)
       if (connector.registration) put(mcpOAuth, name, connector.registration)
@@ -46,7 +47,7 @@ const pick = (from: Json, names: readonly string[]): Json =>
 /** The object under a name, made when there is none. */
 const inside = (parent: Json, name: string): Json => {
   const present = field(parent, name)
-  if (isObject(present)) return present
+  if (isRecord(present)) return present
   if (present !== undefined) throw new Error(`Expected an object for ${name} in mcp.json`)
   const made: Json = {}
   put(parent, name, made)
@@ -61,7 +62,7 @@ const bridgeKey = (entry: Json): string =>
 
 interface SignIn { registered?: Json; key: string; entry: Json; mine: boolean }
 const signInsOf = (credentials: Json): SignIn[] => Object.entries(objectOf(credentials.mcpOAuth))
-  .flatMap(([key, entry]) => isObject(entry) && entry.serverUrl ? [{ key, entry, mine: key === bridgeKey(entry) }] : [])
+  .flatMap(([key, entry]) => isRecord(entry) && entry.serverUrl ? [{ key, entry, mine: key === bridgeKey(entry) }] : [])
 const signedIn = ({ entry }: SignIn): boolean => typeof entry.accessToken === 'string' && entry.accessToken !== ''
 
 /** The client that was registered for a connector: some services let only known programs register. */
@@ -178,7 +179,7 @@ export function findConnectors(context: Context, files: ConnectorFiles): Found[]
   const signIns = signInsOf(files.credentials)
   const addressOf = new Map<string, string>()
   const listed = (servers: unknown, folder?: string): Found[] => Object.entries(objectOf(servers)).flatMap(([name, entry]) => {
-    if (!isObject(entry)) return []
+    if (!isRecord(entry)) return []
     const found = oneConnector(context, signIns, name, entry, folder)
     addressOf.set(found.id, address(entry.url))
     return [{ ...found, notes: files.notes?.get(name) }]

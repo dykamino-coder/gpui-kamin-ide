@@ -2,6 +2,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 const short = (file: string): string => {
   const home = os.homedir()
@@ -40,7 +41,7 @@ export const inWords = (error: unknown): Error => {
 }
 
 export function explain(error: unknown): { error: string; detail?: string } {
-  const text = error instanceof Error ? error.message : String(error)
+  const text = errorText(error)
   const { code = '', path: file } = Object(error) as NodeJS.ErrnoException
   if (code === 'ENOSPC') return { error: 'The disk is full.', detail: text }
   if (!file) return { error: text }

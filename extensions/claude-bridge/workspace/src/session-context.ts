@@ -1,8 +1,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-/** Empty browser config must not erase the host's configured project root. */
-/** `recovered`: the chat of a recovered draft, whose folder may be gone: the host finds it another. */
+/** Empty browser config must not erase the host's configured project root.
+ *  `recovered`: the chat of a recovered draft, whose folder may be gone: the host finds it another. */
 export function projectDirectory(root: string, requested: unknown, recovered = false): string {
   if (requested !== undefined && typeof requested !== 'string') throw new Error('Expected a project directory')
   const asked = path.resolve(root, requested?.trim() || root)

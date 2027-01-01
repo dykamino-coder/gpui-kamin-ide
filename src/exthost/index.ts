@@ -118,7 +118,7 @@ export async function startExtHost(opts: StartOptions): Promise<ExtHost> {
     setImmediate(() => { opts.requestRestart?.() })
   }, { title: "Restart Extension Host", category: "Developer" })
 
-  // `setContext` (B4) — extensions set context keys via
+  // `setContext` — extensions set context keys via
   // `commands.executeCommand("setContext", key, value)` to drive `when`
   // clauses on their own menus/views.
   registry.registerCommand("setContext", (key, value) => {

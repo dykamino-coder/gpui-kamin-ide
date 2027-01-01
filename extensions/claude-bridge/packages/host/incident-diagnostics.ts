@@ -7,6 +7,7 @@ import { RollingLogWriter } from "./rolling-log.js"
 import type { SafeInvokeBoundary } from './invoke-diagnostics'
 import { conversationRef } from '@kamin/bridge-client/node'
 import { knownFailure, type TransportFailure } from '@kamin/bridge-contracts/transport-failure'
+import { keepLatest } from "@kamin/bridge-contracts/keep-latest"
 const MAX_TRACKED_TABS = 256
 const MAX_TRACKED_RENDERERS = 16
 const MIN_SAMPLE_INTERVAL_MS = 10_000
@@ -218,12 +219,7 @@ export function recordBridgeOutbound(channel: string, args: unknown[]): void {
   const record = normalizeConnectionTransition(args[0], args[1])
   const signature = `${record.status}:${record.transportFailure ?? record.cause}:${String(record.retryAttempt)}`
   if (lastConnectionByTab.get(record.tabRef) === signature) return
-  lastConnectionByTab.set(record.tabRef, signature)
-  while (lastConnectionByTab.size > MAX_TRACKED_TABS) {
-    const oldest = lastConnectionByTab.keys().next().value
-    if (oldest === undefined) break
-    lastConnectionByTab.delete(oldest)
-  }
+  keepLatest(lastConnectionByTab, record.tabRef, signature, MAX_TRACKED_TABS)
   emit(record)
 }
 
@@ -231,12 +227,7 @@ export function recordRendererSample(raw: unknown, now = Date.now()): void {
   const record = normalizeRendererSample(raw)
   const last = lastSampleByRole.get(record.role) ?? 0
   if (now - last < MIN_SAMPLE_INTERVAL_MS) return
-  lastSampleByRole.set(record.role, now)
-  while (lastSampleByRole.size > MAX_TRACKED_RENDERERS) {
-    const oldest = lastSampleByRole.keys().next().value
-    if (oldest === undefined) break
-    lastSampleByRole.delete(oldest)
-  }
+  keepLatest(lastSampleByRole, record.role, now, MAX_TRACKED_RENDERERS)
   emit(record)
 }
 

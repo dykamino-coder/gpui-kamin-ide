@@ -28,7 +28,7 @@ pub(crate) fn char_vk(text: &str) -> Option<i32> {
 }
 
 /// Коды Windows для клавиш, которые страница не получит символом.
-pub(super) fn windows_key_code(key: &str) -> Option<i32> {
+pub(crate) fn windows_key_code(key: &str) -> Option<i32> {
     Some(match key {
         "backspace" => 0x08,
         "tab" => 0x09,

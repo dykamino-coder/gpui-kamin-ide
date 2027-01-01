@@ -3,6 +3,7 @@ import { parseStatusline } from './statusline.js'
 import { autoCompactThreshold } from './auto-compact.js'
 import { contextOccupancy } from './context-occupancy.js'
 import type { EngineContextFact } from './engine-accounting.js'
+import { isRecord } from './is-record.js'
 
 export interface SessionUsageWindow {
   scope?: string
@@ -57,7 +58,7 @@ function clean(value: unknown): string | null {
 /** Sanitized result file → wire payload. Expired windows are dropped (the
  *  CLI drops them too once `resets_at` passes). */
 export function parseSessionStatus(raw: unknown): SessionUsage | null {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  if (!isRecord(raw)) return null
   const data = raw as Record<string, unknown>
   const { windows } = parseStatusline(data)
   const context = data.context && typeof data.context === 'object' ? (data.context as Record<string, unknown>) : {}

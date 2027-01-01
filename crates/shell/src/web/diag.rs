@@ -57,7 +57,7 @@ pub(crate) fn frame() {
 }
 static SW_PAINTS: AtomicU32 = AtomicU32::new(0);
 
-// #76, ввод 1.5с на слабом RDP: разложить sw-путь по цифрам. Копия кадра
+// ввод 1.5с на слабом RDP: разложить sw-путь по цифрам. Копия кадра
 // (frames::put), покрытие dirty-областей (CEF говорит, ЧТО изменилось — мы
 // пока перезаливаем всё) и интервал прихода кадров от Chromium.
 static SW_PUT_US: AtomicU32 = AtomicU32::new(0);
@@ -176,7 +176,7 @@ pub(crate) fn report(instrumentation: &gpui::Instrumentation) {
     let g_iso = gpui::frame_perf::ISOLATED_FRAMES.swap(0, Ordering::Relaxed);
     // Кадры, где в готовой картинке только сдвинулись живые части.
     let g_live = gpui::frame_perf::LIVE_FRAMES.swap(0, Ordering::Relaxed);
-    // #76, sw-путь: средняя цена копии кадра, покрытие dirty, интервал кадров.
+    // sw-путь: средняя цена копии кадра, покрытие dirty, интервал кадров.
     let sw_put = SW_PUT_US.swap(0, Ordering::Relaxed);
     let sw_dirty = SW_DIRTY_PCT_SUM.swap(0, Ordering::Relaxed);
     let sw_gap = SW_GAP_MS_SUM.swap(0, Ordering::Relaxed);
@@ -188,7 +188,7 @@ pub(crate) fn report(instrumentation: &gpui::Instrumentation) {
             sw_gap / f.max(1)
         ));
     }
-    // #76: попадания/промахи кэша шейпинга строк.
+    // попадания/промахи кэша шейпинга строк.
     let g_shaped = gpui::frame_perf::SHAPED_LINES.swap(0, Ordering::Relaxed);
     let g_cachedl = gpui::frame_perf::CACHED_LINES.swap(0, Ordering::Relaxed);
     let g_shape_ms = gpui::frame_perf::SHAPE_US.swap(0, Ordering::Relaxed) / 1000;
@@ -211,7 +211,7 @@ pub(crate) fn report(instrumentation: &gpui::Instrumentation) {
             "[cef] interval_ms={interval}: кадров {f}, кадров окна {d}, отрисовок {p}, заказов {r}, занято {b}, не тот размер {m}, обрезано {c}, растянуто {stretched}, точно {exact}, кадр окна в среднем {avg} мкс, худший {mx} мкс, из них состояние {ctx_avg} мкс; текстуры {tex} мс, строк дерева {rows}; окно сложило {gf} кадров: сцена {gd} мс, презент {gp} мс, из них вызов Present {g_swap} мс, не отдано кадров {g_dropped} (раскладка {g_pre} мс, попадания {g_hit} мс, рисование {g_pnt} мс); узлов на кадр {per}, замеров на кадр {per_meas}, проходов {g_runs}; taffy {g_taffy} мс, замеры {g_measus} мс; переиграно вью {g_reused}; раскладок корня {g_root}, кадров без корня {g_iso}, живых {g_live}; шейпинг: промахов {g_shaped} ({g_shape_ms} мс), из кэша {g_cachedl}; presented {presented}"
         ));
     }
-    // #76: топ self-time prepaint по типам элементов (KAMIN_PREPAINT_PROF=1).
+    // топ self-time prepaint по типам элементов (KAMIN_PREPAINT_PROF=1).
     let top = instrumentation.prepaint.take_top(6);
     if !top.is_empty() {
         let line: Vec<String> = top

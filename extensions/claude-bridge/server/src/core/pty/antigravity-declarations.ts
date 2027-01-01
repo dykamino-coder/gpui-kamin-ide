@@ -5,8 +5,6 @@ import { engineDescriptor } from '../engine/engines'
 import { parseUserFrontmatter } from '../user-frontmatter'
 
 export type Metadata = Record<string, unknown>
-export const record = (value: unknown): value is Metadata =>
-  !!value && typeof value === 'object' && !Array.isArray(value)
 
 export function markdown(text: string, source: string): { meta: Metadata; body: string } {
   text = engineDescriptor('antigravity').mcpTool.fromClaude(text)

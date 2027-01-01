@@ -3,19 +3,16 @@ import type { Stats } from 'node:fs'
 import { sameRevision } from '../../../bounded-file'
 import { createHash } from 'node:crypto'
 import type { ToolCallContext } from '../tool-context'
+import { keepLatest } from '@kamin/bridge-contracts/keep-latest'
 
 // Bound both dimensions. Eviction and a host restart both require a new Read.
 const readers = new Map<string, Map<string, string>>()
+const VERSIONS_MAX = 256
+
 export function fileVersion(...parts: Buffer[]): string {
   const hash = createHash('sha256')
   for (const part of parts) hash.update(part)
   return hash.digest('hex')
-}
-
-function remember<K, V>(lru: Map<K, V>, key: K, value: V) {
-  lru.delete(key)
-  lru.set(key, value)
-  if (lru.size > 256) lru.delete(lru.keys().next().value!)
 }
 
 async function canonical(file: string) {
@@ -40,8 +37,8 @@ export async function viewed(context: ToolCallContext | undefined, file: string,
 }
 function store(owner: string, file: string, version: string) {
   const files = readers.get(owner) ?? new Map<string, string>()
-  remember(readers, owner, files)
-  remember(files, file, version)
+  keepLatest(readers, owner, files, VERSIONS_MAX)
+  keepLatest(files, file, version, VERSIONS_MAX)
 }
 
 export async function wasViewed(context: ToolCallContext | undefined, file: string, raw: Buffer) {
@@ -79,7 +76,7 @@ export async function viewedRange(context: ToolCallContext, file: string, stat: 
     }
     if (!sameRevision(stat, await handle.stat())) return
     const version = hash.digest('hex')
-    remember(streamed, file, { stat, hash: version })
+    keepLatest(streamed, file, { stat, hash: version }, VERSIONS_MAX)
     await viewed(context, file, version)
   } finally {
     await handle.close()

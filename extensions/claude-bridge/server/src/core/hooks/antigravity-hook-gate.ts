@@ -4,9 +4,7 @@ import type { PtySession } from '../types/pty'
 import { antigravityHookPolicy, antigravityUserHooks } from './antigravity-hooks'
 import { observeAntigravitySubagents } from './antigravity-subagent-hooks'
 import { askForHook } from './hook-ask'
-
-const record = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === 'object' && !Array.isArray(value)
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 /** agy ends a hook command after 600 seconds (antigravity-home.ts). The question
  *  ends before that, so an unanswered one is a refusal and never agy's choice. */
@@ -20,8 +18,8 @@ async function askPerson(
   reason: unknown,
   signal: AbortSignal,
 ): Promise<Record<string, unknown>> {
-  const call = record(payload.toolCall) ? payload.toolCall : {}
-  const input = record(call.args) ? call.args : {}
+  const call = isRecord(payload.toolCall) ? payload.toolCall : {}
+  const input = isRecord(call.args) ? call.args : {}
   const policy = antigravityHookPolicy(session)
   const refused = await askForHook(
     session,
@@ -47,7 +45,7 @@ export async function withAntigravityUserHooks(
 ): Promise<object | undefined> {
   if (event === 'PreToolUse') {
     const gate = await native(payload)
-    if (record(gate) && gate.decision === 'deny') return gate
+    if (isRecord(gate) && gate.decision === 'deny') return gate
     const user = await antigravityUserHooks(session, event, payload)
     if (user.decision === 'force_ask') {
       const { reason } = user

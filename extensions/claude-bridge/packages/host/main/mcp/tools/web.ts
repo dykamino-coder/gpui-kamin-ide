@@ -3,6 +3,7 @@ import { PageDecoder } from './web-encoding'
 import type { ToolCallContext } from '../tool-context'
 import { blockReason, isLikelyIntranetHost } from './web-address'
 import { errorResult, textResult } from '../tool-result'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 export type McpResult = ReturnType<typeof textResult>
 
 const MAX_REDIRECTS = 5
@@ -163,7 +164,7 @@ export async function webFetch(input: Record<string, unknown>, context?: ToolCal
     if (context?.signal?.aborted) return errorResult('Interrupted by user')
     const transport = transportFailure(err)
     if (transport) return errorResult(`Failed to fetch ${url}: ${transport}`)
-    const msg = err instanceof Error ? err.message : String(err)
+    const msg = errorText(err)
     if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError') || msg.includes('timeout')) {
       return errorResult(`Request timed out fetching ${url}`)
     }

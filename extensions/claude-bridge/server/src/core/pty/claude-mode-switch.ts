@@ -24,6 +24,7 @@ import { modeChangeIdle } from './permission-modes'
 import { claudeScreenMode } from './claude-mode-indicator'
 import { modeRequiresRestart } from './mode-restart'
 import { deliveryGates } from './submission-expansion'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 export { claudeScreenMode }
 
@@ -147,11 +148,7 @@ async function switchClaudeModeInPlace(session: PtySession, mode: string): Promi
       modeTarget: mode as ClaudeMode,
       waitedMs: Date.now() - began,
     })
-    modeRequiresRestart(
-      session,
-      mode,
-      `${from ?? 'unknown'} -> ${control.current ?? 'unknown'}: ${error instanceof Error ? error.message : String(error)}`,
-    )
+    modeRequiresRestart(session, mode, `${from ?? 'unknown'} -> ${control.current ?? 'unknown'}: ${errorText(error)}`)
     return false
   } finally {
     switching.delete(session)

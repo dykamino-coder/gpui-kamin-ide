@@ -8,7 +8,7 @@
 //   <projectsDir>/<slug>/<conversationId>/subagents/agent-<id>.jsonl   subagents
 //   <archiveRoot>/<conversationId>/{transcript.jsonl,meta.json}         durable copy
 //
-// Hardening mirrors deleteSessionByConversationId (#390): identifiers are
+// Hardening mirrors deleteSessionByConversationId: identifiers are
 // refused, not sanitised; SESSIONS_BASE is never enumerated; directories and
 // files must be plain (lstat, no symlink) and stay inside their real roots.
 

@@ -5,6 +5,7 @@
 // from "a server failed" and say which stage and why.
 import type { McpServerStart } from '@kamin/bridge-contracts/types'
 import type { McpServerState } from './transports/context'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 const REASON_CHARS = 300
 
@@ -21,7 +22,7 @@ export function reachStage(state: McpServerState, stage: McpServerStart['stage']
 /** The connect failed in the stage it had reached. The reason is the error and,
  *  for a process, its last stderr line; never its environment. */
 export function failStart(state: McpServerState, error: unknown): void {
-  const message = error instanceof Error ? error.message : String(error)
+  const message = errorText(error)
   const detail = state.permanentFailure ?? state.start?.lastStderr
   const reason = detail && !message.includes(detail) ? `${message}: ${detail}` : message
   state.start = { ...state.start, stage: state.start?.stage ?? 'spawn', failed: reason.slice(0, REASON_CHARS) }

@@ -20,6 +20,7 @@ import { invalidateTail, readMirrorSince, readMirrorTail } from './mirror-tail.j
 
 import { MAX_PENDING_BYTES, type MirrorCursor, type MirrorState, type Sidecar } from './mirror-records.js'
 import { MirrorRange } from './mirror-range.js'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 /** Every writer of one mirror file, across the instances a session creates
  *  over reconnects, writes in one order: a new instance waits for the old one. */
@@ -55,7 +56,7 @@ export class TranscriptMirrorIO {
   protected stop(state: Exclude<MirrorState, 'ok'>, error: unknown): void {
     if (this.state === 'failed') return
     this.state = state
-    this.error = error instanceof Error ? error.message : String(error)
+    this.error = errorText(error)
     console.warn(`[transcript-mirror] ${transcriptStorage().basename(this.file)} ${state}: ${this.error}`)
     if (state === 'failed') {
       this.stream?.destroy()

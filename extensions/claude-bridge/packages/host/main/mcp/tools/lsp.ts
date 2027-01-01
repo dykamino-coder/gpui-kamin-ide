@@ -11,6 +11,7 @@ import * as vscode from 'vscode'
 import type { McpResult, ToolContext } from '../tool-registry'
 import { pluginLspManager } from '../../plugin-lsp'
 import { errorResult, textResult } from '../tool-result'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 interface LocationDto { uri: string; range: { startLine: number; startChar: number; endLine: number; endChar: number } }
 interface HoverDto { contents: string[]; range?: { startLine: number; startChar: number; endLine: number; endChar: number } }
@@ -104,7 +105,7 @@ async function queryProviders<T>(
       }
     } catch (error) {
       if (signal?.aborted) return { values: [], served, errors: [String(signal.reason ?? 'LSP request cancelled')] }
-      errors.push(error instanceof Error ? error.message : String(error))
+      errors.push(errorText(error))
     } finally {
       clearTimeout(timer)
       signal?.removeEventListener('abort', cancel)

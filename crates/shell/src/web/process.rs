@@ -14,10 +14,9 @@ static LIVE: AtomicBool = AtomicBool::new(false);
 cef::wrap_app! {
     struct KaminApp;
     impl App {
-        /// Все наши страницы — одного происхождения (`kamin.localhost`), но
-        /// Chromium заводил по renderer-процессу на вью: четыре процесса по
-        /// 6–140 МБ на одно и то же. Ограничиваем пул — страницы моста делят
-        /// один renderer (браузер настоящих сайтов при этом получает свой).
+        /// Число процессов страниц не ограничено: предел не мешал странице завести
+        /// свой процесс, но иногда подсаживал чат, где печатают, к чату, который
+        /// пишет ответ, и буквы ждали чужой поток.
         fn on_before_command_line_processing(
             &self,
             process_type: Option<&CefString>,
@@ -32,10 +31,6 @@ cef::wrap_app! {
                 if crate::native_acceptance::config::Config::from_env().reduced_animations {
                     cl.append_switch(Some(&"force-prefers-reduced-motion".into()));
                 }
-                cl.append_switch_with_value(
-                    Some(&"renderer-process-limit".into()),
-                    Some(&"2".into()),
-                );
                 // Расширения Chrome нам не нужны НИ ОДНО: показываем свои
                 // страницы. А CEF на Chrome-рантайме читает тот же ключ
                 // реестра, что и Chrome (`SOFTWARE\Google\Chrome\Extensions`),

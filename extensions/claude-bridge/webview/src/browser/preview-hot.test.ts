@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import * as Refresh from 'react-refresh/runtime'
-import { captureRuntime, connectHot, shareRefresh, type RemoteRequire } from './preview-hot'
-import { prepareEntry } from './preview-entry'
+import { captureRuntime, connectHot, shareRefresh, type RemoteRequire } from '@kamin/bridge-browser-client/preview/hot'
+import { prepareEntry } from '@kamin/bridge-browser-client/preview/entry'
 
 afterEach(() => vi.unstubAllGlobals())
 

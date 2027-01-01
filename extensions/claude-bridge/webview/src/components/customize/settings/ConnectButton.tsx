@@ -7,7 +7,7 @@ import { setConfigAndHandleTokenChange } from '../../../lib/token-change'
 import { showToast } from '../../../signals/toasts'
 import { serverFetch } from '../../../lib/server-fetch'
 import { Button } from '../../ui/Button'
-import { ownErrors } from '../../../lib/own-errors'
+import { errorText, ownErrors } from '../../../lib/own-errors'
 
 interface Props {
   serverUrl: string
@@ -41,7 +41,7 @@ export function ConnectButton({ serverUrl, token, onTokenChange, whisperUrl, whi
   function saveConfig(tok?: string): void {
     const effective = tok || token
     void setConfigAndHandleTokenChange(bridge, { serverUrl, token: effective, whisperUrl: whisperUrl || undefined, whisperModel: whisperModel || undefined, whisperToken: whisperToken || undefined })
-      .catch((error: unknown) => showToast({ type: 'error', title: 'Settings not saved', message: error instanceof Error ? error.message : String(error) }))
+      .catch((error: unknown) => showToast({ type: 'error', title: 'Settings not saved', message: errorText(error) }))
   }
 
   async function handleTestConnect(): Promise<void> {
@@ -64,7 +64,7 @@ export function ConnectButton({ serverUrl, token, onTokenChange, whisperUrl, whi
         throw new Error(res.error || `HTTP ${res.status}`)
       }
     } catch (err) {
-      setTestResult({ ok: false, error: err instanceof Error ? err.message : String(err) })
+      setTestResult({ ok: false, error: errorText(err) })
     } finally { setTesting(false) }
   }
 
@@ -91,7 +91,7 @@ export function ConnectButton({ serverUrl, token, onTokenChange, whisperUrl, whi
       setTestResult({ ok: true, tokenName: data.name, createdAt: data.createdAt })
       saveConfig(data.token)
     } catch (err) {
-      setTestResult({ ok: false, error: err instanceof Error ? err.message : String(err) })
+      setTestResult({ ok: false, error: errorText(err) })
     } finally { setCreating(false) }
   }
 
@@ -104,7 +104,7 @@ export function ConnectButton({ serverUrl, token, onTokenChange, whisperUrl, whi
       // Keep this settings page open after creating the chat session.
       setTestResult({ ok: true, tokenName: 'Chat created — open the chat panel' })
     } catch (err) {
-      setTestResult({ ok: false, error: err instanceof Error ? err.message : String(err) })
+      setTestResult({ ok: false, error: errorText(err) })
     }
   }
 

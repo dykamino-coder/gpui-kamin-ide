@@ -189,7 +189,7 @@ The current ChatRoot and terminal components render the shared host services. Br
 clipboard, downloads, uploads, path dialogs, notifications, links and audio use
 explicit environment adapters; missing services fail explicitly. Actual plugin
 LSP stays shared; unavailable native editor diagnostic commands reject. Native
-KaminADE editor/reveal/openInVscode features are classified as native host
+KaminADE editor/reveal features are classified as native host
 operations in the matrix; browser attachments use the explicit environment adapter.
 
 PREVIEW/HMR adapters have their own behavioral coverage. The retired FilePanel

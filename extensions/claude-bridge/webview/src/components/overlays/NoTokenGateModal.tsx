@@ -4,7 +4,7 @@ import { useBridge } from '../../hooks/useBridge'
 import { hasToken, onePage, sidebarMode, activeCustomizePanel } from '../../signals/ui'
 import { RestoringContent, waitingTextLeft } from '../layout/EmptyState'
 import { firstScreenShown } from '../../lib/first-screen'
-import { ownErrors } from '../../lib/own-errors'
+import { errorText, ownErrors } from '../../lib/own-errors'
 import { Button } from '../ui/Button'
 
 import { Field, TextInput } from '../ui/Field'
@@ -124,7 +124,7 @@ export function NoTokenGateModal(): JSX.Element | null {
       if (!data?.token) throw new Error('Server did not return a token')
       await connect(data.token)
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      setError(errorText(err))
     } finally { setBusy(false) }
   }
 
@@ -134,7 +134,7 @@ export function NoTokenGateModal(): JSX.Element | null {
     try {
       await connect(token.trim())
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      setError(errorText(err))
     } finally { setBusy(false) }
   }
 

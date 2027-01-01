@@ -17,6 +17,7 @@
 // - a body with no placeholder gets `ARGUMENTS: <text>` appended when the
 //   user typed arguments.
 // Substituted values are never substituted again.
+import { escapeRegex } from '@kamin/bridge-contracts/escape-regex'
 
 /** Positional argument names from the header's `arguments` field. */
 export function argumentNames(value: unknown): string[] {
@@ -58,10 +59,6 @@ export function splitArguments(text: string): string[] {
   return token === undefined ? out : [...out, token]
 }
 
-function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-}
-
 /** The body with the invocation's arguments filled in. */
 export function substituteArguments(body: string, args: string, names: readonly string[] = []): string {
   let parts: string[] | undefined
@@ -73,7 +70,7 @@ export function substituteArguments(body: string, args: string, names: readonly 
     .sort((a, b) => b.name.length - a.name.length)
   const byName = new Map(named.map(({ name, index }) => [name, index]))
   const alternatives = [
-    ...named.map(({ name }) => `${escapeRegExp(name)}(?![\\[\\w])`),
+    ...named.map(({ name }) => `${escapeRegex(name)}(?![\\[\\w])`),
     'ARGUMENTS\\[(\\d+)\\]',
     '(\\d+)(?!\\w)',
     'ARGUMENTS',

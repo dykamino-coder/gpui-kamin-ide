@@ -1,4 +1,4 @@
-// TreeItem → TreeNodeDto mapping (extracted from tree-views.ts).
+// TreeItem → TreeNodeDto mapping.
 //
 // Everything here is PURE and defensive: a TreeItem is whatever the extension
 // set on it (plain properties, no class contract), so each field is read as

@@ -20,8 +20,9 @@ import { trackPty } from './active-ptys'
 import { endProcessTree, TREE_KILL_DEADLINE_MS } from '@kamin/bridge-host/process-tree'
 import { errorLog, warnLog } from '../logging'
 import { registeredTimers } from '../utils/registered-timers'
+import { within } from '@kamin/bridge-contracts/within'
 
-const { clearTimeout, setTimeout } = registeredTimers('core.pty.pty-lifetime')
+const timers = registeredTimers('core.pty.pty-lifetime')
 
 /** node-pty's system-ConPTY agent (lib/windowsPtyAgent.js), the members used. */
 interface ConptyAgent {
@@ -96,18 +97,10 @@ export const PTY_END_BOUND_MS = TREE_KILL_DEADLINE_MS + 2_000
 /** What every stop waits for: the owner has ended the PTY's process tree, at
  *  most `bound`. A missed bound is logged with what was stopped; the stop then
  *  goes on. The release of this process's own handles is not waited for. */
-export function awaitPtyEnd(pty: Pick<IPty, 'pid'>, what: string, bound = PTY_END_BOUND_MS): Promise<void> {
+export async function awaitPtyEnd(pty: Pick<IPty, 'pid'>, what: string, bound = PTY_END_BOUND_MS): Promise<void> {
   const end = ended.get(pty as IPty)?.tree
-  if (!end) return Promise.resolve()
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const missed = new Promise<void>((resolve) => {
-    timer = setTimeout(() => {
-      warnLog('PTY lifetime: process tree not confirmed ended within the bound', { what, pid: pty.pid, bound })
-      resolve()
-    }, bound)
-    timer.unref?.()
-  })
-  return Promise.race([end, missed]).finally(() => clearTimeout(timer))
+  if (end && (await within(end, bound, 'missed', timers)) === 'missed')
+    warnLog('PTY lifetime: process tree not confirmed ended within the bound', { what, pid: pty.pid, bound })
 }
 
 /** Take over kill and exit of a PTY node-pty just spawned. Test doubles of
@@ -229,7 +222,7 @@ function consoleProcesses(shell: number): Promise<number[]> {
       return
     }
     // A helper that hangs must not keep the console open for good.
-    const guard = setTimeout(() => helper.kill(), TREE_KILL_DEADLINE_MS)
+    const guard = timers.setTimeout(() => helper.kill(), TREE_KILL_DEADLINE_MS)
     guard.unref()
     helper.on('message', (message) => {
       const list = (message as { consoleProcessList?: unknown } | null)?.consoleProcessList
@@ -237,7 +230,7 @@ function consoleProcesses(shell: number): Promise<number[]> {
         pids = [...new Set([shell, ...(list as number[])])].filter((pid) => pid !== helper.pid)
     })
     const done = () => {
-      clearTimeout(guard)
+      timers.clearTimeout(guard)
       resolve(pids)
     }
     helper.once('exit', done)

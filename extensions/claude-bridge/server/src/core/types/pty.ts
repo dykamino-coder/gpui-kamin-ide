@@ -201,9 +201,9 @@ export interface PtySession extends SessionUse {
    *  hooks/skills inputs as the original create. */
   bearerHash?: string
   /** Set when the client WS dropped without an explicit session:end. The CLI
-   *  keeps running for a grace window awaiting reattach — killing it mid-turn
-   *  is what used to corrupt the conversation JSONL (partial writes, dangling
-   *  tool_use, double-writer on instant reconnect). */
+   *  keeps running for a grace window awaiting reattach: killing it mid-turn
+   *  would corrupt the conversation JSONL (partial writes, dangling tool_use,
+   *  double-writer on instant reconnect). */
   detachedAt?: Date | null
   /** Destroys the session when the detach grace window expires. */
   detachGraceTimer?: NodeJS.Timeout | null

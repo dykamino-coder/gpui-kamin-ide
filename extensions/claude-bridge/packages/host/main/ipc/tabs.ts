@@ -1,6 +1,7 @@
 import { ipcMain, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import type { ConfigStore } from '../config/store'
 import { saveTabsState, loadTabsState, type PersistedTab } from '../tabs-state-store'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 export interface TabsIpcContext {
   configStore: ConfigStore
@@ -12,7 +13,7 @@ export function registerTabsIPC(ctx: TabsIpcContext): void {
     if (!token) return { ok: false }
     // The caller learns when the list did not reach disk.
     try { await saveTabsState(Array.isArray(tabs) ? tabs : [], token) }
-    catch (error) { return { ok: false, error: error instanceof Error ? error.message : String(error) } }
+    catch (error) { return { ok: false, error: errorText(error) } }
     return { ok: true }
   })
 

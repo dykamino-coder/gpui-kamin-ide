@@ -338,7 +338,7 @@ an opaque view identity with the page and refresh snapshots on attach. The host
 retains detached view services independently of browser visibility. FilePanel,
 its editor state and the explorer are excluded from this browser layout. Shared
 file tools and attachments remain available. The inventory classifies native IDE
-editor/reveal/openInVscode separately; PREVIEW state and general host-page recovery
+editor/reveal separately; PREVIEW state and general host-page recovery
 retain their own behavioral acceptance requirements.
 
 Host PTYs belong to chat tabs. Concurrent spawn coalesces per tab; re-attach

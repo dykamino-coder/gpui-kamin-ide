@@ -5,7 +5,6 @@ import { memo } from 'preact/compat'
 import { useEffect, useMemo, useState } from 'preact/hooks'
 import { selectTokenId } from '../../signals/ui'
 import { ask, tell } from '../../signals/ask'
-import { messageOf } from '../../utils/formatters'
 import { userColor } from '../../utils/user-colors'
 import { api } from '../../services/api-client'
 import type { UserSummary } from '../../services/api-client'
@@ -15,24 +14,14 @@ import { dashboardEngines, readEnginesOnce } from '../../signals/engines'
 import styles from './RightSidebar.module.css'
 import { costLines, engineTokensTooltip } from './user-engine-lines'
 import { loadSort, saveSort, SORT_LABELS, sortedNames, totalTokens, type SortMode } from './user-sort'
+import { errorText } from '@kamin/bridge-contracts/error-text'
+import { timeAgo } from '../../utils/formatters'
 
 const engineColor = (id: string): string =>
   dashboardEngines.value.find((engine) => engine.id === id)?.color ?? 'var(--text-muted)'
 
 function userInitial(name: string): string {
   return name.charAt(0).toUpperCase()
-}
-
-function timeAgo(iso: string | null): string {
-  if (!iso) return ''
-  const sec = Math.floor((Date.now() - new Date(iso).getTime()) / 1000)
-  if (sec < 60) return `${sec}s ago`
-  const min = Math.floor(sec / 60)
-  if (min < 60) return `${min}m ago`
-  const h = Math.floor(min / 60)
-  if (h < 24) return `${h}h ago`
-  const d = Math.floor(h / 24)
-  return `${d}d ago`
 }
 
 const UserRow = memo(function UserRow({ u, mode }: { u: UserSummary; mode: SortMode }) {
@@ -48,7 +37,7 @@ const UserRow = memo(function UserRow({ u, mode }: { u: UserSummary; mode: SortM
     try {
       await api.deleteByFilter({ userName: u.userName })
     } catch (error) {
-      return tell('The requests were not deleted', messageOf(error))
+      return tell('The requests were not deleted', errorText(error))
     }
     void refreshUsers()
   }

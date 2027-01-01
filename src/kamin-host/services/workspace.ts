@@ -17,7 +17,7 @@ export interface WorkspaceFolderState {
 let store: JsonStore<WorkspaceFolderState> | null = null
 let current: WorkspaceFolderState = { path: null }
 // Listeners notified when the open folder changes — backs
-// `vscode.workspace.onDidChangeWorkspaceFolders` (B1b).
+// `vscode.workspace.onDidChangeWorkspaceFolders`.
 const changeListeners = new Set<(path: string | null) => void>()
 
 /** Subscribe to folder changes. Returns an unsubscribe. */

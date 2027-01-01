@@ -18,6 +18,7 @@ import {
   type DashboardServerFrame,
   type EncodedFrame,
 } from '@kamin/bridge-contracts/dashboard-wire'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 let revision = 0
 /** The seq of the newest broadcast event. */
@@ -178,7 +179,7 @@ export interface CommandMessage {
   token?: string
 }
 
-const message = (error: unknown): string => (error instanceof Error ? error.message : String(error))
+const message = (error: unknown): string => errorText(error)
 
 /** Stop and Output always get an answer naming the command. */
 export async function handleCommandMessage(

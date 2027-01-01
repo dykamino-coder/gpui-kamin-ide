@@ -16,6 +16,7 @@ import type { ContentBlock } from '@kamin/bridge-contracts/jsonl-types'
 import type { ContinuationContext, NativeSession } from './continuation-context'
 import type { LogItem } from './log-read'
 import { MediaUnavailable } from './media'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 export type { ContinuationContext, NativeDeliveryTimings, NativeSession } from './continuation-context'
 
 /** A locked store cannot safely start an alternative delivery of the same turns. */
@@ -138,7 +139,7 @@ export async function syncNative(
     return await write.call(continuation, target, items, context)
   } catch (err) {
     if (transactional || err instanceof NativeStoreBusy || err instanceof MediaUnavailable) throw err
-    return { kind: 'fallback', reason: 'native_sync_failed', detail: err instanceof Error ? err.message : String(err) }
+    return { kind: 'fallback', reason: 'native_sync_failed', detail: errorText(err) }
   }
 }
 
@@ -154,6 +155,6 @@ export async function seedNative(
     return await continuation.seed(target, items, context)
   } catch (err) {
     if (err instanceof NativeStoreBusy || err instanceof MediaUnavailable) throw err
-    return { kind: 'fallback', reason: 'native_seed_failed', detail: err instanceof Error ? err.message : String(err) }
+    return { kind: 'fallback', reason: 'native_seed_failed', detail: errorText(err) }
   }
 }

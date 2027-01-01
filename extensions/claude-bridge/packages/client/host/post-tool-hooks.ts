@@ -8,6 +8,7 @@ import {
   type HookDecision, type HookOutcome, type PostHookCall, type PostHookRun,
 } from '@kamin/bridge-contracts/hook-decision'
 import type { CallOutput, McpCallCtx } from './mcp-pipeline-types.js'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 /** Runs one `hook:execute` frame on this host. */
 type PostHookRunner = NonNullable<McpCallCtx['runHook']>
@@ -50,7 +51,7 @@ export async function runPostToolHooks(
         cwd: payload.cwd, env: { CLAUDE_BRIDGE_HOOK: '1' }, payload, timeoutMs: hook.timeoutMs,
       })
     } catch (error) {
-      outcome = { stdout: '', stderr: error instanceof Error ? error.message : String(error), exitCode: 1, outcome: 'error' }
+      outcome = { stdout: '', stderr: errorText(error), exitCode: 1, outcome: 'error' }
     }
     const decision = parseHookDecision(event, outcome)
     ran.push({

@@ -9,6 +9,7 @@ import {
   isPublishableResource,
   type ResourceBudget,
 } from '@kamin/bridge-contracts/component-limits'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 // Component publication preserves UTF-8 BOMs and rejects NULs anywhere,
 // including beyond the prefix checked by the interactive Read tool.
@@ -32,7 +33,7 @@ export type ComponentResources = Record<string, { text: string; source: string }
 
 /** One visible line per component that could not be published as a whole. */
 export function skippedComponent(what: string, reason: unknown): void {
-  console.warn(`[sync] Skipped ${what}: ${reason instanceof Error ? reason.message : String(reason)}`)
+  console.warn(`[sync] Skipped ${what}: ${errorText(reason)}`)
 }
 
 // Never expose a partial set when a directory fails or exceeds its limits.

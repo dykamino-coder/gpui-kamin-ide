@@ -37,9 +37,7 @@ import { getHook, listSession } from './registry'
 import { bearerOf } from './request-bearer'
 import { isProcessContinuityStop, nativeSessionEnd } from './session-end'
 import type { HookInputPayload } from './types'
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === 'object' && !Array.isArray(value)
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 /** The envelope of a command that ended well with this output. */
 const succeeded = (stdout: string) => ({

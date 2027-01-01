@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import Database from 'better-sqlite3'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 const MAX_STEP_BYTES = 4 * 1024 * 1024
 
@@ -209,8 +210,7 @@ export function antigravityThinkingExpanded(appDir: string): boolean | undefined
     if (typeof settings?.showThinking === 'boolean') return settings.showThinking
     // Native /thinking OFF removes the key; a valid settings object then uses
     // the CLI's collapsed default. An unreadable file supplies no preference.
-    if (settings && typeof settings === 'object' && !Array.isArray(settings) && !('showThinking' in settings))
-      return false
+    if (isRecord(settings) && !('showThinking' in settings)) return false
   } catch {
     /* A missing file supplies no display preference. */
   }

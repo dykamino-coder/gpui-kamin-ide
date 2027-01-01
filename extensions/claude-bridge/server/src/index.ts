@@ -1,6 +1,4 @@
-// ============================================================================
 // KBridge — Main Entry Point (PTY mode)
-// ============================================================================
 
 import { claudeInvocation } from './core/pty/dev-cli'
 import {
@@ -31,6 +29,7 @@ import { engineProcessEnv } from './core/network/process-env'
 import { initializeOutboundTls } from './core/proxy/outbound-tls'
 import { startEngineProxy } from './core/network/shared-proxy'
 import { registeredTimers } from './core/utils/registered-timers'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 const { setTimeout } = registeredTimers('index')
 // --help
@@ -83,7 +82,7 @@ async function startup(): Promise<void> {
     const { initStatsDb } = await import('./core/stats/database/lifecycle')
     await initStatsDb()
   } catch (e) {
-    console.warn(`[bridge] DuckDB unavailable (${e instanceof Error ? e.message : e}), running without persistence`)
+    console.warn(`[bridge] DuckDB unavailable (${errorText(e)}), running without persistence`)
   }
   // Prime caches that need an initial DB read so sync hot paths
   // (Bearer auth, settings injection) work without awaiting.
@@ -118,14 +117,14 @@ async function startup(): Promise<void> {
     const { startJsonlSweeper } = await import('./core/stats/jsonl-sweeper')
     startJsonlSweeper()
   } catch (e) {
-    console.warn(`[bridge] jsonl-sweeper unavailable: ${e instanceof Error ? e.message : e}`)
+    console.warn(`[bridge] jsonl-sweeper unavailable: ${errorText(e)}`)
   }
 
   // Dashboard stats rollup: one-time background build from existing events,
   // then incremental per-session refresh. Never blocks startup.
   void import('./core/stats/database/rollup')
     .then(({ startRollupBuild }) => startRollupBuild())
-    .catch((e) => console.warn(`[bridge] stats rollup build failed: ${e instanceof Error ? e.message : e}`))
+    .catch((e) => console.warn(`[bridge] stats rollup build failed: ${errorText(e)}`))
 
   // DB maintenance: daily retention (old unread otel/error rows, then CHECKPOINT) and
   // compaction past a threshold (reclaims the high-water mark historic churn left).
@@ -137,7 +136,7 @@ async function startup(): Promise<void> {
     const { runRequestsDedupeAtBoot } = await import('./core/stats/database/requests-dedupe')
     void runRequestsDedupeAtBoot()
   } catch (e) {
-    console.warn(`[bridge] db-maintenance unavailable: ${e instanceof Error ? e.message : e}`)
+    console.warn(`[bridge] db-maintenance unavailable: ${errorText(e)}`)
   }
 
   // The user's own ~/.claude/CLAUDE.md stays as it is; only text an older Bridge wrote there goes.
@@ -210,7 +209,7 @@ async function startup(): Promise<void> {
         apiPing: null,
         error: 'Health check failed',
       } as HealthCheck)
-      console.error(`[bridge] Health check failed: ${err instanceof Error ? err.message : err}`)
+      console.error(`[bridge] Health check failed: ${errorText(err)}`)
     }
   }
   startupHealthCheck(1)

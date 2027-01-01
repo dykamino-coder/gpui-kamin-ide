@@ -3,6 +3,7 @@ import type { EngineDriver, SettingsChange, SettingsOutcome } from './engine-dri
 import { sessionWork } from './session-work'
 import type { PtySession } from '../types/pty'
 import { warnLog } from '../logging'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 interface Desired {
   model?: string
@@ -86,7 +87,7 @@ export function deferSettings(
           outcome = { kind: 'restart', model: shadow.model ?? null, effort: shadow.effort ?? null }
       }
     } catch (err) {
-      outcome = { kind: 'refused', reason: err instanceof Error ? err.message : String(err) }
+      outcome = { kind: 'refused', reason: errorText(err) }
     }
     next.resolving = false
     if (!valid()) {

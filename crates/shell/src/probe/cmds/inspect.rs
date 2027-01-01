@@ -186,10 +186,7 @@ pub(crate) fn handle_inspect(cmd: &str, req: &Value) -> Option<Value> {
                     // Optional placement keeps the acceptance window off the
                     // owner's desktop while CEF receives probe input directly.
                     let position = req.get("x").and(req.get("y")).map(|_| (g("x"), g("y")));
-                    match crate::probe::input::resize_main(g("w"), g("h"), position) {
-                        Ok(()) => json!({"ok": true}),
-                        Err(e) => json!({"ok": false, "err": e}),
-                    }
+                    super::outcome(crate::probe::input::resize_main(g("w"), g("h"), position))
                 }
                 #[cfg(not(windows))]
                 {

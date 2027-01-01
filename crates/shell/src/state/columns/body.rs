@@ -99,7 +99,7 @@ impl RootView {
             // The other half of each gap is the margin of the panel
             .pl(px(m::gap() / 2.0))
             // `.body { overflow: hidden }`: horizontal
-            // column overflow is clipped by the frame (review round 13)
+            // column overflow is clipped by the frame
             .overflow_hidden()
             .child(probe_area("body"))
             .map(|body| self.with_customize_area(body, p, log_filter_focused, design_input_focused))

@@ -16,6 +16,7 @@ import { onSocketWritable, socketWriteCompleted } from '../utils/socket-writes'
 import { readTerminalClientFrame, sendTerminalFrame } from '@kamin/bridge-contracts/dashboard-wire'
 import { consoleWire } from './terminal-wire'
 import { terminalTrustNotice } from './terminal-trust-notice'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.server.terminal')
 export { TERMINAL_STOP_GRACE_MS } from './terminal-stop'
@@ -69,7 +70,7 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
       if (cancelled()) return abandonLaunch()
       await releaseAccount()
       if (cancelled()) return
-      const msg = err instanceof Error ? err.message : String(err)
+      const msg = errorText(err)
       sendTerminalFrame(ws, { type: 'error', data: `Failed to spawn PTY: ${msg}` })
       ws.close()
       return

@@ -20,4 +20,14 @@ export function formatUptime(ms: number): string {
   return `${s}s`
 }
 
-export const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error))
+/** How long ago a moment was: 5s ago, 3h ago. */
+export function timeAgo(iso: string): string {
+  const sec = Math.floor((Date.now() - new Date(iso).getTime()) / 1000)
+  if (sec < 60) return `${sec}s ago`
+  const min = Math.floor(sec / 60)
+  if (min < 60) return `${min}m ago`
+  const h = Math.floor(min / 60)
+  if (h < 24) return `${h}h ago`
+  const d = Math.floor(h / 24)
+  return `${d}d ago`
+}

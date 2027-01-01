@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { permissionSelection, type PermissionSelection } from '@kamin/bridge-contracts/permission-policy'
 import { workspaceScope } from '@kamin/bridge-host/workspace-credentials'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 export interface OpenSession {
   id: string
@@ -152,7 +153,7 @@ export class WorkspaceSessionState {
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
           missing++
-        } else this.notice(`Cannot read ${path.basename(file)}: ${error instanceof Error ? error.message : String(error)}`)
+        } else this.notice(`Cannot read ${path.basename(file)}: ${errorText(error)}`)
       }
     }
     if (missing === 2) this.writable = true

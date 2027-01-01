@@ -13,6 +13,7 @@ import { SourcePicker } from './SourcePicker'
 import { SourceTransferBar } from './SourceTransferBar'
 import { useSource } from './useSource'
 import styles from './Sources.module.css'
+import { errorText } from '../../../lib/own-errors'
 
 /** What a person has in one program and may bring into Bridge. */
 function SourcePage({ from }: { from: SourceInfo }): JSX.Element {
@@ -55,7 +56,7 @@ export function SourcesPanel(): JSX.Element {
   const look = () => {
     void bridge.getSources().then(
       (sources) => { setFound(sources); setError(undefined) },
-      (failure: unknown) => setError(failure instanceof Error ? failure.message : String(failure)),
+      (failure: unknown) => setError(errorText(failure)),
     )
   }
   useShownRead(look, [bridge])

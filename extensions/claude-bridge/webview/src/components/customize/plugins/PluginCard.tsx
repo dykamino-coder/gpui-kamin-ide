@@ -38,10 +38,7 @@ interface Props {
   pluginPath?: string
   counts?: Counts
   dependencies?: InstalledPluginInfo['dependencies']
-  /** True when marketplace.json declares the plugin source as a git URL —
-   *  the Update button then downloads the declared commit before
-   *  refreshing the installed cache. */
-  /** The files come from a repository and are not here yet: they are
+  /** False: the files come from a repository and are not here yet: they are
    *  downloaded by Install, or by the preview. */
   isDownloaded?: boolean
   /** The plugin cannot be installed: the marketplace does not ship its files

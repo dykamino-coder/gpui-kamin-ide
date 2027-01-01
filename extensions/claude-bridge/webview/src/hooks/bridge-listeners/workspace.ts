@@ -1,4 +1,3 @@
-import { installWorkspaceFilePanel } from '../../signals/workspace-file-panel'
 import { askHost } from '../../lib/page-shown'
 import { installEngineSwitch } from '../../signals/engine-switch'
 import { activeTabId, pendingPick } from '../../signals/tabs'
@@ -13,7 +12,7 @@ import { recoveryMessage, type WorkspaceRecovery } from './recovery-message'
 import { consolesMissed } from './terminal'
 import { storeRows } from './transcript'
 
-/** The browser workspace's snapshots, answers and files. */
+/** The browser workspace's snapshots and answers. */
 export function listenToWorkspace({ bridge, role }: ListenerPage): () => void {
   const browserWorkspace = !!vscodeApi.onHostMessage
 
@@ -62,8 +61,6 @@ export function listenToWorkspace({ bridge, role }: ListenerPage): () => void {
     settleQuestion(typeof tabId === 'string' ? tabId : undefined, requestId, kind)
   }) ?? (() => {})
 
-  const unsubWorkspaceFiles = browserWorkspace ? installWorkspaceFilePanel() : () => {}
-
   const unsubEngineSwitch = installEngineSwitch(bridge)
 
   if (browserWorkspace) askHost(() => sendToWorkspaceHost(vscodeApi, 'workspace:sync'))
@@ -71,7 +68,6 @@ export function listenToWorkspace({ bridge, role }: ListenerPage): () => void {
   return () => {
     unsubWorkspaceSnapshot()
     unsubWorkspaceQuestion()
-    unsubWorkspaceFiles()
     unsubEngineSwitch()
   }
 }

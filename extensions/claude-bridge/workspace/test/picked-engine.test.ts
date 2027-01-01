@@ -26,9 +26,10 @@ async function opening(t: TestContext) {
   }
   const cut = () => peer.terminate()
   const notices = () => host.frames.filter(r => r.channel === 'workspace:draft:notice')
-  const moved = async (picks = 1) => {
+  const progress = (step: string) => peer.send(JSON.stringify({ type: 'session:engine-switch-progress', step }))
+  const moved = async (picks = 1, identity: object = {}) => {
     await f.frame('session:switch-engine', () => f.wires.filter(w => w.type === 'session:switch-engine').length === picks)
-    peer.send(JSON.stringify({ type: 'session:restarted', sessionId: 'session2', engine: 'codex', model: 'gpt-6.3-astra', historyKept: true }))
+    peer.send(JSON.stringify({ type: 'session:restarted', sessionId: 'session2', engine: 'codex', model: 'gpt-6.3-astra', historyKept: true, ...identity }))
     await host.wait(r => r.channel === 'session-restarted' && r.args[1].sessionId === 'session2', 'the switch')
   }
   const refused = async () => {
@@ -69,7 +70,7 @@ async function opening(t: TestContext) {
       sendLate: () => { late = true; post('pty-submit-text', tab, TEXT, 'one') },
       arrive: () => host.send('pty-submit-text', ...sending!) }
   }
-  return { f, host, pick, submit, page, created, cut, moved, refused, settled, notices }
+  return { f, host, pick, submit, page, created, cut, progress, moved, refused, settled, notices }
 }
 
 const queued = (o: Awaited<ReturnType<typeof opening>>) => o.host.receipt('one', 'queued')
@@ -217,4 +218,61 @@ for (const writing of [false, true])
       assert.match(o.notices()[0].args[1], /ChatGPT is not available\. Your queued messages are back/)
       assert.equal(answer.args[1].returns, true)
     }
+  })
+
+// Live: the first switch of a chat gives it a new conversation too. Between the two the
+// page was told of a chat on the engine it had left, with no pick, for up to 0.65 s.
+const next = conversationId.replace(/2$/, '9')
+const first = { conversationId: next, revision: 1, continues: conversationId }
+
+for (const ends of ['moves', 'is refused'])
+  test(`the page names the picked engine until the first switch of the chat ${ends}`, async t => {
+    const o = await opening(t)
+    const from = o.host.frames.length
+    o.pick()
+    await o.created()
+    await o.f.frame('session:switch-engine')
+    if (ends === 'moves') {
+      await o.moved(1, first)
+      await o.host.wait(r => r.channel === 'tab:list-changed' && r.args[0][0].conversationId === next, 'the moved chat')
+    } else {
+      await o.refused()
+      await o.host.wait(r => r.channel === 'session-restarted' && !!r.args[1].engineNotice, 'the refusal')
+      await o.host.invoke('tab:list')
+    }
+    await pause(500)
+    const named: string[] = []
+    const say = (name: string) => { if (named.at(-1) !== name) named.push(name) }
+    for (const { channel, args } of o.host.frames.slice(from)) {
+      if (channel === 'tab:list-changed') say(args[0][0].goesTo?.engine ?? args[0][0].engine)
+      if (channel === 'session-restarted' && !args[1].leaving) say(args[1].engine ?? 'claude')
+    }
+    assert.deepEqual(named.slice(named.indexOf('codex')), ends === 'moves' ? ['codex'] : ['codex', 'claude'])
+    const [chat] = await o.host.invoke('tab:list')
+    assert.equal(chat.engine, ends === 'moves' ? 'codex' : 'claude')
+    assert.equal(chat.goesTo, undefined)
+  })
+
+for (const moment of ['before the chat moves', 'when the page hears of the move', 'when the list names the new conversation'])
+  test('a message of the first switch goes to the picked engine, once: ' + moment, async t => {
+    const o = await opening(t)
+    let held = true
+    const page = await o.page((channel, data, submit) => {
+      const now = moment.startsWith('before') ? channel === 'engine-switch-progress'
+        : moment.startsWith('when the page') ? channel === 'session-restarted' && !data.leaving
+          : channel === 'tab:list-changed' && o.host.frames.some(r => r.channel === 'tab:list-changed' && r.args[0][0].conversationId === next)
+      if (!held || !now) return
+      held = false
+      submit()
+    })
+    page.pick()
+    await o.created()
+    await o.f.frame('session:switch-engine')
+    o.progress('finishing')
+    await o.host.wait(r => r.channel === 'engine-switch-progress', 'the last step')
+    await o.moved(1, first)
+    await o.f.wire('one')
+    await o.settled('')
+    assert.deepEqual(o.f.sent(), ['one'])
+    assert.equal(o.notices().length, 0)
   })

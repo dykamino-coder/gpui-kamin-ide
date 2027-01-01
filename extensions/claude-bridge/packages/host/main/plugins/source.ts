@@ -11,6 +11,7 @@ import { assertValidGitUrl } from '../validators'
 import { trustedFolder } from '../catalog-icons/local'
 import { fromCatalog, importedFolder } from './imported-folder'
 import { runGit } from '../lib/git-async'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 /** Result of `resolvePluginSource` — either a directory we can read from or
  *  a structured error so the UI can surface a redacted git failure on the
@@ -222,7 +223,7 @@ export async function resolvePluginSource(entry: any, marketplaceName: string, b
     return { dir, revision, folders }
   } catch (err: any) {
     const stderrRaw = typeof err?.stderr === 'string' ? err.stderr : ''
-    const error = redactUrlsInText(stderrRaw || (err instanceof Error ? err.message : String(err))).slice(0, 500)
+    const error = redactUrlsInText(stderrRaw || errorText(err)).slice(0, 500)
     const url = redactUrl(source.url)
     console.error(`[plugins] download failed for ${entry.name} <${url}> ref=${source.sha ?? source.ref ?? 'HEAD'}:`, error)
     if (market?.catalogOrigin) return missing

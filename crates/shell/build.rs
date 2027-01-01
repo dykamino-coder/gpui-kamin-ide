@@ -18,6 +18,10 @@
 use std::fmt::Write as _;
 use std::path::Path;
 
+#[cfg(windows)]
+#[path = "../windows_resources.rs"]
+mod windows_resources;
+
 fn main() {
     let mut out = String::from("// СГЕНЕРИРОВАНО build.rs — не редактировать.\n");
     table(&mut out, "CAT_ICONS", "icons/cat");
@@ -30,20 +34,7 @@ fn main() {
     // «KaminIDE» (жалоба пользователя). Ресурс линкуется в ОБА бинарника
     // крейта — kaminide-web получает ту же иконку, что и главный.
     #[cfg(windows)]
-    {
-        println!("cargo:rerun-if-changed=assets/app/kaminide.ico");
-        let mut res = winres::WindowsResource::new();
-        res.set_icon("assets/app/kaminide.ico");
-        res.set("FileDescription", "KaminADE");
-        res.set("ProductName", "KaminADE");
-        res.set("CompanyName", "KaminADE");
-        res.set("LegalCopyright", "KaminADE");
-        res.set(
-            "Comments",
-            "https://github.com/dykamino-coder/gpui-kamin-ide",
-        );
-        res.compile().expect("ресурсы Windows (иконка)");
-    }
+    windows_resources::set("assets/app/kaminide.ico", "KaminADE", None);
 }
 
 /// Все SVG папки `assets/<folder>`.

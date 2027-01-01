@@ -1,16 +1,16 @@
 import type { PendingCall } from './antigravity-step-entries'
 import { validChildren, type Cursor } from './antigravity-cursor'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
-export const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 const isCall = (c: unknown): c is PendingCall =>
-  object(c) &&
+  isRecord(c) &&
   typeof c.id === 'string' &&
   Number.isSafeInteger(c.after) &&
   (c.k === undefined || Number.isSafeInteger(c.k))
 
 export function checkedCursor(saved: unknown): Cursor {
   if (
-    !object(saved) ||
+    !isRecord(saved) ||
     !Number.isSafeInteger(saved.input) ||
     !Number.isSafeInteger(saved.output) ||
     Number(saved.input) < 0 ||

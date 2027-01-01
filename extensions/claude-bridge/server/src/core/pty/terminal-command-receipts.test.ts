@@ -28,19 +28,17 @@ vi.mock('./session-io', () => ({
 import type { PtySession } from '../types/pty'
 import {
   driverSettles,
-  cancelTerminalCommand,
-  awaitTerminalCommandHistory,
-  settleTerminalCommandHistory,
   hasPendingTerminalCommand,
-  replayTerminalCommandReceipts,
   refuseTerminalCommand,
   untrackTerminalCommand,
   sessionStartCommand,
+  terminalCommandProgress,
   settleTerminalCommand,
   trackTerminalCommand,
   closeTerminalCommands,
   latchTerminalCommandOutcome,
 } from './terminal-command-receipts'
+import { replaySubmissionReceipts } from './submission-receipts'
 import { REPORT_GRACE_MS, terminalCommandPromptReady } from './terminal-command-prompt'
 
 const A = '0b6e1f1c-5a8a-4c4e-9d43-3f6a3c1f2b10'
@@ -139,7 +137,7 @@ describe('terminal command receipts', () => {
     }
   })
 
-  it.each(['commit', 'refusal', 'cancel'] as const)(
+  it.each(['commit', 'refusal'] as const)(
     'retains the same %s across failed publication and two client replays',
     (result) => {
       const s = session()
@@ -148,15 +146,13 @@ describe('terminal command receipts', () => {
       const complete = () =>
         result === 'commit'
           ? settleTerminalCommand(s, 'compact', A)
-          : result === 'refusal'
-            ? refuseTerminalCommand(s, 'compact', 'CLI did not confirm')
-            : cancelTerminalCommand(s, 'compact')
+          : refuseTerminalCommand(s, 'compact', 'CLI did not confirm')
       delivery.fail = true
       expect(complete).toThrow('delivery interrupted')
       expect(hasPendingTerminalCommand(s)).toBe(true)
       const snapshot = () => {
         sent.length = 0
-        replayTerminalCommandReceipts(s)
+        replaySubmissionReceipts(s)
         return [...sent]
       }
       const first = snapshot()
@@ -382,9 +378,9 @@ describe('terminal command receipts', () => {
     trackTerminalCommand(s, 'c', '/compact', 1)
     settleTerminalCommand(s, 'compact', A)
     expect(settledIds()).toEqual(['c'])
-    replayTerminalCommandReceipts(s)
+    replaySubmissionReceipts(s)
     expect(settledIds()).toEqual(['c', 'c'])
-    replayTerminalCommandReceipts(session())
+    replaySubmissionReceipts(session())
     expect(sent).toHaveLength(2)
   })
 
@@ -414,38 +410,33 @@ describe('terminal command receipts', () => {
     expect(settledIds()).toEqual(['rw'])
   })
 
-  it.each(['other conversation', 'selected conversation', 'session ended'])(
-    'a selected rewind waits for native history: %s',
-    (event) => {
-      const s = session()
-      s.engine = 'antigravity'
-      driverSettles(s)
-      trackTerminalCommand(s, 'rw', '/rewind', 1)
-      expect(hasPendingTerminalCommand(s)).toBe(true)
-      awaitTerminalCommandHistory(s, 'rewind', A)
-      expect(hasPendingTerminalCommand(s)).toBe(false)
-      expect(sent).toEqual([])
-      // A later picker must not steal the selected command's native receipt.
-      trackTerminalCommand(s, 'later', '/rewind', 2)
-      if (event === 'session ended') closeTerminalCommands(s)
-      else settleTerminalCommandHistory(s, 'rewind', event === 'selected conversation' ? A : B)
-      expect(sent).toEqual(
-        event === 'session ended'
-          ? [
-              expect.objectContaining({ id: 'rw', state: 'uncertain' }),
-              expect.objectContaining({ id: 'later', state: 'uncertain' }),
-            ]
-          : event === 'selected conversation'
-            ? [expect.objectContaining({ id: 'rw', committed: true })]
-            : [],
-      )
-    },
-  )
+  it.each(['its history came', 'session ended'])('a selected rewind waits for native history: %s', (event) => {
+    const s = session()
+    s.engine = 'antigravity'
+    driverSettles(s)
+    trackTerminalCommand(s, 'rw', '/rewind', 1)
+    expect(hasPendingTerminalCommand(s)).toBe(true)
+    terminalCommandProgress(s, 'rw', 'waiting for the history', true)
+    expect(hasPendingTerminalCommand(s)).toBe(false)
+    expect(sent).toEqual([])
+    // A later picker must not steal the selected command's native receipt.
+    trackTerminalCommand(s, 'later', '/rewind', 2)
+    if (event === 'session ended') closeTerminalCommands(s)
+    else settleTerminalCommand(s, 'rewind', B, Date.now(), 'rw')
+    expect(sent).toEqual(
+      event === 'session ended'
+        ? [
+            expect.objectContaining({ id: 'rw', state: 'uncertain' }),
+            expect.objectContaining({ id: 'later', state: 'uncertain' }),
+          ]
+        : [expect.objectContaining({ id: 'rw', committed: true })],
+    )
+  })
 
   it.each(
     ANTIGRAVITY_COMMAND_OPERATIONS.flatMap((operation) =>
       operation.spellings.flatMap((spelling) =>
-        ['selection', 'escape', 'repeat'].map((event) => ({ operation, spelling, event })),
+        ['selection', 'refusal', 'repeat'].map((event) => ({ operation, spelling, event })),
       ),
     ),
   )('catalog /$spelling $event owns its native outcome', ({ operation, spelling, event }) => {
@@ -461,19 +452,19 @@ describe('terminal command receipts', () => {
     }
     const source = operation.completion
     if (event === 'repeat') {
-      awaitTerminalCommandHistory(s, source, A, 'first')
+      terminalCommandProgress(s, 'first', 'waiting for the history', true)
       trackTerminalCommand(s, 'second', `/${spelling}`, 2)
-      expect(cancelTerminalCommand(s, source)).toBe(true)
-      expect(sent).toEqual([expect.objectContaining({ id: 'second', cancelled: true })])
+      expect(refuseTerminalCommand(s, source, 'not confirmed')).toBe(true)
+      expect(sent).toEqual([expect.objectContaining({ id: 'second', rejected: true })])
       expect(hasPendingTerminalCommand(s)).toBe(false)
-      settleTerminalCommandHistory(s, source, A)
-    } else if (event === 'escape') cancelTerminalCommand(s, source, 'first')
+      settleTerminalCommand(s, source, A, Date.now(), 'first')
+    } else if (event === 'refusal') refuseTerminalCommand(s, source, 'not confirmed', 'first')
     else settleTerminalCommand(s, source, A)
     expect(hasPendingTerminalCommand(s)).toBe(false)
     expect(sent.filter((item) => item.id === 'first')).toEqual([
-      expect.objectContaining(event === 'escape' ? { cancelled: true } : { committed: true }),
+      expect.objectContaining(event === 'refusal' ? { rejected: true } : { committed: true }),
     ])
-    expect(cancelTerminalCommand(s, source)).toBe(false)
+    expect(refuseTerminalCommand(s, source, 'late')).toBe(false)
     expect(settleTerminalCommand(s, source, A)).toBe(false)
   })
 })

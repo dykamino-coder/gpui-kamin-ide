@@ -7,6 +7,7 @@ import { ADMIN_ENGINES, engineDescriptor } from '../engine/engines'
 import { componentInvocation } from './user-components'
 import { pickTyped, settingsCommand } from './typed-settings'
 import { registeredTimers } from '../utils/registered-timers'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.pty.local-command-responses')
 
@@ -83,7 +84,7 @@ export function localCommandResponse(session: PtySession, text: string, id: stri
       (error) =>
         finishNavigation({
           title: 'Return to a prompt',
-          detail: String(error instanceof Error ? error.message : error),
+          detail: errorText(error),
         }),
     )
     return true

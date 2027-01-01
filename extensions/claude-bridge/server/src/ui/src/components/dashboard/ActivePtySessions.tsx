@@ -7,11 +7,11 @@ import { Card, SectionHeader } from '../shared'
 import { LoadFailed } from '../shared/LoadFailed'
 import { api } from '../../services/api-client'
 import { ask } from '../../signals/ask'
-import { messageOf } from '../../utils/formatters'
 import type { PtySessionInfo } from '../../signals/server'
 import { EngineBadge, asEngine } from './engine'
 import { groupPtySessions, type SessionSort } from './pty-groups'
 import styles from './ActivePtySessions.module.css'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 const STORAGE_KEY = 'bridge.pty-groups.v2'
 function readPreferences(): { expanded: string[]; sort: SessionSort } {
@@ -73,7 +73,7 @@ export function ActivePtySessions({ sessions, known, failed, retry }: Props) {
     try {
       await api.killSession(s.id)
     } catch (e) {
-      setError(`Could not kill session: ${messageOf(e)}`)
+      setError(`Could not kill session: ${errorText(e)}`)
     }
   }
   return (

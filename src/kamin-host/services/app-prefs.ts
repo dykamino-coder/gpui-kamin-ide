@@ -1,8 +1,6 @@
-// App-level preferences owned by KaminIDE itself (not any extension).
-//
-// These used to live in the Claude Bridge extension's config + UI, but they're
-// really host concerns, such as the OS background-notification behaviour, so they moved to the native Settings page. Backed by
-// a debounced JsonStore under the data dir.
+// App-level preferences owned by KaminIDE itself (not any extension), such as
+// the OS background-notification behaviour. Backed by a debounced JsonStore
+// under the data dir.
 import { JsonStore } from "../json-store.js"
 import { repairPrefs } from "./store-repairs.js"
 

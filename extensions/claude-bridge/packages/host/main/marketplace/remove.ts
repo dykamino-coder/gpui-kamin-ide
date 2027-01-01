@@ -6,6 +6,7 @@ import { ownedCache } from '../plugins/cache-paths'
 import { changeOwn, readOwn } from '../own-files'
 import { assertValidName } from '../validators'
 import { forgetApprovals } from '../sync/plugin-hooks'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 /** Forgets a marketplace and uninstalls the plugins Bridge installed from it. */
 export async function removeMarketplace(name: string): Promise<boolean> {
@@ -16,7 +17,7 @@ export async function removeMarketplace(name: string): Promise<boolean> {
   const { plugins: root, marketplaces, pluginSources } = bridgeHome()
   const data = readOwn('installedPlugins')
   const rows = data.plugins === undefined ? {} : data.plugins
-  if (!rows || typeof rows !== 'object' || Array.isArray(rows)) throw new Error('Invalid plugin registry')
+  if (!isRecord(rows)) throw new Error('Invalid plugin registry')
   const keep = { ...rows }
   const candidates = new Set<string>()
   const retained = new Set<string>()

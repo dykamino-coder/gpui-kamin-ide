@@ -18,6 +18,7 @@ import { bindStartedSession } from './session-ws-start'
 import { answerRepeatedPick, notePick, pickedBefore } from './session-ws-switch-repeat'
 import { type PickedChat, moveToEngine, pickedChat, stopStart } from './session-ws-switch-source'
 import { publishSubmission, registerSubmission, submissionContext } from './submission-receipts'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 /** An engine switch the chat's end (or another start) overtook. */
 const SWITCH_SUPERSEDED = 'The agent switch was stopped: the chat ended or restarted meanwhile'
@@ -115,7 +116,7 @@ export async function handleSessionSwitchEngine(
       refuse(SWITCH_SUPERSEDED)
       return
     }
-    const errMsg = err instanceof Error ? err.message : String(err)
+    const errMsg = errorText(err)
     errorLog('Failed to switch engine', { error: errMsg })
     // The switch commits only once the joining engine runs: on a
     // failure the chat is what it was, on its engine or asleep.

@@ -1,6 +1,6 @@
 // What an extension adds to menus, keys and languages, as the registry holds it.
 
-/** One `contributes.menus` entry (B4). `menuId` is the slot, e.g.
+/** One `contributes.menus` entry. `menuId` is the slot, e.g.
  *  "commandPalette", "editor/context", "view/title". Exactly one of
  *  command/submenu is set. `group` drives ordering ("navigation@1"). */
 export interface RegistryMenuItem {
@@ -12,7 +12,7 @@ export interface RegistryMenuItem {
   alt?: string
 }
 
-/** One `contributes.keybindings` entry (B4). Platform-specific chords fall
+/** One `contributes.keybindings` entry. Platform-specific chords fall
  *  back to `key` when absent; the resolver picks by `process.platform`. */
 export interface RegistryKeybinding {
   key: string
@@ -24,7 +24,7 @@ export interface RegistryKeybinding {
   args?: unknown
 }
 
-/** One `contributes.submenus` entry (B4) — a named menu referenced by a
+/** One `contributes.submenus` entry — a named menu referenced by a
  *  menu item's `submenu`. */
 export interface RegistrySubmenu {
   id: string

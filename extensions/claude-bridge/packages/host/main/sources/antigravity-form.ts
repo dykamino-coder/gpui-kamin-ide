@@ -7,7 +7,8 @@ import { presentOr } from '../components/folders'
 import { extractFrontmatter, frontmatterFields, parseFrontmatter } from '../frontmatter'
 import { readJsonObject } from '../json-settings'
 import { connectorOf } from './codex-form'
-import { isObject, objectOf, put, type Json } from './found'
+import { objectOf, put, type Json } from './found'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 const CONNECTOR_FIELDS = ['command', 'args', 'env', 'cwd', 'url', 'serverUrl', 'headers', 'oauth', 'disabled', 'type', 'variables']
 const PLUGIN = '${CLAUDE_PLUGIN_ROOT}'
@@ -93,7 +94,7 @@ export function pluginManifest(folder: string): Json {
 /** An import writes the whole path of the plugin's folder into its servers. */
 function relocated<T>(value: T, folder: string): T {
   if (Array.isArray(value)) return value.map((one) => relocated(one, folder)) as T
-  if (isObject(value)) return Object.fromEntries(Object.entries(value).map(([name, one]) => [name, relocated(one, folder)])) as T
+  if (isRecord(value)) return Object.fromEntries(Object.entries(value).map(([name, one]) => [name, relocated(one, folder)])) as T
   if (typeof value !== 'string') return value
   const plain = (text: string) => process.platform === 'win32' ? text.replaceAll('\\', '/').toLowerCase() : text
   const at = plain(value).indexOf(plain(folder))
@@ -107,9 +108,9 @@ function serversOf(folder: string, home = folder): { servers: Array<[string, Ret
   const settings: Record<string, Setting> = {}
   const servers: Array<[string, ReturnType<typeof connectorOf>]> = []
   for (const [name, server] of Object.entries(objectOf(readJsonObject(path.join(folder, 'mcp_config.json')).mcpServers))) {
-    if (!isObject(server)) continue
+    if (!isRecord(server)) continue
     let text = JSON.stringify(relocated(server, home))
-    for (const { name: key, title, description } of Array.isArray(server.variables) ? server.variables.filter(isObject) : []) {
+    for (const { name: key, title, description } of Array.isArray(server.variables) ? server.variables.filter(isRecord) : []) {
       if (typeof key !== 'string') continue
       put(settings, key, { type: 'string', title: String(title ?? key), ...(description ? { description } : {}), sensitive: true, required: true })
       text = text.replaceAll(`\${${key}}`, `\${user_config.${key}}`)

@@ -43,6 +43,7 @@ jobs:
       bridge_imports: ${{ steps.changes.outputs.bridge_imports }}
       library_budget: ${{ steps.changes.outputs.library_budget }}
       rust: ${{ steps.changes.outputs.rust }}
+      rust_libraries: ${{ steps.changes.outputs.rust_libraries }}
       vendor: ${{ steps.changes.outputs.vendor }}
       vendor_taffy: ${{ steps.changes.outputs.vendor_taffy }}
       vendor_gpui: ${{ steps.changes.outputs.vendor_gpui }}
@@ -124,6 +125,7 @@ jobs:
           set_scope bridge_workspace '^(extensions/claude-bridge/(workspace|extension|webview|server|packages)/|package(-lock)?\.json$|\.github/workflows/bridge-workspace\.yml$)'
           set_scope bridge_imports '^(extensions/claude-bridge/(server|extension|webview|workspace|packages)/|scripts/ci/bridge-app-imports|package(-lock)?\.json$)'
           set_scope rust '^(Cargo\.(toml|lock)$|rust-toolchain(\.toml)?$|\.cargo/|crates/|vendor/|scripts/(check_(event_routing|conventions|engine_test_support)|fetch_main_baseline|test_fetch_main_baseline|ci/(build_main_baseline|test_build_main_baseline))\.py$|(clippy|rustfmt)\.toml$)'
+          set_scope rust_libraries '(^|/)Cargo\.toml$|^(Cargo\.lock|deny\.toml)$'
           set_scope vendor '^(vendor/|rust-toolchain\.toml$)'
           set_scope vendor_taffy '^(vendor/taffy/|vendor/taffy-kaminide\.patch$|rust-toolchain\.toml$)'
           set_scope vendor_gpui '^(vendor/(gpui|gpui-windows|gpui-base|gpui-component|taffy|resvg|usvg|tendril|xml-rs)/|Cargo\.(toml|lock)$|rust-toolchain\.toml$|scripts/check_vendor_gpui\.py$)'
@@ -1058,6 +1060,36 @@ jobs:
           docker logs "$container" >&2
           exit 1
 
+  rust-libraries:
+    name: Rust library advisories
+    needs: scope
+    if: needs.scope.outputs.rust_libraries == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      DENY: cargo-deny-0.22.3-x86_64-unknown-linux-musl
+      DENY_SHA256: f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c
+    steps:
+      - name: Check out the pull request merge candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      # Only when the libraries change, so a newly published advisory does not
+      # stop unrelated work; every release changes Cargo.lock and is checked.
+      - name: Refuse vulnerable, yanked and foreign-source libraries
+        shell: bash
+        run: |
+          set -euo pipefail
+          channel="$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)"
+          rustup toolchain install "$channel" --profile minimal --no-self-update
+          cd "$RUNNER_TEMP"
+          curl -fsSLO --retry 3 "https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/$DENY.tar.gz"
+          echo "$DENY_SHA256  $DENY.tar.gz" | sha256sum --check
+          tar -xzf "$DENY.tar.gz"
+          cd "$GITHUB_WORKSPACE"
+          "$RUNNER_TEMP/$DENY/cargo-deny" --locked check advisories sources
+
   vendor-patches:
     name: vendor patch round-trip
     needs: scope
@@ -1153,6 +1185,7 @@ jobs:
       - rust-windows
       - html-layer-imports
       - html-transitional
+      - rust-libraries
       - vendor-patches
       - vendor-taffy
       - vendor-gpui
@@ -1178,6 +1211,7 @@ jobs:
           RUST_RESULT: ${{ needs.rust-windows.result }}
           HTML_LAYERS_RESULT: ${{ needs.html-layer-imports.result }}
           HTML_TRANSITIONAL_RESULT: ${{ needs.html-transitional.result }}
+          RUST_LIBRARIES_RESULT: ${{ needs.rust-libraries.result }}
           VENDOR_RESULT: ${{ needs.vendor-patches.result }}
           TAFFY_RESULT: ${{ needs.vendor-taffy.result }}
           GPUI_RESULT: ${{ needs.vendor-gpui.result }}
@@ -1201,6 +1235,7 @@ jobs:
             "$RUST_RESULT" \
             "$HTML_LAYERS_RESULT" \
             "$HTML_TRANSITIONAL_RESULT" \
+            "$RUST_LIBRARIES_RESULT" \
             "$VENDOR_RESULT" \
             "$TAFFY_RESULT" \
             "$GPUI_RESULT" \
