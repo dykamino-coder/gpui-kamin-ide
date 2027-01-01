@@ -157,6 +157,10 @@ pub(super) fn launch(args: Args) -> Result<(), Box<dyn std::error::Error>> {
                     is_resizable: false,
                     is_minimizable: false,
                     focus: false,
+                    // The measured window is never the active one: without this every frame
+                    // after the first waits for the 30 fps limit of inactive windows.
+                    inactive_frame_interval: None,
+                    low_power_frame_interval: None,
                     ..Default::default()
                 },
                 |window, cx| {

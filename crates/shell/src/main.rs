@@ -170,8 +170,10 @@ fn main() {
                     traffic_light_position: Some(gpui::point(px(9.0), px(9.0))),
                 }),
                 window_min_size: Some(size(px(m::WINDOW_MIN_WIDTH), px(m::WINDOW_MIN_HEIGHT))),
-                // Typing and scrolling stay as smooth on battery saver; at rest
-                // the window draws nothing anyway.
+                // An answer read on a second screen moves as smoothly while another
+                // window is active, and typing and scrolling do on battery saver; at
+                // rest the window draws nothing anyway.
+                inactive_frame_interval: None,
                 low_power_frame_interval: None,
                 ..Default::default()
             };
