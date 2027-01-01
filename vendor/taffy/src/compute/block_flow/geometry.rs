@@ -1,5 +1,7 @@
 //! Reversible physical/logical conversion for native block constraints and results.
 use crate::tree::{AxisStaticEdge, AxisStaticPosition, OofCandidates, OofPositioningArea};
+#[cfg(feature = "content_size")]
+use crate::tree::ScrollableOverflow;
 use crate::{
     Baselines, BlockFlow, Layout, LayoutInput, LayoutOutput, Line, Point, Rect, RequestedAxis, Size,
 };
@@ -118,13 +120,16 @@ impl BlockFlow {
         value.inline_block_last_y = None;
         #[cfg(feature = "content_size")]
         {
-            value.scrollable_overflow_rect = transpose_rect(value.scrollable_overflow_rect);
+            let client = value.oof_positioning_area.map_or(logical_size.height, |area| area.size.width);
+            value.scrollable_overflow_rect =
+                reflect_overflow(value.scrollable_overflow_rect.transpose(), client, self.block_reverse);
         }
         value
     }
 
     /// KaminIDE patch: Project physical child output into logical coordinates.
-    pub(super) fn logical_output(self, mut value: LayoutOutput) -> LayoutOutput {
+    /// `client_width` is the child's physical padding-box width without its scrollbar gutter.
+    pub(super) fn logical_output(self, mut value: LayoutOutput, client_width: impl FnOnce(Size<f32>) -> f32) -> LayoutOutput {
         if !self.vertical {
             return value;
         }
@@ -148,7 +153,8 @@ impl BlockFlow {
         value.size = self.size(value.size);
         #[cfg(feature = "content_size")]
         {
-            value.scrollable_overflow_rect = transpose_rect(value.scrollable_overflow_rect);
+            value.scrollable_overflow_rect =
+                reflect_overflow(value.scrollable_overflow_rect, client_width(physical_size), self.block_reverse).transpose();
         }
         value
     }
@@ -178,7 +184,9 @@ impl BlockFlow {
         value.margin = self.physical_edges(value.margin);
         #[cfg(feature = "content_size")]
         {
-            value.scrollable_overflow_rect = transpose_rect(value.scrollable_overflow_rect);
+            let client = value.size.width - value.border.horizontal_axis_sum() - value.scrollbar_size.width;
+            value.scrollable_overflow_rect =
+                reflect_overflow(value.scrollable_overflow_rect.transpose(), client, self.block_reverse);
         }
         value
     }
@@ -234,13 +242,16 @@ fn reflect(value: Baselines, extent: f32, reverse: bool) -> Baselines {
     }
 }
 
+/// KaminIDE patch: the overflow seen from the other end of a reversed block axis, `client`
+/// long. Both ends of the client area stay inside it, as the packed form requires.
 #[cfg(feature = "content_size")]
-/// KaminIDE patch: Exchange horizontal and vertical rectangle coordinates.
-fn transpose_rect(v: Rect<f32>) -> Rect<f32> {
-    Rect {
-        left: v.top,
-        right: v.bottom,
-        top: v.left,
-        bottom: v.right,
+fn reflect_overflow(value: ScrollableOverflow, client: f32, reverse: bool) -> ScrollableOverflow {
+    if !reverse {
+        return value;
     }
+    let (rect, reversed) = (value.rect(), value.is_reversed());
+    ScrollableOverflow::new(
+        Rect { left: (client - rect.right).min(0.0), right: (client - rect.left).max(0.0), ..rect },
+        Point { x: !reversed.x, y: reversed.y },
+    )
 }

@@ -10,9 +10,9 @@ pub(super) fn position(
     flow: Size<bool>,
     stack_content: f32,
     stack_start_inset: f32,
-    border: Rect<f32>,
+    padding_box_inset: Rect<f32>,
     inflow: (&[GridTrack], usize, f32),
-    #[cfg(feature = "content_size")] is_scroll_container: bool,
+    #[cfg(feature = "content_size")] container: &ScrollableOverflowContainer,
 ) -> Rect<f32> {
     if if rows { flow.width } else { flow.height } {
         for item in placed.iter_mut() {
@@ -33,7 +33,7 @@ pub(super) fn position(
         rows,
         stack_start_inset,
         inflow.2,
-        border,
+        padding_box_inset,
     );
     #[cfg(not(feature = "content_size"))]
     let item_content_size_contribution = {
@@ -88,14 +88,16 @@ pub(super) fn position(
             item_content_size_contribution =
                 item_content_size_contribution.union(compute_scrollable_overflow_contribution(
                     Point {
-                        x: location.x - border.left,
-                        y: location.y - border.top,
+                        x: location.x - padding_box_inset.left,
+                        y: location.y - padding_box_inset.top,
                     },
                     p.size,
-                    p.scrollable_overflow_rect,
+                    p.scrollable_overflow_rect.rect(),
+                    p.border,
                     p.overflow,
                     p.contain,
-                    is_scroll_container,
+                    container,
+                    p.margin,
                 ));
         }
     }

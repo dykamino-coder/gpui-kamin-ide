@@ -57,7 +57,7 @@ image = { version = "0.25", default-features = false, features = [
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
-taffy = "0.14.0"
+taffy = "0.16.1"
 
 [dev-dependencies.kamin-style]
 path = "../html-style"

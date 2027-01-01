@@ -85,9 +85,15 @@ where
         #[cfg(feature = "content_size")]
         let content = output.scrollable_overflow_rect;
         #[cfg(not(feature = "content_size"))]
-        let content = Rect::ZERO;
+        let content = crate::tree::ScrollableOverflow::ZERO;
+        // Where scrolling starts at the far edge, the content overflows the near one.
+        let reversed = content.is_reversed();
+        let past = Point {
+            x: if reversed.x { -content.left() } else { content.right() - view.width },
+            y: if reversed.y { -content.top() } else { content.bottom() - view.height },
+        };
         let open = view.width > 0.0 && view.height > 0.0;
-        let need = Point { x: open && content.right > view.width + FIT, y: open && content.bottom > view.height + FIT };
+        let need = Point { x: open && past.x > FIT, y: open && past.y > FIT };
         let current = Point { x: style.overflow.x == Overflow::Scroll, y: style.overflow.y == Overflow::Scroll };
         let keep = |axis_auto: bool, need: bool, appeared: bool, current: bool| {
             if !axis_auto {

@@ -1,23 +1,19 @@
 //! A cache for storing the results of layout computation
 
-#![allow(clippy::unusual_byte_groupings)]
-
+use crate::RequestedAxis;
 use crate::geometry::Size;
 use crate::style::AvailableSpace;
 use crate::tree::{CollapsibleMarginSet, LayoutInput, LayoutOutput, RunMode, SizingMode};
 use crate::util::sys::Vec;
-use crate::RequestedAxis;
+use core::sync::atomic::{AtomicU16, Ordering};
 
 /// The number of cache entries for each node in the tree
 const CACHE_SIZE: usize = 9;
 
-// Manually written-out results of float to u32 bit casts because
-// `f32::to_bits` is not yet const at our MSRV.
-
 /// `f32::INFINITY` as a u32
-const INFINITY_BITS: u32 = 0b_0_11111111_00000000000000000000000_u32;
+const INFINITY_BITS: u32 = f32::INFINITY.to_bits();
 /// `f32::NEG_INFINITY` as a u32
-const NEG_INFINITY_BITS: u32 = 0b_1_11111111_00000000000000000000000_u32;
+const NEG_INFINITY_BITS: u32 = f32::NEG_INFINITY.to_bits();
 
 // The `CacheKey` encodes two f32s as a u64. We know that the f32s will always be
 // non-negative, so we pack two extra bits encoding the `RequestedAxis` into the
@@ -84,7 +80,6 @@ fn size_mixed_cache_key(kd: Size<Option<f32>>, avs: Size<AvailableSpace>) -> u64
 
 /// Space-optimised cache key that packs bits into as small a size as possible
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(Serialize))]
 struct CacheKey {
     /// The initial cached size of the node itself
     kd_available_space: u64,
@@ -166,7 +161,6 @@ impl From<&LayoutInput> for CacheKey {
 /// with `ContentSize` and with `InherentSize`), and then every query of the other mode missed:
 /// the 300×16 table of `p07` ran its track sizing 25 times per frame for 10 distinct inputs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(Serialize))]
 struct CacheMode(u8);
 
 impl CacheMode {
@@ -197,7 +191,6 @@ impl From<&LayoutInput> for CacheMode {
 
 /// Cached intermediate layout results
 #[derive(Debug, Clone, PartialEq)]
-#[cfg_attr(feature = "serde", derive(Serialize))]
 pub(crate) struct CacheEntry<T> {
     /// The key for the cache entry
     key: CacheKey,
@@ -246,8 +239,7 @@ impl Measurement {
 type MeasureEntries = Vec<Option<CacheEntry<Measurement>>>;
 
 /// A cache for caching the results of a sizing a Grid Item or Flexbox Item
-#[derive(Debug, Clone, PartialEq)]
-#[cfg_attr(feature = "serde", derive(Serialize))]
+#[derive(Debug)]
 pub struct Cache {
     /// The cache entry for the node's final layout
     final_layout_entry: Option<CacheEntry<LayoutOutput>>,
@@ -257,8 +249,10 @@ pub struct Cache {
     /// measurement up to `CACHE_SIZE`. Nine slots inline were 576 of the 648 bytes of a cache;
     /// most nodes of a frame tree are never measured, and a measured node holds only its filled slots.
     measure_entries: MeasureEntries,
-    /// Tracks which measure entries have been used since the eviction cursor last passed them
-    recently_used_entries: u16,
+    /// Tracks which measure entries have been used since the eviction cursor last passed them.
+    /// Atomic so that [`Cache::get`] can take `&self`. Each flag is only ever written with a
+    /// plain (non read-modify-write) `Relaxed` store, so a racing write can at worst lose a hint.
+    recently_used_entries: AtomicU16,
     /// The next measure entry to consider replacing
     next_measure_entry: u8,
     /// Tracks if all cache entries are empty
@@ -274,6 +268,29 @@ impl Cache {
         (if bytes > 0 { entries.as_ptr().cast() } else { core::ptr::null() }, bytes)
     }
 }
+
+impl Clone for Cache {
+    fn clone(&self) -> Self {
+        Self {
+            final_layout_entry: self.final_layout_entry.clone(),
+            measure_entries: self.measure_entries.clone(),
+            recently_used_entries: AtomicU16::new(self.recently_used_entries.load(Ordering::Relaxed)),
+            next_measure_entry: self.next_measure_entry,
+            is_empty: self.is_empty,
+        }
+    }
+}
+
+impl PartialEq for Cache {
+    fn eq(&self, other: &Self) -> bool {
+        self.final_layout_entry == other.final_layout_entry
+            && self.measure_entries == other.measure_entries
+            && self.recently_used_entries.load(Ordering::Relaxed) == other.recently_used_entries.load(Ordering::Relaxed)
+            && self.next_measure_entry == other.next_measure_entry
+            && self.is_empty == other.is_empty
+    }
+}
+
 impl Default for Cache {
     fn default() -> Self {
         Self::new()
@@ -300,7 +317,7 @@ impl Cache {
         Self {
             final_layout_entry: None,
             measure_entries: Vec::new(),
-            recently_used_entries: 0,
+            recently_used_entries: AtomicU16::new(0),
             next_measure_entry: 0,
             is_empty: true,
         }
@@ -308,7 +325,7 @@ impl Cache {
 
     /// Try to retrieve a cached result from the cache
     #[inline]
-    pub fn get(&mut self, input: &LayoutInput) -> Option<LayoutOutput> {
+    pub fn get(&self, input: &LayoutInput) -> Option<LayoutOutput> {
         let key = CacheKey::from(input);
         match input.run_mode {
             RunMode::PerformLayout => self
@@ -326,7 +343,8 @@ impl Cache {
                         && (entry.key.x_axis_parent_size() == key.x_axis_parent_size())
                         && entry.key.size_is_valid_for(&key)
                     {
-                        self.recently_used_entries |= 1 << index;
+                        let used = self.recently_used_entries.load(Ordering::Relaxed);
+                        self.recently_used_entries.store(used | 1 << index, Ordering::Relaxed);
                         return Some(entry.content.output());
                     }
                 }
@@ -353,11 +371,11 @@ impl Cache {
                 let entries = &mut self.measure_entries;
                 if let Some(index) = entries.iter().position(|entry| entry.as_ref().is_some_and(|entry| entry.key == key)) {
                     entries[index].as_mut().unwrap().content = Measurement::new(&layout_output);
-                    self.recently_used_entries |= 1 << index;
+                    *self.recently_used_entries.get_mut() |= 1 << index;
                     return;
                 }
-                while self.recently_used_entries & (1 << self.next_measure_entry) != 0 {
-                    self.recently_used_entries &= !(1 << self.next_measure_entry);
+                while *self.recently_used_entries.get_mut() & (1 << self.next_measure_entry) != 0 {
+                    *self.recently_used_entries.get_mut() &= !(1 << self.next_measure_entry);
                     self.next_measure_entry += 1;
                     if self.next_measure_entry == CACHE_SIZE as u8 {
                         self.next_measure_entry = 0;
@@ -369,7 +387,7 @@ impl Cache {
                     entries.resize(entry_index + 1, None);
                 }
                 entries[entry_index] = Some(CacheEntry { key, content: Measurement::new(&layout_output) });
-                self.recently_used_entries |= 1 << entry_index;
+                *self.recently_used_entries.get_mut() |= 1 << entry_index;
                 self.next_measure_entry += 1;
                 if self.next_measure_entry == CACHE_SIZE as u8 {
                     self.next_measure_entry = 0;
@@ -388,7 +406,7 @@ impl Cache {
         self.final_layout_entry = None;
         // KaminIDE patch: a measured node keeps its entry storage for the next measurements.
         self.measure_entries.clear();
-        self.recently_used_entries = 0;
+        *self.recently_used_entries.get_mut() = 0;
         self.next_measure_entry = 0;
         ClearState::Cleared
     }
@@ -499,12 +517,12 @@ mod tests {
         let mut cache = Cache::new();
         cache.store(&input(1.0), output(1.0));
         cache.store(&input(2.0), output(2.0));
-        cache.recently_used_entries = 0;
+        cache.recently_used_entries = AtomicU16::new(0);
         let entries = cache.measure_entries.clone();
 
         assert_eq!(cache.get(&input(1.0)), Some(output(1.0)));
         assert_eq!(cache.measure_entries, entries);
-        assert_ne!(cache.recently_used_entries, 0);
+        assert_ne!(cache.recently_used_entries.load(Ordering::Relaxed), 0);
     }
 
     fn perform_layout_input(width: f32, height: f32) -> LayoutInput {
