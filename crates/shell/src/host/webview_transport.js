@@ -258,12 +258,17 @@
       },function(e){console.warn('KaminIDE ACK batch failed',batch.length,e)})
       .then(function(){acking=false;flushAcks()});
   }
-  // The host has given the page all it missed while hidden. The second frame from
-  // now follows the one with that on it: only then is the picture a new one.
+  // The host has given the page all it missed while hidden. What the page had to
+  // ask for after that (`__kaminAwaits`: a promise, or nothing) comes later still.
+  // The second frame from then on follows the one with all of it: only then is the
+  // picture a new one.
   function current(mark){
-    requestAnimationFrame(function(){requestAnimationFrame(function(){
+    var asked;
+    try{asked=window.__kaminAwaits&&window.__kaminAwaits()}catch(e){console.warn('KaminIDE catch-up',e)}
+    function drawn(){requestAnimationFrame(function(){requestAnimationFrame(function(){
       fetch('/__ipc',{method:'POST',body:JSON.stringify({__kaminCurrent:mark,__view:V,document:d})}).catch(function(){});
-    })});
+    })})}
+    if(asked&&asked.then)asked.then(drawn,drawn);else drawn();
   }
   function matches(e){return target&&e.owner===target.owner&&e.document===target.document}
   function D(e){

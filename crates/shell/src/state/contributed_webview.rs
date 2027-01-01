@@ -114,7 +114,8 @@ impl RootView {
         if visible && (tick || pending_chat) {
             self.schedule_loader_tick(cx);
         }
-        let covered = !alive || pending_chat || panel != CoverFrame::Hidden;
+        let behind = alive && self.zen_left_behind(&d.id);
+        let covered = !alive || pending_chat || behind || panel != CoverFrame::Hidden;
         div()
             // Such a page reaches the top corners of its panel as well.
             .when(d.own_head && covered, |section| {
@@ -140,6 +141,10 @@ impl RootView {
                         &self.tx,
                         p,
                     ))
+                    .when(behind, |c| {
+                        let ground = crate::backdrop::panel_ground(p);
+                        c.child(crate::ui::webview_body::panel_overlay().child(ground))
+                    })
                     .when(panel == CoverFrame::Failed, |c| {
                         c.child(crate::ui::webview_skeleton::page_error(&d.id, &self.tx, p))
                     })

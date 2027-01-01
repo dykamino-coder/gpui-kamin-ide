@@ -98,6 +98,34 @@ it('asks for the consoles it draws when output of them did not arrive', async ()
   expect(consoleWhole('not drawn'), 'asked for when its console is shown').toBe(false)
 })
 
+it('the picture of a page is a new one only when the console on it has all it missed', async () => {
+  const { activeTabId } = await import('../signals/tabs')
+  const awaits = () => (globalThis as { __kaminAwaits?: () => Promise<void> | undefined }).__kaminAwaits!()
+  activeTabId.value = 'a'
+  listeners.get('onOutput')!('a', 'before', undefined, true)
+  for (const frame of frames.splice(0)) frame(0)
+  await vi.waitFor(() => expect(awaits()).toBeUndefined())
+  listeners.get('onOutputMissed')!(['a'])
+  let current = false
+  const waited = awaits()!.then(() => { current = true })
+  await output(' live')
+  expect(current, 'what follows a gap does not close it').toBe(false)
+  listeners.get('onOutput')!('a', 'before and after', undefined, true)
+  await Promise.resolve()
+  expect(current, 'it is here, and not read yet').toBe(false)
+  for (const frame of frames.splice(0)) frame(0)
+  await waited
+  expect(line(0)).toBe('before and after')
+  expect(awaits()).toBeUndefined()
+  // A server out of reach: the last text is better than none.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  listeners.get('onOutputMissed')!(['a'])
+  const late = awaits()!
+  await vi.advanceTimersByTimeAsync(1_500)
+  await late
+  activeTabId.value = null
+})
+
 it('a console mounted before the page listens is asked for once it does; a whole one is not', async () => {
   const { askConsole } = await import('../signals/terminal-cold')
   const asked = () => calls.filter(([name]) => name === 'attachConsole').map(([, args]) => args[0])
