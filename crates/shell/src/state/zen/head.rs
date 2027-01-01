@@ -1,6 +1,6 @@
 //! The end of a chat's head that belongs to the program.
 
-use crate::colors::rgba;
+use crate::colors::{mix, rgba};
 use crate::events::ZenEvent;
 use crate::host::webview_documents::chat_view_of;
 use crate::host_link::ShellEvent;
@@ -114,9 +114,20 @@ fn head_button(
     div().occlude().child(button) // under it is the page
 }
 
+/// On a light ground the ink of a dark one is heavier than the line of the
+/// colour. With this much of it the outline has 3:1 to the ground in each of the
+/// light themes of the program.
+const ON_LIGHT: f32 = 0.77;
+
 /// The outline of the chat in use and its width, one for every chat: which chat
 /// it is says the line under the head (`tint_line`). The others have the edge of
 /// a panel.
 pub(super) fn ring(active: bool, p: &Palette) -> Option<(Rgba, f32)> {
-    active.then(|| (rgba(p.text_muted), 2.0))
+    let (ink, ground) = (rgba(p.text_muted), rgba(p.bg_base));
+    let share = if kamin_theme::current_is_light() {
+        ON_LIGHT
+    } else {
+        1.0
+    };
+    active.then(|| (mix(ink, ground, share), 2.0))
 }
