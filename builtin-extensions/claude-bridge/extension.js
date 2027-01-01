@@ -88421,8 +88421,8 @@ function typedCommands(host, sessions16) {
   const typed = new TypedText(() => host.getDrafts());
   const place3 = (kaminId) => sessions16.chatOf(kaminId) ?? (kaminide14.sessions.all.some((session) => session.id === kaminId) ? sessionDraftKey(kaminId) : void 0);
   return [
-    vscode11.commands.registerCommand("claude-bridge.showsSession", (kaminId, detail) => {
-      if (typeof kaminId !== "string" || !sessions16.shown.shows(kaminId)) return false;
+    vscode11.commands.registerCommand("claude-bridge.showsSession", async (kaminId, detail) => {
+      if (typeof kaminId !== "string" || !await sessions16.shown.shows(kaminId)) return false;
       return detail === "tab" ? sessions16.chatOf(kaminId) ?? false : true;
     }),
     // False: the session is not known yet, or the disk refused. The program asks again.
