@@ -70,7 +70,7 @@ pub(crate) fn add_search(
         layer = layer.child(crate::ui::workspace_symbols::workspace_symbols(
             &r.sov.ws_results,
             r.ws_active_idx(),
-            r.sov.ws_says,
+            r.sov.ws_query_len,
             &r.sov.reveal,
             &input,
             vh,

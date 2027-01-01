@@ -8,13 +8,6 @@ import { SymbolKind } from "./enums.js"
 import { WorkspaceSymbolRegistry } from "./workspace-symbols.js"
 
 describe("WorkspaceSymbolRegistry", () => {
-  it("tells an empty answer from nobody to ask", async () => {
-    const reg = new WorkspaceSymbolRegistry()
-    expect(await reg.provide("q")).toBeNull()
-    reg.register({ provideWorkspaceSymbols: () => [] })
-    expect(await reg.provide("q")).toEqual([])
-  })
-
   it("resolves a range-less symbol via resolveWorkspaceSymbol before mapping", async () => {
     const reg = new WorkspaceSymbolRegistry()
     const rangeless = { name: "Lazy", kind: SymbolKind.Function, containerName: "M", location: { uri: URI.file("/a.ts") } }
@@ -24,8 +17,8 @@ describe("WorkspaceSymbolRegistry", () => {
     })
     const items = await reg.provide("q")
     expect(items).toHaveLength(1)
-    expect(items?.[0]).toMatchObject({ name: "Lazy", containerName: "M", kind: SymbolKind.Function })
-    expect(items?.[0]?.range.startLine).toBe(3)
+    expect(items[0]).toMatchObject({ name: "Lazy", containerName: "M", kind: SymbolKind.Function })
+    expect(items[0]?.range.startLine).toBe(3)
   })
 
   it("keeps a symbol that already has a range (no resolve call needed)", async () => {
@@ -36,7 +29,7 @@ describe("WorkspaceSymbolRegistry", () => {
       resolveWorkspaceSymbol: (s) => { resolved = true; return s },
     })
     const items = await reg.provide("q")
-    expect(items?.[0]?.range.startLine).toBe(1)
+    expect(items[0]?.range.startLine).toBe(1)
     expect(resolved).toBe(false)
   })
 
@@ -52,7 +45,7 @@ describe("WorkspaceSymbolRegistry", () => {
     reg.register({ provideWorkspaceSymbols: (_q, t) => { gotToken = t; return [{ name: "A", kind: SymbolKind.Function, location: { uri: URI.file("/a.ts"), range: new Range(0, 0, 0, 1) } }] } })
     reg.register({ provideWorkspaceSymbols: () => [{ name: "B", kind: SymbolKind.Function, location: { uri: URI.file("/b.ts"), range: new Range(0, 0, 0, 1) } }] })
     const items = await reg.provide("q")
-    expect(items?.map((i) => i.name)).toEqual(["A", "B"])
+    expect(items.map((i) => i.name)).toEqual(["A", "B"])
     expect(typeof gotToken).toBe("object")
   })
 })

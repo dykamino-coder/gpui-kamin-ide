@@ -37,6 +37,18 @@ body {
   border-radius: 999px;
 }
 
+/* Input row */
+.settings-item {
+  padding: 10px 12px;
+  background: var(--bg-mantle);
+  border: 1px solid var(--ring-soft);
+  border-radius: var(--radius-sm);
+  margin-bottom: 6px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
 /* ─── Status badge ────────────────────────────── */
 .status {
   font-size: var(--fs-base);
@@ -104,12 +116,26 @@ body {
   height: var(--kamin-head, 48px);
 }
 .chat-header-plan { display: flex; justify-content: center; min-width: 0; padding: 8px 16px 0; }
+.sidebar-footer {
+  padding: 8px 16px;
+  flex-shrink: 0;
+}
+.sidebar-version {
+  font-size: var(--fs-sm);
+  color: var(--text-disabled);
+  font-family: 'JetBrains Mono', monospace;
+}
 
 /* ─── Session Log entries area ─────────────────── */
 .jsonl-entries {
   flex: 1;
   overflow-y: auto;
   padding: var(--space-2);
+}
+
+/* ─── Activity indicator (OSC spinner) ───────────── */
+@keyframes activity-spin {
+  to { transform: rotate(360deg); }
 }
 
 /* Pending input remains visible until each operation succeeds or is discarded. */

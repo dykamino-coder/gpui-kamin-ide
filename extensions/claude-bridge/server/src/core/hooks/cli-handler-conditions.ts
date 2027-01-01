@@ -2,11 +2,11 @@
 // argument predicate is supplied by Bridge, through a watched settings layer.
 // --settings remains an immutable, per-process declaration snapshot.
 import fs from 'node:fs'
+import path from 'node:path'
 import { listSession } from './registry'
 import { conditionForCli, conditionHolds } from './hook-condition'
 import type { HookInputPayload } from './types'
 import type { PathRuleContext } from './path-rule'
-import { replaceFile } from '../utils/replace-file'
 
 export const HOOK_CONDITION_STATE = 'CLAUDE_BRIDGE_HOOK_CONDITIONS'
 export const HOOK_CONDITION_SESSION = 'CLAUDE_BRIDGE_HOOK_SESSION'
@@ -40,7 +40,13 @@ function writeState(settingsFile: string, sessionId: string, marker?: Record<str
   // Each update merges the current file synchronously, including other live
   // sessions sharing a resumed conversation directory. The rename lets the
   // watcher read a complete JSON object.
-  replaceFile(settingsFile, JSON.stringify(settings, null, 2))
+  const temporary = path.join(path.dirname(settingsFile), `.bridge-hook-state-${sessionId}.json`)
+  try {
+    fs.writeFileSync(temporary, JSON.stringify(settings, null, 2))
+    fs.renameSync(temporary, settingsFile)
+  } finally {
+    fs.rmSync(temporary, { force: true })
+  }
 }
 
 export class CliHandlerConditions {

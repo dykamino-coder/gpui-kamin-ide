@@ -23,6 +23,7 @@ import { TerminalInputScreen } from './terminal-input-screen'
 import { claudeInputGrammar } from './claude-input-grammar'
 import { SessionCliControl } from './session-cli-control'
 import {
+  cancelTerminalCommand,
   closeTerminalCommands,
   refuseTerminalCommand,
   settleTerminalCommand,
@@ -68,6 +69,7 @@ function claudeSession() {
 const outcomes: [string, (session: PtySession) => void][] = [
   ['completed', (s) => settleTerminalCommand(s, 'compact', A)],
   ['refused by another observer', (s) => refuseTerminalCommand(s, 'compact', 'no', 'c1')],
+  ['cancelled', (s) => cancelTerminalCommand(s, 'compact', 'c1')],
   ['dropped before delivery', (s) => untrackTerminalCommand(s, 'c1')],
   ['session stopped', (s) => closeTerminalCommands(s)],
   ['engine retired', (s) => new SessionCliControl(s).retire()],

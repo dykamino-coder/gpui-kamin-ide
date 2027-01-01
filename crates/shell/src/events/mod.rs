@@ -235,7 +235,7 @@ pub enum ShellEvent {
     /// Закрыть Go to Symbol.
     CloseWorkspaceSymbols,
     /// Результаты поиска символов.
-    WorkspaceSymbolsResults(u64, crate::ui::workspace_symbols::Found),
+    WorkspaceSymbolsResults(u64, Vec<crate::ui::workspace_symbols::SymbolHit>),
     /// Записать текст в инпут ОТКРЫТОГО оверлея (`fif`/`qo`/`ws`/`palette`/`qp`).
     /// Нужно парити-гейту: probe физически не доставляет клавиши в gpui
     /// (WM_CHAR окном не разбирается), а без запроса списки пусты и строки

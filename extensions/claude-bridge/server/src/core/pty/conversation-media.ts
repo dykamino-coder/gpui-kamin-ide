@@ -9,7 +9,6 @@ import { sendToClient } from './session-io'
 import type { WebSocket } from 'ws'
 import { randomUUID } from 'node:crypto'
 import { registeredTimers } from '../utils/registered-timers'
-import { addLatest } from '@kamin/bridge-contracts/keep-latest'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.pty.conversation-media')
 
@@ -48,7 +47,8 @@ export function preparationWorkspaceAttachments(ws: WebSocket): AttachmentReader
           calls.delete(id)
           let ids = settled.get(ws)
           if (!ids) settled.set(ws, (ids = new Set()))
-          addLatest(ids, id, 256)
+          ids.add(id)
+          if (ids.size > 256) ids.delete(ids.values().next().value!)
           if (error) reject(new Error(error))
           else resolve(result)
         }

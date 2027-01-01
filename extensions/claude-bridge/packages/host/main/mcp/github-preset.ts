@@ -44,8 +44,8 @@ async function install(proxy: ReturnType<typeof githubProxy>, mirror: string | n
   await fs.mkdir(directory, { recursive: true })
   const target = path.join(directory, executable)
   const temp = path.join(directory, randomUUID() + '.tmp')
+  await fs.writeFile(temp, image, { flag: 'wx' })
   try {
-    await fs.writeFile(temp, image, { flag: 'wx' })
     try {
       await fs.link(temp, target)
     } catch (error) {
@@ -53,7 +53,7 @@ async function install(proxy: ReturnType<typeof githubProxy>, mirror: string | n
       if (!(await fs.readFile(target)).equals(image)) throw new Error('Existing GitHub MCP binary differs from release')
     }
   } finally {
-    await fs.rm(temp, { force: true })
+    await fs.unlink(temp)
   }
   return target
 }

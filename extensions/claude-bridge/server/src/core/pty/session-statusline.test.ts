@@ -16,12 +16,12 @@ import { currentAccountLimits, recordAccountLimits, resetAccountLimitsForTests }
 import {
   parseSessionStatus,
   readSessionStatus,
+  resendSessionUsage,
   STATUSLINE_RESULT_NAME,
   watchSessionStatusLine,
   withAccountLimits,
   writeStatusLineScript,
 } from './session-statusline'
-import { sessionUsagePublisher } from './usage-publisher'
 import type { PtySession } from '../types/pty'
 
 const FUTURE = Math.floor(Date.now() / 1000) + 3600
@@ -160,7 +160,7 @@ describe('status-line script', () => {
     expect(sent).toHaveLength(1)
     expect(sent[0]).toMatchObject({ type: 'session:usage', sessionId: 's1', usage: { contextPercent: 12 } })
     recordAccountLimits([{ ...WINDOWS[1]!, percent: 100 }], '2026-10-13T15:02:00.000Z')
-    sessionUsagePublisher(session).resend()
+    resendSessionUsage(session)
     expect(sent).toHaveLength(2)
     expect(sent[1]).toMatchObject({
       usage: { contextPercent: 12, windows: [{ id: 'seven_day', percent: 100 }] },

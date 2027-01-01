@@ -2,7 +2,6 @@ import { closeSync, fstatSync, openSync, readSync, opendirSync } from 'node:fs'
 import { READ_NOFOLLOW, readSnapshot } from '../../../bounded-file'
 import { sameRevision, type ReadBytes } from '../../utils/file-read-cache'
 import { LocalMetadata } from '../../../local-metadata'
-import { keepLatest } from '@kamin/bridge-contracts/keep-latest'
 
 // Only remember a complete, single-file leaf. The parent is still enumerated
 // and the file is always checked independently for edits and opt-outs.
@@ -10,7 +9,8 @@ const singleSkillLeaves = new Map<string, string>()
 const MAX_LEAVES = 1024
 
 export function rememberLeaf(location: string, revision: string) {
-  keepLatest(singleSkillLeaves, location, revision, MAX_LEAVES)
+  if (singleSkillLeaves.size >= MAX_LEAVES) singleSkillLeaves.delete(singleSkillLeaves.keys().next().value!)
+  singleSkillLeaves.set(location, revision)
 }
 
 export class SkillMetadata extends LocalMetadata {

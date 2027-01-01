@@ -248,7 +248,7 @@ export function markdown(report) {
     'Headless Chromium; isolated client HOME/project; no server volume access. A private layout screenshot is retained outside the checkout; raw logs, transcripts, credentials and traces are not retained.', '',
     '| Scenario | Result | Reason |', '| --- | --- | --- |',
     ...report.results.map(r => `| ${r.name} | ${r.status} | ${r.reason ?? ''} |`),
-    '| IDE editor open/reveal | NOT-APPLICABLE | KaminIDE host feature, not Bridge |', '',
+    '| IDE editor open/reveal/openInVscode | NOT-APPLICABLE | KaminIDE host feature, not Bridge |', '',
     `Measurements: ${JSON.stringify(report.metrics)}.`, '',
     'XFAIL means the named assertion ran and hit a known missing feature. BLOCKED means it did not run. A PASS here requires an executed assertion. Exit 1: failure; exit 2: blocked; exit 0: no failures/blocked (XFAIL remains incomplete acceptance).', '',
   ].join('\n')

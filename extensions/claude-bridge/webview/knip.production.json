@@ -10,8 +10,7 @@
   "project": [
     "src/**/*.{ts,tsx,mts}",
     "shared/**/*.{ts,mts}",
-    "!**/*.{test,test-support,difftest}.{ts,tsx,mts}",
-    "!src/{test-support,signals/chat-audit}/**"
+    "!**/*.{test,test-support,difftest}.{ts,tsx,mts}"
   ],
   "ignoreExportsUsedInFile": true,
   "include": [
@@ -22,7 +21,5 @@
     "dependencies",
     "unlisted"
   ],
-  "ignoreDependencies": ["@xterm/headless"],
-  "vitest": false,
-  "node": false
+  "vitest": false
 }

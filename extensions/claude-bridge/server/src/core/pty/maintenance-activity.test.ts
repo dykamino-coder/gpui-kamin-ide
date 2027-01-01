@@ -56,25 +56,10 @@ it('ignores the Windows process title at startup and still reports CLI work', ()
   reportConsoleActivity(session, '\x1b]0;C:\\Program Files\\Runtime\\node.exe\x07')
   expect(activity).toEqual([])
   expect(session.sessionTitle).toBeUndefined()
-  reportConsoleActivity(session, '\x1b]0;◐ Running\x07')
-  expect(activity).toEqual([expect.objectContaining({ isWorking: true, rawTitle: '◐ Running' })])
+  reportConsoleActivity(session, '\x1b]0;Running\x07')
+  expect(activity).toEqual([expect.objectContaining({ isWorking: true, rawTitle: 'Running' })])
 })
 
-it.each([
-  ['My chat', false],
-  ['✳ My chat', false],
-  ['› My chat', false],
-  ['🚀 My chat', false],
-  ['Мой чат', false],
-  ['◐ My chat', true],
-  ['◑ My chat', true],
-  ['⠂ My chat', true],
-  ['⠐ My chat', true],
-])('the title «%s» means work: %s', (title, isWorking) => {
-  const { session, activity } = fixture()
-  reportConsoleActivity(session, `\x1b]0;${title}\x07`)
-  expect(activity).toEqual([expect.objectContaining({ isWorking })])
-})
 it('a published skill change uses the actual driver routes and makes no chat look busy', () => {
   const chats = (['claude', 'antigravity', 'codex'] as const).map((engine) => {
     const { session, activity, write } = fixture()
@@ -185,7 +170,7 @@ it.each(['message', 'console'])('terminal work after a reload belongs to the nex
 it('legacy title and hook reports do not announce maintenance, or hide a later user command', () => {
   const { session, activity, reload } = fixture()
   const busy = () => {
-    reportConsoleActivity(session, '\x1b]0;◐ Running\x07')
+    reportConsoleActivity(session, '\x1b]0;Running\x07')
     applyDeterministicStatus(session, 'UserPromptSubmit', {
       session_id: session.id,
       hook_event_name: 'UserPromptSubmit',

@@ -6,9 +6,6 @@
 export const RECONNECT_FIRST_MS = 250
 export const RECONNECT_BASE_MS = 1000
 export const RECONNECT_MAX_MS = 30_000
-/** The cap while no connection opens at all: a server that is not there is not
- *  loaded by an attempt, and the chat is back soon after the network is. */
-export const UNREACHED_MAX_MS = 5_000
 const RECONNECT_MULTIPLIER = 2
 /** Every delay is drawn from [step * (1 - JITTER), step]: clients that lost the
  *  same server at the same moment (a restart) spread their reconnects instead
@@ -48,15 +45,15 @@ export const PONG_TYPE = 'session:pong'
 export const SOCKET_OPEN_TIMEOUT_MS = 10_000
 
 /** The longest delay before reconnect attempt number `attempt` (0-based). */
-export function reconnectStep(attempt: number, max = RECONNECT_MAX_MS): number {
+export function reconnectStep(attempt: number): number {
   if (attempt <= 0) return RECONNECT_FIRST_MS
-  return Math.min(RECONNECT_BASE_MS * Math.pow(RECONNECT_MULTIPLIER, attempt - 1), max)
+  return Math.min(RECONNECT_BASE_MS * Math.pow(RECONNECT_MULTIPLIER, attempt - 1), RECONNECT_MAX_MS)
 }
 
 /** Delay before reconnect attempt number `attempt` (0-based), jittered;
  *  `random` in [0, 1) (Math.random by default). */
-export function reconnectDelay(attempt: number, random: () => number = () => Math.random(), max?: number): number {
-  const step = reconnectStep(attempt, max)
+export function reconnectDelay(attempt: number, random: () => number = () => Math.random()): number {
+  const step = reconnectStep(attempt)
   return Math.round(step * (1 - RECONNECT_JITTER * random()))
 }
 

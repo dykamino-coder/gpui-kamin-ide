@@ -1,6 +1,5 @@
 import fs from 'node:fs/promises'
 import { JsonlCarry } from './jsonl-lines'
-import { keepLatest } from '@kamin/bridge-contracts/keep-latest'
 
 /** Durable rollout receipts, indexed once and then by appended bytes. Reads
  * yield between chunks; a missing receipt never restarts a full-file scan. */
@@ -27,7 +26,9 @@ export class CodexReceipts {
         state = { identity, offset: 0, ids: new Set() }
       }
       // Bound retained indexes without changing durable idempotency.
-      keepLatest(this.files, file, state, 64)
+      this.files.delete(file)
+      this.files.set(file, state)
+      if (this.files.size > 64) this.files.delete(this.files.keys().next().value!)
       if (stat.size === state.offset) return state.ids
       const buffer = Buffer.allocUnsafe(Math.min(256 * 1024, stat.size - state.offset))
       const pending = new JsonlCarry()

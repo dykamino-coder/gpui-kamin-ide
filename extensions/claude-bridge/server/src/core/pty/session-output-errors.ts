@@ -2,7 +2,6 @@
 // chart. They show there well before any JSONL entry.
 import type { PtySession } from '../types/pty'
 import { API_ERROR_FATAL_RE, API_ERROR_RE, ERROR_DEDUPE_MS, recentErrorKey } from './session-output-patterns'
-import { keepLatest } from '@kamin/bridge-contracts/keep-latest'
 
 export function recordConsoleApiErrors(session: PtySession, data: string): void {
   if (!data.includes('anthropic.com')) return
@@ -19,7 +18,11 @@ export function recordConsoleApiErrors(session: PtySession, data: string): void 
     const now = Date.now()
     const last = recentErrorKey.get(dedupeKey) ?? 0
     if (now - last < ERROR_DEDUPE_MS) return
-    keepLatest(recentErrorKey, dedupeKey, now, 1000)
+    recentErrorKey.set(dedupeKey, now)
+    if (recentErrorKey.size > 1000) {
+      const oldest = recentErrorKey.keys().next().value
+      if (oldest) recentErrorKey.delete(oldest)
+    }
     const ts = new Date().toISOString()
     const userName = session.userName
     const sessionId = session.cliConversationId

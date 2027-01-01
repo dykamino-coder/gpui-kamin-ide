@@ -12,7 +12,6 @@ import * as asn1X509 from '@peculiar/asn1-x509'
 import { AsnConvert } from '@peculiar/asn1-schema'
 import { webcrypto } from 'node:crypto'
 import type { BridgeCa } from './ca-store'
-import { keepLatest } from '@kamin/bridge-contracts/keep-latest'
 
 interface LeafCert {
   certPem: string
@@ -123,7 +122,11 @@ export async function mintLeafCert(host: string, ca: BridgeCa): Promise<{ certPe
       const keyPem = pemFromArrayBuffer(keyDer, 'PRIVATE KEY')
 
       const result = { certPem, keyPem }
-      keepLatest(cache, host, { certPem, keyPem, expiresAt: Date.now() + CERT_TTL_MS }, CACHE_LIMIT)
+      cache.set(host, { certPem, keyPem, expiresAt: Date.now() + CERT_TTL_MS })
+      if (cache.size > CACHE_LIMIT) {
+        const first = cache.keys().next().value
+        if (first !== undefined) cache.delete(first)
+      }
       return result
     } finally {
       inflight.delete(host)

@@ -40,7 +40,7 @@ class McpLegacyStore {
     const snapshot = structuredClone(value)
     await enqueueState(this.file, async () => {
       const saved = await readForUpdate(this.file, data => this.decode(data))
-      await replaceFile(this.file, jsonChunks({ ...saved, [key]: snapshot }, true), { durable: false })
+      await replaceFile(this.file, jsonChunks({ ...saved, [key]: snapshot }, true), false)
     }, this)
   }
 }

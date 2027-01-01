@@ -10,7 +10,6 @@
 // same `fireEvent` path the moment their subsystems (B5–B7) start firing them.
 import { slowActivationStatus, type SlowActivationReport } from "./activation-status.js"
 import type { StatusBar } from "./api/status-bar.js"
-import { settleWithin } from "./loader-lifetime.js"
 
 const STAR = "*"
 const WORKSPACE_CONTAINS = "workspaceContains:"
@@ -133,9 +132,9 @@ export class ActivationManager {
       for (const depId of ext.deps) {
         if (this.waitsOn(depId, ext.id)) continue
         waits.add(depId)
-        const dependency = this.run(depId)
-        if (await settleWithin(dependency, ACTIVATION_TIMEOUT_MS)) await dependency
-        else console.warn(`dependency ${depId} of ${ext.id} exceeded ${String(ACTIVATION_TIMEOUT_MS)}ms — continuing`)
+        await withTimeout(this.run(depId), ACTIVATION_TIMEOUT_MS, () => {
+          console.warn(`dependency ${depId} of ${ext.id} exceeded ${String(ACTIVATION_TIMEOUT_MS)}ms — continuing`)
+        })
         waits.delete(depId)
       }
     } finally {
@@ -144,11 +143,22 @@ export class ActivationManager {
     if (this.slots.get(ext.id) !== slot) return
     const startedAt = Date.now()
     const running = ext.activate()
-    if (await settleWithin(running, ACTIVATION_TIMEOUT_MS)) { await running; return }
-    console.warn(`activation of ${ext.id} exceeded ${String(ACTIVATION_TIMEOUT_MS)}ms — continuing`)
-    const settled = this.reportSlow?.(ext.id, startedAt)
-    if (settled) void running.then(settled, settled)
+    await withTimeout(running, ACTIVATION_TIMEOUT_MS, () => {
+      console.warn(`activation of ${ext.id} exceeded ${String(ACTIVATION_TIMEOUT_MS)}ms — continuing`)
+      const settled = this.reportSlow?.(ext.id, startedAt)
+      if (settled) void running.then(settled, settled)
+    })
   }
 }
+/** Race a promise against a timeout; on timeout, log and resolve (the original
+ *  keeps running in the background — we just stop blocking startup on it). */
+function withTimeout(p: Promise<void>, ms: number, onTimeout: () => void): Promise<void> {
+  let timer: ReturnType<typeof setTimeout>
+  const t = new Promise<void>((resolve) => {
+    timer = setTimeout(() => { onTimeout(); resolve() }, ms)
+  })
+  return Promise.race([p.finally(() => { clearTimeout(timer) }), t])
+}
+
 const patternsOf = ({ events }: ActivatableExtension): string[] =>
   events.filter((e) => e.startsWith(WORKSPACE_CONTAINS)).map((e) => e.slice(WORKSPACE_CONTAINS.length))

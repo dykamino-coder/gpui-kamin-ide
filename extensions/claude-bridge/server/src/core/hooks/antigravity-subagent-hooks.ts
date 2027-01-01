@@ -7,7 +7,6 @@ import { AntigravityChildTranscript, conversationJournal, verifiedChildFile } fr
 import type { AntigravityTranscript } from '../pty/antigravity-transcript'
 import { createdChild } from '../pty/antigravity-child'
 import { runObservedLifecycle } from './bridge-lifecycle'
-import { keepLatest } from '@kamin/bridge-contracts/keep-latest'
 
 interface Invocation {
   interrupted?: boolean
@@ -92,13 +91,14 @@ export function observeAntigravitySubagents(
     const subagents = antigravitySubagents(call)
     if (!subagents) return
     if (!jobs) sessions.set(session, (jobs = new Map()))
+    if (jobs.size >= 1024) jobs.delete(jobs.keys().next().value!)
     const agents = subagents.map(({ typeName }, index) => ({
       agentId: subagents.length > 1 ? `${call.id}:${index}` : String(call.id),
       agentType: typeName,
     }))
     // A child's own call: the child's invocation is keyed by its conversation.
     const up = jobs.get(parent)
-    keepLatest(jobs, key, { parent, root: up?.root ?? parent, ...(up && { up }), agents }, 1024)
+    jobs.set(key, { parent, root: up?.root ?? parent, ...(up && { up }), agents })
     for (const agent of agents) void runObservedLifecycle(session, { event: 'SubagentStart', ...agent })
     return
   }

@@ -1,6 +1,5 @@
 import { isFinal } from "@kamin/bridge-submissions";
 import type { Submission } from "./submissions";
-import { keepLatest, addLatest } from "@kamin/bridge-contracts/keep-latest";
 
 const SETTLED = 4096;
 export const settledIds = new Map<string, Set<string>>();
@@ -9,7 +8,8 @@ export function settle(tabId: string, evicted: Submission[]): void {
   for (const item of evicted) {
     if (!isFinal(item)) continue;
     if (!ids) settledIds.set(tabId, (ids = new Set()));
-    addLatest(ids, item.id, SETTLED);
+    ids.add(item.id);
+    if (ids.size > SETTLED) ids.delete(ids.values().next().value!);
   }
 }
 
@@ -28,5 +28,7 @@ export function rememberOptimisticPrompt(
     (prompt) =>
       prompt.tabId === tabId && prompt.ready && prompt.activity === activity,
   );
-  keepLatest(optimisticPrompts, id, { tabId, activity, ready: ready || inherited }, 256);
+  optimisticPrompts.set(id, { tabId, activity, ready: ready || inherited });
+  if (optimisticPrompts.size > 256)
+    optimisticPrompts.delete(optimisticPrompts.keys().next().value!);
 }

@@ -38,6 +38,11 @@ export class CircularBuffer<T> {
     return value
   }
 
+  /** Append multiple items at once. */
+  addAll(items: Iterable<T>): void {
+    for (const item of items) this.add(item)
+  }
+
   /** Snapshot of all items in insertion order, oldest → newest. */
   toArray(): T[] {
     if (this.size === 0) return []

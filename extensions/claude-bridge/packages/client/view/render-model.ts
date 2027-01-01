@@ -36,7 +36,6 @@ import {
   type CompactSegmentRange,
 } from './visible-rows.js'
 import { isWorkStop, workPauses, type WorkPauses } from './turn-work-pauses.js'
-import { keepLatest } from '../session/util.js'
 
 export interface RenderModel {
   /** Full merged/grouped active-segment list (pre-visibility). */
@@ -222,13 +221,20 @@ export class RenderModels {
     const hit = slot?.get(tools)
     if (slot && hit && hit.structureVersion === structureVersion && hit.segFrom === segFrom && hit.segTo === segTo && hit.left === range?.left) {
       if (patchStubs(hit, currentEntries)) {
-        keepLatest(this.cache, key, slot, MAX_ENTRIES)
+        this.cache.delete(key)
+        this.cache.set(key, slot) // refresh LRU
         return hit.model
       }
     }
     const model = computeModel(currentEntries, segs, segIdx, tools, undefined, rows => this.decorate?.(tabId, rows) ?? rows)
+    this.cache.delete(key) // re-insert at the newest (last) Map position for LRU
     const streams = locateStreams(currentEntries, model, segFrom, segTo)
-    keepLatest(this.cache, key, new WeakMap([[tools, { structureVersion, segFrom, segTo, left: range?.left, model, streams }]]), MAX_ENTRIES)
+    this.cache.set(key, new WeakMap([[tools, { structureVersion, segFrom, segTo, left: range?.left, model, streams }]]))
+    while (this.cache.size > MAX_ENTRIES) {
+      const oldest = this.cache.keys().next().value
+      if (oldest === undefined) break
+      this.cache.delete(oldest)
+    }
     return model
   }
 

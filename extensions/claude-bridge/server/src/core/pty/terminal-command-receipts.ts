@@ -4,6 +4,7 @@ import type { InputSurface } from './terminal-input-screen'
 // The CLI's SessionStart hook correlates their source and conversation ID.
 import type { PtySession } from '../types/pty'
 import { beginCompaction, endCompaction } from './compaction-progress'
+import type { SubmissionReceipt } from '@kamin/bridge-submissions'
 import { publishSubmission } from './submission-receipts'
 import { parseTerminalCommand } from '../../shared/terminal-command'
 import { engineDriver } from './engine-drivers'
@@ -17,8 +18,10 @@ export type { PendingCommand, SessionStartSource, TerminalCommandOutcome } from 
 
 const CONVERSATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const MAX_PENDING = 32
+const MAX_SETTLED = 32
 
 const pending = new WeakMap<PtySession, PendingCommand[]>()
+const settled = new WeakMap<PtySession, SubmissionReceipt[]>()
 
 export function terminalCommandAdmission(session: PtySession, text: string): string | undefined {
   const command = sessionStartCommand(text, session)
@@ -96,6 +99,37 @@ export function hasPendingTerminalCommand(session: PtySession): boolean {
   return !!commandObserver(session)?.settles && !!pending.get(session)?.some((item) => !item.awaitingHistory)
 }
 
+/** A native selection may fill the prompt without changing history yet. */
+export function awaitTerminalCommandHistory(
+  session: PtySession,
+  source: SessionStartSource,
+  conversationId?: string,
+  commandId?: string,
+): void {
+  const item = [...(pending.get(session) ?? [])]
+    .reverse()
+    .find((item) => item.source === source && !item.awaitingHistory && (!commandId || item.id === commandId))
+  if (!item) return
+  if (conversationId) item.target = conversationId.toLowerCase()
+  item.awaitingHistory = true
+  queueMicrotask(() => inputActivity(session))
+}
+
+/** Only the selected conversation's history completes a history selection.
+ * Drivers observe unchanged native picker outcomes separately. */
+export function settleTerminalCommandHistory(
+  session: PtySession,
+  source: SessionStartSource,
+  conversationId: string,
+): boolean {
+  const item = [...(pending.get(session) ?? [])]
+    .reverse()
+    .find((item) => item.source === source && item.awaitingHistory && item.target === conversationId.toLowerCase())
+  if (!item) return false
+  finish(session, item, { committed: true })
+  return true
+}
+
 /** SessionStart from this session's CLI: settle the newest preceding matching delivery.
  *  True when one was settled. */
 export function settleTerminalCommand(
@@ -142,6 +176,16 @@ export function refuseTerminalCommand(
   return true
 }
 
+/** Dismissing a native picker is final, but neither a commit nor a refusal. */
+export function cancelTerminalCommand(session: PtySession, source: SessionStartSource, commandId?: string): boolean {
+  const item = [...(pending.get(session) ?? [])]
+    .reverse()
+    .find((item) => item.source === source && (!commandId || item.id === commandId))
+  if (!item) return false
+  finish(session, item, { cancelled: true })
+  return true
+}
+
 /** Retain ownership if durable publication fails, so the driver can retry. */
 export function latchTerminalCommandOutcome(session: PtySession, id: string, outcome: TerminalCommandOutcome): void {
   const item = pending.get(session)?.find((item) => item.id === id)
@@ -156,7 +200,9 @@ function finish(session: PtySession, item: PendingCommand, outcome: TerminalComm
   try {
     if (item.onSettled) item.onSettled(outcome)
     else
-      publishSubmission(session, {
+      remember(session, {
+        type: 'session:submission',
+        sessionId: session.id,
         id: item.id,
         text: item.text,
         state: 'committed' in outcome ? 'fallback' : 'cancelled',
@@ -172,6 +218,14 @@ function finish(session: PtySession, item: PendingCommand, outcome: TerminalComm
   }
 }
 
+function remember(session: PtySession, receipt: SubmissionReceipt): void {
+  const done = settled.get(session) ?? []
+  if (!done.some((item) => item.id === receipt.id)) done.push(receipt)
+  if (done.length > MAX_SETTLED) done.shift()
+  settled.set(session, done)
+  publishSubmission(session, receipt)
+}
+
 export function pendingTerminalCommands(session: PtySession): readonly PendingCommand[] {
   return [...(pending.get(session) ?? [])]
 }
@@ -180,4 +234,10 @@ export function closeTerminalCommands(session: PtySession): void {
   for (const item of [...(pending.get(session) ?? [])])
     finish(session, item, { state: 'uncertain', warning: 'Session ended before this command completed.' })
   forgetCommandObserver(session)
+}
+
+/** Reattach: a client that missed a completion still learns it. */
+export function replayTerminalCommandReceipts(session: PtySession): void {
+  for (const receipt of settled.get(session) ?? [])
+    publishSubmission(session, { ...receipt, sessionId: session.id, snapshot: true })
 }

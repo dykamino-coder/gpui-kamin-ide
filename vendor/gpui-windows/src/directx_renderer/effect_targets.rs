@@ -128,28 +128,4 @@ impl DirectXRenderer {
             }
         }
     }
-
-    /// KaminIDE patch: an app that draws nothing holds no texture that only the
-    /// making of a frame needs, each as large as the window, and the driver gives
-    /// back what it keeps for itself. The images a kept frame shows stay; the
-    /// next frame that has an effect makes its scratch again.
-    pub(crate) fn release_scratch(&mut self) {
-        let Some(devices) = &self.devices else { return };
-        let blur = &mut self.blur;
-        blur.stage = None;
-        blur.stage_dirty.clear();
-        blur.level_backdrop = None;
-        blur.copy = None;
-        blur.blend_copy = None;
-        blur.gauss = None;
-        blur.down.clear();
-        blur.pool = Default::default();
-        unsafe {
-            devices.device_context.PSSetShaderResources(0, Some(&[None, None, None, None]));
-            devices.device_context.OMSetRenderTargets(None, None);
-        }
-        if let Some(device) = devices.device.cast::<IDXGIDevice3>().log_err() {
-            unsafe { device.Trim() };
-        }
-    }
 }

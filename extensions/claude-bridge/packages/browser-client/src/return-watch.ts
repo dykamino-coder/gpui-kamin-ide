@@ -4,7 +4,6 @@
 // one small request every few seconds, and connects once the host answers after
 // it did not. The attempts to connect go on as before, for a page nobody sees too.
 import type { ConnectionState } from './socket'
-import { within } from '@kamin/bridge-contracts/within'
 
 /** Every pause is drawn from half of it to all of it: the pages of one host that
  *  went away do not ask, and do not come back, in step. */
@@ -53,7 +52,12 @@ export function watchReturn({ answers, connect, check, random = () => Math.rando
   async function ask(): Promise<void> {
     if (page?.visibilityState === 'hidden') return // It is asked again when the page is shown.
     const own = ++round
-    const now = await within(answers().catch(() => false), ANSWER_MS, false)
+    let late: ReturnType<typeof setTimeout> | undefined
+    const now = await Promise.race([
+      answers().catch(() => false),
+      new Promise<false>((resolve) => { late = setTimeout(resolve, ANSWER_MS, false) }),
+    ])
+    clearTimeout(late)
     if (!away || own !== round) return
     const back = now && !answered
     // A socket that began to open before can still hang: it gets its own answer.

@@ -1,7 +1,6 @@
 import type { AgentEvent } from '@kamin/bridge-contracts/agent-events'
 import { imageMime } from '../conversation/media'
 import { MAX_IMAGE_BYTES } from './codex-media'
-import { addLatest } from '@kamin/bridge-contracts/keep-latest'
 
 interface GeneratedItem {
   id?: unknown
@@ -31,7 +30,8 @@ export class GeneratedImages {
       const message = item.status === 'failed' ? 'Image generation failed' : 'Generated image unavailable'
       return [{ ...base, turnId, kind: 'notice', imageId: id, level: 'warning', message }]
     }
-    addLatest(this.seen, key, 128)
+    this.seen.add(key)
+    if (this.seen.size > 128) this.seen.delete(this.seen.values().next().value!)
     return [
       {
         ...base,

@@ -1,6 +1,5 @@
 // Console scrollback is a bounded, document-local remount cache. It is not
 // durable across CEF recreation or app restart; the PTY owns the current screen.
-import { keepLatest } from '@kamin/bridge-contracts/keep-latest'
 export const TERMINAL_SNAPSHOT_BYTES = 256 * 1024
 export const TERMINAL_SNAPSHOT_SLOTS = 32
 const encoder = new TextEncoder()
@@ -48,7 +47,9 @@ export class TerminalSnapshotCache {
       // is too large, serialize just the screen; otherwise skip this checkpoint.
       if (encoder.encode(data).length > TERMINAL_SNAPSHOT_BYTES) data = writer.serialize(0)
       if (encoder.encode(data).length > TERMINAL_SNAPSHOT_BYTES) { this.snapshots.delete(tabId); writer.dirty = false; return }
-      keepLatest(this.snapshots, tabId, data, TERMINAL_SNAPSHOT_SLOTS)
+      this.snapshots.delete(tabId)
+      this.snapshots.set(tabId, data)
+      while (this.snapshots.size > TERMINAL_SNAPSHOT_SLOTS) this.snapshots.delete(this.snapshots.keys().next().value!)
     } catch { /* keep last successful snapshot; retry on the next tick */ return }
     writer.dirty = false
   }

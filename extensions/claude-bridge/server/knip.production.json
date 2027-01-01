@@ -5,12 +5,9 @@
     "src/**/*.{ts,tsx,mts,js,mjs}",
     "bin/**/*.ts",
     "!**/*.{test,test-support}.{ts,tsx,mts}",
-    "!src/cli-mod/tests/**",
-    "!**/{fixtures,testing}/**",
-    "!**/{session-admission-fixture,synthetic-stats}.ts"
+    "!src/cli-mod/tests/**"
   ],
   "ignoreExportsUsedInFile": true,
   "include": ["files", "exports", "types", "duplicates"],
-  "vitest": false,
-  "node": false
+  "vitest": false
 }

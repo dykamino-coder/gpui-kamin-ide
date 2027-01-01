@@ -10,7 +10,6 @@ import { build } from 'esbuild'
 import { McpExecutorJournal } from '@kamin/bridge-client/node'
 import { EXECUTOR_LIMITS, McpTaskExecutor } from '@kamin/bridge-client/host'
 import type { McpOutcome } from '@kamin/bridge-client/host'
-import { heldOnce } from '@kamin/bridge-host/held-file.test-support'
 
 let directory: string
 let journal: McpExecutorJournal
@@ -27,13 +26,6 @@ afterEach(async () => {
 })
 const outcome = (requestId = 'task'): Extract<McpOutcome, { type: 'mcp:response' }> => ({ type: 'mcp:response', requestId, result: { exitCode: 0, content: [{ type: 'text', text: 'effect committed' }] } })
 const deferred = () => { let resolve!: () => void; const promise = new Promise<void>(done => { resolve = done }); return { promise, resolve } }
-it.each(['link', 'rename', 'unlink'] as const)('records a task while a scanner holds its file (%s)', async call => {
-  const held = heldOnce(call)
-  expect(await journal.claim('owner', 'task')).toMatchObject({ state: 'new' })
-  await journal.complete('owner', outcome())
-  expect(held()).toBeGreaterThan(0)
-  expect(await new McpExecutorJournal(directory).claim('owner', 'task')).toMatchObject({ state: 'completed' })
-})
 it('allows exactly one independent process to execute the same receipt key', async () => {
   const fixture = path.join(directory, 'journal.mjs')
   const effect = path.join(directory, 'effect.txt')

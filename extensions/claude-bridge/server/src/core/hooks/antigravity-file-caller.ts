@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto'
 import type { PtySession } from '../types/pty'
 import { callKey } from './call-key'
-import { keepLatest } from '@kamin/bridge-contracts/keep-latest'
 
 // The native pre-hook knows the child conversation; the gateway only sees
 // arguments. Never attribute overlapping, indistinguishable calls by order.
@@ -21,8 +20,9 @@ export function observeFileCaller(session: PtySession, payload: Record<string, u
   const id = JSON.stringify([owner, call.id])
   if (start) group.set(id, { owner, until: Date.now() + 60000 })
   else group.delete(id)
-  if (group.size && group.size <= 256) keepLatest(active, key, group, 512)
+  if (group.size && group.size <= 256) active.set(key, group)
   else active.delete(key)
+  if (active.size > 512) active.delete(active.keys().next().value!)
 }
 
 export function antigravityFileCaller(session: PtySession, _: unknown, name: string, args: unknown) {
