@@ -12,13 +12,10 @@ pub(crate) fn archive(root: &Path, id: &str) -> Result<Option<Snapshot>, String>
         return Ok(None);
     };
     let path = path(root, id);
-    let tmp = path.with_extension("state.tmp");
     let value = serde_json::json!({"key":id,"provider":snapshot.provider,
         "project":snapshot.project,"state":snapshot.state.as_deref(),
         "hasState":snapshot.state.is_some()});
-    std::fs::create_dir_all(path.parent().unwrap())
-        .and_then(|()| std::fs::write(&tmp, value.to_string()))
-        .and_then(|()| std::fs::rename(&tmp, &path))
+    crate::atomic_file::replace_without_waiting(&path, value.to_string().as_bytes())
         .map_err(|error| format!("archive {}: {error}", path.display()))?;
     Ok(Some(snapshot))
 }
@@ -102,5 +99,27 @@ pub(crate) fn restore(root: &Path, id: &str) {
         snapshot.state =
             (saved["hasState"] == true).then(|| std::sync::Arc::new(saved["state"].clone()));
         snapshot.dirty = true;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_state_that_could_not_be_saved_leaves_no_file_behind() {
+        let root = crate::test_temp::dir("state-archive");
+        let id = "archive-to-a-taken-place";
+        STATES
+            .lock()
+            .unwrap()
+            .insert(id.into(), Snapshot::default());
+        let place = path(&root, id);
+        std::fs::create_dir_all(place.join("taken")).unwrap();
+        let saved = archive(&root, id);
+        STATES.lock().unwrap().remove(id);
+        assert!(saved.is_err());
+        let folder = std::fs::read_dir(place.parent().unwrap()).unwrap();
+        assert_eq!(folder.count(), 1, "only what was there");
     }
 }
