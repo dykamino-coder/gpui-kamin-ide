@@ -4,7 +4,6 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { WorkspaceSessionState } from '../src/session-state.js'
-import { WorkspaceDrafts } from '../../packages/host/draft-state.js'
 import { openPage, runtimeHost, signIn } from './fixtures/runtime-host.js'
 import { startRuntimeProcess } from './fixtures/runtime-process.js'
 import { waitFrame } from './fixtures/runtime-protocol.js'
@@ -75,10 +74,6 @@ test('every workspace document receives recovery counts from disk and runtime fa
   tabs.push(Object.assign({ ...tabs[4], id: 'resume-me', label: '#6' }, { conversationId }))
   tabs.push({ ...tabs[4], id: 'close-me', label: '#7' })
   await store.save(tabs, tabs[0].id)
-  const drafts = () => new WorkspaceDrafts(storage, root, upstreamUrl, 'synthetic-workspace-token')
-  const original = { text: 'resume after remount', attachments: [] }
-  await drafts().update(tabs[4].id, 0, original)
-  await drafts().update('resume-me', 0, original)
   const file = path.join(storage, 'workspace-sessions.json')
   const disk = JSON.parse(fs.readFileSync(file, 'utf8'))
   fs.writeFileSync(file, JSON.stringify({ ...disk, tabs: [...tabs, { ...tabs[1], id: 'bad-shape', cwd: 42 }, tabs[0]] }))
@@ -132,7 +127,6 @@ test('every workspace document receives recovery counts from disk and runtime fa
         assert.ok(ids.includes(tabs[4].id), 'skipped chat retained')
       }
       await waitFrame(frames, events, f => f.channel === 'tab:list-changed' && f.args[0].some((tab: { id: string }) => tab.id === reply.result), 'created list')
-      assert.deepEqual(drafts().get(tabs[4].id).value, original)
       const onDisk = async (label: string, done: () => boolean) => {
         try {
           const signal = AbortSignal.timeout(10000)
@@ -146,7 +140,6 @@ test('every workspace document receives recovery counts from disk and runtime fa
       const resumed = await invoke('session:resume', { cwd: root, conversationId })
       assert.equal(resumed.ok, true)
       assert.ok(!savedIds().includes('resume-me'))
-      assert.deepEqual(drafts().get(resumed.result).value, original)
       socket.send(JSON.stringify({ kind: 'send', channel: 'tab:close', args: [resumed.result] }))
       await waitFrame(frames, events, f => f.channel === 'tab:list-changed' && f.args[0].length === 4 && !f.args[0].some((t: any) => t.id === resumed.result), 'close resumed')
       await onDisk('close resumed', () => !savedIds().includes(resumed.result))
@@ -182,11 +175,9 @@ test('every workspace document receives recovery counts from disk and runtime fa
   fs.mkdirSync(tabs[4].cwd)
   const next = await startRuntimeProcess(root, tmp, home, upstreamUrl, cleanup)
   const { page, frames, events } = await synced(await signIn(next.ready.origin), cleanup)
+  // What its input held is in a chat of its own by then: recovered-draft.test.ts.
   const restored = await waitFrame(frames, events, f => f.channel === 'workspace:snapshot-start', 'snapshot')
   assert.ok(restored.args[0].some((tab: { id: string }) => tab.id === tabs[4].id))
-  page.send(JSON.stringify({ kind: 'invoke', id: 1, generation: 'recovery', channel: 'workspace:draft:get', args: [tabs[4].id] }))
-  const answer = await waitFrame(frames, events, f => f.kind === 'invoke-reply' && f.id === 1, 'draft read')
-  assert.deepEqual(answer.result.value, original)
   page.terminate()
   next.child.send('shutdown')
   await next.exited

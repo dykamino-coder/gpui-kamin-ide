@@ -1,5 +1,6 @@
 import { ShellDivider } from './shell/ShellDivider'
 import { Button } from '../components/ui/Button'
+import { sessionNames } from '../signals/session-names'
 import { Strip } from '../components/ui/Strip'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { ActionItem } from '../components/dropdown/ActionMenu'
@@ -87,7 +88,7 @@ export function WorkspaceShell({ signOut }: { signOut: () => void }) {
       title: 'Show ' + ({ chat: 'KBridge Chat', console: 'KBridge Console', agents: 'Agents' })[panel], category: 'Panels', run: () => showPanel(panel), after: () => { panelKeys.value = panel } })),
     { id: 'panel.plan', title: 'Show Plan', category: 'Panels', run: () => showPanel('agents', 'plan') },
     { id: 'panel.todos', title: 'Show Todos', category: 'Panels', run: () => showPanel('agents', 'todos') },
-    ...tabs.value.map(tab => ({ id: 'session.switch.' + tab.id, title: tab.sessionTitle || tab.label || tab.folderName || 'Session', category: 'Switch session', run: () => activateSession(tab.id) })),
+    ...tabs.value.map(tab => ({ id: 'session.switch.' + tab.id, title: sessionNames.value.get(tab.id)!, category: 'Switch session', run: () => activateSession(tab.id) })),
     ...(activeTabId.value ? [
       { id: 'session.pin', title: 'Toggle session pin', category: 'Sessions', run: () => togglePinTab(activeTabId.value!) },
       { id: 'session.rename', title: 'Rename session', category: 'Sessions', run: () => renameSession(activeTabId.value!) },

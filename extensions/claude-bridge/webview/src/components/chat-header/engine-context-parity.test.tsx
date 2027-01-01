@@ -110,4 +110,13 @@ describe('context chip: one reading for every engine', () => {
     show(engine, [], snapshot(engine, null, 1048576))
     expect(container.textContent).not.toContain('0%')
   })
+
+  it('says one word, not a dash, until the agent a chat was switched to counts its context', () => {
+    show('codex', [
+      { type: 'assistant', model: MODEL.claude, timestamp: '2026-12-04T10:38:57Z', message: { id: 'm1', usage: { input_tokens: 21000, output_tokens: 18 } } },
+      { type: 'system', subtype: 'engine_switch', engine: 'codex', timestamp: '2026-12-04T10:39:57Z' },
+    ])
+    expect(chip().textContent).toBe('Contextpending')
+    expect(chip().getAttribute('title')).toMatch(/after its first answer/)
+  })
 })

@@ -38,7 +38,7 @@ import type { McpServerManager } from './main/mcp/manager'
 import { disposeUiTools, planApprovalFor, setupUiTools } from './main/mcp/tools/ui-tools'
 import { setToastRouteHandler } from './main/notifications/toast-window'
 import { TabManager } from './main/tab-manager'
-import { messageLedgers, type RecoverChat } from './message-ledgers'
+import { messageLedgers, type RecoverChat, type RecoverDraft } from './message-ledgers'
 import { PageHost, type PageHostOptions } from './page-host'
 import { PluginRuntime } from './plugin-runtime'
 import { SessionConnectors } from './session-connectors'
@@ -77,6 +77,8 @@ export class BridgeHost extends PageHost {
   private leftQuestions?: LeftQuestions
   private notices?: ReturnType<typeof chatNotices>
   private readonly releases: Array<() => unknown> = []
+  /** For an embedder that opens its saved chats itself (the browser host). */
+  readonly recoverDraft: RecoverDraft
 
   async deferQuestion(question: ProgramQuestion, review?: ReviewVersion): Promise<void> {
     if (question.kind === 'hooks') {
@@ -110,12 +112,13 @@ export class BridgeHost extends PageHost {
     setHookEmitConfigStore(config)
     const connectors = this.connectors = new SessionConnectors(window, tabs)
     this.mcpManager = connectors.manager
-    const { drafts, submissions, recover } = messageLedgers({
+    const { drafts, submissions, recover, recoverDraft } = messageLedgers({
       history: () => config.getSavedSessions().map(s => s.conversationId),
       config: () => config.get(), tabs, broadcast: (channel, ...args) => this.broadcast(channel, ...args), ...opts.ledgers,
     })
     this.drafts = drafts
     this.submissions = submissions
+    this.recoverDraft = recoverDraft
     tabs.hooks.submitMessage = (tab, text, id, accepted, mode) => accepted
       ? submitCard(tabs, submissions, tab, text, id, accepted, mode) : submissions.submitMessage(tab, text, id)
     this.plugins = new PluginRuntime(window, tabs, config, connectors.manager)

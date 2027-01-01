@@ -11,6 +11,7 @@ export type Local = Held & { delivery: Delivery }
 /** Why a message is a draft again, in a chat of its own. */
 export const CHAT_CLOSED = 'The original chat closed. Check this draft before sending.'
 export const CHAT_CLOSED_UNCONFIRMED = 'The original chat closed before delivery was confirmed. Check the conversation before sending this draft.'
+export const CHAT_NOT_OPENED = 'The original chat could not be opened. Check this draft before sending.'
 const BACK = 'Your queued messages are back in the input.'
 
 export class DeliveryReturns {
