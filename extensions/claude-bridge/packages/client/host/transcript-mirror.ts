@@ -25,15 +25,13 @@ export class TranscriptMirror extends TranscriptMirrorIO {
       return this.queue
     }
     this.pendingBytes += bytes
-    const { memory } = this
     return this.enqueue(async () => {
       try {
         if (this.state === 'failed') return
         if (await this.appendNow(lines, head) || !held) return
-        if (await this.takeOver(held(), head)) this.kept = undefined
+        await this.takeOver(held(), head)
       } finally {
         this.pendingBytes -= bytes
-        if (memory !== this.memory) this.kept = this.cursor?.pos
       }
     })
   }
@@ -114,15 +112,12 @@ export class TranscriptMirror extends TranscriptMirrorIO {
    *  is fed), so capping the mirror to the cache costs the reader nothing. */
   async rewriteInOrder(records: readonly MirrorRow[], head: string): Promise<void> {
     if (!records.some((r) => typeof r._pos === 'number') || this.closed || this.state === 'failed') return this.queue
-    const { memory } = this
     return this.enqueue(async () => {
-      if (this.state !== 'failed' && await this.takeOver(records, head)) this.kept = undefined
-      if (memory !== this.memory) this.kept = this.cursor?.pos
+      if (this.state !== 'failed') await this.takeOver(records, head)
     })
   }
 
-  /** True when the copy has nothing but `records` now. */
-  private async takeOver(records: readonly MirrorRow[], head: string): Promise<boolean> {
+  private async takeOver(records: readonly MirrorRow[], head: string): Promise<void> {
     // Dedup by uuid while ordering — a duplicate delivery upstream must not
     // become two lines on disk (which would double the message on scroll-up).
     const byUuid = new Map<string, MirrorRow>()
@@ -136,7 +131,7 @@ export class TranscriptMirror extends TranscriptMirrorIO {
       (a, b) => (a._pos ?? 0) - (b._pos ?? 0),
     ))
     const last = ordered.at(-1)
-    if (!last) return false
+    if (!last) return
     // Preserve earlier cached pages when the server identity still matches and
     // nothing is missing between them and these. A different identity replaces
     // the snapshot instead of mixing files, and so does a hole: the end of the
@@ -149,15 +144,14 @@ export class TranscriptMirror extends TranscriptMirrorIO {
         await transcriptStorage().appendText(this.file, fresh.map((r) => JSON.stringify(r)).join('\n') + '\n')
         this.cursor = { head, pos: fresh.at(-1)!._posEnd ?? existing.pos, ...uuidProof(fresh, existing) }
         await this.writeSidecar()
-        return false
+        return
       }
-      if (ordered[0]!._pos! - existing.pos <= MAX_APPEND_GAP_BYTES) return false
+      if (ordered[0]!._pos! - existing.pos <= MAX_APPEND_GAP_BYTES) return
     }
     await this.closeStream() // drop any append stream — we're initialising the file
     const payload = ordered.map((r) => JSON.stringify(r)).join('\n') + '\n'
     await transcriptStorage().writeText(this.file, payload) // fresh, in order
     this.cursor = { head, pos: last._posEnd ?? 0, ...uuidProof(ordered) }
     await this.writeSidecar()
-    return true
   }
 }

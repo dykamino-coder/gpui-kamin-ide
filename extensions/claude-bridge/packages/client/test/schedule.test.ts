@@ -76,11 +76,19 @@ it('a network that drops every few seconds never makes the chat wait longer than
   expect(longest(retry, 12, used(1011))).toBe(RECONNECT_MAX_MS)
   retry.reset()
   const early = () => { retry.opened(); retry.lost() }
-  expect(longest(retry, 2, early)).toBeLessThanOrEqual(UNREACHED_MAX_MS)
+  expect(longest(retry, 3, early)).toBeLessThanOrEqual(UNREACHED_MAX_MS)
   expect(longest(retry, 12, early)).toBe(RECONNECT_MAX_MS)
   // One connection in use, and it was the network after all.
   expect(longest(retry, 1, used())).toBe(UNREACHED_MAX_MS)
-  expect(longest(retry, 2, early)).toBe(UNREACHED_MAX_MS)
+  expect(longest(retry, 3, early)).toBe(UNREACHED_MAX_MS)
+  // It opens the chat each time and is gone at once.
+  retry.reset()
+  expect(longest(retry, 12, () => {
+    retry.opened()
+    retry.armStability()
+    vi.advanceTimersByTime(250)
+    retry.lost()
+  })).toBe(RECONNECT_MAX_MS)
 })
 
 it('the port reports text, refuses what is not text, and a released socket retains nothing', () => {

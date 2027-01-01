@@ -8,7 +8,7 @@ impl RootView {
     pub(super) fn sync_web_visibility(&mut self) {
         let sessions = self.sessions.as_ref();
         let zen = self.zen_shown();
-        let layout = if zen {
+        let layout = if zen && !self.zen_leaves() {
             Layout::default()
         } else {
             Layout {

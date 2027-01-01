@@ -22,7 +22,7 @@ enum Job {
     Restore(String),
     Forget(String),
     ForgetOwner(super::webview_owner::ViewOwnerKey),
-    FlushStates,
+    FlushStates(Option<mpsc::Sender<()>>),
     #[cfg(test)]
     Pause(mpsc::Sender<()>, mpsc::Receiver<()>),
 }
@@ -43,6 +43,16 @@ pub(crate) use paths::state_path;
 mod worker;
 use worker::{Queue, start_worker};
 static OWNER: OnceLock<(Arc<Pages>, Queue)> = OnceLock::new();
+/// Put a barrier behind earlier page writes without retiring the queue.
+#[cfg(windows)]
+pub(crate) fn checkpoint(limit: std::time::Duration) -> bool {
+    let Some((_, jobs)) = OWNER.get() else {
+        return true;
+    };
+    let (tx, rx) = mpsc::channel();
+    jobs.send(Job::FlushStates(Some(tx))).is_ok() && rx.recv_timeout(limit).is_ok()
+}
+
 pub(crate) fn shutdown() -> bool {
     OWNER.get().is_none_or(|(_, jobs)| jobs.shutdown())
 }

@@ -85,6 +85,7 @@ export class ChatHistoryStore {
   mirror: TranscriptMirror | null = null
   rowless: TranscriptMirror | null = null // the copy, if nothing in it is a row of the chat
   mirrorHead: string | null = null
+  copyBefore?: number | undefined // where the copy ended when the server was asked for the rest
   // A new file or conversation invalidates every page cursor, even on views that missed the reset.
   historyId = newId()
   selectedSubagent: string | null = null
@@ -98,7 +99,7 @@ export class ChatHistoryStore {
     to?: (channel: string, ...args: unknown[]) => void,
   ): Promise<number> { return replayFromMirror.call(this, maxRecords, to) }
 
-  memoryReaches(): boolean { return memoryReaches.call(this) }
+  memoryReaches(copyEnd: number): boolean { return memoryReaches.call(this, copyEnd) }
 
   ensureMirror(): void { return ensureMirror.call(this) }
 
@@ -128,15 +129,13 @@ export class ChatHistoryStore {
 
   clearJsonlCache(): void {
     this.historyId = newId()
-    if (!this.disposed) {
-      this.stopImageProgress()
-      this.mirror?.keepAll()
-    }
+    if (!this.disposed) this.stopImageProgress()
     this.jsonlKeys.reset()
     this.chatWindow.reset()
     this.todos.historyChanged(true)
     this.toolOrder = undefined
     this.cachedJsonlEntries = []
+    this.copyBefore = undefined
     recordsCleared(this)
     this.cachedSubagentEntries.clear()
     this.cachedJsonlStatus = null

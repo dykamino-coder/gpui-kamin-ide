@@ -34,7 +34,7 @@ export function waitingTextLeft(now = performance.now()): number {
 export function RestoringContent({ console }: { console?: boolean }): JSX.Element {
   useLoading()
   return (
-    <div style={`flex:1;display:flex;flex-direction:column;box-sizing:border-box;${console ? '' : 'padding-bottom:113px'}`}>
+    <div style={`flex:1;display:flex;flex-direction:column;box-sizing:border-box;${console ? '' : 'padding-bottom:var(--wait-foot)'}`}>
       <WaitingCue compact={console} since={0} title={console ? 'Connecting to session…' : 'Loading conversation…'} />
     </div>
   )

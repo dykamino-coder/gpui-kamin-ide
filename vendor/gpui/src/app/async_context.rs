@@ -171,6 +171,13 @@ impl AsyncApp {
         &self.foreground_executor
     }
 
+    /// KaminIDE patch: synchronous native messages can reenter a borrowed app.
+    pub fn try_update<R>(&self, f: impl FnOnce(&mut App) -> R) -> Option<R> {
+        let app = self.app.upgrade()?;
+        let mut lock = app.try_borrow_mut().ok()?;
+        Some(lock.update(f))
+    }
+
     /// Invoke the given function in the context of the app, then flush any effects produced during its invocation.
     #[inline(always)]
     pub fn update<R>(&self, f: impl FnOnce(&mut App) -> R) -> R {

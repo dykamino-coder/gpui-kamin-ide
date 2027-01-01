@@ -185,6 +185,7 @@ it('new chat rows after the local copy come on top of it, not instead of it', as
   expect(sent).toContain('u3')
 })
 
+
 // The copy takes the rows of the server's part as they come. It ends behind them
 // then, and a page that asked later got those rows alone, one of 76.
 it.each([
@@ -211,6 +212,30 @@ it.each([
   internal.session.history.clearJsonlCache()
   expect(await reload(m)).toEqual(['u1', 'a1', 'u2', 'a2', row.uuid])
 })
+
+it('paints the chat also after the local copy took in what the server added', async () => {
+  const { m, internal } = reattached()
+  await m.getMirrorCursor()
+  internal.session.dispatchMessage({ type: 'jsonl:entries', entries: [chat('u3', 400)], replay: true, ...stamp })
+  internal.session.dispatchMessage({ type: 'jsonl:status', status: 'watching', replayComplete: true, fileHead: 'head', fileSize: 500, ...stamp })
+  const { mirror } = internal.session.history
+  await mirror.queue
+  expect(mirror.end).toBe(500)
+  expect(await reload(m)).toEqual(['u1', 'a1', 'u2', 'a2', 'u3', 'u3'])
+  // A reconnection asks from the new end; memory still lacks the rows before the old one.
+  await m.getMirrorCursor()
+  expect((await reload(m)).slice(0, 4)).toEqual(['u1', 'a1', 'u2', 'a2'])
+})
+
+it('does not read the copy when memory has as many rows as it would give', async () => {
+  const { m, internal } = reattached()
+  await m.getMirrorCursor()
+  const rows = Array.from({ length: 200 }, (_, i) => chat(`u${String(i + 3)}`, 400 + i * 100))
+  internal.session.dispatchMessage({ type: 'jsonl:entries', entries: rows, replay: true, ...stamp })
+  expect(await m.replayFromMirror(undefined, () => {})).toBe(0)
+})
+
+
 it('says with the end of the server\'s part that the local copy is still to come', async () => {
   const { m, internal } = reattached()
   const live = vi.fn()

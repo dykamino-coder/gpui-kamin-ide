@@ -21,32 +21,30 @@ export async function replayFromMirror(this: ChatHistoryStore, maxRecords = MIRR
   if (!mirror) return 0
   const stale = () => mirror !== this.mirror || conversationId !== this.conversationId
   const cursor = await mirror.readCursor()
-  if (!cursor || stale() || this.memoryReaches()) return 0
+  if (!cursor || stale() || this.memoryReaches(cursor.pos)) return 0
   const records = await mirror.readTail(maxRecords, isChatStoredEntry)
   this.rowless = records.length ? null : mirror
-  if (!records.length || stale() || this.memoryReaches()) return 0
+  if (!records.length || stale() || this.memoryReaches(cursor.pos)) return 0
   this.todos.restoreMirror(records as SentRecord[])
   if (to) to('jsonl-entries', this.tabId, records)
   else emitPageEvent(this.window.webContents, 'jsonl-entries', this.tabId, records)
   return records.length
 }
 
-/** Memory has the newest rows of the copy without reading it: rows from before it
- *  was continued here, or a whole page of later ones. The end of the copy tells
- *  nothing: it moves on with each row that comes. */
-export function memoryReaches(this: ChatHistoryStore): boolean {
-  const kept = this.mirror?.kept
-  if (kept === undefined || this.trimmed) return true
-  let later = 0
+/** Memory has what a page first shows: rows from before the end of the copy, or as many as the copy would give. */
+export function memoryReaches(this: ChatHistoryStore, copyEnd: number): boolean {
+  // The copy took in the rows that followed it, and grew.
+  const end = Math.min(copyEnd, this.copyBefore ?? copyEnd)
+  let rows = 0
   return this.cachedJsonlEntries.some((entry: { _pos?: unknown }) =>
-    isChatStoredEntry(entry as { type?: unknown }) && typeof entry._pos === 'number' &&
-    (entry._pos < kept || ++later >= MIRROR_PAINT_RECORDS))
+    isChatStoredEntry(entry as { type?: unknown }) && typeof entry._pos === 'number' && (entry._pos < end || ++rows >= MIRROR_PAINT_RECORDS))
 }
 
-/** Where the rows end that only the copy on this computer has: the server sends what follows. */
+/** Where the copy on this computer ends, if it has rows of the chat that memory lacks: the server sends only what follows. */
 export function copyEnd(history: ChatHistoryStore): number | undefined {
-  const { mirror } = history
-  return !mirror || mirror === history.rowless || history.memoryReaches() ? undefined : mirror.kept
+  const { mirror, copyBefore } = history
+  if (mirror?.end === undefined || mirror === history.rowless || history.memoryReaches(mirror.end)) return undefined
+  return Math.min(mirror.end, copyBefore ?? mirror.end)
 }
 
 export function ensureMirror(this: ChatHistoryStore): void {
@@ -57,9 +55,7 @@ export function ensureMirror(this: ChatHistoryStore): void {
   try {
     const root = transcriptStorage().join(dir, 'transcripts')
     transcriptStorage().makeDirectory(root)
-    const kept = this.mirror?.kept // memory outlives the session that ended
     this.mirror = new TranscriptMirror(root, this.conversationId)
-    this.mirror.kept = kept
   } catch {
     this.mirror = null // no local copy this run; the session is unaffected
   }
@@ -68,6 +64,8 @@ export function ensureMirror(this: ChatHistoryStore): void {
 export async function getMirrorCursor(this: ChatHistoryStore): Promise<HistoryCursor | null> {
   this.ensureMirror()
   const cursor = await this.mirror?.readCursor()
+  // The server is asked for what follows; with rows in memory it was asked before.
+  if (cursor && !this.cachedJsonlEntries.length) this.copyBefore = cursor.pos
   return cursor ?? null
 }
 

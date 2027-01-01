@@ -22,6 +22,11 @@ mod lone_quad;
 // KaminIDE patch: a scroll step drawn as the canvas moved; path batches in a rectangle.
 mod moved;
 mod paths;
+// KaminIDE patch: Cover sparse changes to live groups and tiled paths.
+#[cfg(feature = "test-support")]
+mod live;
+mod sparse;
+mod sparse_cases;
 // KaminIDE patch: a colour sprite reads the same pixels at any atlas place.
 mod keyed;
 mod sprites;

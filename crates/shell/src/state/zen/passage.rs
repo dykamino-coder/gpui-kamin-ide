@@ -29,6 +29,12 @@ impl RootView {
         passage.map_or_else(|| self.zen_shown(), |passage| passage.on)
     }
 
+    /// On the way back every panel catches up behind the chats. Only the chat is
+    /// waited for.
+    pub(crate) fn zen_leaves(&self) -> bool {
+        (self.zen.passage.as_ref()).is_some_and(|passage| !passage.on)
+    }
+
     /// The pages that catch up before they come on the screen.
     pub(crate) fn zen_passage_pages(&self) -> Vec<String> {
         let passage = self.zen.passage.as_ref();

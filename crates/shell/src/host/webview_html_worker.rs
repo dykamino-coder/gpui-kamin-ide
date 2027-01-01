@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 fn key(job: &Job) -> Option<&str> {
     match job {
         Job::Restore(id) | Job::Forget(id) => Some(id),
-        Job::ForgetOwner(_) | Job::FlushStates => None,
+        Job::ForgetOwner(_) | Job::FlushStates(_) => None,
         #[cfg(test)]
         Job::Pause(..) => None,
     }
@@ -34,6 +34,9 @@ fn enqueue(pending: &mut Vec<Job>, job: Job) {
 }
 
 fn blocks(failed: &Job, next: &Job) -> bool {
+    if matches!(next, Job::FlushStates(Some(_))) {
+        return true;
+    }
     if let Job::ForgetOwner(owner) = failed {
         return match next {
             Job::ForgetOwner(other) => owner.same_owner(other),
@@ -84,7 +87,7 @@ impl Queue {
         // Приём и закрытие сериализованы: уже принятое задание попадёт в drain.
         let mut pending = self.pending.lock().unwrap();
         if !self.stopping.swap(true, Ordering::AcqRel) {
-            enqueue(&mut pending, Job::FlushStates);
+            enqueue(&mut pending, Job::FlushStates(None));
         }
         drop(pending);
         let _ = self.wake.try_send(());
@@ -123,7 +126,7 @@ fn execute(worker: &Pages, job: &Job) -> Result<(), String> {
         }
         Job::Forget(id) => worker.delete_state(id),
         Job::ForgetOwner(owner) => worker.delete_owner(owner),
-        Job::FlushStates => {
+        Job::FlushStates(receipt) => {
             let local = super::super::webview_state::storage::flush(&worker.root);
             let remote = crate::host_link::client().map_or(Ok(()), |client| {
                 match client.request("kamin:webview:flushState", vec![]) {
@@ -132,7 +135,11 @@ fn execute(worker: &Pages, job: &Job) -> Result<(), String> {
                     Err(error) => Err(format!("[wv:state-flush-failed] {error}")),
                 }
             });
-            local.and(remote)
+            local.and(remote)?;
+            if let Some(receipt) = receipt {
+                let _ = receipt.send(());
+            }
+            Ok(())
         }
         #[cfg(test)]
         Job::Pause(entered, resume) => {

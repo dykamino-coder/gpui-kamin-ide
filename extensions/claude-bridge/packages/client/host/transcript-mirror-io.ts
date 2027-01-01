@@ -83,18 +83,8 @@ export class TranscriptMirrorIO {
     return stream
   }
 
-  /** Where the copy ended before the rows that memory holds were added to it.
-   *  Undefined: every row of it came from memory, or it has not been read. */
-  kept: number | undefined
-
-  /** Counts the memories the rows come from: a write can outlive the one it is of. */
-  protected memory = 0
-
-  /** Memory was emptied: what the copy has, it alone has. */
-  keepAll(): void {
-    this.memory++
-    this.kept = this.cursor?.pos
-  }
+  /** Where the copy ends in the file, as far as it has been read. */
+  get end(): number | undefined { return this.cursor?.pos }
 
   /** What we can prove we already hold. `null` = nothing usable. */
   readCursor(): Promise<MirrorCursor | null> {
@@ -129,7 +119,6 @@ export class TranscriptMirrorIO {
       if (typeof parsed.size === 'number' && size < parsed.size) return null
       if (epoch !== this.resetEpoch || this.cursor) return this.cursor
       this.cursor = { head: parsed.head, pos: parsed.pos, lastUuid: parsed.lastUuid, lastPos: parsed.lastPos }
-      this.kept ??= parsed.pos
       return this.cursor
     } catch {
       return null // no mirror yet, or unreadable — caller falls back to a full pull
@@ -173,7 +162,6 @@ export class TranscriptMirrorIO {
       try {
         await this.closeStream()
         this.cursor = null
-        this.kept = undefined
         await transcriptStorage().remove(this.file)
         await transcriptStorage().remove(this.sidecar)
       } finally { this.resetting = false }

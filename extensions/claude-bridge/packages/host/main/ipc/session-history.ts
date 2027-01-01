@@ -46,16 +46,15 @@ export function registerSessionHistoryIpc(ctx: Pick<SessionsIpcContext, 'getTabM
       // so the overlap is free; what the user gets is a chat that is already
       // there instead of a spinner. An empty or untrusted mirror simply serves
       // nothing and the path below is unchanged.
-      void conn
-        .replayFromMirror(undefined, to)
-        .then((painted) => {
-          if (replay) replay(id, painted > 0)
-          else conn.replayJsonlToRenderer({ mirrorPainted: painted > 0 })
-        })
-        .catch(() => {
-          if (replay) replay(id, false)
-          else conn.replayJsonlToRenderer()
-        })
+      // A row of the running turn can reach the page before any of this.
+      const answered = () => to?.('jsonl-status', id, { status: 'watching', answered: true })
+      const rest = (mirrorPainted: boolean) => {
+        if (mirrorPainted) answered()
+        if (replay) replay(id, mirrorPainted)
+        else conn.replayJsonlToRenderer({ mirrorPainted })
+        if (!mirrorPainted) answered()
+      }
+      void conn.replayFromMirror(undefined, to).then((painted) => rest(painted > 0), () => rest(false))
     }
   })
 

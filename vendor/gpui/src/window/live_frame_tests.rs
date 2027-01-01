@@ -167,3 +167,22 @@ fn a_presentation_marker_follows_live_steps_but_not_scene_reuse(cx: &mut crate::
     scene.clear();
     assert_eq!(scene.presentation_marker(), 0);
 }
+
+// KaminIDE patch: Moving a live quad must keep both positions in the region.
+#[crate::test]
+fn a_live_quad_keeps_the_old_and_new_areas_apart(cx: &mut crate::TestAppContext) {
+    let (shared, _host, vcx) = open(cx);
+    shared.left.set(165.);
+    step(vcx);
+    vcx.update(|window, _| {
+        let scene = &window.rendered_frame.scene;
+        let crate::DamageRegion::Known(set) = scene.frame_region() else {
+            panic!("expected a known live region");
+        };
+        let mut rects = set.pixels();
+        rects.sort();
+        assert_eq!(rects.len(), 2, "{rects:?}");
+        assert!(rects[0][0] + rects[0][2] < rects[1][0]);
+        assert!(scene.frame_shift().is_none());
+    });
+}

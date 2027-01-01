@@ -10,6 +10,15 @@ use crate::host_link;
 use crate::root::{RootView, webview_body_dyn};
 
 impl RootView {
+    /// The panel has waited since the start of the program for its extension:
+    /// the sign that stands there stays, without a new pause.
+    pub(super) fn goes_on_waiting(&mut self, view: &str) {
+        let owner = crate::host::webview_owner::key(view);
+        self.webview_cover
+            .entry(owner)
+            .or_insert_with(|| super::loader_schedule::PanelCover::since(crate::host_link::t0()));
+    }
+
     /// Contributed webview view section: the webview anchor (or a skeleton
     /// until the provider supplies html). No header: the title is on the tab.
     pub(crate) fn contributed_webview_section(
@@ -105,7 +114,8 @@ impl RootView {
         if visible && (tick || pending_chat) {
             self.schedule_loader_tick(cx);
         }
-        let covered = !alive || pending_chat || panel != CoverFrame::Hidden;
+        let behind = alive && self.zen_left_behind(&d.id);
+        let covered = !alive || pending_chat || behind || panel != CoverFrame::Hidden;
         div()
             // Such a page reaches the top corners of its panel as well.
             .when(d.own_head && covered, |section| {
@@ -131,6 +141,10 @@ impl RootView {
                         &self.tx,
                         p,
                     ))
+                    .when(behind, |c| {
+                        let ground = crate::backdrop::panel_ground(p);
+                        c.child(crate::ui::webview_body::panel_overlay().child(ground))
+                    })
                     .when(panel == CoverFrame::Failed, |c| {
                         c.child(crate::ui::webview_skeleton::page_error(&d.id, &self.tx, p))
                     })

@@ -53,7 +53,8 @@ pub(crate) use wrapper::*;
 pub use events::RESIZE_PRESENTATION_BOOST;
 // KaminIDE patch: the UI scale changes the client, never desktop placement.
 pub use events::zoom::{initial_ui_scale, request_ui_scale, set_initial_ui_scale, system_text_scale};
-pub use platform::{WindowFonts, WindowsPlatform};
+// KaminIDE patch: reversible Windows shutdown notification.
+pub use platform::{WindowFonts, WindowsPlatform, on_session_query};
 // KaminIDE patch: the application of this platform, without the facade crate that
 // resolves (and pins) the dependencies of every other one.
 /// The GPUI application on the Windows platform.

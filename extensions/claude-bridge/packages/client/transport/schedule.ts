@@ -4,7 +4,7 @@
 // cap only while the server itself ends what it opened; a network that drops
 // every few seconds stays at the short one.
 import type { RetryPlan } from './link-host.js'
-import { CUT_CLOSE_CODE, CUT_EARLY_MAX, RECONNECT_MAX_MS, reconnectDelay, STABLE_RESET_MS, UNREACHED_MAX_MS } from './policy.js'
+import { CUT_CLOSE_CODE, CUT_EARLY_MAX, RECONNECT_MAX_MS, reconnectDelay, STABLE_RESET_MS, UNREACHED_MAX_MS, USED_AFTER_MS } from './policy.js'
 
 export class ReconnectSchedule {
   /** Attempts since the connection last proved stable. */
@@ -12,10 +12,10 @@ export class ReconnectSchedule {
   /** The pending retry, if any. */
   timer: ReturnType<typeof setTimeout> | null = null
   private stability: ReturnType<typeof setTimeout> | null = null
-  /** Whether the last attempt opened a connection, and whether that is in use.
-   *  Who never says so gets the full cap. */
+  /** Whether the last attempt opened a connection (who never says so gets the
+   *  full cap), and since when that is up. */
   private reached = true
-  private up = false
+  private upSince = Infinity
   /** The network took the last connection, not the server. */
   private cut = false
   private cutEarly = 0
@@ -25,7 +25,8 @@ export class ReconnectSchedule {
 
   /** A new attempt starts. */
   dialing(): void {
-    this.reached = this.up = this.cut = false
+    this.reached = this.cut = false
+    this.upSince = Infinity
   }
 
   /** Its connection has opened. */
@@ -36,7 +37,7 @@ export class ReconnectSchedule {
   /** The connection has ended, with the close code if it is known. */
   lost(code: number = CUT_CLOSE_CODE): void {
     const silently = this.reached && code === CUT_CLOSE_CODE
-    this.cutEarly = silently && !this.up ? this.cutEarly + 1 : 0
+    this.cutEarly = silently && Date.now() - this.upSince < USED_AFTER_MS ? this.cutEarly + 1 : 0
     this.cut = silently && this.cutEarly <= CUT_EARLY_MAX
     this.clearStability()
   }
@@ -68,7 +69,7 @@ export class ReconnectSchedule {
   /** The connection is up: reset the backoff once it has stayed up STABLE_RESET_MS. */
   armStability(): void {
     this.clearStability()
-    this.up = true
+    this.upSince = Date.now()
     this.stability = setTimeout(() => {
       this.stability = null
       this.attempt = 0
@@ -78,7 +79,7 @@ export class ReconnectSchedule {
 
   /** Dropped before proving stable: keep the escalating backoff. */
   clearStability(): void {
-    this.up = false
+    this.upSince = Infinity
     if (this.stability) clearTimeout(this.stability)
     this.stability = null
   }
