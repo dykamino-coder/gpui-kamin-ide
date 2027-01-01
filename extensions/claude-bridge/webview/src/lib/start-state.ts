@@ -29,10 +29,12 @@ export function askStartState(ask: () => Promise<StartState>): void {
 
 // The tab whose history the host sends right behind the start reply: its viewer
 // does not ask for it again (a second copy waited behind every other request).
+// Only the first chat of the page can wait for it. One that opened before or after
+// another has asked for itself, and the next time nothing would come.
 let startReplay: string | null = null
 
 export function noteStartReplay(tabId: string | null | undefined): void {
-  startReplay = tabId || null
+  startReplay = (starting && tabId) || null
   started()
 }
 
@@ -51,11 +53,11 @@ export function afterStart(run: () => void): () => void {
   return () => { if (waiting === run) waiting = null }
 }
 
-/** True once for the tab the host already replays. */
+/** True once for the tab the host already replays, if it is the first to open. */
 export function takeStartReplay(tabId: string): boolean {
-  if (startReplay !== tabId) return false
+  const sent = startReplay === tabId
   startReplay = null
-  return true
+  return sent
 }
 
 /** The reply asked at load, once: a later start (retry, folder switch) asks again. */
