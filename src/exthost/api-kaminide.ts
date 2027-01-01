@@ -10,7 +10,7 @@ import { exitReason, type ExitReason } from "./exit-reason.js"
 
 /** `kaminide.version` — the API contract version, bumped when the surface in
  *  kaminide.d.ts changes (minor = additive; extensions feature-detect on it). */
-const KAMINIDE_API_VERSION = "2.6.0"
+const KAMINIDE_API_VERSION = "2.7.0"
 
 /** Lifetime of a `shell.showMessage` toast. VS Code keeps every notification
  *  with buttons until the user decides, and `vscode.window.show*Message` keeps

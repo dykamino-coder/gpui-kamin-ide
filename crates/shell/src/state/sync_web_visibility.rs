@@ -80,6 +80,7 @@ impl RootView {
         }
         let (seen, kept) = self.zen_pages(zen);
         visible.extend(seen);
+        visible.extend(self.zen_passage_pages());
         retained.extend(kept);
         crate::web::mark_visible(visible, retained);
     }

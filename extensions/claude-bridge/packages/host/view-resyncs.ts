@@ -42,10 +42,12 @@ export class ViewResyncs<V extends object> {
 
   constructor(
     /** Start a catch-up of these views (it calls `begin` for each when it runs). */
-    private readonly start: (views: V[]) => void,
+    private readonly start: (views: V[], shown: boolean) => void,
     /** The view refused MAX_FAILURES catch-ups in a row. */
     private readonly onStalled: (view: V) => void,
     private readonly timers: { set: typeof setTimeout; clear: typeof clearTimeout } = { set: setTimeout, clear: clearTimeout },
+    /** The view has taken all it missed. */
+    private readonly onCurrent?: (view: V) => void,
   ) {}
 
   private state(view: V): State {
@@ -54,12 +56,12 @@ export class ViewResyncs<V extends object> {
     return state
   }
 
-  /** The view missed a frame a catch-up repeats (or was shown with a gap). */
-  need(view: V): void {
+  /** The view missed a frame a catch-up repeats, or was shown with a gap. */
+  need(view: V, shown = false): void {
     const state = this.state(view)
     if (state.stalled) return
     if (state.running || state.timer) { state.dirty = true; return }
-    this.launch([view])
+    this.launch([view], shown)
   }
 
   /** A coalesced request may outlive the page that asked for it. */
@@ -72,13 +74,13 @@ export class ViewResyncs<V extends object> {
     return this.states.get(view)?.stalled === true
   }
 
-  private launch(views: V[]): void {
+  private launch(views: V[], shown = false): void {
     for (const view of views) {
       const state = this.state(view)
       state.running = true
       state.dirty = false
     }
-    this.start(views)
+    this.start(views, shown)
   }
 
   /** The catch-up of `view` runs now: its frames report to the returned run. */
@@ -107,6 +109,7 @@ export class ViewResyncs<V extends object> {
     if (accepted) {
       state.failures = 0
       if (state.dirty) this.launch([view])
+      else this.onCurrent?.(view)
       return
     }
     state.failures++

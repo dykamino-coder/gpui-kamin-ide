@@ -121,7 +121,7 @@ export class PageHost<Tabs extends PageTabs = TabManager> {
 
   /** One frame to one page, behind everything sent to it before (view-transport.ts). */
   sendTo(view: vscode.Webview, frame: HostFrame): Promise<boolean> {
-    return this.transport.send(view, frame)
+    return this.feed.give(view, frame)
   }
 
   /** An event to every page that draws it, as the handlers' `webContents.send`. */
@@ -134,7 +134,7 @@ export class PageHost<Tabs extends PageTabs = TabManager> {
 
   /** What the catch-up of a revealed page with a gap is made of (SessionsBridge
    *  owns what "the active session" means). Set once at wiring time. */
-  setResyncHandler(fn: (views: vscode.Webview[]) => void): void { this.feed.onNeeded = fn }
+  setResyncHandler(fn: (views: vscode.Webview[], shown: boolean) => void): void { this.feed.onNeeded = fn }
   /** What to do with a page that refused its catch-up MAX_FAILURES times. */
   setResyncStalledHandler(fn: (view: vscode.Webview) => void): void { this.feed.onStalled = fn }
   /** An old warning may still be on screen after the panel recovered. */
@@ -150,6 +150,7 @@ export class PageHost<Tabs extends PageTabs = TabManager> {
   }
 
   byChat(views: readonly vscode.Webview[]): Map<string | undefined, vscode.Webview[]> { return this.views.byChat(views) }
+  isChat(view: vscode.Webview): boolean { return this.views.get(view)?.role === 'chat' }
   needsTranscript(view: vscode.Webview): boolean { return this.views.renders(view, 'jsonl-entries') }
   readonly takeMissed: ViewFeed['takeMissed'] = views => this.feed.takeMissed(views)
   readonly readsPacks: ViewFeed['readsPacks'] = (view, waiting) => this.feed.readsPacks(view, waiting)

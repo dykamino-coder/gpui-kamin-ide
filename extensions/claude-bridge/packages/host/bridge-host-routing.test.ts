@@ -115,7 +115,7 @@ it('a refused or hidden tab list makes the view stale and is caught up', async (
   hidden.host.broadcast('tab:list-changed', [{ id: 'restored' }, { id: 'warm' }])
   expect(hidden.resync).not.toHaveBeenCalled()
   hidden.host.setWebviewVisible(hidden.view as never, true)
-  expect(hidden.resync).toHaveBeenCalledExactlyOnceWith([hidden.view])
+  expect(hidden.resync).toHaveBeenCalledExactlyOnceWith([hidden.view], true)
 })
 
 it('does not feed delivery failures back into the captured console transport', async () => {
