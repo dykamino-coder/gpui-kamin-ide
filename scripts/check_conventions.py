@@ -62,7 +62,8 @@ RULES = [
     ("3 side channel: kamin-* attribute/tag", r'"kamin-[a-z-]+"', r"^crates/html/src/(?!.*tests?\.rs)(?!resources/svg_document/clip/ids\.rs)"),
     ("4 multi-frame layout: window.refresh()", r"\bwindow\.refresh\(\)", r"^crates/html/src/(layout|render)/"),
     ("4 multi-frame layout: request_animation_frame", r"\brequest_animation_frame\s*\(", r"^crates/html/src/(layout|text|paint)/"),
-    ("5 journal in comment", r"//.*(ЗАМЕРЕН|ОТКАЧЕН|ОТКАТИЛ|ПРОБОВАЛИ|\bv\d{2,3}\b|scout-|\((?:0[1-9]|[12]\d|3[01])\.(?:0[1-9]|1[0-2])\b)", r"\.rs$"),
+    # The escaped words say in Russian: measured, rolled back (two forms), we tried.
+    ("5 journal in comment", r"//.*(\u0417\u0410\u041C\u0415\u0420\u0415\u041D|\u041E\u0422\u041A\u0410\u0427\u0415\u041D|\u041E\u0422\u041A\u0410\u0422\u0418\u041B|\u041F\u0420\u041E\u0411\u041E\u0412\u0410\u041B\u0418|\bv\d{2,3}\b|scout-|\((?:0[1-9]|[12]\d|3[01])\.(?:0[1-9]|1[0-2])\b)", r"\.rs$"),
     ("5 placeholder header", r"//!.*split out to keep", r"\.rs$"),
     ("5 out-of-repo reference", r"//.*(target/scout|agents[\\/]|kaminide-private)", r"\.rs$"),
     # A method ban cannot distinguish valid partial comparisons from unwraps.
