@@ -8,7 +8,9 @@ import { askStartState, noteStartReplay } from '../../lib/start-state'
 import { bridge, hostSays } from './host-history.test-support'
 import { root, TAB } from './paged-chat.test-support'
 import { JsonlViewer } from './JsonlViewer'
+import { RestoringContent } from '../layout/EmptyState'
 import { activeTabId } from '../../signals/tabs'
+import { askedHistory } from '../../signals/tab-load'
 import { submissions } from '../../signals/submissions'
 import { appendJsonlEntries, forgetJsonlTab } from '../../signals/jsonl'
 
@@ -61,6 +63,22 @@ it('does not show it when it came before the chat was drawn at all', () => {
   expect(root.textContent).not.toContain('the question')
   hostSays(TAB, { status: 'watching', answered: true })
   expect(root.textContent).toContain('the question')
+})
+
+it('goes on with the sign of the start of the page when such a row is here first', async () => {
+  act(() => render(null, root))
+  askedHistory(TAB, false) // a page that begins has asked for nothing
+  comes(question)
+  askStartState(() => new Promise(() => {}))
+  await act(() => render(<RestoringContent />, root))
+  vi.advanceTimersByTime(1_000)
+  // Each drawing counts, not only the last one: no `act` around the first.
+  render(<JsonlViewer />, root)
+  expect(root.textContent).not.toContain('the question')
+  await act(() => {})
+  expect(root.textContent).toContain('Loading conversation')
+  const sign = root.querySelector<HTMLElement>('[style*="--quiet"]')!
+  expect(parseFloat(sign.style.getPropertyValue('--quiet'))).toBeLessThanOrEqual(0)
 })
 
 it('does not ask for the history that the host sends with the start of the page', () => {

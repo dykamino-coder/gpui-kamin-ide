@@ -1,4 +1,6 @@
 // The rows of a chat that are here, but are not yet the chat.
+import { useLayoutEffect, useRef } from 'preact/hooks'
+import { startReplayDue } from '../../lib/start-state'
 import { useLongWait } from '../../lib/wait-clock'
 import { getJsonlEntries } from '../../signals/jsonl'
 import { askedHistories, copyComes, openingTabs } from '../../signals/tab-load'
@@ -12,7 +14,12 @@ export function useHistoryComing(tab: string | null): { gathering: boolean; ahea
   const rows = tab ? getJsonlEntries(tab) : []
   const copyAwaited = !!tab && copyComes(tab, rows)
   const copyLate = useLongWait(copyAwaited && tab, HISTORY_LATE_MS)
-  const early = !!tab && askedHistories.value.has(tab) && rows.length > 0
+  // The first drawing of a chat comes before the question (useJsonlReplay). Rows shown
+  // by it alone would end the wait, and the sign would begin anew.
+  const drawn = useRef<string | null>(null)
+  useLayoutEffect(() => { drawn.current = tab }, [tab])
+  const asked = askedHistories.value
+  const early = !!tab && rows.length > 0 && (asked.has(tab) || (drawn.current !== tab && startReplayDue(tab)))
   const answerLate = useLongWait(early && tab, HISTORY_LATE_MS)
   return {
     gathering: !!tab && (openingTabs.value.has(tab) || (copyAwaited && !copyLate)),
