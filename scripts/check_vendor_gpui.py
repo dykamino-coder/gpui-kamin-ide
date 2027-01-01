@@ -32,12 +32,13 @@ def root_manifest() -> dict:
 def crate_features(manifest: dict) -> dict[str, str]:
     # Standalone feature sets from docs/VENDORING.md: the forks' local recursive
     # layout uses StackSafe; gpui-component also needs the application's
-    # tree-sitter features so the highlighting tests are compiled.
+    # tree-sitter features so the highlighting tests are compiled, and SQL, whose
+    # grammar the application leaves out and the folding tests parse.
     component = manifest["workspace"]["dependencies"]["gpui-component"]["features"]
     return {
         "gpui": "stacker,test-support,profiler",
         "gpui-base": "test-support,gpui/stacker",
-        "gpui-component": ",".join(["test-support", "gpui/stacker", *component]),
+        "gpui-component": ",".join(["test-support", "gpui/stacker", "tree-sitter-sql", *component]),
         "gpui-windows": "test-support,gpui/stacker,gpui/profiler",
     }
 
