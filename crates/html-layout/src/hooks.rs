@@ -156,14 +156,6 @@ pub trait IntoHooked: Hooks + Sized {
 
 impl<T: Hooks> IntoHooked for T {}
 
-impl<T: Hooks> IntoElement for Hooked<T> {
-    type Element = Self;
-
-    fn into_element(self) -> Self {
-        self
-    }
-}
-
 impl<T: Hooks> Element for Hooked<T> {
     fn paint_boundary(&self) -> bool {
         self.0.paint_boundary()

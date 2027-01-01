@@ -1,8 +1,13 @@
+use std::borrow::Cow;
+
 use gpui::{App, Global};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::{PlotMotion, ScrollbarMode, ScrollbarMotion, ScrollbarStyles, SemanticThemeTokens};
+use crate::{
+    PlotMotion, ScrollbarMode, ScrollbarMotion, ScrollbarStyles, SemanticThemeTokens,
+    input::CursorBlink,
+};
 
 /// Application-wide defaults for Base behavior modules.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -13,13 +18,18 @@ pub enum ThemeAppearance {
     Dark,
 }
 
+/// Construct with [`Theme::default`] and assign fields; new fields may be
+/// added without a breaking change.
 #[derive(Clone, Default)]
+#[non_exhaustive]
 pub struct Theme {
     pub appearance: ThemeAppearance,
     pub tokens: SemanticThemeTokens,
     pub scrollbar: ScrollbarTheme,
     pub resizable: ResizableTheme,
     pub plot: PlotTheme,
+    /// Application-wide caret blink behavior.
+    pub cursor_blink: CursorBlink,
 }
 
 impl Global for Theme {}
@@ -39,13 +49,19 @@ impl Theme {
 
 /// Access to the active base theme through an application context.
 pub(crate) trait ActiveTheme {
-    fn theme(&self) -> Theme;
+    /// The Base theme, borrowed from the global when one is installed.
+    ///
+    /// Elements read it on every frame, and it holds every token and style,
+    /// so it is not cloned; only the fallback before any theme is installed
+    /// is an owned [`Theme::default`], as in [`Theme::global`].
+    fn theme(&self) -> Cow<'_, Theme>;
 }
 
 impl ActiveTheme for App {
     #[inline(always)]
-    fn theme(&self) -> Theme {
-        Theme::global(self)
+    fn theme(&self) -> Cow<'_, Theme> {
+        self.try_global::<Theme>()
+            .map_or_else(|| Cow::Owned(Theme::default()), Cow::Borrowed)
     }
 }
 
@@ -131,6 +147,7 @@ impl PlotTheme {
 /// project anything. Making them optional keeps the projection exactly as it
 /// was while giving the unprojected case an answer.
 #[derive(Clone, Copy, Default)]
+#[non_exhaustive]
 pub struct ResizableTheme {
     pub handle: Option<gpui::Hsla>,
     pub active_handle: Option<gpui::Hsla>,

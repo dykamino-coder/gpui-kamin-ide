@@ -1,1 +1,3 @@
 Box painting: expose final used parent border/padding read-only so background clips share layout's percentage basis and scale.
+
+An inset shadow is culled by the bounds of its element, not by those of its hole: a hole that a wide spread collapses to nothing leaves the whole element shaded.

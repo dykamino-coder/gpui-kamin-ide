@@ -124,14 +124,6 @@ impl ParentElement for Sheet {
     }
 }
 
-impl IntoElement for Sheet {
-    type Element = Self;
-
-    fn into_element(self) -> Self {
-        self
-    }
-}
-
 pub(crate) struct Shown {
     bloom: Bloom,
     /// Only while it opens.

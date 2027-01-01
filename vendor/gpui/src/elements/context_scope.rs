@@ -1,7 +1,7 @@
 //! Контекст хозяина сохраняет layout identity и метаданные ребёнка.
 
 use crate::{
-    AnyElement, App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, IntoElement,
+    AnyElement, App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId,
     LayoutId, Pixels, Window,
 };
 use std::any::Any;
@@ -85,13 +85,5 @@ impl Element for ContextScope {
     ) {
         let _scope = (self.enter)(ScopePhase::Paint);
         self.child.paint(window, cx);
-    }
-}
-
-impl IntoElement for ContextScope {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
     }
 }

@@ -10,7 +10,7 @@
 
 use super::*;
 use crate::scene::LayerHandle;
-use collections::FxHashMap;
+use gpui_util::collections::FxHashMap;
 
 /// A planned scrolled replay: per node of the record, in record order, its
 /// new offset, shift, real clip chain and interest rect; then the nodes of

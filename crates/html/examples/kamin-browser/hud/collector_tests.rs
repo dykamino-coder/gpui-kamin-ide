@@ -32,8 +32,8 @@ fn final_submission(cx: &mut TestAppContext, close_window: bool) {
     );
     profiler.end_draw(None, 1);
     let submitted = Instant::now();
-    profiler.record_present(submitted, submitted, true, false);
-    profiler.record_present(submitted, submitted, true, false);
+    profiler.record_present(submitted, submitted, true, false, false);
+    profiler.record_present(submitted, submitted, true, false, false);
     let path = cx.update(|_, cx| view.read(cx).hud.recorder.as_ref().unwrap().path.clone());
     if close_window {
         drop(view);

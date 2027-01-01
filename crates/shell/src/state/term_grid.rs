@@ -68,7 +68,7 @@ pub(crate) fn term_grid(
         .min_h(px(0.))
         .overflow_hidden()
         .child(crate::probe::registry::probe_area("terminal"))
-        .on_scroll_wheel(cx.listener(|this, ev: &gpui::ScrollWheelEvent, _, cx| {
+        .on_scroll(cx.listener(|this, ev: &gpui::ScrollEvent, _, cx| {
             this.term_wheel(ev, cx);
         }))
         .on_mouse_down(MouseButton::Left, cx.listener(RootView::term_mouse_down))

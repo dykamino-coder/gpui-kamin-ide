@@ -8,7 +8,7 @@
 use super::box_repaint_tests::{frames, quads};
 use super::reuse_tests::{settled, update};
 use super::tests::{View, frame, open};
-use gpui::{ScrollDelta, ScrollWheelEvent, TestAppContext, VisualTestContext, point, px, size};
+use gpui::{ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, point, px, size};
 
 type Then = fn(&gpui::Entity<View>, &mut VisualTestContext);
 
@@ -66,7 +66,7 @@ fn grown(_: &gpui::Entity<View>, cx: &mut VisualTestContext) {
 /// The root scrolled down by 1500px in steps of 50px, a frame each.
 fn smooth(_: &gpui::Entity<View>, cx: &mut VisualTestContext) {
     for _ in 0..30 {
-        cx.simulate_event(ScrollWheelEvent {
+        cx.simulate_event(ScrollEvent {
             position: point(px(100.), px(100.)),
             delta: ScrollDelta::Pixels(point(px(0.), px(-50.))),
             ..Default::default()

@@ -10,9 +10,9 @@ use gpui::{App, Font, Pixels};
 use ropey::Rope;
 
 use super::fold_map::FoldMap;
-use super::text_wrapper::{LineItem, TextWrapper, WrapDisplayPoint, WrappingIndent};
+use super::text_wrapper::{FontSpan, LineItem, TextWrapper, WrapDisplayPoint, WrappingIndent};
 use super::{BufferPoint, WrapPoint};
-use crate::input::{RopeExt, TabSize};
+use crate::input::RopeExt;
 
 /// WrapMap manages soft-wrapping and provides buffer ↔ wrap coordinate mapping.
 ///
@@ -108,7 +108,31 @@ impl WrapMap {
         cx: &mut App,
     ) {
         self.wrapper.adjust_inline_metrics(range, new_text.len());
+        self.wrapper.adjust_font_spans(range, new_text.len());
+        // Before the first layout the font is still the window default; layout shapes it all.
+        if !self.wrapper.is_prepared() {
+            self.wrapper.set_default_text(changed_text);
+            return;
+        }
         self.wrapper.update(changed_text, range, new_text, cx);
+    }
+
+    /// Update text for a sorted, disjoint batch of `(pre_edit_range, inserted_len)` edits.
+    pub(super) fn on_text_changed_batch(
+        &mut self,
+        old_text: &Rope,
+        changed_text: &Rope,
+        edits: &[(Range<usize>, usize)],
+        cx: &mut App,
+    ) {
+        self.wrapper.adjust_inline_metrics_batch(edits);
+        self.wrapper.adjust_font_spans_batch(edits);
+        // Before the first layout the font is still the window default; layout shapes it all.
+        if !self.wrapper.is_prepared() {
+            self.wrapper.set_default_text(changed_text);
+            return;
+        }
+        self.wrapper.update_batch(old_text, changed_text, edits, cx);
     }
 
     /// Update layout parameters (wrap width or font)
@@ -120,8 +144,27 @@ impl WrapMap {
         self.wrapper.set_inline_metrics(metrics, cx);
     }
 
+    pub(super) fn set_font_spans(&mut self, spans: std::rc::Rc<[FontSpan]>, cx: &mut App) {
+        self.wrapper.set_font_spans(spans, cx);
+    }
+
     pub(super) fn on_layout_changed(&mut self, wrap_width: Option<Pixels>, cx: &mut App) {
         self.wrapper.set_wrap_width(wrap_width, cx);
+    }
+
+    /// See [`TextWrapper::begin_wrap_width`].
+    pub(super) fn begin_wrap_width(&mut self, wrap_width: Option<Pixels>, cx: &mut App) {
+        self.wrapper.begin_wrap_width(wrap_width, cx);
+    }
+
+    /// See [`TextWrapper::wrap_stale_rows`].
+    pub(super) fn wrap_stale_rows(
+        &mut self,
+        rows: Range<usize>,
+        deadline: Option<web_time::Instant>,
+        cx: &mut App,
+    ) -> usize {
+        self.wrapper.wrap_stale_rows(rows, deadline, cx)
     }
 
     /// Set the wrapping indent mode for continuation lines.
@@ -129,14 +172,24 @@ impl WrapMap {
         self.wrapper.set_wrapping_indent(wrapping_indent, cx);
     }
 
-    /// Set the size of a tab
-    pub(super) fn set_tab_size(&mut self, tab: TabSize, cx: &mut App) -> bool {
-        self.wrapper.set_tab_size(tab, cx)
+    /// Set the number of spaces per tab stop. Returns whether it changed.
+    pub(super) fn set_tab_size(&mut self, tab_size: usize, cx: &mut App) -> bool {
+        self.wrapper.set_tab_size(tab_size, cx)
+    }
+
+    /// See [`super::DisplayMap::prepare_wrap_width`].
+    pub(super) fn prepare_wrap_width(&mut self, wrap_width: Pixels) {
+        self.wrapper.prepare_wrap_width(wrap_width);
     }
 
     /// Set font parameters
     pub(super) fn set_font(&mut self, font: Font, font_size: Pixels, cx: &mut App) {
         self.wrapper.set_font(font, font_size, cx);
+    }
+
+    /// See [`TextWrapper::begin_font`].
+    pub(super) fn begin_font(&mut self, font: Font, font_size: Pixels, cx: &mut App) {
+        self.wrapper.begin_font(font, font_size, cx);
     }
 
     /// Ensure text is prepared (initializes wrapper if needed)
@@ -157,7 +210,7 @@ impl WrapMap {
 
     /// Get the line item by buffer row index.
     #[inline]
-    pub(crate) fn line(&self, row: usize) -> Option<&LineItem> {
+    pub(crate) fn line(&self, row: usize) -> Option<std::borrow::Cow<'_, LineItem>> {
         self.wrapper.line(row)
     }
 

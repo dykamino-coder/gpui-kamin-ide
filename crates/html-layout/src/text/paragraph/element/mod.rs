@@ -9,8 +9,8 @@ mod prepaint;
 
 use crate::text::paragraph::*;
 use gpui::{
-    App, Bounds, Element, ElementId, GlobalElementId, Hitbox, InspectorElementId, IntoElement,
-    LayoutId, Pixels, Window,
+    App, Bounds, Element, ElementId, GlobalElementId, Hitbox, InspectorElementId, LayoutId, Pixels,
+    Window,
 };
 
 impl Element for Paragraph {
@@ -59,13 +59,5 @@ impl Element for Paragraph {
         cx: &mut App,
     ) {
         self.paint_impl(id, _inspector_id, bounds, _state, hitbox, window, cx)
-    }
-}
-
-impl IntoElement for Paragraph {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
     }
 }

@@ -7,7 +7,7 @@ use std::{cell::RefCell, rc::Rc};
 /// Геометрией, клипами, стилем текста и rendered view владеет вызывающий код.
 /// Снимок хранит только живых предков; копии разделяют неизменяемый срез.
 #[derive(Clone, PartialEq, Debug, Default)]
-pub struct ElementIdContext(pub(super) Rc<[crate::ElementId]>);
+pub struct ElementIdContext(pub(super) Rc<super::ElementIdStack>);
 
 /// Inputs inherited by an element constructed during deferred measurement.
 /// Paint geometry, clips and effects remain owned by the current traversal.
@@ -82,7 +82,7 @@ impl Window {
 
     /// Сохраняет цепочку до выхода отложенного измерения из своего view.
     pub fn element_id_context(&self) -> ElementIdContext {
-        ElementIdContext(Rc::from(self.element_id_stack.as_slice()))
+        ElementIdContext(Rc::new(self.element_id_stack.clone()))
     }
 
     /// Preserve inherited layout inputs before a measured callback leaves its ancestors.
@@ -110,7 +110,7 @@ impl Window {
         context: &ElementIdContext,
         f: impl FnOnce(&mut Window) -> R,
     ) -> R {
-        let outer = std::mem::replace(&mut self.element_id_stack, context.0.iter().cloned().collect());
+        let outer = std::mem::replace(&mut self.element_id_stack, (*context.0).clone());
         self.with_restore(
             outer,
             |window, outer| std::mem::swap(&mut window.element_id_stack, outer),

@@ -1,1 +1,1 @@
-INC-2026-0366: Tab stops: the editor lays lines out, wraps them, measures the longest one and draws indent guides with the same stops, counted from the start of the source line also in the rows below a soft wrap. The longest line is found by columns instead of bytes. Rows of inline tokens keep their old measure.
+Tab stops: the column after a tab is public (`TabSize::next_stop`), so an application counts with the editor's own stops in what it draws beside it (INC-2026-0366).

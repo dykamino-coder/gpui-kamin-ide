@@ -81,7 +81,7 @@ impl WindowsPlatform {
                 && PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool()
                 && msg.message != WM_QUIT
             {
-                dispatch_message(&msg);
+                self.inner.dispatch_message(&msg);
             }
             Ok(stopped)
         }
@@ -93,18 +93,14 @@ pub(super) fn thread_has_exited(thread: &std::thread::JoinHandle<()>) -> bool {
     unsafe { WaitForSingleObject(HANDLE(thread.as_raw_handle()), 0) == WAIT_OBJECT_0 }
 }
 
-pub(super) fn dispatch_message(msg: &MSG) {
-    unsafe {
-        // KaminIDE patch: окна gpui — toplevel; WS_CHILD-окно в нашем
-        // потоке — чужое (composition input window WebView2/CEF). Ему
-        // нельзя слать WM_GPUI_KEYDOWN: чужой wndproc вернёт 0 из
-        // DefWindowProc, `translate_accelerator` сочтёт клавишу
-        // обработанной и она не дойдёт ни до TranslateMessage, ни до
-        // DispatchMessage. Чужим окнам — обычная пара Translate+Dispatch.
-        let foreign_child = (get_window_long(msg.hwnd, GWL_STYLE) as u32 & WS_CHILD.0) != 0;
-        if foreign_child || translate_accelerator(msg).is_none() {
-            _ = TranslateMessage(msg);
-            DispatchMessageW(msg);
+impl WindowsPlatformInner {
+    pub(super) fn dispatch_message(&self, msg: &MSG) {
+        if !self.translate_accelerator(msg) {
+            // SAFETY: a message taken from the queue of this thread.
+            unsafe {
+                _ = TranslateMessage(msg);
+                DispatchMessageW(msg);
+            }
         }
     }
 }

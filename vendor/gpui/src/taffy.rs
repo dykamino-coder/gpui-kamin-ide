@@ -75,7 +75,7 @@ use crate::{
     Style, Window, point, size,
     util::round_to_device_pixel,
 };
-use collections::{FxHashMap, FxHashSet};
+use gpui_util::collections::{FxHashMap, FxHashSet};
 use std::{fmt::Debug, ops::Range};
 use taffy::{
     TaffyTree, TraversePartialTree as _,

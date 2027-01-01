@@ -11,7 +11,7 @@
 //! new group. The cost is O(groups) plus one exact comparison per match.
 
 use super::{Compare, PaintGroup};
-use collections::FxHashMap;
+use gpui_util::collections::FxHashMap;
 
 /// Values two groups that paint the same image always share.
 fn key(g: &PaintGroup) -> [u32; 13] {

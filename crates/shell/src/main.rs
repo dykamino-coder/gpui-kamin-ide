@@ -170,6 +170,9 @@ fn main() {
                     traffic_light_position: Some(gpui::point(px(9.0), px(9.0))),
                 }),
                 window_min_size: Some(size(px(m::WINDOW_MIN_WIDTH), px(m::WINDOW_MIN_HEIGHT))),
+                // Typing and scrolling stay as smooth on battery saver; at rest
+                // the window draws nothing anyway.
+                low_power_frame_interval: None,
                 ..Default::default()
             };
             // Even a fast launch may cross the notice threshold inside open_window.
@@ -179,40 +182,42 @@ fn main() {
             let opening = startup::waiting::Opening::begin(cx);
             let mut view_slot = None;
             let view_tx = tx.clone();
-            let opened = cx.open_window(options, |window, cx| {
-                #[cfg(feature = "probe")]
-                probe::keyboard::start(window.window_handle(), cx);
-                #[cfg(feature = "probe")]
-                probe::file_drop::start(window.window_handle(), cx);
-                let hwnd = toast::raw_hwnd(window);
-                overlay::set_main_hwnd(hwnd);
-                let view = cx.new(|cx| RootView::new(view_tx, cx));
-                RootView::guard_window_close(&view, window, cx);
-                view.update(cx, |_, cx| {
-                    measurements::attach(hwnd, window, cx);
-                    cx.observe_window_visibility(window, |_, _, _, cx| cx.notify())
+            let opened = cx.update(|cx| {
+                cx.open_window_sync(options, |window, cx| {
+                    #[cfg(feature = "probe")]
+                    probe::keyboard::start(window.window_handle(), cx);
+                    #[cfg(feature = "probe")]
+                    probe::file_drop::start(window.window_handle(), cx);
+                    let hwnd = toast::raw_hwnd(window);
+                    overlay::set_main_hwnd(hwnd);
+                    let view = cx.new(|cx| RootView::new(view_tx, cx));
+                    RootView::guard_window_close(&view, window, cx);
+                    view.update(cx, |_, cx| {
+                        measurements::attach(hwnd, window, cx);
+                        cx.observe_window_visibility(window, |_, _, _, cx| cx.notify())
+                            .detach();
+                        cx.observe_window_bounds(window, |_, window, cx| {
+                            if window.is_visible() {
+                                window_place::remember(window, cx);
+                            }
+                        })
                         .detach();
-                    cx.observe_window_bounds(window, |_, window, cx| {
-                        if window.is_visible() {
-                            window_place::remember(window, cx);
-                        }
+                    });
+                    let fh = view.read(cx).focus_handle.clone();
+                    state::frame::focus::own_keys(&fh, window, cx);
+                    view_slot = Some(view.clone());
+                    // Заказы перерисовки на приход кадров CEF адресуем ЭТОМУ вью:
+                    // `cx.refresh()` глушил бы кэш панелей (`web/pump.rs`).
+                    web::attach_window(view.clone(), window, cx);
+                    view.update(cx, |root, cx| {
+                        startup::before_the_first_frame(&mut first, &rx, root, cx);
+                    });
+                    // Фон окна рисует корневой канвас `RootView`: фон `Root`
+                    // перекрывал бы его собственный слой (`Root` — `Styled`,
+                    // свой стиль ложится поверх фона темы).
+                    cx.new(|cx| {
+                        gpui::Styled::bg(Root::new(view, window, cx), gpui::transparent_black())
                     })
-                    .detach();
-                });
-                let fh = view.read(cx).focus_handle.clone();
-                state::frame::focus::own_keys(&fh, window, cx);
-                view_slot = Some(view.clone());
-                // Заказы перерисовки на приход кадров CEF адресуем ЭТОМУ вью:
-                // `cx.refresh()` глушил бы кэш панелей (`web/pump.rs`).
-                web::attach_window(view.clone(), window, cx);
-                view.update(cx, |root, cx| {
-                    startup::before_the_first_frame(&mut first, &rx, root, cx);
-                });
-                // Фон окна рисует корневой канвас `RootView`: фон `Root`
-                // перекрывал бы его собственный слой (0.7.1: `Root` — `Styled`,
-                // свой стиль ложится поверх фона темы).
-                cx.new(|cx| {
-                    gpui::Styled::bg(Root::new(view, window, cx), gpui::transparent_black())
                 })
             });
 

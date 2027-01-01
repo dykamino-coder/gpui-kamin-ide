@@ -5,8 +5,8 @@
 
 use gpui::{
     AppContext as _, Context, Entity, Focusable as _, IntoElement, Modifiers, ParentElement as _,
-    Render, ScrollDelta, ScrollWheelEvent, Styled as _, TestAppContext, TouchPhase,
-    VisualTestContext, Window, div, point, px, size,
+    Render, ScrollDelta, ScrollEvent, Styled as _, TestAppContext, TouchPhase, VisualTestContext,
+    Window, div, point, px, size,
 };
 use gpui_component::input::{Editor, EditorState as CodeEditorState};
 
@@ -74,11 +74,12 @@ fn offset_y(input: &Entity<CodeEditorState>, cx: &mut VisualTestContext) -> f32 
 }
 
 fn wheel_down(cx: &mut VisualTestContext, lines: f32) {
-    cx.simulate_event(ScrollWheelEvent {
+    cx.simulate_event(ScrollEvent {
         position: point(px(120.), px(100.)),
         delta: ScrollDelta::Lines(point(0., -lines)),
         modifiers: Modifiers::none(),
         touch_phase: TouchPhase::Moved,
+        source: gpui::ScrollSource::Pointer,
     });
     cx.run_until_parked();
 }
@@ -168,7 +169,7 @@ fn extension_hover_fits_content_before_wrapping(cx: &mut TestAppContext) {
     eprintln!("hover word {word:?}, short {short:?}, long {long:?}");
     assert_eq!(short.height, word.height);
     assert!(short.width > word.width && short.width < long.width);
-    assert!(long.width <= px(500.) && long.height > short.height);
+    assert!(long.width <= px(512.) && long.height > short.height);
 }
 
 #[gpui::test]

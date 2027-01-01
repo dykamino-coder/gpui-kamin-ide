@@ -109,7 +109,7 @@ impl Frames {
                     .root_scroll_wheel_position(window)
                     .unwrap_or((f32::from(size.width / 2.0), f32::from(size.height / 2.0)));
                 self.wheel_position = Some((x, y));
-                let wheel = gpui::ScrollWheelEvent {
+                let wheel = gpui::ScrollEvent {
                     position: gpui::point(gpui::px(x), gpui::px(y)),
                     delta: gpui::ScrollDelta::Pixels(gpui::point(
                         gpui::px(0.0),
@@ -117,10 +117,11 @@ impl Frames {
                     )),
                     modifiers: gpui::Modifiers::default(),
                     touch_phase: gpui::TouchPhase::Moved,
+                    source: gpui::ScrollSource::Pointer,
                 };
                 self.wheel_from = view.doc.root_scroll_offset();
                 self.dispatched = Some(std::time::Instant::now());
-                window.dispatch_event(gpui::PlatformInput::ScrollWheel(wheel), cx);
+                window.dispatch_event(gpui::PlatformInput::Scroll(wheel), cx);
             }
             if self.relayout {
                 // Меняется только CSS-вход: HWND остаётся прежним и не получает WM_SIZE.

@@ -8,7 +8,7 @@ use crate::app::Browser;
 use crate::origin::{ActionStart, Source};
 use gpui::{
     Context, DispatchPhase, IntoElement, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
-    Point, ScrollDelta, ScrollWheelEvent, Styled, Window,
+    Point, ScrollDelta, ScrollEvent, Styled, Window,
 };
 use serde_json::{Value, json};
 use std::time::Instant;
@@ -52,7 +52,7 @@ pub fn listeners(cx: &mut Context<Browser>) -> impl IntoElement {
                 }
             });
             let v = view;
-            window.on_mouse_event(move |e: &ScrollWheelEvent, phase, window, cx| {
+            window.on_mouse_event(move |e: &ScrollEvent, phase, window, cx| {
                 if phase == DispatchPhase::Capture {
                     let _ = v.update(cx, |b, cx| {
                         if !b.hud.recording() {
@@ -186,7 +186,7 @@ impl Browser {
         let start = ActionStart::current(window, Source::ApplicationInput);
         #[cfg(test)]
         crate::origin::test_work("key");
-        let key = event.keystroke.unparse();
+        let key = event.keystroke.unparse(gpui::OperatingSystem::Windows);
         self.record(start, |r, start| {
             r.action_input("key", start, (r.os_time)(), json!({"key": key}))
         });

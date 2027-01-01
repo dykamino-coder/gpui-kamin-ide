@@ -14,7 +14,7 @@
 
 use super::{DrawPhase, ElementArenaScope, ElementIdContext, ElementStateBox, Window};
 use crate::{App, EntityId, GlobalElementId, Subscription};
-use collections::FxHashMap;
+use gpui_util::collections::FxHashMap;
 use std::any::TypeId;
 
 /// Element states moved by reads between frames, taken by the next frame.
@@ -39,8 +39,10 @@ impl ElementPlace {
     /// The place of the root element of `view`'s render: the view's id on
     /// the stack, the view rendering.
     pub fn of_view(view: EntityId) -> Self {
+        let mut ids = super::ElementIdStack::default();
+        ids.push(crate::ElementId::View(view));
         Self {
-            ids: ElementIdContext(std::rc::Rc::from([crate::ElementId::View(view)].as_slice())),
+            ids: ElementIdContext(std::rc::Rc::new(ids)),
             view: Some(view),
         }
     }
@@ -60,7 +62,7 @@ impl Window {
     /// The element being laid out, prepainted or painted now (its own id on
     /// top of the stack) stands directly under `parent`. Allocates nothing.
     pub fn element_stands_under(&self, parent: &ElementPlace) -> bool {
-        let ids = &*parent.ids.0;
+        let ids: &[crate::ElementId] = &parent.ids.0;
         self.rendered_entity_stack.last().copied() == parent.view
             && self.element_id_stack.len() == ids.len() + 1
             && self.element_id_stack[..ids.len()] == *ids
@@ -69,8 +71,7 @@ impl Window {
     /// Run `f` at `place`: its id stack and view (the stack is inline up to
     /// its capacity, so entering a place does not allocate).
     fn with_element_place<R>(&mut self, place: &ElementPlace, f: impl FnOnce(&mut Self) -> R) -> R {
-        let mut stack: smallvec::SmallVec<[crate::ElementId; 32]> =
-            place.ids.0.iter().cloned().collect();
+        let mut stack = (*place.ids.0).clone();
         std::mem::swap(&mut self.element_id_stack, &mut stack);
         let (result, _) = self.with_restore(
             stack,
@@ -90,21 +91,17 @@ impl Window {
         &self,
         mut f: impl FnMut(&mut Window, &mut App) + 'static,
     ) -> Subscription {
-        let (subscription, activate) = self.update_rendering_observers.insert(
-            (),
-            Box::new(move |window, cx| {
+        self.update_rendering_observers
+            .insert(Box::new(move |window, cx| {
                 f(window, cx);
                 true
-            }),
-        );
-        activate();
-        subscription
+            }))
     }
 
     pub(crate) fn update_rendering(&mut self, cx: &mut App) {
         self.update_rendering_observers
             .clone()
-            .retain(&(), |observer| observer(self, cx));
+            .retain(|observer| observer(self, cx));
     }
 
     /// Lay out in `f` for the frame that follows, before its draw, at `place`

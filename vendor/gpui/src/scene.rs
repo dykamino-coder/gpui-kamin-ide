@@ -93,6 +93,13 @@ impl From<bool> for PaddedBool32 {
     }
 }
 
+impl PaddedBool32 {
+    /// The stored flag.
+    pub const fn as_bool(self) -> bool {
+        self.0 != 0
+    }
+}
+
 /// KaminIDE patch: overlap orders from the bounds tree are spaced by this
 /// step, leaving room below each level for per-primitive bottom-layer orders
 /// (`push_bottom_layer`): equal orders are batched by primitive kind (quads
@@ -253,9 +260,9 @@ pub(crate) struct SceneBook {
     /// KaminIDE patch: the curve nodes its primitives, dormant or drawn, are
     /// clipped by (`CurveId`): held while the scene lives, as `images` hold
     /// the atlas tiles; the last id kept, which most inserts repeat.
-    pub(crate) curves: collections::FxHashMap<u32, Curve>,
+    pub(crate) curves: gpui_util::collections::FxHashMap<u32, Curve>,
     pub(crate) last_curve: u32,
-    pub(crate) gradients: collections::HashMap<std::sync::Arc<AnalyticGradient>, u32>,
+    pub(crate) gradients: gpui_util::collections::FxHashMap<std::sync::Arc<AnalyticGradient>, u32>,
     pub(crate) gradient_values: Vec<std::sync::Arc<AnalyticGradient>>,
     /// Клетки кадра и повреждение против прошлого кадра (`damage`).
     pub(crate) index: damage::DamageIndex,
@@ -1478,6 +1485,9 @@ pub enum Primitive {
 impl Primitive {
     pub fn bounds(&self) -> &Bounds<ScaledPixels> {
         match self {
+            // KaminIDE patch: an inset shadow fills its element around the hole
+            // kept in `bounds`, even when nothing is left of the hole.
+            Primitive::Shadow(shadow) if shadow.inset != 0 => &shadow.element_bounds,
             Primitive::Shadow(shadow) => &shadow.bounds,
             Primitive::Quad(quad) => &quad.bounds,
             Primitive::Gradient(p) => &p.quad.bounds,
@@ -2356,7 +2366,7 @@ pub struct PathId(pub usize);
 /// A line made up of a series of vertices and control points.
 #[derive(Clone, Debug)]
 #[expect(missing_docs)]
-pub struct Path<P: Clone + Debug + Default + PartialEq> {
+pub struct Path<P: Clone + Debug + Default + PartialEq = Pixels> {
     pub id: PathId,
     pub order: DrawOrder,
     pub bounds: Bounds<P>,

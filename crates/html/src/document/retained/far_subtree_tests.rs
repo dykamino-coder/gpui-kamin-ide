@@ -5,7 +5,7 @@
 
 use super::kept_plan_tests::resize;
 use super::tests::{View, frame, open, open_drawn};
-use gpui::{ScrollDelta, ScrollWheelEvent, TestAppContext, VisualTestContext, point, px};
+use gpui::{ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, point, px};
 
 fn quads(cx: &mut VisualTestContext) -> Vec<String> {
     cx.update(|window, _| {
@@ -52,7 +52,7 @@ fn apply(view: &gpui::Entity<super::tests::View>, cx: &mut VisualTestContext, op
     match op {
         Op::Width(width) => resize(view, cx, width),
         Op::Scroll(dx, dy) => {
-            cx.simulate_event(ScrollWheelEvent {
+            cx.simulate_event(ScrollEvent {
                 position: point(px(10.), px(10.)),
                 delta: ScrollDelta::Pixels(point(px(dx), px(dy))),
                 ..Default::default()

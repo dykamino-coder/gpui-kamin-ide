@@ -6,7 +6,7 @@
 use super::layered_replay_tests::scene;
 use super::reuse_tests::update;
 use super::tests::{View, frame, open};
-use gpui::{ScrollDelta, ScrollWheelEvent, TestAppContext, VisualTestContext, point, px};
+use gpui::{ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, point, px};
 
 fn cx_replays(view: &gpui::Entity<View>, cx: &mut VisualTestContext) -> u64 {
     cx.update(|_, cx| view.read(cx).doc.replayed_contents())
@@ -118,7 +118,7 @@ fn contents_cut_by_a_short_clip_match_a_fresh_build(cx: &mut TestAppContext) {
 }
 
 fn scroll(cx: &mut VisualTestContext) {
-    cx.simulate_event(ScrollWheelEvent {
+    cx.simulate_event(ScrollEvent {
         position: point(px(10.), px(40.)),
         delta: ScrollDelta::Pixels(point(px(0.), px(-37.))),
         ..Default::default()

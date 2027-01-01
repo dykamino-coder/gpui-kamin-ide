@@ -1,0 +1,1 @@
+Application entry: `application()` opens the Windows platform without the cross-platform facade crate, which would bring the Linux, macOS and web back ends into the lockfile.

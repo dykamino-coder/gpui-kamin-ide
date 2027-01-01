@@ -152,13 +152,6 @@ fn reads_between_frames_leave_no_elements_lines_or_states(cx: &mut TestAppContex
 /// Counts its layouts in its element state.
 struct Counter(Rc<Cell<u32>>);
 
-impl IntoElement for Counter {
-    type Element = Self;
-    fn into_element(self) -> Self {
-        self
-    }
-}
-
 impl Element for Counter {
     type RequestLayoutState = ();
     type PrepaintState = ();

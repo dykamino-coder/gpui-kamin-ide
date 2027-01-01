@@ -142,7 +142,7 @@ pub(super) fn launch(args: Args) -> Result<(), Box<dyn std::error::Error>> {
             let empty = Document::builder("", BROWSER_CSS).fonts(&fonts).build()?;
             empty.set_animation_elapsed(args.animation_time(0));
             startup.mark("empty_document");
-            let window = cx.open_window(
+            let window = cx.open_window_sync(
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(Bounds {
                         origin: point(px(40.), px(40.)),

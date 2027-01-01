@@ -18,7 +18,7 @@ zstd = "0.14"
 tar = "0.4"
 # Брендированное окно с полосой прогресса (обычный запуск и /update).
 gpui.workspace = true
-gpui-platform.workspace = true
+gpui-windows = { package = "gpui_platform_windows", version = "=0.3.0", default-features = false }
 
 [target.'cfg(windows)'.build-dependencies]
 winres = "0.1"

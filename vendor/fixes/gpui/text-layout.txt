@@ -1,1 +1,2 @@
 Text layout: a retained text measurement is reused only at the same device-snapped line height, so a scale-factor or text-style change measures again.
+The wrapped-line cache key holds the line limit as well: a text laid out with a limit is not answered by the same text laid out without one. The key has no limit when the line does not wrap.

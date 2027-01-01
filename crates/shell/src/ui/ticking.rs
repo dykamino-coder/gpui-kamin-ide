@@ -184,14 +184,6 @@ impl<V: Render> Element for Alone<V> {
     }
 }
 
-impl<V: Render> IntoElement for Alone<V> {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
-    }
-}
-
 #[cfg(test)]
 #[path = "ticking_tests.rs"]
 mod tests;

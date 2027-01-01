@@ -2,8 +2,7 @@
 
 use super::*;
 use gpui::{
-    Entity, Modifiers, ScrollDelta, ScrollWheelEvent, TestAppContext, VisualTestContext, point,
-    size,
+    Entity, Modifiers, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, point, size,
 };
 
 pub(super) const LONG: &str =
@@ -53,11 +52,12 @@ fn offset(view: &Entity<DocumentView>, cx: &mut VisualTestContext) -> gpui::Poin
 }
 
 fn wheel(cx: &mut VisualTestContext, x: f32, y: f32) {
-    cx.simulate_event(ScrollWheelEvent {
+    cx.simulate_event(ScrollEvent {
         position: point(px(x), px(y)),
         delta: ScrollDelta::Pixels(point(px(0.), px(-120.))),
         modifiers: Modifiers::default(),
         touch_phase: gpui::TouchPhase::Moved,
+        source: gpui::ScrollSource::Pointer,
     });
 }
 

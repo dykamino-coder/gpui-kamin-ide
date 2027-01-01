@@ -1,5 +1,5 @@
 use crate::{FontId, GlyphId, Pixels, PlatformTextSystem, Point, SharedString, Size, point, px};
-use collections::FxHashMap;
+use gpui_util::collections::FxHashMap;
 use parking_lot::{Mutex, RwLock, RwLockUpgradableReadGuard};
 use smallvec::SmallVec;
 use std::{
@@ -826,6 +826,8 @@ impl LineLayoutCache {
         } else {
             letter_spacing
         };
+        // Text that does not wrap is the same under any limit.
+        let max_lines = wrap_width.and(max_lines);
         let _font_generation = self.clear_if_font_generation_changed();
         let key = &CacheKeyRef {
             text: text.as_ref(),
@@ -835,6 +837,7 @@ impl LineLayoutCache {
             force_width: None,
             letter_spacing,
             tabs: None,
+            max_lines,
         } as &dyn AsCacheKeyRef;
 
         let current_frame = self.current_frame.upgradable_read();
@@ -893,6 +896,7 @@ impl LineLayoutCache {
                 force_width: None,
                 letter_spacing,
                 tabs: None,
+                max_lines,
             });
 
             let mut current_frame = self.current_frame.write();
@@ -990,6 +994,7 @@ impl LineLayoutCache {
             force_width,
             letter_spacing,
             tabs,
+            max_lines: None,
         } as &dyn AsCacheKeyRef;
 
         let current_frame = self.current_frame.upgradable_read();
@@ -1040,6 +1045,7 @@ impl LineLayoutCache {
                 force_width,
                 letter_spacing,
                 tabs,
+                max_lines: None,
             });
             let layout = Arc::new(layout);
             current_frame.lines.insert(key.clone(), layout.clone());
@@ -1296,6 +1302,8 @@ struct CacheKey {
     letter_spacing: Pixels,
     /// KaminIDE patch: stops the tabs of the line were moved to.
     tabs: Option<TabStops>,
+    /// The line limit the breaks of wrapped text were counted under.
+    max_lines: Option<usize>,
 }
 
 #[derive(Copy, Clone, PartialEq, Eq, Hash)]
@@ -1309,6 +1317,8 @@ struct CacheKeyRef<'a> {
     letter_spacing: Pixels,
     /// KaminIDE patch: stops the tabs of the line were moved to.
     tabs: Option<TabStops>,
+    /// The line limit the breaks of wrapped text were counted under.
+    max_lines: Option<usize>,
 }
 
 #[derive(Clone, Debug)]
@@ -1403,6 +1413,7 @@ impl AsCacheKeyRef for CacheKey {
             force_width: self.force_width,
             letter_spacing: self.letter_spacing,
             tabs: self.tabs,
+            max_lines: self.max_lines,
         }
     }
 }
@@ -1645,5 +1656,23 @@ mod tests {
 
         let positions = glyph_x_positions(&layout);
         assert_eq!(positions, vec![0.5, 0.5]);
+    }
+
+    #[test]
+    fn test_wrap_cache_distinguishes_max_lines() {
+        let text = "one two three four five six";
+        let runs = [FontRun {
+            len: text.len(),
+            font_id: FontId(1),
+            break_ligatures: false,
+            font_size: px(14.),
+        }];
+        let cache = LineLayoutCache::new(Arc::new(crate::NoopTextSystem), Arc::default());
+
+        let unclamped = cache.layout_wrapped_line_spaced(text, px(14.), &runs, Some(px(50.)), None, px(0.));
+        assert!(unclamped.wrap_boundaries.len() > 1);
+
+        let clamped = cache.layout_wrapped_line_spaced(text, px(14.), &runs, Some(px(50.)), Some(1), px(0.));
+        assert!(clamped.wrap_boundaries.is_empty());
     }
 }

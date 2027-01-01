@@ -8,16 +8,15 @@ use super::paint_compare::{painted, same_paint};
 type Painted = (String, u32, gpui::Bounds<gpui::ScaledPixels>);
 use super::tests::{frame, open};
 use super::*;
-use gpui::{
-    Entity, Modifiers, ScrollDelta, ScrollWheelEvent, TestAppContext, VisualTestContext, point,
-};
+use gpui::{Entity, Modifiers, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, point};
 
 pub(super) fn wheel_by(cx: &mut VisualTestContext, dy: f32) {
-    cx.simulate_event(ScrollWheelEvent {
+    cx.simulate_event(ScrollEvent {
         position: point(px(200.), px(20.)),
         delta: ScrollDelta::Pixels(point(px(0.), px(dy))),
         modifiers: Modifiers::default(),
         touch_phase: gpui::TouchPhase::Moved,
+        source: gpui::ScrollSource::Pointer,
     });
 }
 

@@ -86,7 +86,7 @@ fn draw_at_scale<E: gpui::Element>(scale: Option<f32>, make: impl FnOnce() -> E)
             }
             // AnyElement должен создаваться внутри app-specific arena этого draw,
             // иначе fallback arena потока удерживает дерево до завершения потока.
-            crate::hooks::paint_root(make().into_any_element())
+            crate::hooks::paint_root(gpui::IntoElement::into_any_element(make()))
         },
     );
     cx.quit();

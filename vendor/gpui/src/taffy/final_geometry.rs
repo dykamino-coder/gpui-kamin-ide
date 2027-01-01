@@ -2,7 +2,7 @@
 //! Upstream proposal: https://github.com/zed-industries/zed/issues/66070.
 use super::{AvailableSpace, LayoutId, TaffyLayoutEngine};
 use crate::{Bounds, Pixels, Point, Size, point, size};
-use collections::FxHashMap;
+use gpui_util::collections::FxHashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Identity of a layout tree, including nested engines and frame clears.
