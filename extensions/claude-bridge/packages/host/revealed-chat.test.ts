@@ -18,7 +18,7 @@ type Send = (channel: string, ...args: unknown[]) => void
 
 function stand() {
   const said: string[] = []
-  const state = { takes: true, name: 'A', revision: 1 }
+  const state = { takes: true, name: 'A', revision: 1, held: undefined as Promise<void> | undefined }
   const { host, attach } = pageHostOf({ tabs: {
     tabListSnapshot: () => ({ tabs: [{ id: 'a', name: state.name }], revision: state.revision, generation: 'g' }),
     getConnection: (id: string) => (id === 'a' ? {
@@ -30,6 +30,7 @@ function stand() {
     host.runResync(views, send => catchUp(host as never, views, resyncParts('a'), send))
   })
   const { view } = attach('chat', { one: { chat: () => 'a' } }, async (frame: Frame) => {
+    await state.held
     if (!state.takes) return false
     if (frame.channel === 'jsonl-entries') said.push('rows')
     return true
@@ -86,6 +87,41 @@ it('hidden again before it has caught up, it is outdated still', async () => {
   await f.show(true)
   await f.show(false)
   expect(f.said).toEqual([])
+})
+
+it('hidden while it takes its catch-up, it is outdated still and takes the next one', async () => {
+  const f = stand()
+  await f.show(true)
+  await f.show(false)
+  f.host.broadcast('jsonl-entries', 'a', [{ uuid: 'missed' }])
+  f.said.length = 0
+  let release = () => {}
+  f.state.held = new Promise<void>(resolve => { release = resolve })
+  await f.show(true)
+  await f.show(false)
+  f.host.broadcast('jsonl-entries', 'a', [{ uuid: 'one more' }])
+  f.state.held = undefined
+  release()
+  await settle()
+  expect(f.said).not.toContain('current')
+  f.said.length = 0
+  await f.show(true)
+  expect(f.said).toEqual(['asked as shown', 'rows', 'current'])
+})
+
+it('hidden while it is behind on the screen, it is outdated', async () => {
+  const f = stand()
+  await f.show(true)
+  f.state.takes = false
+  f.said.length = 0
+  f.host.broadcast('jsonl-entries', 'a', [{ uuid: 'refused' }])
+  await settle()
+  expect(f.said, 'a page on the screen is not covered').toEqual(['asked'])
+  await f.show(false)
+  expect(f.said).toEqual(['asked', 'outdated'])
+  f.state.takes = true
+  await f.show(true)
+  expect(f.said).toEqual(['asked', 'outdated', 'asked as shown', 'rows', 'current'])
 })
 
 it('a change in another chat leaves a hidden page as it is', async () => {

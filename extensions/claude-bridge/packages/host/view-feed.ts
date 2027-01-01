@@ -115,6 +115,8 @@ export class ViewFeed {
     if (this.resync.isHidden(view) !== !visible) {
       const gap = this.resyncs.reset(view)
       if (visible ? this.frames.waits(view, this.views.get(view)?.one?.chat()) : gap) this.resync.markStale(view)
+      // It leaves the screen behind: its next reveal must not show that picture.
+      if (!visible && gap) outdated(view, true)
     }
     const revealing = this.resync.isHidden(view) && visible
     const due = this.resync.setVisible(view, visible)
