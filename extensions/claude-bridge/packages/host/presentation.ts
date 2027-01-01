@@ -106,7 +106,7 @@ export class WorkspacePresentation {
       if (before && before !== args[1].engine) this.endQueueOnEngineSwitch(tabId)
     }
     if (channel === 'session:submission' && Array.isArray(args[1]?.known)) this.restored.serverTracks(args[0], new Set(args[1].known), args[1])
-    if (channel === 'jsonl-entries' && Array.isArray(args[1])) this.readRows(args[0], args[1])
+    this.receipts.observe(channel, args)
     if (channel === 'session:submission' && typeof args[1]?.capable === 'boolean') this.latest.set(`submission-capability:${args[0]}`, frame)
     if (channel === 'mcp-activity' && args[1]?.requestId) {
       const key = `mcp:${args[0]}:${args[1].requestId}`

@@ -86,7 +86,7 @@ export function tabCoreHost<S extends TabSocket>(tab: TabSession<S>): CoreHost<S
       // The old transcript goes at once, before any early return (O4). An
       // initially empty transcript may never emit a compacted status:
       // the reset itself is the boundary, before deferred records.
-      history.resetForNewConversation()
+      history.resetForNewConversation(kind !== 'continued')
       if (kind === 'started-new') {
         tab.tabHooks.onConversationId?.(tabId, null)
         emitPageEvent(views, 'bridge:console-reset', tabId)

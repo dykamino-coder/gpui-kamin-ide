@@ -247,7 +247,8 @@ export class ChatHistoryStore {
    *  drop the old transcript at once. The mirror is closed, not reset (the
    *  stored copy stays on disk); the records, pages, pending batch and segment
    *  index go, and attached views hear the boundary before any new record. */
-  resetForNewConversation(): void {
+  /** `left`: what the chat shows belongs to another conversation from here on. */
+  resetForNewConversation(left: boolean): void {
     void this.mirror?.close()
     this.mirror = null
     this.mirrorHead = null
@@ -255,7 +256,7 @@ export class ChatHistoryStore {
     this.lastSegmentIndex = null
     this.batcher.clear()
     if (!this.disposed && !this.window.isDestroyed())
-      emitPageEvent(this.window.webContents, 'jsonl-status', this.tabId, { status: 'searching', compacted: true })
+      emitPageEvent(this.window.webContents, 'jsonl-status', this.tabId, { status: 'searching', compacted: true, ...(left ? { left: true } : {}) })
   }
 }
 export type { HistoryRange } from '../session/history-range.js'

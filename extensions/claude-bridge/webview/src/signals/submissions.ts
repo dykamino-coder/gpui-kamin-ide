@@ -138,7 +138,7 @@ function updateSubmission(tabId: string, receipt: SubmissionUpdate, originatedHe
     item.fallbackQueue?.dismissed
   ) {
     removeLocalQueueItem(tabId, item.id)
-  } else if (item.state === 'fallback' && item.text && existing?.state !== 'fallback') {
+  } else if (item.state === 'fallback' && item.text && existing?.state !== 'fallback' && !commandStays(item)) {
     enqueueLocal(tabId, item.text, {
       id: item.id,
       ...item.fallbackQueue,
@@ -148,7 +148,6 @@ function updateSubmission(tabId: string, receipt: SubmissionUpdate, originatedHe
     // settles items directly even when the matching row is outside the replay window.
     reconcileQueueWithEntries(tabId)
   }
-  if (commandStays(existing, item)) item.stays = true
   // The outcome is known: nothing can be returned to the composer any more.
   if (isFinal(item)) delete item.draft
   const next = existing ? current.map((old) => (old.id === item.id ? item : old)) : [...current, item]

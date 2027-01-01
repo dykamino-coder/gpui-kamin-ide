@@ -21,6 +21,19 @@ export class TranscriptReceipts {
     for (const kept of [this.journal.rows, this.unsearched]) if (tabId === undefined) kept.clear(); else kept.delete(tabId)
   }
 
+  observe(channel: string, [tabId, data]: any[]): void {
+    if (channel === 'jsonl-entries' && Array.isArray(data)) this.read(tabId, data)
+    if (channel === 'jsonl-status' && data?.left) this.leave(tabId)
+  }
+
+  /** The chat goes on with another conversation, and what is over stays with the one it was sent in. The
+   *  server ends the messages of its own session so; those of an earlier one only this host still has. */
+  private leave(tabId: string): void {
+    for (const { id, rejected, committed, state, localResponse } of this.journal.receipts(tabId))
+      if (!rejected && (committed || state === 'read' || localResponse !== undefined))
+        this.journal.publish('session:submission', tabId, { id, state: 'cancelled', committed: true, cancelable: false, actions: [], left: true })
+  }
+
   /** Rows of a chat went to the pages. */
   read(tabId: string, rows: readonly QueueEntry[], withheld = false): void {
     if (this.journal.submissions.needsTranscript(tabId)) this.settle(tabId, rows, withheld)

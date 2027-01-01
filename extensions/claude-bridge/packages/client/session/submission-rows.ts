@@ -6,6 +6,7 @@ import {
   type QueueEntry,
   type SubmissionUpdate,
 } from '@kamin/bridge-submissions'
+import { commandStays } from './command-rows.js'
 
 /** A receipt with the sending view's text and its place in the transcript. */
 export interface PendingSubmission extends SubmissionUpdate {
@@ -23,8 +24,6 @@ export interface PendingSubmission extends SubmissionUpdate {
   sentWhileReady?: boolean
   /** Its engine can store the row before it says that it took the message. */
   rowMayLead?: boolean
-  /** A command its engine took without a word of a row to come: see command-rows.ts. */
-  stays?: boolean
 }
 
 interface OrderedRow {
@@ -62,11 +61,24 @@ function precedesReply(item: PendingSubmission): boolean {
 const rowCame = (item: PendingSubmission): boolean => precedesReply(item) ||
   (!!item.rowMayLead && ['queued', 'sending', 'native'].includes(item.state ?? '') && !item.warning)
 
+/** One part of a chat that compactions have cut, by their times; the last part has no end. */
+export interface ChatPart {
+  after?: string | undefined
+  before?: string | undefined
+}
+
+/** A row no transcript has stays in the part it was asked in. The rest is on its way to the last one. */
+function inPart(item: PendingSubmission, { after, before }: ChatPart, local: boolean): boolean {
+  if (!local || item.createdAt === undefined) return before === undefined
+  return !(after && item.createdAt <= Date.parse(after)) && !(before && item.createdAt > Date.parse(before))
+}
+
 /** A preview never commits delivery. Reserve confirmed identities first, then
  *  reconcile the entire local queue once with the same ordering as the host. */
 export function pendingSubmissionRows(
   entries: readonly QueueEntry[],
   items: readonly PendingSubmission[],
+  part: ChatPart = {},
 ): PendingSubmissionRow[] {
   const visible: PendingSubmission[] = []
   const queue: LocalQueueItem[] = []
@@ -74,8 +86,9 @@ export function pendingSubmissionRows(
   for (const item of items) {
     if (item.state === 'cancelled') continue
     if (item.localResponse === undefined) {
-      if (item.stays ? item.matchedRow : item.committed || item.state === 'fallback') continue
-      if (item.stays) {
+      const stays = commandStays(item)
+      if (stays ? item.matchedRow : item.committed || item.state === 'fallback') continue
+      if (stays) {
         visible.push(item)
         continue
       }
@@ -104,7 +117,8 @@ export function pendingSubmissionRows(
   for (const item of visible) {
     if (hidden.has(item.id)) continue
     const { attachmentKinds } = item
-    const local = item.localResponse !== undefined || !!item.stays
+    const local = item.localResponse !== undefined || commandStays(item)
+    if (!inPart(item, part, local)) continue
     // The view that sent it and one that opens later must agree on its place: both go by the server's word.
     const place = local ? { afterMessage: item.afterMessage } : {}
     const timestamp = local && item.createdAt !== undefined ? new Date(item.createdAt).toISOString() : item.timestamp

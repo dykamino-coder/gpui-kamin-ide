@@ -11,8 +11,10 @@ export function UnheardStopNotice({ bridge, tabId }: { bridge: KaminBridgeApi; t
   return (
     <div class={styles.notice} role="alert" data-unheard-stop>
       <span>The connection was lost when you stopped the agent, and it is still working.</span>
-      <Button variant="danger" onClick={() => stopTurn(bridge, tabId)}>Stop</Button>
-      <Button variant="ghost" onClick={() => forgetStop(tabId)}>Dismiss</Button>
+      <div>
+        <Button variant="danger" onClick={() => stopTurn(bridge, tabId)}>Stop</Button>
+        <Button variant="ghost" onClick={() => forgetStop(tabId)}>Dismiss</Button>
+      </div>
     </div>
   )
 }
