@@ -7,6 +7,9 @@ import { ownConversationId, projectsDir } from '../conversation/native-paths'
 import { warnLog } from '../logging'
 import { runtimeCounter } from '../utils/runtime-counters'
 import { branchedOff, startedByClear, transcriptFolder } from './transcript-ancestry'
+import { keepLatest } from '@kamin/bridge-contracts/keep-latest'
+import { replaceFileAsync } from '../utils/replace-file'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 const CAP = 500
 const MAX_FILE_BYTES = 1024 * 1024
@@ -24,9 +27,7 @@ export function createCompactLinkStore(file: string) {
     // The newest record names the tip. A link leading back from it would make the
     // answer depend on how many times the chain was followed.
     if (follow(newId) === oldId) links.delete(newId)
-    links.delete(oldId)
-    links.set(oldId, newId)
-    if (links.size > CAP) links.delete(links.keys().next().value!)
+    keepLatest(links, oldId, newId, CAP)
   }
   async function load(): Promise<void> {
     await readMap()
@@ -52,7 +53,7 @@ export function createCompactLinkStore(file: string) {
         try {
           if (size > MAX_FILE_BYTES) throw new Error('Compact map exceeds read budget')
           const decoded: unknown = JSON.parse(buffer.toString('utf8', 0, size))
-          if (!decoded || typeof decoded !== 'object' || Array.isArray(decoded)) throw new Error('Invalid compact map')
+          if (!isRecord(decoded)) throw new Error('Invalid compact map')
           value = decoded
         } catch {
           const saved = file + '.damaged-' + randomUUID()
@@ -85,14 +86,8 @@ export function createCompactLinkStore(file: string) {
       while (dirty) {
         dirty = false
         const snapshot = JSON.stringify(Object.fromEntries(links))
-        const tmp = `${file}.tmp-${process.pid}-${randomUUID()}`
-        try {
-          await fs.mkdir(path.dirname(file), { recursive: true })
-          await fs.writeFile(tmp, snapshot)
-          await fs.rename(tmp, file)
-        } finally {
-          await fs.unlink(tmp).catch(() => {})
-        }
+        await fs.mkdir(path.dirname(file), { recursive: true })
+        await replaceFileAsync(file, snapshot)
       }
     })()
       .catch((error) => {

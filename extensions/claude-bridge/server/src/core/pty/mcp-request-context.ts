@@ -4,12 +4,12 @@ import { askForHook } from '../hooks/hook-ask'
 import type { codexToolCall } from '../hooks/codex-tool-hooks'
 import type { PtySession } from '../types/pty'
 import { trackForegroundCall } from './mcp-foreground-calls'
-import { record } from './mcp-modern'
 import { mcpProgress } from './mcp-progress'
 import type { JsonRpcRequest, ToolsCallRequest } from './mcp-request'
 import { sseResponse } from './mcp-sse-response'
 import { deliveredByteStream, type DeliveryFrame } from './mcp-tool-notify'
 import { McpCallInterrupted } from './mcp-call-interrupted'
+import { recordOf } from '@kamin/bridge-contracts/is-record'
 
 export interface McpRequestContext {
   c: Context
@@ -118,9 +118,9 @@ export function mcpRequestContext(
 function modernResult(result: unknown): Record<string, unknown> {
   return {
     resultType: 'complete',
-    ...record(result),
+    ...recordOf(result),
     _meta: {
-      ...record(record(result)?._meta),
+      ...recordOf(recordOf(result)?._meta),
       'io.modelcontextprotocol/serverInfo': { name: 'open-claude-bridge-user-tools', version: '4.0.0' },
     },
   }

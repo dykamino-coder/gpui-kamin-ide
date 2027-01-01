@@ -25,6 +25,7 @@ import { antigravityAgentReport } from '../pty/antigravity-agent'
 import { userConfigSnapshot } from '../pty/user-config-snapshot'
 import { parseUserFrontmatter } from '../user-frontmatter'
 import { requireOwnedToken } from './access'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 /** Fields Claude ignores in a plugin's agent (code.claude.com, plugin components). */
 const CLAUDE_PLUGIN_IGNORED = ['permissionMode', 'hooks', 'mcpServers', 'initialPrompt']
@@ -49,7 +50,7 @@ function supported(convert: () => Pick<AgentEngineSupport, 'limit' | 'notCarried
     const { limit, notCarried } = convert()
     return { runs: true, notCarried, ...(limit ? { limit } : {}) }
   } catch (error) {
-    return { runs: false, reason: error instanceof Error ? error.message : String(error), notCarried: [] }
+    return { runs: false, reason: errorText(error), notCarried: [] }
   }
 }
 

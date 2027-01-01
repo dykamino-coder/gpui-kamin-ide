@@ -91,7 +91,7 @@ export function manifestId(manifest: Record<string, unknown>): string {
   return `${coerceManifestString(manifest.publisher) ?? "unknown"}.${coerceManifestString(manifest.name) ?? "unnamed"}`
 }
 
-/** The manifest's `activationEvents`, filtered to strings (B3). Empty when
+/** The manifest's `activationEvents`, filtered to strings. Empty when
  *  absent — the loader maps that to the legacy `*` (activate at startup). */
 export function parseActivationEvents(manifest: Record<string, unknown>): string[] {
   const raw = manifest.activationEvents
@@ -107,7 +107,7 @@ export function parseExtensionDependencies(manifest: Record<string, unknown>): s
   return raw.filter((d): d is string => typeof d === "string")
 }
 
-/** The ids of `contributes.commands` (B3) — expanded into synthetic
+/** The ids of `contributes.commands` — expanded into synthetic
  *  `onCommand:<id>` activation events so invoking a contributed command
  *  lazily activates its extension, as VS Code does implicitly. */
 export function contributedCommandIds(manifest: Record<string, unknown>): string[] {
@@ -143,7 +143,7 @@ function implicitConfigDefault(schema: unknown): unknown {
 /** Flatten `contributes.configuration` — a single block or an array of
  *  blocks, each `{ title?, properties: { [dottedKey]: { default?, type? } } }` —
  *  plus the separate `contributes.configurationDefaults` map, into a flat
- *  default-value map (B2). EVERY contributed key is registered (VS Code's config
+ *  default-value map. EVERY contributed key is registered (VS Code's config
  *  registry knows them all); keys with no `default` get the type-based default.
  *  `configurationDefaults` keys may be plain settings or language selectors
  *  (`"[markdown]"`) — stored as-is; language selectors take effect once

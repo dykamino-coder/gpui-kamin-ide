@@ -79,13 +79,13 @@ export class NewerTranscript {
     return true
   }
 
-  /** Two chats in one folder can be open at once, each with its own CLI: a
-   *  chat this session's CLI did not report belongs to the other one, also when
-   *  it repeats this chat's history (a branch made elsewhere, or the chat this
-   *  one was branched from). `report` takes the CLI's own new chat back, whose
-   *  file comes up to half a second before its report. Before the first report the file's age tells: a CLI cannot have started a chat
-   *  whose file is older than itself. A chat opened from the history used to
-   *  show the one an earlier `/clear` had left beside it, until the report. */
+  /** Two chats in one folder can be open at once, each with its own CLI: a chat
+   *  this session's CLI did not report belongs to the other one, also when it
+   *  repeats this chat's history (a branch made elsewhere, or the chat this one
+   *  was branched from). `report` takes the CLI's own new chat back, whose file
+   *  comes up to half a second before its report. Before the first report the
+   *  file's age tells: a CLI cannot have started a chat whose file is older
+   *  than itself, such as one an earlier `/clear` left beside this chat. */
   private foreign(candidate: string): boolean {
     const started = this.cliStartedAt()
     if (this.reported === null && (started === undefined || !bornBefore(candidate, started))) return false

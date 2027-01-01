@@ -7,6 +7,7 @@ import type { McpOutcome } from './mcp-types.js'
 import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
 import type { PostHookCall, PostHookRun } from '@kamin/bridge-contracts/hook-decision'
 import { runPostToolHooks, WITHHELD_OUTPUT } from './post-tool-hooks.js'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 /** Bounds of the durable task executor; a stored result leaves room for its frame. */
 export const EXECUTOR_LIMITS = { bytes: 64 * 1024 * 1024, resultBytes: 512 * 1024 }
@@ -181,7 +182,7 @@ export async function handleMcpCall<D extends string>(
       },
     })
   } catch (err) {
-    result = { isError: true, content: [{ type: 'text', text: `Error: ${err instanceof Error ? err.message : String(err)}` }] }
+    result = { isError: true, content: [{ type: 'text', text: `Error: ${errorText(err)}` }] }
   }
   // Authorization of a published resource must never upload its local working copy.
   if (msg.authorizeComponent && msg.toolName === 'Read' && !(result as { isError?: boolean })?.isError)

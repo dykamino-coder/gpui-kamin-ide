@@ -2,6 +2,7 @@
 import { readEffectivePluginManifestSync } from './effective-manifest'
 import { installedPluginDir, savedPluginOptions } from './installed'
 import { splitPluginId } from './plugin-id'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 /** Load saved user-configurable option values for a plugin — merges
  *  non-sensitive (`settings.json:pluginConfigs.<id>.options`) with sensitive
@@ -22,7 +23,7 @@ export function loadPluginOptions(pluginId: string): Record<string, unknown> {
   }
 }
 
-const entriesOf = (value: unknown): object => (value && typeof value === 'object' && !Array.isArray(value) ? value : {})
+const entriesOf = (value: unknown): object => (isRecord(value) ? value : {})
 
 function defaults(pluginId: string): Record<string, unknown> {
   const root = installedPluginDir(pluginId)

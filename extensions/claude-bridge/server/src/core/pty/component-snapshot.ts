@@ -15,6 +15,7 @@ import {
   COMPONENT_MAX_FILE_BYTES,
   SYNC_MAX_NODES,
 } from '@kamin/bridge-contracts/component-limits'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 export const COMPONENT_URI = 'bridge-component://'
 export interface Component {
@@ -78,8 +79,7 @@ export function captureComponents(session: PtySession): ComponentSnapshot {
   const cached = published.get(version)
   if (cached) return resources.retain(session, cached)
   const result: ComponentSnapshot = { components: [], files: new Map(), sourcePaths: new Map(), diagnostics: [] }
-  const skip = (what: string, reason: unknown) =>
-    result.diagnostics.push(`${what}: ${reason instanceof Error ? reason.message : String(reason)}`)
+  const skip = (what: string, reason: unknown) => result.diagnostics.push(`${what}: ${errorText(reason)}`)
   const sources = [
     ...(roots.project ? [{ root: roots.project, source: 'project', namespace: '' }] : []),
     { root: roots.user, source: 'user', namespace: '' },

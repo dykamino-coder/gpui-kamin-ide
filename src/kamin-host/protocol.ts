@@ -39,11 +39,11 @@ export interface RpcEvent {
 
 export type RpcFrame = RpcRequest | RpcResponse | RpcEvent
 
-/** Events the kamin-host emits toward the shell. */
 /** Порог диагностики «медленный кадр» RPC/WS-пайплайна, мс. Общий для
- *  exthost-bridge/parent и ws-server: тюнить в ОДНОМ месте (ревью). */
+ *  exthost-bridge/parent и ws-server: тюнить в ОДНОМ месте. */
 export const SLOW_FRAME_MS = 150
 
+/** Events the kamin-host emits toward the shell. */
 export const EVT_READY = "kamin-host:ready"
 export const EVT_FATAL = "kamin-host:fatal"
 /** From the shell, just before it closes the host's stdin: "closed" by the person, or for an "update". */

@@ -130,18 +130,7 @@ pub fn capture_to_png_ex(path: &Path, overlay: bool) -> Result<(u32, u32), Strin
         // PW_RENDERFULLCONTENT — иначе DirectComposition-контент (GPUI/DX) чёрный
         let ok = PrintWindow(hwnd, mem_dc, PW_RENDERFULLCONTENT);
 
-        let mut info = BITMAPINFO {
-            bmiHeader: BITMAPINFOHEADER {
-                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: w,
-                biHeight: -h, // top-down
-                biPlanes: 1,
-                biBitCount: 32,
-                biCompression: BI_RGB.0,
-                ..Default::default()
-            },
-            ..Default::default()
-        };
+        let mut info = top_down(w, h);
         let mut pixels = vec![0u8; (w * h * 4) as usize];
         let lines = GetDIBits(
             mem_dc,
@@ -162,22 +151,41 @@ pub fn capture_to_png_ex(path: &Path, overlay: bool) -> Result<(u32, u32), Strin
             return Err("PrintWindow/GetDIBits failed".into());
         }
 
-        // BGRA → RGBA
-        for px in pixels.chunks_exact_mut(4) {
-            px.swap(0, 2);
-            px[3] = 0xff;
-        }
-
-        let file = std::fs::File::create(path).map_err(|e| e.to_string())?;
-        let mut enc = png::Encoder::new(std::io::BufWriter::new(file), w as u32, h as u32);
-        enc.set_color(png::ColorType::Rgba);
-        enc.set_depth(png::BitDepth::Eight);
-        let mut writer = enc.write_header().map_err(|e| e.to_string())?;
-        writer
-            .write_image_data(&pixels)
-            .map_err(|e| e.to_string())?;
-        Ok((w as u32, h as u32))
+        save_png(path, pixels, w as u32, h as u32)
     }
+}
+
+/// 32 бита на точку, первая строка — верхняя.
+fn top_down(w: i32, h: i32) -> BITMAPINFO {
+    BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: w,
+            biHeight: -h,
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB.0,
+            ..Default::default()
+        },
+        ..Default::default()
+    }
+}
+
+/// Пиксели Windows (BGRA, альфа не заполнена) в PNG.
+fn save_png(path: &Path, mut pixels: Vec<u8>, w: u32, h: u32) -> Result<(u32, u32), String> {
+    for px in pixels.chunks_exact_mut(4) {
+        px.swap(0, 2);
+        px[3] = 0xff;
+    }
+    let file = std::fs::File::create(path).map_err(|e| e.to_string())?;
+    let mut enc = png::Encoder::new(std::io::BufWriter::new(file), w, h);
+    enc.set_color(png::ColorType::Rgba);
+    enc.set_depth(png::BitDepth::Eight);
+    let mut writer = enc.write_header().map_err(|e| e.to_string())?;
+    writer
+        .write_image_data(&pixels)
+        .map_err(|e| e.to_string())?;
+    Ok((w, h))
 }
 
 /// Скрин ЗОНЫ РЕАЛЬНОГО ЭКРАНА (BitBlt с display DC) — диагностика
@@ -190,48 +198,21 @@ pub fn capture_screen_zone(
     w: i32,
     h: i32,
 ) -> Result<(u32, u32), String> {
-    use windows::Win32::Graphics::Gdi::{
-        BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CreateCompatibleDC, CreateDIBSection,
-        DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, ReleaseDC, SRCCOPY, SelectObject,
-    };
+    use windows::Win32::Graphics::Gdi::{BitBlt, CreateDIBSection, SRCCOPY};
     unsafe {
         let screen = GetDC(None);
         let mem = CreateCompatibleDC(Some(screen));
-        let bi = BITMAPINFO {
-            bmiHeader: BITMAPINFOHEADER {
-                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: w,
-                biHeight: -h,
-                biPlanes: 1,
-                biBitCount: 32,
-                biCompression: BI_RGB.0,
-                ..Default::default()
-            },
-            ..Default::default()
-        };
+        let bi = top_down(w, h);
         let mut bits: *mut std::ffi::c_void = std::ptr::null_mut();
         let bmp = CreateDIBSection(Some(mem), &bi, DIB_RGB_COLORS, &mut bits, None, 0)
             .map_err(|e| e.to_string())?;
         let old = SelectObject(mem, bmp.into());
         BitBlt(mem, 0, 0, w, h, Some(screen), x, y, SRCCOPY).map_err(|e| e.to_string())?;
-        let n = (w * h) as usize;
-        let mut rgba = vec![0u8; n * 4];
-        let src = std::slice::from_raw_parts(bits as *const u8, n * 4);
-        for i in 0..n {
-            rgba[i * 4] = src[i * 4 + 2];
-            rgba[i * 4 + 1] = src[i * 4 + 1];
-            rgba[i * 4 + 2] = src[i * 4];
-            rgba[i * 4 + 3] = 255;
-        }
+        let pixels = std::slice::from_raw_parts(bits as *const u8, (w * h * 4) as usize).to_vec();
         SelectObject(mem, old);
         let _ = DeleteObject(bmp.into());
         let _ = DeleteDC(mem);
         ReleaseDC(None, screen);
-        let file = std::fs::File::create(path).map_err(|e| e.to_string())?;
-        let mut enc = png::Encoder::new(std::io::BufWriter::new(file), w as u32, h as u32);
-        enc.set_color(png::ColorType::Rgba);
-        let mut wr = enc.write_header().map_err(|e| e.to_string())?;
-        wr.write_image_data(&rgba).map_err(|e| e.to_string())?;
-        Ok((w as u32, h as u32))
+        save_png(path, pixels, w as u32, h as u32)
     }
 }

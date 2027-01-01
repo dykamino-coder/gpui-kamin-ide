@@ -1,4 +1,5 @@
 import { PROMPT_HOOK_EVENTS } from '@kamin/bridge-contracts/hook-events'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 export type ApprovalHandler = unknown
 
@@ -174,7 +175,7 @@ export function handlerTimeout(handler: ApprovalHandler): number | null {
 }
 
 export function isReviewableHandler(handler: ApprovalHandler): handler is Record<string, unknown> {
-  if (!handler || typeof handler !== 'object' || Array.isArray(handler)) return false
+  if (!isRecord(handler)) return false
   const record = handler as Record<string, unknown>
   if (typeof record.type !== 'string' || !SUPPORTED_TYPES.has(record.type)) return false
   if (record.type === 'command') {

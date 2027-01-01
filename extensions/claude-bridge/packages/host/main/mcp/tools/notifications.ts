@@ -7,6 +7,7 @@ import { spawnToast } from '../../notifications/toast-window'
 import type { McpResult, ToolContext } from '../tool-registry'
 import { errorResult, textResult } from '../tool-result'
 import { parseTodos, serializeTodos } from '@kamin/bridge-contracts/todo-view'
+import { plural } from '@kamin/bridge-contracts/number-format'
 
 export async function pushNotification(
   input: Record<string, unknown>,
@@ -64,7 +65,7 @@ export async function todoWrite(input: Record<string, unknown>, context?: ToolCo
   }
   const summary = items.map((item, i) => `${i + 1}. [${item.status}] ${item.content}`).join('\n')
   context.todos.json = serializeTodos(items)
-  return textResult(`Todo list updated (${items.length} item${items.length === 1 ? '' : 's'}):\n${summary}`)
+  return textResult(`Todo list updated (${plural(items.length, 'item')}):\n${summary}`)
 }
 
 export async function todoList(_input: Record<string, unknown>, context?: ToolContext): Promise<McpResult> {

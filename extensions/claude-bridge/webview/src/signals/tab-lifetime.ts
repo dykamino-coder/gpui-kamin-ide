@@ -1,7 +1,6 @@
 import { batch } from '@preact/signals'
 import { dropSegmentIndex, forgetCompactSegments } from './all-segments'
 import { lastSendAt, tabPromptReady } from './connection'
-import { forgetFileContext } from './file-viewer'
 import { forgetKept } from './kept-refusals'
 import { removeTabValue } from './tab-value'
 import { clearTabLoad, setPartialHistory } from './tab-load'
@@ -23,7 +22,6 @@ export function forgetTabSignals(id: string): void {
     forgetKept(id)
     endEngineSwitch(id)
     pickSettled(id)
-    forgetFileContext(id)
     dropSegmentIndex(id)
     forgetCompactSegments(id)
     setTabUsage(id, null)

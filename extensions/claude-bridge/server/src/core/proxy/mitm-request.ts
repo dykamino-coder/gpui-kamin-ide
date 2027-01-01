@@ -84,13 +84,7 @@ export async function handleRequest(
     return
   }
   const compacting = requestClass(req) === 'compaction' || body.compacts() || !!opts.compaction?.()?.covers(agent)
-  const view = new LiveView(
-    answer && !compacting ? { ...opts, ...answer } : opts,
-    agent,
-    compacting,
-    body.rules,
-    side && !answer?.asked,
-  )
+  const view = new LiveView(answer && !compacting ? { ...opts, ...answer } : opts, agent, compacting, body.rules, side)
   new SseDelivery(exchange, upstream.body, view)
 }
 

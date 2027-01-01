@@ -1,5 +1,6 @@
 import type { PtySession } from '../types/pty'
 import { publishSubmission } from './submission-receipts'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 /** Ownership lasts until synchronous transfer to the engine's queue. A continuation
  * captures the entry itself: a new queue cannot revive a cancelled operation. */
@@ -71,7 +72,7 @@ export class Preparation {
       ...(takenBack ? { takenBack: true } : {}),
       cancelable: false,
       createdAt: Date.now(),
-      warning: error instanceof Error ? error.message : String(error),
+      warning: errorText(error),
     })
   }
 }

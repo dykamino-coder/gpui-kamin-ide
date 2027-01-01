@@ -1,9 +1,4 @@
-// ============================================================================
 // PTY Session — settings dir / CLAUDE.md / sync data plumbing.
-// All filesystem-touching helpers extracted from `session-core.ts` so the
-// core file stays under the size ceiling and these helpers can be tested
-// or replaced (e.g. mocked) independently.
-// ============================================================================
 
 import fs from 'fs'
 import path from 'path'
@@ -132,8 +127,7 @@ export function writeSessionSettings(
   // Rewriting this generated file also removes pins from older Bridge builds.
   // fallbackModel НЕ задаётся сознательно: без настроенной цепочки CLI при
   // недоступности модели честно роняет запрос вместо ТИХОГО перехода на более
-  // слабую модель (решение пользователя: качество ответа важнее живучести;
-  // раньше цепочка opus→sonnet→haiku подменяла модель незаметно).
+  // слабую модель (решение пользователя: качество ответа важнее живучести).
   const localSettings = {
     skipDangerousModePermissionPrompt: true,
     env: {

@@ -107,7 +107,6 @@ npm --prefix extensions/claude-bridge/server exec vitest run -- \
 
 npm --prefix extensions/claude-bridge/webview exec vitest run -- \
   src/lib/send-message.test.ts \
-  src/lib/session-actions.test.ts \
   src/components/input-bar/useInputDraft.test.ts
 ```
 

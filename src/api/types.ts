@@ -10,7 +10,7 @@ export interface Disposable {
   dispose(): void
 }
 
-/** `vscode.window.showQuickPick` plumbing (B8). Items are normalised to this
+/** `vscode.window.showQuickPick` plumbing. Items are normalised to this
  *  shape over the host↔renderer boundary; the renderer returns chosen INDICES
  *  so the exthost can map back to the caller's original string/QuickPickItem. */
 export interface QuickPickItemDto {
@@ -76,7 +76,7 @@ export interface RegistryView {
   name: string
   containerId: string
   /** "tree" (default) or "webview" — webview views resolve via
-   *  `registerWebviewViewProvider` and render a sandboxed iframe (B7b). */
+   *  `registerWebviewViewProvider` and render a sandboxed iframe. */
   type?: "tree" | "webview"
   /** Optional codicon id (or image URL) for the view's nav entry. Used when a
    *  `customize`-located container renders its views as a TOC tree (each view is
@@ -147,14 +147,14 @@ export interface RegistrySnapshot {
   views: RegistryView[]
   viewContainers: RegistryViewContainer[]
   themes: { id: string; label: string; from: string; uiTheme: "vs-dark" | "vs" | "hc-black" | "hc-light"; path: string }[]
-  /** File icon themes (`contributes.iconThemes`, B10). `path` is absolute. */
+  /** File icon themes (`contributes.iconThemes`). `path` is absolute. */
   iconThemes: { id: string; label: string; from: string; path: string }[]
   /** Contributed languages (`contributes.languages`). */
   languages: RegistryLanguage[]
   /** Contributed TextMate grammars (`contributes.grammars`). `path` is absolute. */
   grammars: RegistryGrammar[]
   contextKeys: Record<string, unknown>
-  /** Contributed menus keyed by menu id (B4). */
+  /** Contributed menus keyed by menu id. */
   menus: Record<string, RegistryMenuItem[]>
   keybindings: RegistryKeybinding[]
   submenus: RegistrySubmenu[]
@@ -171,7 +171,7 @@ export interface ContributedThemeData {
   tokenColors: { scope?: string | string[]; settings: { foreground?: string; background?: string; fontStyle?: string } }[]
 }
 
-/** A project = an explicitly opened folder (Projects/Sessions, Phase 2). Sessions
+/** A project = an explicitly opened folder (Projects/Sessions). Sessions
  *  live inside a project; the file tree follows the active session's project.
  *  `folderPath: null` is the synthetic "No folder" bucket. The display name is
  *  derived from `basename(folderPath)` (host doesn't store it). */
@@ -183,7 +183,7 @@ export interface KaminProject {
 
 /** A session = a named, persisted context belonging to a project. Renamable +
  *  colourable by the user; `pinned` shows it in the top pinned-sessions bar.
- *  `metadata` is the Bridge-VSIX seam (Phase 3) — opaque to the core. */
+ *  `metadata` is the Bridge-VSIX seam — opaque to the core. */
 export interface KaminSession {
   id: string
   name: string

@@ -1,4 +1,4 @@
-// Ambient type contract for the `kaminide` virtual module (Phase 3) — the
+// Ambient type contract for the `kaminide` virtual module — the
 // extension-author-facing `.d.ts`, the way `@types/vscode` types `require('vscode')`.
 // It is NOT imported by the host (the runtime shape lives in api-kaminide.ts +
 // api/sessions.ts); it only gives TS extension authors `require('kaminide')`

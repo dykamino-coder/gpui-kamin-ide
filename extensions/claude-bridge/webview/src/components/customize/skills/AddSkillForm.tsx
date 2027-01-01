@@ -5,7 +5,7 @@ import { isBrowserHost } from '../../../lib/webview-api'
 import { Field, TextInput, TextArea } from '../../ui/Field'
 import { Button } from '../../ui/Button'
 import styles from './AddSkillForm.module.css'
-import { ownErrors } from '../../../lib/own-errors'
+import { errorText, ownErrors } from '../../../lib/own-errors'
 
 interface Props {
   onCancel: () => void
@@ -26,7 +26,7 @@ export function AddSkillForm({ onCancel, onSaved }: Props): JSX.Element {
     try {
       await ownErrors(bridge).createSkill(name, skillContent)
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      setError(errorText(e))
       return
     } finally {
       setSaving(false)

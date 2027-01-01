@@ -14,18 +14,17 @@ import { projectClaudeDir } from '../bridge-home'
 import { readOwn } from '../own-files'
 import type { ExternalMcpServerConfig } from '../../shared/types'
 import { ownConfigs, parseMcpJson } from './discovery'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 type Json = Record<string, unknown>
 
 /** The connectors of each folder, in the order in which a name is taken. */
 export type ProjectScopes = Map<string, ExternalMcpServerConfig[]>
 
-const isObject = (value: unknown): value is Json => !!value && typeof value === 'object' && !Array.isArray(value)
-
 async function readObject(file: string): Promise<Json | undefined> {
   try {
     const parsed: unknown = JSON.parse(await fs.promises.readFile(file, 'utf-8'))
-    return isObject(parsed) ? parsed : undefined
+    return isRecord(parsed) ? parsed : undefined
   } catch {
     return undefined
   }
@@ -63,10 +62,10 @@ async function projectScope(folder: string, own: Json, user: Json): Promise<Exte
   const folders = upwards(folder)
   const { inside, main } = await repository(folders)
   const projectFolder = inside[inside.length - 1]!
-  const projects = new Map(Object.entries(isObject(own.projects) ? own.projects : {}).map(([key, value]) => [folderKey(key), value]))
+  const projects = new Map(Object.entries(isRecord(own.projects) ? own.projects : {}).map(([key, value]) => [folderKey(key), value]))
   const entryOf = (at: string): Json | undefined => {
     const entry = projects.get(folderKey(at))
-    return isObject(entry) ? entry : undefined
+    return isRecord(entry) ? entry : undefined
   }
   const project = entryOf(projectFolder) ?? (main ? entryOf(main) : undefined)
   const trusted = [...folders, ...(main ? [main] : [])].some(at => entryOf(at)?.hasTrustDialogAccepted === true)
@@ -80,14 +79,14 @@ async function projectScope(folder: string, own: Json, user: Json): Promise<Exte
   const refused = new Set([user, project, ...local].flatMap(settings => names(settings, 'disabledMcpjsonServers')))
 
   const found = new Map<string, ExternalMcpServerConfig>()
-  const mine = isObject(project?.mcpServers) ? ownConfigs(project.mcpServers) : []
+  const mine = isRecord(project?.mcpServers) ? ownConfigs(project.mcpServers) : []
   for (const config of mine) {
     found.set(config.name, { ...config, sourceType: 'project', projectRoot: projectFolder, description: `Yours, for ${path.basename(projectFolder)}` })
   }
   const files = await Promise.all(folders.map(async at => ({ at, file: path.join(at, '.mcp.json'), parsed: await readObject(path.join(at, '.mcp.json')) })))
   for (const { at, file, parsed } of files) {
     if (!parsed) continue
-    const entries = isObject(parsed.mcpServers) ? parsed.mcpServers : parsed
+    const entries = isRecord(parsed.mcpServers) ? parsed.mcpServers : parsed
     for (const config of parseMcpJson(parsed, file)) {
       if (found.has(config.name) || refused.has(config.name)) continue
       // As written, so that a changed command is asked about again and a new

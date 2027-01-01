@@ -23,6 +23,7 @@ const STATELESS_ERRORS = new Set([-32020, -32021, -32022])
 /** How long a stdio server may stay silent on the probe before it is read as handshake-only. */
 export const DISCOVER_PROBE_MS = 5000
 import { record, rounds } from './stateless-input'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 export { McpStreamLostError, MAX_INPUT_ROUNDS } from './stateless-input'
 
 export type McpReply = { result?: any; error?: { code: number; message: string; data?: any } }
@@ -142,7 +143,7 @@ export async function discoverStateless(
       reply = await send({ jsonrpc: '2.0', id: state.nextRequestId++, method: 'server/discover', params: {} })
     } catch (error) {
       state.protocolVersion = undefined
-      const why = error instanceof Error ? error.message : String(error)
+      const why = errorText(error)
       const failure = probeFailure(error)
       if (failure) return handshake(why, failure === 'answer')
       // A stdio server that dies on the probe is handshake-only: the next connect skips it.

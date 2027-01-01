@@ -80,18 +80,11 @@ export function sessionToolAccess(session: CatalogSource, name: string): 'read' 
 }
 
 /** A catalog tool as tools/list announces it. The read-only mark stays a
- *  property of the gateway (sessionToolReadOnly): announced, it would change
+ *  property of the gateway (sessionToolAccess): announced, it would change
  *  how Claude and Codex schedule and approve these tools. */
 export function advertisedTool<T extends object>(tool: T): T {
   const { annotations, ...rest } = tool as T & { annotations?: Record<string, unknown> }
   if (!annotations) return tool
   const { readOnlyHint: _internal, ...kept } = annotations
   return (Object.keys(kept).length ? { ...rest, annotations: kept } : rest) as T
-}
-
-/** Whether the gateway's tool `name` only reads (its `readOnlyHint` mark,
- *  kept inside the gateway). A tool without the mark, such as an external
- *  tool, is treated as one that changes something. */
-export function sessionToolReadOnly(session: PtySession, name: string): boolean {
-  return sessionToolAccess(session, name) === 'read'
 }

@@ -4,11 +4,12 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { inside } from './source'
 import { findPluginManifest } from './manifest-file'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 /** `path`: what the folder names inside are relative to. */
 export interface ConnectorFile { path: string; value: Record<string, any> }
 
-const isObject = (value: unknown): value is Record<string, any> => !!value && typeof value === 'object' && !Array.isArray(value)
+const isObject = (value: unknown): value is Record<string, any> => isRecord(value)
 
 /** In the order they count: a later server replaces one of its name. `manifest`: the effective one. */
 export async function connectorFiles(root: string, name: string, manifest: Record<string, unknown>): Promise<ConnectorFile[]> {

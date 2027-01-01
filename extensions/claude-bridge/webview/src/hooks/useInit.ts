@@ -29,7 +29,7 @@ import { readWithRetry, ReadTimeoutError } from '../lib/read-with-retry'
 import { noteStartReplay, takeStartState } from '../lib/start-state'
 import { firstScreenShown } from '../lib/first-screen'
 import { buildRendererIncidentSample, countAgentRetention } from '../lib/renderer-incident-sample'
-import { ownErrors } from '../lib/own-errors'
+import { errorText, ownErrors } from '../lib/own-errors'
 
 const INCIDENT_SAMPLE_INTERVAL_MS = 15_000
 
@@ -152,7 +152,7 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
       pinsMissing = false
       void ensureSavedTabs(bridge, applyRestoredState).catch(error => {
         if (disposed || savedTabsWereRead() || error instanceof TabsAccountChanged) return
-        missingPins(error instanceof Error ? error.message : String(error))
+        missingPins(errorText(error))
       })
     }
     const stopPins = role === 'chat' ? onPageShown(() => {
@@ -215,7 +215,7 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
       init()
         .catch((error: unknown) => {
           console.error(error)
-          initFailure.value = { stage, reason: error instanceof Error ? error.message : String(error), retry: () => run() }
+          initFailure.value = { stage, reason: errorText(error), retry: () => run() }
         })
         .finally(() => {
           initializing.value = false

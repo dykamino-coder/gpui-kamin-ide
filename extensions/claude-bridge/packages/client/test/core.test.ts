@@ -193,3 +193,14 @@ it('answers the hook upload only when both the upload and the server request are
   // session:created is the host's frame too.
   expect(hooks.receive({ type: 'session:created' })).toBe(false)
 })
+
+it('keeps what was picked for a chat that goes on under a new identity, and only for that one', () => {
+  for (const [continues, reset] of [['A', 'reset continued'], ['C', 'reset changed'], [undefined, 'reset changed']]) {
+    const t = tab('A')
+    t.core.connect()
+    t.net.latest().open()
+    t.receive({ type: 'session:created', sessionId: 's1' })
+    expect(t.core.adopt('B', 1, 's1', 's1', continues)).toBe(true)
+    expect(t.shown).toContain(reset)
+  }
+})

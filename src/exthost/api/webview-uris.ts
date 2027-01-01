@@ -1,10 +1,10 @@
-// Resource plumbing for webviews (extracted from webview.ts): the custom-protocol
-// origin they're served from, and how a local file becomes a URL the iframe may
-// load. Pure — no registry state.
+// Resource plumbing for webviews: the custom-protocol origin they're served
+// from, and how a local file becomes a URL the iframe may load. Pure — no
+// registry state.
 import type { URI } from "vscode-uri"
 import { Uri } from "./shared.js"
 
-// B7c-2: webviews are served from this custom-protocol origin (see
+// webviews are served from this custom-protocol origin (see
 // src-tauri/src/webview.rs). asWebviewUri maps a local file to a same-origin
 // `/__resource/<id>/…` URL, and cspSource is this origin so the extension's own
 // CSP meta tag permits those resources.

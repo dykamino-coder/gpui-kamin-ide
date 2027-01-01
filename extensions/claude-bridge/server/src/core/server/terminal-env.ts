@@ -1,5 +1,6 @@
 import { defaultCodexHome } from '../codex/codex-home'
 import { engineNetworkEnvironment, type NetworkEngine } from '../network/environment'
+import { sharedInterception } from '../network/shared-interception'
 import { ENGINE_CAPABILITIES } from '@kamin/bridge-contracts/engine-capabilities'
 import { injectProxyEnv } from '../config/settings'
 import { ANTIGRAVITY_HOME_ENV, defaultAntigravityHome } from '../pty/antigravity-home'
@@ -22,7 +23,11 @@ export function terminalEnv(
   delete env.CLAUDECODE
   delete env.CLAUDE_CODE_SESSION
   injectProxy(env)
-  for (const engine of Object.keys(ENGINE_CAPABILITIES) as NetworkEngine[]) engineNetworkEnvironment(engine, env)
+  // One environment serves every CLI, so a proxy set for one engine is used by all of
+  // them: each has to trust its certificate.
+  const interception = sharedInterception()
+  for (const engine of Object.keys(ENGINE_CAPABILITIES) as NetworkEngine[])
+    engineNetworkEnvironment(engine, env, interception)
   env.CODEX_HOME = home
   // The Antigravity login command (antigravity-descriptor.ts loginCommand) signs in inside
   // this shared server home, never the shell's own HOME.

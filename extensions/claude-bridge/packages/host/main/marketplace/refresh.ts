@@ -9,6 +9,7 @@ import { runGit } from '../lib/git-async'
 import { refreshCatalog } from './catalog-copy'
 import { pullCheckout } from './pull'
 import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 export interface RefreshResult {
   ok: boolean
@@ -96,7 +97,7 @@ export async function refreshMarketplaceOnce(
         }
       }
     } catch (err) {
-      sourceErrors.push(`Source/cache sweep failed: ${err instanceof Error ? err.message : String(err)}`)
+      sourceErrors.push(`Source/cache sweep failed: ${errorText(err)}`)
     }
     if (sourceErrors.length) return { ok: false, changed, lastUpdated, error: redactUrlsInText(sourceErrors.join('\n')).slice(0, 2000) }
     return { ok: true, lastUpdated, changed }

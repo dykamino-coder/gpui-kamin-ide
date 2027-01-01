@@ -30,7 +30,7 @@ export class Registry {
   // Colour themes (`contributes.themes`) — `path` is the ABSOLUTE path to the
   // theme JSON, so the renderer can load + apply its colours/tokenColors.
   private readonly themes = new Map<string, { id: string; label: string; from: string; uiTheme: "vs-dark" | "vs" | "hc-black" | "hc-light"; path: string }>()
-  // File icon themes (`contributes.iconThemes`, B10) — `path` is the ABSOLUTE
+  // File icon themes (`contributes.iconThemes`) — `path` is the ABSOLUTE
   // path to the theme JSON (resolved at parse time from the extension dir).
   private readonly iconThemes = new Map<string, { id: string; label: string; from: string; path: string }>()
   // Contributed languages (`contributes.languages`) keyed by id; multiple
@@ -50,7 +50,7 @@ export class Registry {
     "kamin.editorFocus": false,
   }
   private readonly listeners = new Set<() => void>()
-  // B3: when executeCommand misses, give the activation engine a chance to
+  // when executeCommand misses, give the activation engine a chance to
   // lazily activate the extension that contributes the command, then retry.
   private missingCommandResolver?: (id: string) => Promise<void>
 

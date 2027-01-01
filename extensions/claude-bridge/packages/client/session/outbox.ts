@@ -23,17 +23,13 @@ export interface HeldMessage {
   action?: 'steer'
 }
 
-/**
- * Messages written while a chat with a known conversation reconnects (server
- * restart, network blip, a long outage). Without it they were refused back to
- * the composer and the user had to send again once the chat was back. Each one
- * stays here, the tab's own, until the reconnect of the SAME conversation takes
- * it (then the handoff keeps it until the server's receipt), or the user takes
- * it back (Escape, cancel, closing the tab). No timer gives it up: a release
- * or outage that outlasts the reconnect backoff (up to 30 s between attempts)
- * used to return the message that had waited longest while its chat was
- * already coming back, and with several tabs that was the first one written.
- */
+/** Messages written while a chat with a known conversation reconnects (server
+ *  restart, network blip, a long outage). Each one stays here, the tab's own,
+ *  until the reconnect of the SAME conversation takes it (then the handoff
+ *  keeps it until the server's receipt), or the user takes it back (Escape,
+ *  cancel, closing the tab). No timer gives it up: an outage can outlast the
+ *  reconnect backoff (up to 30 s between attempts), and the message would come
+ *  back to the composer while its chat is already returning. */
 export class ReconnectOutbox {
   private held = new Map<string, HeldMessage>()
 

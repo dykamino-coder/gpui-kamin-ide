@@ -3,12 +3,13 @@
 // `definitions`). `format` and content keywords are annotations, as the default
 // dialect says; a `$ref` outside the schema is not followed.
 // https://json-schema.org/draft/2020-12/json-schema-validation
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 type Node = Record<string, any>
 
 const MAX_DEPTH = 64
 
 function object(value: unknown): value is Node {
-  return !!value && typeof value === 'object' && !Array.isArray(value)
+  return isRecord(value)
 }
 
 function typeOf(value: unknown): string {

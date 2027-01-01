@@ -34,6 +34,7 @@ import { titleSnippet } from './session-title'
 import { publishSessionTitle, deliverText } from './session-io'
 import { prepareMessageFile } from './message-file'
 import { noteTextTaken } from '../hooks/hook-wake'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 /** The message did not reach the CLI: its sender gets it back with the reason. */
 function returnToSender(session: PtySession, id: string, text: string, warning: string): void {
@@ -99,12 +100,7 @@ function prepareText(entry: Preparation): void {
         if (id) setSubmissionSentAsFile(session, id)
         expand(entry, input)
       })
-      .catch((error) =>
-        entry.fail(
-          'Not sent: could not save the complete message file. ' +
-            (error instanceof Error ? error.message : String(error)),
-        ),
-      )
+      .catch((error) => entry.fail('Not sent: could not save the complete message file. ' + errorText(error)))
     return
   }
   expand(entry)

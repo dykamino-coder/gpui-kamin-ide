@@ -1,3 +1,4 @@
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 export type JsonRpcMessage = { jsonrpc?: string; id?: number | string; method?: string; params?: any; result?: any; error?: any }
 
 export const LSP_MAX_HEADER_BYTES = 16 * 1024
@@ -76,7 +77,7 @@ export class LspFrameDecoder {
       searchFrom = 0
       let message: unknown
       try { message = JSON.parse(body) } catch { throw new Error('frame body is not valid JSON') }
-      if (!message || typeof message !== 'object' || Array.isArray(message)) {
+      if (!isRecord(message)) {
         throw new Error('frame body is not a JSON-RPC object')
       }
       messages.push(message as JsonRpcMessage)

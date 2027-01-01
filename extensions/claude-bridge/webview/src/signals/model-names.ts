@@ -1,5 +1,6 @@
 import { signal } from '@preact/signals'
 import { isAgentEngine, type AgentEngine, type CodexModelInfo } from '@kamin/bridge-contracts/types'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 // The names of models are their engine's: its list (engine:models). The last
 // list each engine reported is kept — through a read that fails, and across a
@@ -17,7 +18,7 @@ function namedModels(list: unknown): NamedModel[] {
     const { id, model, displayName, efforts } = m as Record<string, unknown>
     if (typeof id !== 'string' || typeof model !== 'string' || !model || typeof displayName !== 'string' || !displayName)
       return []
-    const variants = efforts && typeof efforts === 'object' && !Array.isArray(efforts)
+    const variants = isRecord(efforts)
       ? Object.fromEntries(Object.entries(efforts).filter((e): e is [string, string] => typeof e[1] === 'string'))
       : undefined
     return [{ id, model, displayName, ...(variants ? { efforts: variants } : {}) }]

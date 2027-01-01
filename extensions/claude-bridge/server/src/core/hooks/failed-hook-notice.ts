@@ -48,6 +48,8 @@ export function noticeFailedHooks(session: PtySession, entries: readonly JsonlEn
       hook ?? { event, source: { kind: 'bridge' } },
       hook ? `${hookName(hook.handler)} ${how}` : how,
       WITHOUT[event] ?? 'the chat went on without it',
+      '',
+      typeof entry.uuid === 'string' ? entry.uuid : undefined,
     )
     noticed = true
   }

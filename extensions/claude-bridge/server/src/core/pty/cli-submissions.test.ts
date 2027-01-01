@@ -4,14 +4,13 @@ import { inputActivity } from './input-activity'
 import type { SubmissionTransport } from './cli-submissions'
 import type { PtySession } from '../types/pty'
 import {
-  cancelTerminalCommand,
   driverSettles,
   driverNavigation,
   terminalCommandProgress,
   refuseTerminalCommand,
   settleTerminalCommand,
 } from './terminal-command-receipts'
-import { closeTerminalCommands, replayTerminalCommandReceipts } from './terminal-command-receipts'
+import { closeTerminalCommands } from './terminal-command-receipts'
 import { engineDrivers } from './engine-drivers'
 import { terminalDelivery } from './terminal-delivery'
 import { publishSubmission, replaySubmissionReceipts, submissionReceiptIds } from './submission-receipts'
@@ -290,7 +289,6 @@ describe('hybrid message receipts', () => {
     expect(f.frames.filter((row) => row.id === 'owner' && row.committed)).toHaveLength(1)
     f.frames.length = 0
     queue.replay()
-    replayTerminalCommandReceipts(f.session)
     expect(f.frames.filter((row) => row.id === 'owner')).toEqual([
       expect.objectContaining({ committed: true, snapshot: true }),
     ])
@@ -374,7 +372,6 @@ describe('hybrid message receipts', () => {
       settleTerminalCommand(f.session, 'compact', '')
       f.frames.length = 0
       f.queue.replay()
-      replayTerminalCommandReceipts(f.session)
       expect(f.frames.filter((row) => row.id === 'command')).toEqual([
         expect.objectContaining(
           result === 'commit' ? { committed: true, snapshot: true } : { rejected: true, snapshot: true },
@@ -439,47 +436,44 @@ describe('hybrid message receipts', () => {
       f.queue.close()
     },
   )
-  it.each(
-    [32, 255, 256, 257].flatMap((count) =>
-      ['committed', 'rejected', 'cancelled'].map((outcome) => ({ count, outcome })),
-    ),
-  )('replays one queue-owned final outcome within the same retention window: %j', ({ count, outcome }) => {
-    const f = fixture(false)
-    f.session.engine = 'antigravity'
-    driverSettles(f.session)
-    f.mod.submit = vi.fn((_text, _fallback, _id, accepted) => {
-      accepted?.()
-      return true
-    })
-    f.queue.submit('first', '/compact')
-    if (outcome === 'committed') settleTerminalCommand(f.session, 'compact', '')
-    else if (outcome === 'cancelled') cancelTerminalCommand(f.session, 'compact')
-    else refuseTerminalCommand(f.session, 'compact', 'Nothing to compact yet')
-    for (let i = 0; i < count; i++) {
-      f.queue.submit(`later-${i}`, '/rewind')
-      expect(settleTerminalCommand(f.session, 'rewind', '')).toBe(true)
-    }
-    f.frames.length = 0
-    f.queue.replay()
-    replayTerminalCommandReceipts(f.session)
-    const receipts = f.frames.filter((frame) => frame.id)
-    expect(receipts).toHaveLength(Math.min(256, count + 1))
-    expect(new Set(receipts.map((frame) => frame.id)).size).toBe(receipts.length)
-    expect(receipts.every((frame) => frame.snapshot && (frame.committed || frame.state === 'cancelled'))).toBe(true)
-    expect(receipts.filter((frame) => frame.id === 'first')).toHaveLength(count < 256 ? 1 : 0)
-    // Reattach uses the common registry, not queue.replay(). Both must know
-    // exactly the same retained outcomes, including the eviction boundary.
-    expect(submissionReceiptIds(f.session).sort()).toEqual(f.queue.ids().sort())
-    f.frames.length = 0
-    replaySubmissionReceipts(f.session)
-    expect(f.frames.filter((frame) => frame.id)).toEqual(receipts)
-    f.queue.close()
-  })
+  it.each([32, 255, 256, 257].flatMap((count) => ['committed', 'rejected'].map((outcome) => ({ count, outcome }))))(
+    'replays one queue-owned final outcome within the same retention window: %j',
+    ({ count, outcome }) => {
+      const f = fixture(false)
+      f.session.engine = 'antigravity'
+      driverSettles(f.session)
+      f.mod.submit = vi.fn((_text, _fallback, _id, accepted) => {
+        accepted?.()
+        return true
+      })
+      f.queue.submit('first', '/compact')
+      if (outcome === 'committed') settleTerminalCommand(f.session, 'compact', '')
+      else refuseTerminalCommand(f.session, 'compact', 'Nothing to compact yet')
+      for (let i = 0; i < count; i++) {
+        f.queue.submit(`later-${i}`, '/rewind')
+        expect(settleTerminalCommand(f.session, 'rewind', '')).toBe(true)
+      }
+      f.frames.length = 0
+      f.queue.replay()
+      const receipts = f.frames.filter((frame) => frame.id)
+      expect(receipts).toHaveLength(Math.min(256, count + 1))
+      expect(new Set(receipts.map((frame) => frame.id)).size).toBe(receipts.length)
+      expect(receipts.every((frame) => frame.snapshot && (frame.committed || frame.state === 'cancelled'))).toBe(true)
+      expect(receipts.filter((frame) => frame.id === 'first')).toHaveLength(count < 256 ? 1 : 0)
+      // Reattach uses the common registry, not queue.replay(). Both must know
+      // exactly the same retained outcomes, including the eviction boundary.
+      expect(submissionReceiptIds(f.session).sort()).toEqual(f.queue.ids().sort())
+      f.frames.length = 0
+      replaySubmissionReceipts(f.session)
+      expect(f.frames.filter((frame) => frame.id)).toEqual(receipts)
+      f.queue.close()
+    },
+  )
   it.each(
     engineDrivers().flatMap((driver) =>
       Object.entries(driver.terminalCommands ?? {}).flatMap(([command, source]) =>
         (['mod', 'fallback', 'arm'] as const).flatMap((route) =>
-          (['committed', 'rejected', 'cancelled', 'closed'] as const).map(
+          (['committed', 'rejected', 'closed'] as const).map(
             (outcome) => [driver.id, command, source, route, outcome] as const,
           ),
         ),
@@ -501,7 +495,6 @@ describe('hybrid message receipts', () => {
     if (route === 'arm') f.armed[0]!()
     if (outcome === 'committed') expect(settleTerminalCommand(f.session, source, '')).toBe(true)
     if (outcome === 'rejected') expect(refuseTerminalCommand(f.session, source, 'CLI refused')).toBe(true)
-    if (outcome === 'cancelled') expect(cancelTerminalCommand(f.session, source)).toBe(true)
     f.queue.close()
     closeTerminalCommands(f.session)
     // Exit cleanup and late transport callbacks must not produce another outcome.
@@ -510,7 +503,6 @@ describe('hybrid message receipts', () => {
     f.armed.forEach((accepted) => accepted())
     expect(settleTerminalCommand(f.session, source, '')).toBe(false)
     expect(refuseTerminalCommand(f.session, source, 'Late refusal')).toBe(false)
-    expect(cancelTerminalCommand(f.session, source)).toBe(false)
     const receipts = f.frames.filter(
       (frame) =>
         frame.id === 'command' &&
@@ -520,17 +512,11 @@ describe('hybrid message receipts', () => {
       expect.objectContaining(
         outcome === 'committed'
           ? { committed: true }
-          : outcome === 'cancelled'
-            ? { state: 'cancelled' }
-            : outcome === 'closed'
-              ? { state: 'uncertain' }
-              : { rejected: true },
+          : outcome === 'closed'
+            ? { state: 'uncertain' }
+            : { rejected: true },
       ),
     ])
-    if (outcome === 'cancelled') {
-      expect(receipts[0].committed).toBeUndefined()
-      expect(receipts[0].rejected).toBeUndefined()
-    }
   })
 
   it.each(['mod', 'fallback', 'arm'] as const)(

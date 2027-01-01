@@ -16,41 +16,22 @@
      too: Chromium keeps a layer for a scroller, and colour in the edges of its
      letters, only when the scroller has an opaque ground. */
   --page-ground: var(--kamin-page-ground, var(--bg-primary));
-  --bg-base: var(--bg-primary);
-  --bg-mantle: var(--bg-primary);
-  --bg-surface-hover: color-mix(in srgb, var(--text-primary) 4%, var(--bg-surface));
-  --bg-overlay-hover: color-mix(in srgb, var(--text-primary) 5%, var(--bg-overlay));
-  --bg-tint-red: color-mix(in srgb, var(--accent-red) 11%, var(--bg-primary));
   --bg-tint-red-soft: color-mix(in srgb, var(--accent-red) 24%, var(--bg-primary));
   --bg-tint-green: color-mix(in srgb, var(--accent-green) 11%, var(--bg-primary));
-  --bg-tint-green-soft: var(--bg-tint-green);
   --bg-tint-orange: color-mix(in srgb, var(--accent-orange) 11%, var(--bg-primary));
-  --bg-tint-blue: color-mix(in srgb, var(--accent-blue) 11%, var(--bg-primary));
   /* The line around a card inside the page. */
   --ring-soft: color-mix(in srgb, var(--ring) 65%, transparent);
 
   --text-subtext: var(--text-secondary);
   --text-muted-2: var(--text-muted);
-  --text-muted-light: var(--text-secondary);
 
   /* An accent under the pointer goes towards the text, a pressed one away. */
   --accent-blue-soft: color-mix(in srgb, var(--accent-blue) 80%, var(--text-primary));
   --accent-blue-soft-2: var(--accent-blue-soft);
-  --accent-blue-soft-3: var(--accent-blue-soft);
-  --accent-purple-soft: color-mix(in srgb, var(--accent-purple) 80%, var(--text-primary));
   --accent-green-soft: color-mix(in srgb, var(--accent-green) 80%, var(--text-primary));
-  --accent-red-dark: color-mix(in srgb, var(--accent-red) 84%, var(--bg-primary));
-  --accent-red-dark-2: var(--accent-red-dark);
-  --accent-red-dark-3: var(--accent-red-dark);
   --accent-orange-dark: var(--accent-orange);
-  --accent-yellow-dark: var(--accent-yellow);
-  --accent-rosewater: var(--accent-maroon);
-
-  /* The main action of a view is the one filled thing in it. */
 
   --overlay-modal: rgba(6, 6, 8, 0.42);
-  --overlay-soft: rgba(6, 6, 8, 0.28);
-  --overlay-deep: rgba(6, 6, 8, 0.56);
   --shadow-lg: var(--shadow-pop);
   --shadow-card: none;
   --shadow-modal: var(--shadow-pop);
@@ -90,42 +71,19 @@
   --tint-red-medium: color-mix(in srgb, var(--accent-red) 18%, transparent);
   --tint-red-border: color-mix(in srgb, var(--accent-red) 30%, transparent);
   --tint-red-border-strong: color-mix(in srgb, var(--accent-red) 40%, transparent);
-  --tint-blue-soft: color-mix(in srgb, var(--accent-blue) 6%, transparent);
-  --tint-blue-medium: color-mix(in srgb, var(--accent-blue) 12%, transparent);
-  --tint-blue-strong: color-mix(in srgb, var(--accent-blue) 25%, transparent);
-  --tint-blue-border: color-mix(in srgb, var(--accent-blue) 25%, transparent);
-  --tint-blue-border-strong: color-mix(in srgb, var(--accent-blue) 50%, transparent);
 
   /* `primary` is what links, focus and chosen marks wear. */
-  --accent-primary-soft: color-mix(in srgb, var(--accent-primary) 80%, var(--text-primary));
-  --accent-primary-soft-2: var(--accent-primary-soft);
-  --accent-primary-soft-3: var(--accent-primary-soft);
-  --bg-tint-primary: var(--bg-tint-blue);
-  --tint-primary-soft: color-mix(in srgb, var(--accent-primary) 6%, transparent);
   --tint-primary-medium: color-mix(in srgb, var(--accent-primary) 12%, transparent);
-  --tint-primary-strong: color-mix(in srgb, var(--accent-primary) 25%, transparent);
-  --tint-primary-border: color-mix(in srgb, var(--accent-primary) 25%, transparent);
-  --tint-primary-border-strong: color-mix(in srgb, var(--accent-primary) 50%, transparent);
   --tint-yellow-soft: color-mix(in srgb, var(--accent-yellow) 8%, transparent);
   --tint-yellow-medium: color-mix(in srgb, var(--accent-yellow) 12%, transparent);
-  --tint-yellow-strong: color-mix(in srgb, var(--accent-yellow) 18%, transparent);
   --tint-yellow-border: color-mix(in srgb, var(--accent-yellow) 30%, transparent);
   --tint-green-soft: color-mix(in srgb, var(--accent-green) 8%, transparent);
   --tint-green-medium: color-mix(in srgb, var(--accent-green) 14%, transparent);
-  --tint-green-strong: color-mix(in srgb, var(--accent-green) 18%, transparent);
   --tint-green-border: color-mix(in srgb, var(--accent-green) 40%, transparent);
-  --tint-purple-soft: color-mix(in srgb, var(--accent-purple) 8%, transparent);
-  --tint-purple-medium: color-mix(in srgb, var(--accent-purple) 12%, transparent);
-  --tint-purple-border: color-mix(in srgb, var(--accent-purple) 25%, transparent);
   --tint-orange-soft: color-mix(in srgb, var(--accent-orange) 14%, transparent);
   --tint-muted-soft: color-mix(in srgb, var(--text-muted) 8%, transparent);
   --tint-muted-medium: color-mix(in srgb, var(--text-muted) 18%, transparent);
-  --tint-overlay-scrim: color-mix(in srgb, var(--bg-sidebar) 70%, transparent);
-  --tint-overlay-heavy: color-mix(in srgb, var(--bg-sidebar) 92%, transparent);
   --tint-surface-soft: color-mix(in srgb, var(--bg-surface) 40%, transparent);
-  --tint-surface-medium: color-mix(in srgb, var(--bg-surface) 55%, transparent);
-  --tint-overlay-medium: color-mix(in srgb, var(--bg-overlay) 50%, transparent);
-  --tint-overlay-strong: color-mix(in srgb, var(--bg-overlay) 80%, transparent);
   --divider-soft: var(--line);
 
   --radius-xl: var(--radius-lg);
@@ -138,19 +96,15 @@
         (crates/metrics FS_*): 14 for labels, rows, tabs, menus, buttons and
         message text; 12 for secondary text (badges, timestamps, counters,
         hints, status). sm labels, md titles. Code keeps its
-        own 13. Older fine-grained tokens (fs-10, fs-base, fs-15, fs-18,
+        own 13. Older fine-grained tokens (fs-10, fs-base,
         fs-2xl, fs-xxs) remain as aliases into the canonical scale. ───── */
   --fs-code: 13px;
   --fs-xxs: var(--fs-xs);
   --fs-10: var(--fs-xs);
   --fs-base: var(--fs-sm);
-  --fs-15: var(--fs-md);
-  --fs-18: var(--fs-lg);
   --fs-2xl: var(--fs-lg);
 
   /* ── Line heights ──────────────────────────────────────── */
-  --lh-none: 1;
-  --lh-snug: 1.3;
   --lh-normal: 1.43;
   --lh-base: 1.5;
   --lh-relaxed: 1.6;
@@ -167,24 +121,11 @@
   --chat-pad-y: var(--space-3);
   --composer-radius: var(--radius-lg);
   --composer-min-h: 44px;
-  --composer-pad-y: var(--space-3);
-  --composer-pad-x: var(--space-3);
-  --sidebar-row-h: 34px;
-  --sidebar-header-h: 34px;
-  --sidebar-action-h: 34px;
-  --sidebar-fs: var(--fs-md);
-  --sidebar-row-pad-x: var(--space-2);
-  --sidebar-row-indent: var(--space-4);
-  --sidebar-row-radius: var(--radius-sm);
 
   /* ── Z-index scale ─────────────────────────────────────── */
-  --z-base: 1;
   --z-dropdown: 100;
   --z-sticky: 200;
-  --z-overlay: 1000;
   --z-modal: 9999;
   --z-toast-lower: 10000;
   --z-toast: 99999;
-
-  /* ── Transitions ──────────────────────────────────────── */
 }

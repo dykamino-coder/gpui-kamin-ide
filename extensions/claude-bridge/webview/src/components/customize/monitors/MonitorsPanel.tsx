@@ -10,16 +10,9 @@ import { ListSkeleton } from '../../ui/ListSkeleton'
 import { PanelError } from '../../ui/PanelError'
 import styles from './MonitorsPanel.module.css'
 import { errorText, ownErrors } from '../../../lib/own-errors'
+import { logClock } from '../../../lib/log-clock'
 
 type Monitor = Awaited<ReturnType<KaminBridgeApi['listMonitors']>>[number]
-
-function formatTime(ts: number): string {
-  const d = new Date(ts)
-  const hh = String(d.getHours()).padStart(2, '0')
-  const mm = String(d.getMinutes()).padStart(2, '0')
-  const ss = String(d.getSeconds()).padStart(2, '0')
-  return `${hh}:${mm}:${ss}`
-}
 
 export function MonitorsPanel(): JSX.Element {
   const bridge = useBridge()
@@ -173,7 +166,7 @@ function MonitorOutput({ id }: { id: string }): JSX.Element {
       {log.length === 0 && <div class={styles.logEmpty}>No output yet.</div>}
       {log.map((e, i) => (
         <div key={e.seq ?? i} class={`${styles.row} ${styles[`stream-${e.stream}`] ?? ''}`}>
-          <span class={styles.ts}>{formatTime(e.ts)}</span>
+          <span class={styles.ts}>{logClock(e.ts)}</span>
           <span class={styles.stream}>{e.stream}</span>
           <span class={styles.text}>{e.text}</span>
         </div>

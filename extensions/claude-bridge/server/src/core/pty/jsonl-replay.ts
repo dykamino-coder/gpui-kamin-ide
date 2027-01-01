@@ -1,22 +1,17 @@
 import { isTranscriptRecord } from '../../shared/jsonl-record'
 // ============================================================================
-// Bounded replay pipeline: transcript file → WebSocket.
-//
-// The replay used to parse the WHOLE transcript into one array, keep it alive
-// for the whole (backpressure-stretched) emission, and cut frames by RECORD
-// count (200). A 177 MiB transcript therefore lived in memory several times per
-// replaying client, and 200 large records made a frame that the 16 MiB send cap
-// rejects even on an idle socket — retried every 250 ms forever.
-//
-// Now a replay is two streaming passes:
+// Bounded replay pipeline: transcript file → WebSocket, in two streaming
+// passes:
 //   1. index — read forward once, parse each record once (stats hooks, segment
 //      index, compact boundaries) and keep ONLY its byte range (16 bytes per
 //      record instead of the record);
 //   2. emit — cut batches by SOURCE BYTES (and a record cap), read each batch's
 //      byte range back from disk, parse, send, drop. Memory is one batch.
-// Delivery waits for the socket to drain instead of re-serialising a rejected
-// frame, distinguishes a frame that can never fit from temporary pressure, and
-// stops on cancellation.
+//
+// By bytes, because 200 large records make a frame over the 16 MiB send cap,
+// which no idle socket can take. Delivery waits for the socket to drain instead
+// of re-serialising a rejected frame, distinguishes a frame that can never fit
+// from temporary pressure, and stops on cancellation.
 // ============================================================================
 
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'

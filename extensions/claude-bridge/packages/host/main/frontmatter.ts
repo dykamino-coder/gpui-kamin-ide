@@ -1,6 +1,7 @@
 // The front matter of a skill, command, agent or style, read as the Claude CLI
 // reads it.
 import YAML from 'yaml'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 /** The text between the `---` marks, or null without them. */
 export function extractFrontmatter(content: string): string | null {
@@ -18,7 +19,7 @@ export function firstBodyLine(content: string, fallback = ''): string {
 export function parseFrontmatter(block: string): Record<string, unknown> {
   try {
     const parsed: unknown = YAML.parse(block)
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {}
+    return isRecord(parsed) ? parsed : {}
   } catch {
     return parseEachField(block)
   }

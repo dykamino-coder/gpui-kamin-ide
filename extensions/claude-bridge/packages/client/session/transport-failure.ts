@@ -15,7 +15,7 @@ const labels = {
 
 export type TransportFailure = keyof typeof labels
 const brief: Record<TransportFailure, string> = {
-  refused: 'Refused', reset: 'Reset', timeout: 'Timed out', dns: 'DNS error',
+  refused: 'Refused', reset: 'Dropped', timeout: 'Timed out', dns: 'DNS error',
   unreachable: 'Unreachable', denied: 'Denied', tls: 'TLS error', upgrade: 'WS error',
   address: 'Bad URL', network: 'Offline',
 }

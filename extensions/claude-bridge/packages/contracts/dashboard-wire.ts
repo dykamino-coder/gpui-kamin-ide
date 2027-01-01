@@ -3,6 +3,7 @@
 // one only through these readers, so a frame either side does not declare
 // neither compiles nor reaches a handler.
 import { WIRE, readWireAnswer, type WireRefusal } from './wire-versions.js'
+import { isRecord } from './is-record.js'
 
 /** Events of the server's bus the feed forwards, numbered (`seq`). */
 export type DashboardEventType =
@@ -96,7 +97,7 @@ type Fields = Record<string, unknown>
 function parse(raw: unknown): Fields | null {
   try {
     const value: unknown = JSON.parse(typeof raw === 'string' ? raw : String(raw))
-    return value && typeof value === 'object' && !Array.isArray(value) && typeof (value as Fields).type === 'string'
+    return isRecord(value) && typeof (value as Fields).type === 'string'
       ? (value as Fields)
       : null
   } catch {

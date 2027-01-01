@@ -1,7 +1,7 @@
 //! Страницы Customize прямо из манифестов builtin-расширений (без RPC).
 
-pub use crate::events::{CzContainer, CzPage};
-use crate::host::connect::register_dynamic_webview;
+use crate::events::CzContainer;
+use crate::host::customize_snapshot::container;
 use crate::host::paths::dev_repo;
 use serde_json::Value;
 
@@ -37,46 +37,15 @@ pub fn customize_pages_from_manifests() -> Vec<CzContainer> {
             continue;
         };
         for c in cz {
-            let Some(cid) = c.get("id").and_then(Value::as_str) else {
-                continue;
-            };
-            let Some(arr) = views.get(cid).and_then(Value::as_array) else {
-                continue;
-            };
-            let pages: Vec<CzPage> = arr
-                .iter()
-                .filter_map(|v| {
-                    let id = v.get("id").and_then(Value::as_str)?;
-                    register_dynamic_webview(id);
-                    Some(CzPage {
-                        id: id.to_string(),
-                        name: v
-                            .get("name")
-                            .and_then(Value::as_str)
-                            .unwrap_or(id)
-                            .to_string(),
-                        icon: v
-                            .get("icon")
-                            .and_then(Value::as_str)
-                            .unwrap_or("circle-small")
-                            .to_string(),
-                    })
-                })
-                .collect();
-            out.push(CzContainer {
-                id: cid.to_string(),
-                title: c
-                    .get("title")
-                    .and_then(Value::as_str)
-                    .unwrap_or(cid)
-                    .to_string(),
-                icon: c
-                    .get("icon")
-                    .and_then(Value::as_str)
-                    .unwrap_or("circle-small")
-                    .to_string(),
-                views: pages,
-            });
+            // Контейнер без объявленных вью не показывается.
+            let own = c
+                .get("id")
+                .and_then(Value::as_str)
+                .and_then(|id| views.get(id))
+                .and_then(Value::as_array);
+            if let Some(own) = own {
+                out.extend(container(c, |_| own.iter().collect()));
+            }
         }
     }
     out

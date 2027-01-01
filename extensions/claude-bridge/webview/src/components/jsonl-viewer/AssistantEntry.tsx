@@ -135,7 +135,7 @@ export function AssistantEntry({ entry: row, toolResults }: AssistantEntryProps)
       </div>
       {entry.localCommand && entry.navigation
         ? <NavigationPanel panel={entry.navigation} />
-        : entry.localCommand && typeof content === 'string'
+        : entry.localCommand && !(entry.localResponseTitle && !entry.localResponseKind) && typeof content === 'string'
         ? <><div style="max-height:320px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;margin-bottom:8px">{content}</div><OpenTerminalButton class="assistant-terminal" /></>
         : typeof content === 'string'
         ? <JsonlTextBlock text={content} />

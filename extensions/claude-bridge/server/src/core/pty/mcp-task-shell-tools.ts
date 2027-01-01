@@ -15,6 +15,7 @@ import { cancelMcpTask, mcpTasks } from './mcp-tasks'
 import { taskPending, type TaskRecord } from './mcp-task-store'
 import { TASK_ASKED, TASK_CANCEL_REASON, type TaskCancelReason } from './mcp-task-record'
 import type { PtySession } from '../types/pty'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 export interface ShellToolResult {
   content: { type: 'text'; text: string }[]
@@ -94,10 +95,7 @@ export async function requestTaskCancellation(
       ? describe(task)
       : text(`Cancellation not accepted for server task ${id}: task or owner not found.`, true)
   } catch (error) {
-    return text(
-      `Cancellation not accepted for server task ${id}: ${error instanceof Error ? error.message : String(error)}; retry this call.`,
-      true,
-    )
+    return text(`Cancellation not accepted for server task ${id}: ${errorText(error)}; retry this call.`, true)
   }
 }
 

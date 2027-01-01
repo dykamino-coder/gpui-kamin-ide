@@ -1,5 +1,5 @@
-//! tokenColors contributed-темы → оверлей SyntaxColors gpui-component
-//! (задача #71). Оверлей хранится глобально: `apply` вливает его в
+//! tokenColors contributed-темы → оверлей SyntaxColors gpui-component.
+//! Оверлей хранится глобально: `apply` вливает его в
 //! highlight-тему редактора при каждом перекладе темы, а SetThemeChoice
 //! чистит его при возврате на builtin-тему.
 
@@ -87,7 +87,7 @@ pub(super) fn own_syntax(kind: kamin_theme::ThemeKind) -> serde_json::Value {
     serde_json::Value::Object(out)
 }
 
-/// TextMate tokenColors → оверлей SyntaxColors (задача #71). Правила идут по
+/// TextMate tokenColors → оверлей SyntaxColors. Правила идут по
 /// порядку, поздние переопределяют (семантика VS Code); селектор матчится
 /// ДЛИННЕЙШИМ префиксом таблицы по границам точек. fontStyle: italic/underline
 /// переносим, bold нет (формат font_weight у gpui-component другой).

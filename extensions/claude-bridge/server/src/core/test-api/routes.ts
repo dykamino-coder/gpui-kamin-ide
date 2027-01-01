@@ -16,6 +16,7 @@ import { sendFrameNow } from '../pty/session-wire'
 import type { ServerMessage } from '@kamin/bridge-contracts/mcp-protocol'
 import { createToken, listTokens } from '../auth/tokens'
 import { registeredTimers } from '../utils/registered-timers'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.test-api.routes')
 
@@ -117,7 +118,7 @@ export function createTestRoutes(): Hono {
       const result = await sendMcpCall(sessionId, body.toolName, body.input || {})
       return c.json({ result })
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err)
+      const msg = errorText(err)
       return c.json({ error: msg }, 500)
     }
   })
@@ -174,7 +175,7 @@ export function createTestRoutes(): Hono {
 
       return c.json({ requestId, result })
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err)
+      const msg = errorText(err)
       return c.json({ requestId, error: msg }, 500)
     }
   })

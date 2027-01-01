@@ -8,6 +8,7 @@ import type { CodexHost } from '../codex/codex-host'
 import type { CodexAgentSession } from '../codex/codex-session'
 import { lifecycleLog } from '../logging/lifecycle'
 import { registeredTimers } from '../utils/registered-timers'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 const { setTimeout } = registeredTimers('core.pty.codex-thread')
 const DEAD_NOTICE_GRACE_MS = 1_500
@@ -33,8 +34,6 @@ export interface ThreadChat {
   resumed(): void
   say(text: string, level: 'warning' | 'error'): void
 }
-
-const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
 export class CodexThread {
   private offEvents: () => void = () => {}
@@ -102,7 +101,7 @@ export class CodexThread {
         lifecycleLog('codex_recover_done', ids)
         resumed = true
       } catch (error) {
-        this.chat.say(`ChatGPT could not be restarted: ${reasonOf(error)}`, 'error')
+        this.chat.say(`ChatGPT could not be restarted: ${errorText(error)}`, 'error')
         lifecycleLog('codex_recover_failed', { ...ids, error })
         await this.endAfterNotice(code)
       } finally {
@@ -149,7 +148,7 @@ export class CodexThread {
           lifecycleLog('codex_move_done', ids)
         }
       } catch (error) {
-        this.chat.say(`ChatGPT could not continue on the server's current sign-in: ${reasonOf(error)}`, 'error')
+        this.chat.say(`ChatGPT could not continue on the server's current sign-in: ${errorText(error)}`, 'error')
         lifecycleLog('codex_move_failed', { ...ids, error })
         await this.endAfterNotice(null)
       } finally {

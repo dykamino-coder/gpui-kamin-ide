@@ -19,6 +19,7 @@ import { isMainChatUserEntry } from '@kamin/bridge-contracts/transcript-roles'
 import { promptDisplayText } from '@kamin/bridge-submissions'
 import { withoutContextBlocks } from '../engine/context-block'
 import { runtimeCounter } from '../utils/runtime-counters'
+import { keepLatest } from '@kamin/bridge-contracts/keep-latest'
 
 export type TitleSource = 'fallback' | 'osc' | 'ai' | 'prompt' | 'custom'
 
@@ -106,11 +107,8 @@ function conversationKeys(session: PtySession): string[] {
 
 function rememberConversationTitle(session: PtySession, state: { title: string; source: TitleSource }): void {
   for (const id of conversationKeys(session)) {
-    const key = `${session.tokenId}\0${id}`
-    conversationTitles.delete(key)
-    conversationTitles.set(key, state)
+    keepLatest(conversationTitles, `${session.tokenId}\0${id}`, state, MAX_REMEMBERED)
   }
-  while (conversationTitles.size > MAX_REMEMBERED) conversationTitles.delete(conversationTitles.keys().next().value!)
 }
 
 /** The session's conversation was just named: file the title it already

@@ -22,13 +22,9 @@ type Phase =
 
 const RESULT_LINGER_MS = 4000
 
-/** Download the session transcript. Shows progress and, crucially, FAILURE.
- *
- *  It used to be `void bridge.downloadJsonl(tabId)` — the promise discarded. So
- *  when the export of a big session failed (it crosses as ONE WS message and hit
- *  a 30s timeout), the button did nothing at all: no file, no error, no hint.
- *  The user's report was literally "the jsonl of this chat never downloaded to
- *  the folder". A control that can fail must be able to say so. */
+/** Download the session transcript. Shows progress and FAILURE: a big session
+ *  crosses as ONE WS message and can hit a 30s timeout, and without a word the
+ *  button would seem to do nothing. */
 export function DownloadJsonlButton({ onDownload, menu, label = 'Download session log' }: DownloadJsonlButtonProps): JSX.Element {
   const [phase, setPhase] = useState<Phase>({ k: 'idle' })
   const bridge = useBridge()

@@ -4,6 +4,7 @@ import { showToast } from '../../../signals/toasts'
 import { useTemporaryStatus } from '../shared/useTemporaryStatus'
 import { writeClipboardText } from '../../../lib/clipboard'
 import { formatHookDeclaration, type ApprovalHandler } from './hook-approval-display'
+import { errorText } from '../../../lib/own-errors'
 
 interface Props { disabled: boolean; pluginId: string; handler: ApprovalHandler }
 
@@ -15,7 +16,7 @@ export function CopyDeclaration({ disabled, pluginId, handler }: Props): JSX.Ele
       confirm('Copied')
     } catch (err) {
       confirm('')
-      showToast({ type: 'error', title: pluginId, message: err instanceof Error ? err.message : String(err) })
+      showToast({ type: 'error', title: pluginId, message: errorText(err) })
     }
   }
   return (

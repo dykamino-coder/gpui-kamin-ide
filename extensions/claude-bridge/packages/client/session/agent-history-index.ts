@@ -1,6 +1,7 @@
 import { agentReceipt, agentNotices, isAgentTerminal } from './agent-receipt.js'
 import type { JsonlEntry, ToolResultBlock, ToolUseBlock } from './transcript-model.js'
 import { lineEngine } from './line-engine.js'
+import { keepLatest, addLatest } from './util.js'
 
 // A bounded lifecycle projection for the Agents panel. No prompt, output,
 // image, thinking or parent transcript is retained by the background scan.
@@ -123,8 +124,7 @@ export class AgentHistoryIndex {
   // a name, so replaying all notices at the end can finish the wrong child.
   private teamEvent(row: Row): void {
     if (!this.latest) return
-    if (this.events.size === MAX_RUNS * 2) this.events.delete(this.events.keys().next().value!)
-    this.events.set(row, this.latest)
+    keepLatest(this.events, row, this.latest, MAX_RUNS * 2)
     this.dirty = true
   }
 
@@ -137,8 +137,7 @@ export class AgentHistoryIndex {
     const type = field(block.input?.type)
     if (name === 'SendMessage' && recipient) {
       if (type && type !== 'message' && type !== 'shutdown_request') return
-      if (this.followUps.size === MAX_RUNS) this.followUps.delete(this.followUps.values().next().value!)
-      this.followUps.add(id)
+      addLatest(this.followUps, id, MAX_RUNS)
     } else if (name !== 'TeamDelete' || !team) return
     const input = name === 'SendMessage' ? { recipient, type } : { team_name: team }
     const content = [{ type: 'tool_use', id, name, input }]

@@ -10,6 +10,7 @@ import { keptMessage, notWritten, sameDraft } from './kept-message.js'
 import { ReturnedOverDrafts, saveBeside, type PutBack } from './returned-over.js'
 import type { DraftReturn } from './draft-recovery.js'
 import type { HostFrame } from '@kamin/bridge-contracts/workspace-protocol'
+import { keepLatest } from '@kamin/bridge-contracts/keep-latest'
 
 type DraftFiles = Pick<WorkspaceDrafts, 'get' | 'update'> & Partial<Pick<WorkspaceDrafts, 'busy'>>
 
@@ -55,9 +56,7 @@ export class WorkspaceRefusalRestores {
    *  tells later whether anything in the draft was written after the send. */
   sent(tabId: string, id: string): void {
     const owner = this.owner(tabId), key = JSON.stringify([owner, id])
-    this.sentAt.delete(key)
-    this.sentAt.set(key, this.drafts.get(owner).revision)
-    if (this.sentAt.size > 4096) this.sentAt.delete(this.sentAt.keys().next().value!)
+    keepLatest(this.sentAt, key, this.drafts.get(owner).revision, 4096)
   }
 
   /** Writes a returned message into the tab's draft. `asked`: the user took

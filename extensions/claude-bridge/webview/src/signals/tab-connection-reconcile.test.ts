@@ -4,7 +4,6 @@ import type { ConnectionState, TabInfo } from '@kamin/bridge-contracts/types'
 import {
   applyConnectionEvent,
   CLOSED_TABS_REMEMBERED,
-  ConnectionSnapshotRequestGate,
   forgetTabConnection,
   isClosedTab,
   mergeInitialTabSnapshot,
@@ -112,26 +111,6 @@ describe('tab connection reconciliation', () => {
     const result = mergeReconnectTabSnapshot(current, [], baseline)
 
     expect(result.map(item => item.id)).toEqual(['B'])
-  })
-
-  it('ignores an older reconnect snapshot response after a newer request begins', async () => {
-    const gate = new ConnectionSnapshotRequestGate()
-    let resolveFirst!: (value: string) => void
-    const firstResponse = new Promise<string>((resolve) => { resolveFirst = resolve })
-    const applied: string[] = []
-
-    const first = gate.begin()
-    const firstApply = firstResponse.then((value) => {
-      if (gate.isCurrent(first)) applied.push(value)
-    })
-    const second = gate.begin()
-    if (gate.isCurrent(second)) applied.push('newer')
-    resolveFirst('stale')
-    await firstApply
-
-    expect(applied).toEqual(['newer'])
-    gate.invalidate(second)
-    expect(gate.isCurrent(second)).toBe(false)
   })
 
   it('rejects late events after close until authoritative membership returns', () => {

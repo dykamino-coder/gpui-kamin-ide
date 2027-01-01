@@ -1,4 +1,5 @@
 /** Data projection with selected context, without CodeMirror instances or document snapshots. */
+import { isRecord } from './is-record.js'
 export interface FilePanelSelection {
   path: string
   startLine: number
@@ -24,7 +25,7 @@ export interface FilePanelState {
 
 const MAX_BYTES = 2 * 1024 * 1024
 function object(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid FilePanel state object')
+  if (!isRecord(value)) throw new Error('Invalid FilePanel state object')
   return value as Record<string, unknown>
 }
 function path(value: unknown): string {

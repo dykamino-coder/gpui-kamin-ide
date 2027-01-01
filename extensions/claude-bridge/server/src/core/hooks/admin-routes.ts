@@ -34,11 +34,11 @@ export function findOwnedLiveSession<T extends { tokenId: string; ws?: unknown }
 
 export function addHookAdminRoutes(app: Hono): void {
   // Auth gate for the management/UI endpoints below. The CLI webhook
-  // (`/:sessionId/:event/:hookId`) authenticates with the per-session
-  // mcpToken and is intentionally NOT covered here. Everything else —
-  // /test (spawns bash), /emit (fires host command hooks), /library, /log,
-  // /merged, /active — requires a valid API token. These used to be wide
-  // open: an unauthenticated caller could run arbitrary server-side shell.
+  // (`/:sessionId/:event/:hookId`) authenticates with the per-session mcpToken
+  // and is intentionally NOT covered here. Everything else — /test (spawns
+  // bash), /emit (fires host command hooks), /library, /log, /merged, /active —
+  // requires a valid API token: without it anyone could run arbitrary
+  // server-side shell.
   const requireApiToken = async (c: Context, next: Next): Promise<Response | void> => {
     if (!(await resolveCaller(c))) {
       return c.json({ error: 'Unauthorized' }, 401)

@@ -68,7 +68,7 @@ function countUsage(src: Readable, onUsage: NonNullable<NativeMitmOptions['onUsa
 }
 
 /** A /v1/messages POST that comes back non-SSE gives the CLI its full answer
- *  (→ JSONL → chat) but nothing to stream word by word (#73). The CLI's own
+ *  (→ JSONL → chat) but nothing to stream word by word. The CLI's own
  *  non-streaming calls (title, quota, count_tokens) are no such case:
  *  `wantedSse` marks the true one. */
 export function logMissingStream({ req, opts }: MitmExchange, status: number, contentType: string): void {

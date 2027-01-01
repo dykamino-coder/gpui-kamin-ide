@@ -3,6 +3,7 @@ import { permissionCheck } from '../hooks/permission-request'
 import type { PtySession } from '../types/pty'
 import type { EngineDriver } from './engine-driver'
 import { approvedMode, askPlanApproval, notePlanMode, planAwaitingApproval } from './plan-approval'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 export async function runPlanModeTool(
   session: PtySession,
@@ -65,7 +66,7 @@ export async function runPlanModeTool(
     return text(`Plan approved and native ${mode} mode confirmed. You may execute the approved plan.`)
   } catch (error) {
     return text(
-      `Plan operation did not complete: ${error instanceof Error ? error.message : String(error)}. Check the displayed native mode before proceeding.`,
+      `Plan operation did not complete: ${errorText(error)}. Check the displayed native mode before proceeding.`,
       true,
     )
   }

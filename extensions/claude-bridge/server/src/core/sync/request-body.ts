@@ -2,6 +2,7 @@
 import crypto from 'node:crypto'
 import type { Context } from 'hono'
 import { SYNC_MAX_BODY_BYTES, SYNC_MAX_NODES } from '@kamin/bridge-contracts/component-limits'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 const MAX_STRING_BYTES = 1024 * 1024
 
@@ -48,7 +49,7 @@ export async function readSnapshot<T>(c: Context): Promise<Upload<T>> {
 }
 
 function validateSnapshotShape(root: unknown): void {
-  if (!root || typeof root !== 'object' || Array.isArray(root)) throw new Error('Invalid sync snapshot')
+  if (!isRecord(root)) throw new Error('Invalid sync snapshot')
   const stack: Array<{ value: unknown; depth: number }> = [{ value: root, depth: 0 }]
   let nodes = 0
   while (stack.length > 0) {

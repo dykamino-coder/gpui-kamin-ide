@@ -16,8 +16,8 @@ import { destroySession } from './session-teardown'
 const { clearTimeout, setTimeout } = registeredTimers('core.pty.session-attach')
 
 // How long a session survives after its client WS drops without an explicit
-// session:end. Killing the CLI the instant the socket closed is what used to
-// corrupt conversation JSONL (mid-write kill + instant-reconnect double writer) — see task #44.
+// session:end. Killing the CLI the instant the socket closed would corrupt the
+// conversation JSONL (mid-write kill + instant-reconnect double writer).
 export function detachGraceMs(): number {
   return Number(process.env.OCB_DETACH_GRACE_MS || 10 * 60 * 1000)
 }

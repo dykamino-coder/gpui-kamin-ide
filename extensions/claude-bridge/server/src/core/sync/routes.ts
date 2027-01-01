@@ -12,6 +12,7 @@ import { readSnapshot, type Upload } from './request-body'
 import { readSkillsReloadTelemetry } from './skills-reload-telemetry'
 import { writeProjectFiles, writeUserFiles } from './snapshot-files'
 import { prepareSyncStorage } from './storage'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 const isProjectPath = (value: unknown): value is string =>
   typeof value === 'string' && value.length > 0 && value.length <= 4_096
@@ -101,7 +102,7 @@ export function createSyncRoutes(): Hono {
         if (found === 'directory') return c.json({ error: 'Is a directory' }, 400)
         return c.json(found)
       } catch (err) {
-        return c.json({ error: err instanceof Error ? err.message : String(err) }, 404)
+        return c.json({ error: errorText(err) }, 404)
       }
     }),
   )

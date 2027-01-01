@@ -196,15 +196,10 @@ export async function repairTranscriptForResume(
   }
 }
 
-/** Read the most recent real assistant model without loading a large transcript.
- * An explicit --model overrides Claude Code's restored model on --resume, so
- * the server must recover it before applying a new-session default. */
-export function lastModelFromJsonlTail(jsonlPath: string): string | null {
-  return lastModelEntryFromJsonlTail(jsonlPath)?.model ?? null
-}
-
-/** Как `lastModelFromJsonlTail`, но с меткой времени записи: выбор модели,
- *  сделанный ПОЗЖЕ последнего ответа, обязан пережить респаун (INC-2026-0053). */
+/** The model of the latest real answer and the time of its row, without loading a
+ *  large transcript. An explicit --model overrides the model Claude Code restores on
+ *  --resume, so the server must know it before it applies a new-session default; a
+ *  model the person chose after that answer survives the respawn (INC-2026-0053). */
 export function lastModelEntryFromJsonlTail(
   jsonlPath: string,
   /** Only answers of this engine: a projection can also hold turns imported from another one. */
@@ -232,10 +227,6 @@ export function lastEffortEntryForResume(
   conversationId: string,
 ): { effort: string; timestamp: string } | null {
   return lastEffortEntryFromJsonlTail(transcriptPathOf(settingsDir, conversationId))
-}
-
-export function lastModelForResume(settingsDir: string, conversationId: string): string | null {
-  return lastModelEntryForResume(settingsDir, conversationId)?.model ?? null
 }
 
 export function lastModelEntryForResume(

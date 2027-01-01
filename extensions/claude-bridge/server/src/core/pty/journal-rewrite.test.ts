@@ -89,3 +89,11 @@ it('leaves the server free between the pieces of a long chat', async () => {
   expect(preparing).toBeGreaterThan(8)
   expect(turns - preparing).toBeGreaterThan(8)
 })
+
+it('leaves nothing of a copy that could not be put in its place', async () => {
+  save(history())
+  const refused = vi.spyOn(fs.promises, 'rename').mockRejectedValue(new Error('the disk said no'))
+  await expect(copyThreadTranscript(file, 't1', 't2')).rejects.toThrow('the disk said no')
+  refused.mockRestore()
+  expect(fs.readdirSync(dir)).toEqual(['t1.jsonl'])
+})

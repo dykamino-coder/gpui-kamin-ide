@@ -58,8 +58,6 @@ function lookupOptions(options: RuntimeLookupOptions): Required<Pick<RuntimeLook
   }
 }
 
-/** Resolve Git for Windows Bash without ever accepting System32\\bash.exe,
- * which is the WSL launcher and fails on machines without a WSL distro. */
 /** The host's own lookups are cached: the install does not change under a running host. */
 const defaultLookups = new Map<string, Promise<string>>()
 function cachedLookup(key: string, options: RuntimeLookupOptions, find: () => Promise<string>): Promise<string> {
@@ -73,6 +71,8 @@ function cachedLookup(key: string, options: RuntimeLookupOptions, find: () => Pr
   return found
 }
 
+/** Resolve Git for Windows Bash without ever accepting System32\\bash.exe,
+ * which is the WSL launcher and fails on machines without a WSL distro. */
 export function findBashExecutable(options: RuntimeLookupOptions = {}): Promise<string> {
   return cachedLookup('bash', options, () => lookupBash(options))
 }

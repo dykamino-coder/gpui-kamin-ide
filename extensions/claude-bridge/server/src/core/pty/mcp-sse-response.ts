@@ -4,6 +4,7 @@ import { periodic, type Periodic } from '../utils/periodic-timers'
 import type { mcpProgress } from './mcp-progress'
 import { jsonRpcError } from './mcp-request'
 import { deliveredByteStream, type DeliveryFrame } from './mcp-tool-notify'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 // 25s < CLI's 60s fetch timeout, and well under any commonly seen corp
 // proxy idle-drop window. Spec-allowed `:`-comment lines are ignored by
@@ -61,7 +62,7 @@ export function sseResponse(
       try {
         send(message(await work(answer.progress?.update)), answer.delivered)
       } catch (err) {
-        const error = err instanceof Error ? err.message : String(err)
+        const error = errorText(err)
         warnLog('SSE stream handler error', { sessionId: answer.sessionId, error })
         send(message(jsonRpcError(answer.id ?? undefined, -32603, error)))
       }

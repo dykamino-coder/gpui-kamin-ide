@@ -6,7 +6,7 @@ import { useBridgeListeners } from './useBridgeListeners'
 import { parseAgentEntries } from '../signals/agent-lifecycle'
 import { tabAgentTrees } from '../signals/agents'
 import { activeTabId } from '../signals/tabs'
-import { agentEntriesWithLive, subagentTileState, clearAgentTabState, agentSelectionKey, fullscreenAgentId, tabAgentHistory } from '../signals/agents'
+import { agentEntriesWithLive, subagentTileState, clearAgentTabState, tabAgentHistory } from '../signals/agents'
 import { joinFinishedAgents, partitionAgents, type AgentInfo } from '@kamin/bridge-client/chat-view'
 import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 
@@ -72,11 +72,8 @@ describe('INC-2026-0007 actual subagent listener and reader', () => {
     activeTabId.value = 'b'
     listeners.get('onJsonlSubagentEntries')!('a', 'worker', [{ uuid: 'late-a' }], 'agent-id-a')
     expect(entries('b', 'id-b')).toEqual(['b1'])
-    fullscreenAgentId.value = agentSelectionKey('b', { id: 'b', name: 'worker' } as AgentInfo)
-    const selection = fullscreenAgentId.value
     clearAgentTabState('a')
     expect(entries('b', 'id-b')).toEqual(['b1'])
-    expect(fullscreenAgentId.value).toBe(selection)
   })
   it('requires stable identity when two runs or teams share a display name', () => {
     ingest('a', 'worker', 'agent-first', 'first')
@@ -92,8 +89,6 @@ describe('INC-2026-0007 actual subagent listener and reader', () => {
     const second = { ...first, id: 'spawn-second', teamName: 'team-b' }
     const history = joinFinishedAgents(joinFinishedAgents([], [first]), [second, first, second])
     expect(history).toEqual([second, first])
-    expect(agentSelectionKey('a', first)).not.toBe(agentSelectionKey('a', second))
-    expect(agentSelectionKey('a', first)).not.toBe(agentSelectionKey('b', first))
     expect(partitionAgents(undefined, history).completed.count).toBe(2)
   })
 

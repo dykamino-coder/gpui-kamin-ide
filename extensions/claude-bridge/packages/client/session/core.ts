@@ -61,7 +61,7 @@ export class SessionProtocol<S extends SessionSocket, M extends { type: string }
       this.authenticatedSessionId = session
       // Bind the journal before state listeners see the replacement session.
       // Unstamped restarts still wait for the separate identity announcement.
-      if (typeof id === 'string' && id && typeof msg.revision === 'number' && this.adopt(id, msg.revision, session, session))
+      if (typeof id === 'string' && id && typeof msg.revision === 'number' && this.adopt(id, msg.revision, session, session, msg.continues))
         this.host.switchedConversation?.(id, typeof msg.continues === 'string' ? msg.continues : undefined)
     }
     return true
@@ -137,8 +137,9 @@ export class SessionProtocol<S extends SessionSocket, M extends { type: string }
   }
 
   /** The server reported conversation `id` for this tab's live session. Returns
-   *  whether the tab adopted it. Stale and repeated announcements change nothing. */
-  adopt(id: string, revision?: number, sessionId?: string, current = this.host.sessionId()): boolean {
+   *  whether the tab adopted it. Stale and repeated announcements change nothing.
+   *  `continues`: the identity of the same chat it takes over. */
+  adopt(id: string, revision?: number, sessionId?: string, current = this.host.sessionId(), continues?: unknown): boolean {
     const outcome = this.identity.announce(id, { revision, sessionId }, current)
     if (outcome.kind === 'stale') return false
     if (outcome.kind === 'repeated') {
@@ -154,7 +155,7 @@ export class SessionProtocol<S extends SessionSocket, M extends { type: string }
       return false
     }
     // A DIFFERENT conversation must not keep writing into the old one's records.
-    if (outcome.changed) this.host.conversationReset('changed')
+    if (outcome.changed) this.host.conversationReset(continues === outcome.previous ? 'continued' : 'changed')
     this.host.adopted(id)
     if (outcome.ack) this.send({ type: 'session:conversation-id-ack', conversationId: id, ...outcome.ack })
     return true

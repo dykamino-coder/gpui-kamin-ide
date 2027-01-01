@@ -1,6 +1,7 @@
 import type { EngineRefusalKind } from '@kamin/bridge-contracts/types'
 import { sendFrameNow } from './session-wire'
 import { WebSocket as WS } from 'ws'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 /** Движок не запускается на этом сервере. Остальные ошибки запуска относятся к чату. */
 export class EngineUnavailableError extends Error {}
@@ -9,7 +10,7 @@ type ErrorSocket = Pick<WS, 'readyState' | 'send' | 'close'>
 
 /** Why a chat did not open, whether or not the reason ends its own sentence. */
 export function retryOpening(what: string, error: unknown): string {
-  const reason = error instanceof Error ? error.message : String(error)
+  const reason = errorText(error)
   return `${what}: ${reason.replace(/[.\s]+$/, '')}. Retry opening the chat.`
 }
 

@@ -1,8 +1,7 @@
-// Service notices about the user's hooks and configuration. Everything a
-// session start learns about declarations it cannot honour is ONE collapsed
-// conversation entry (subtype hook_summary), identical for every engine; its
-// UUID is derived from the conversation and the set, so a repeated start with
-// the same set (a switch back and forth, a reconnect) never shows it twice.
+// Service notices about the user's hooks and configuration. What a session start
+// cannot honour is ONE collapsed entry (subtype hook_summary), identical for every
+// engine; its UUID comes from the conversation and the set, so a repeated start
+// with the same set (a switch back and forth, a reconnect) never shows it twice.
 import { createHash, randomUUID } from 'node:crypto'
 import { runtimeCounter } from '../utils/runtime-counters'
 import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
@@ -15,6 +14,8 @@ import { UnifiedLog } from '../conversation/unified-log'
 import { unifiedLogPath } from '../conversation/conversation-ref'
 import type { HookSource, RegisteredHook } from './types'
 import type { HookSummaryItem, SessionNotices } from './hook-notice-types'
+import { errorText } from '@kamin/bridge-contracts/error-text'
+import { plural } from '@kamin/bridge-contracts/number-format'
 export type { HookSummaryItem } from './hook-notice-types'
 
 export const HOOK_SUMMARY_SUBTYPE = 'hook_summary'
@@ -32,9 +33,8 @@ function keyOf(sessionId: string): string {
   return continuing.get(sessionId) ?? sessionId
 }
 
-/** A session started by an engine switch takes over the notices of the chat
- *  it replaces, before its engine queues anything: one summary per switch,
- *  held until the leaving engine settles, whatever the session ids. */
+/** A session started by an engine switch takes over the notices of the chat it replaces
+ *  before its engine queues anything: one summary per switch, whatever the session ids. */
 export function continueHookNotices(sessionId: string, replacedId: string): void {
   const key = keyOf(replacedId)
   continuing.set(sessionId, key)
@@ -132,18 +132,19 @@ export function queueHookNotices(sessionId: string, engine: AgentEngineId, list:
 }
 
 export function queueConfigurationNotice(session: Pick<PtySession, 'id'>, source: string, error: unknown): void {
-  const reason = error instanceof Error ? error.message : String(error)
+  const reason = errorText(error)
   addItem(notices(session.id), { kind: 'component', source, reason })
 }
 
-/** A hook Bridge ran failed or gave no receipt: one entry per hook and kind of failure in a session,
- *  or per `occasion` where each one is news of its own. */
+/** A hook failed or gave no receipt: one entry per hook and kind of failure in a session, or per
+ *  `occasion`. `record` is the CLI's own record of it, which a client then leaves out. */
 export function queueHookExecutionNotice(
   sessionId: string,
   hook: Pick<RegisteredHook, 'event' | 'source' | 'matcher'>,
   outcome: string,
   detail: string,
   occasion = '',
+  record?: string,
 ): void {
   const state = notices(sessionId)
   const key = JSON.stringify(['execution', hook.event, sourceLabel(hook.source), hook.matcher ?? '', outcome, occasion])
@@ -155,16 +156,13 @@ export function queueHookExecutionNotice(
     uuid: randomUUID(),
     timestamp: new Date().toISOString(),
     content: `Hook ${hook.event} (${sourceLabel(hook.source)}) ${outcome}${text ? `: ${text}` : ''}.`,
+    ...(record ? { hookRecord: record } : {}),
   })
 }
 
 function stableUuid(...parts: string[]): string {
   const h = createHash('sha256').update(JSON.stringify(parts)).digest('hex')
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`
-}
-
-function plural(n: number, word: string): string {
-  return `${n} ${word}${n === 1 ? '' : 's'}`
 }
 
 interface Summary {

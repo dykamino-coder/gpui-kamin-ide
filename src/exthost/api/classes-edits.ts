@@ -28,9 +28,8 @@ function textOnly(edits: readonly StoredEdit[]): StoredTextEdit[] {
   return edits.filter((edit): edit is StoredTextEdit => !("snippet" in edit))
 }
 
-/** Real WorkspaceEdit (B6l) — stores per-resource text edits + file ops so
- *  rename / code-action providers actually carry their changes to the host.
- *  Previously a no-op stub, which silently dropped every edit. */
+/** Stores per-resource text edits + file ops so rename / code-action providers
+ *  actually carry their changes to the host. */
 export class WorkspaceEdit {
   private readonly textEdits = new Map<string, { uri: unknown; edits: StoredEdit[] }>()
   readonly fileOps: WorkspaceFileOp[] = []

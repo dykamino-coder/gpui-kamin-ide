@@ -7,6 +7,7 @@
 // reports `model: null` before a turn) refreshes the same value.
 import { runAntigravityCommand, type AgyModel } from './antigravity-catalog'
 import { observationTime } from '../engine/observation'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 const TTL_MS = 5 * 60_000
 const FAILURE_TTL_MS = 30_000
@@ -19,7 +20,7 @@ const modelId = (v: unknown): v is string => typeof v === 'string' && /^[\w.-]{1
 /** The model id the status line names, when it is one of `agy models`;
  *  undefined otherwise. */
 export function statusLineModel(info: unknown, models: readonly AgyModel[] | null | undefined): string | undefined {
-  if (!info || typeof info !== 'object' || Array.isArray(info)) return undefined
+  if (!isRecord(info)) return undefined
   const id = (info as { id?: unknown }).id
   if (!modelId(id) || !models?.some((m) => m.id === id)) return undefined
   return id

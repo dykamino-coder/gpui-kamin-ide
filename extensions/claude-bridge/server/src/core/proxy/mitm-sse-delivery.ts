@@ -123,7 +123,7 @@ export class SseDelivery {
     // Keep drain wired after upstream EOF; ending res before our queue drains
     // would silently truncate a successful response to a slow CLI.
     this.endWhenDelivered()
-    // `teeEvents: 0` on a completed turn = parser/synth problem (#73); healthy
+    // `teeEvents: 0` on a completed turn = parser/synth problem; healthy
     // turns show hundreds of events.
     warnLog('[mitm][diag#73] SSE turn done', { ...this.about, teeBytes: this.live.bytes, teeEvents: this.live.events })
   }

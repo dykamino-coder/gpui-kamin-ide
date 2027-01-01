@@ -84,24 +84,7 @@ impl RootView {
             }
             ShellEvent::NewSessionInFolderPrompt => {
                 self.new_session_menu = None;
-                let rx = cx.prompt_for_paths(gpui::PathPromptOptions {
-                    files: false,
-                    directories: true,
-                    multiple: false,
-                    prompt: None,
-                });
-                cx.spawn(async move |_, _| {
-                    if let Ok(Ok(Some(paths))) = rx.await
-                        && let Some(path) = paths.first()
-                    {
-                        let path = path.to_string_lossy().to_string();
-                        crate::host_link::send_rpc(
-                            "kamin:sessions:newSessionInFolder",
-                            vec![serde_json::json!(path)],
-                        );
-                    }
-                })
-                .detach();
+                pick_session_folder(cx);
             }
             ShellEvent::BeginRename(id) => self.begin_rename(id),
             ShellEvent::CommitRename => {
@@ -201,4 +184,26 @@ impl RootView {
             _ => {}
         }
     }
+}
+
+/// Спросить папку и начать в ней сессию.
+pub(crate) fn pick_session_folder(cx: &mut gpui::App) {
+    let picked = cx.prompt_for_paths(gpui::PathPromptOptions {
+        files: false,
+        directories: true,
+        multiple: false,
+        prompt: None,
+    });
+    cx.spawn(async move |_| {
+        if let Ok(Ok(Some(paths))) = picked.await
+            && let Some(path) = paths.first()
+        {
+            let path = path.to_string_lossy().to_string();
+            crate::host_link::send_rpc(
+                "kamin:sessions:newSessionInFolder",
+                vec![serde_json::json!(path)],
+            );
+        }
+    })
+    .detach();
 }

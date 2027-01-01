@@ -24,6 +24,9 @@ export class TabHooks<Tab extends HookTab = HookTab> {
   engines: readonly AgentEngineInfo[] = KNOWN_ENGINES
   /** A host-generated message follows the same journal as a page submission. */
   submitMessage?: (tab: string, text: string, id: string, accepted?: () => void, mode?: string) => Promise<boolean>
+  /** Runs what one server frame changes. Its parts (the chat's identity, engine and model)
+   *  reach the hooks below one by one: a host tells its views once `act` is over. */
+  oneStep?: (act: () => void) => void
   onWorkspacePermission: ((tabId: string, mode: WorkspacePermissionMode) => void) | null = null
   onSessionInfo: ((tabId: string, effort?: string | null, model?: string | null) => void) | null = null
   // The server told this tab the user's main agent (agent:preferences).

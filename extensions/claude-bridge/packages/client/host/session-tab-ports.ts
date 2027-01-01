@@ -28,7 +28,6 @@ export interface TabTodos extends HistoryTodos {
   nextSession(): TabTodos
 }
 
-/** The result of a hook command, sent back as `hook:response`. */
 /** What a hook run answers, as the server reads it in `hook:response`. */
 export type HookResult = import('../session/client-frames-transfer.js').HookResponseFrame['result']
 

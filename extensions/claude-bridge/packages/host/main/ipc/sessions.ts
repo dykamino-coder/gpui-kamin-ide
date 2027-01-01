@@ -62,9 +62,9 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
   )
 
   // A tab's connection is its own: opening or resuming a chat never rewrites
-  // the saved connection (only the settings do, through set-config). A tab
-  // opened with another token used to become every later tab's token, and a
-  // token the server refuses then locked every chat out.
+  // the saved connection (only the settings do, through set-config). Otherwise
+  // a tab opened with another token would give it to every later tab, and a
+  // token the server refuses would lock every chat out.
   const prepareNew = (config: ConnectionConfig) => {
     const cwd = 'cwd' in config ? undefined : ctx.getUserCwd()
     const engine = isAgentEngine(config.engine) ? config.engine : ctx.configStore.getDefaultEngine()
@@ -92,11 +92,9 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
   })
 
   // A switch made in the webview's own tab strip has to move the HOST's active
-  // session too. It used to only move the Bridge tab, so the chat showed one
-  // session while the session list, titlebar and every other host surface stayed
-  // highlighting the one the user had just left — with nothing anywhere that
-  // could detect or repair the split, since `setActiveSession` early-returns on
-  // a repeat click and so re-selecting the session could not resync it either.
+  // session too: otherwise the session list, titlebar and every other host
+  // surface stay on the session just left, and `setActiveSession` early-returns
+  // on a repeat click, so selecting it again could not resync them.
   //
   // No loop: the host's onActive calls `TabManager.switchTab` directly rather
   // than coming back through this channel, and `setActiveSession` is a no-op
@@ -198,8 +196,8 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
       },
     ) => {
       // Same rule as tab:create: a partial config is refused before the stored
-      // server URL and token are replaced. A resume without them used to erase
-      // both and leave the tab connecting forever (2026-12-08).
+      // server URL and token are replaced. Erasing both would leave the tab
+      // connecting forever.
       const problem = tabConfigProblem(config)
       if (problem) throw new Error(`session:resume: ${problem}`)
       if (typeof config.conversationId !== 'string' || !config.conversationId.trim()) {

@@ -1,3 +1,4 @@
+import { errorText } from '@kamin/bridge-contracts/error-text'
 export async function httpFetch(
   url: string,
   headers: Record<string, string>,
@@ -26,7 +27,7 @@ export async function httpFetch(
     const cause: any = err?.cause
     const host = (() => { try { return new URL(url).host } catch { return url } })()
     const parts: string[] = []
-    parts.push(err instanceof Error ? err.message : String(err))
+    parts.push(errorText(err))
     if (cause?.code) parts.push(`code=${cause.code}`)
     if (cause?.errno) parts.push(`errno=${cause.errno}`)
     if (cause?.hostname) parts.push(`host=${cause.hostname}`)

@@ -1,6 +1,4 @@
-// Boot contract for the ext-host (extracted from index.ts, which had outgrown
-// the 250-line ceiling carrying both the interface and the whole boot body).
-// Types only — no runtime. index.ts re-exports ExtHost, so importers are unchanged.
+// Boot contract for the ext-host. Types only — no runtime.
 import type { Disposable, ExtensionDescriptor, QuickPickItemDto, QuickPickOptionsDto, OpenDialogOptionsDto, SaveDialogOptionsDto, RegistrySnapshot, TreeNodeDto, TreeViewMetaDto, FileDecorationDto } from "../api/types.js"
 import type { DiagnosticDto } from "./api/diagnostics.js"
 import type { CodeActionDto, CodeLensDto, ColorDto, ColorInformationDto, ColorPresentationDto, CompletionResultDto, DocumentHighlightDto, DocumentLinkDto, DocumentSymbolDto, FoldingRangeDto, HoverDto, InlayHintDto, LocationDto, SemanticTokensDto, SignatureHelpDto, TextEditDto, WorkspaceEditDto, WorkspaceSymbolDto } from "./api/language-features.js"
@@ -50,14 +48,13 @@ export interface StartOptions {
   /** `kaminide.window.readClipboardFiles` — paths of the files on the system clipboard. */
   readClipboardFiles: () => Promise<string[]>
   emitOutputEvent: (event: { channel: string; op: "append" | "replace" | "clear" | "dispose" | "show"; text?: string; extensionId: string }) => void
-  /** Host workspace surface (folder + fs) backing `vscode.workspace` (B1). */
+  /** Host workspace surface (folder + fs) backing `vscode.workspace`. */
   workspaceHost: WorkspaceHost
-  /** Extension persistence backing globalState/workspaceState/secrets (B9). */
+  /** Extension persistence backing globalState/workspaceState/secrets. */
   storage: StorageHost
-  /** environmentVariableCollection sink — applied to integrated-terminal spawns (#11). */
   /** Disk persistence of open webview panels (WebviewPanelSerializer restore). */
   webviewStore: WebviewStore
-  /** Projects + Sessions store backing `require('kaminide')` (Phase 3). */
+  /** Projects + Sessions store backing `require('kaminide')`. */
   sessionsHost: SessionsHost
 }
 
@@ -73,46 +70,46 @@ export interface ExtHost extends Disposable {
   installExtension(extDir: string): Promise<ExtensionDescriptor>
   /** Uninstall a sideloaded extension live; returns its on-disk dir to delete. */
   uninstallExtension(id: string): Promise<string>
-  /** B6: language-feature queries from all matching providers (renderer Monaco
+  /** language-feature queries from all matching providers (renderer's
    *  calls these over the WS). languageId is resolved from the doc mirror. */
   provideCompletionItems(uri: string, line: number, character: number, triggerKind?: number, triggerCharacter?: string): Promise<CompletionResultDto>
   provideHover(uri: string, line: number, character: number): Promise<HoverDto[]>
   provideDefinition(uri: string, line: number, character: number): Promise<LocationDto[]>
-  /** B6d: document formatting — renderer Monaco "Format Document" → first
+  /** document formatting — renderer's "Format Document" → first
    *  matching extension formatter's edits. */
   provideDocumentFormattingEdits(uri: string, options: unknown): Promise<TextEditDto[]>
-  /** B6e: find-all-references / document-highlight / folding — all matching
-   *  providers merged (renderer Monaco peek / occurrence highlight / gutter). */
+  /** find-all-references / document-highlight / folding — all matching
+   *  providers merged (renderer's peek / occurrence highlight / gutter). */
   provideReferences(uri: string, line: number, character: number, includeDeclaration: boolean): Promise<LocationDto[]>
   provideDocumentHighlights(uri: string, line: number, character: number): Promise<DocumentHighlightDto[]>
   provideFoldingRanges(uri: string): Promise<FoldingRangeDto[]>
-  /** B6f: declaration / type-definition / implementation — all Location-based,
-   *  merged across providers (renderer Monaco Go to Declaration/Type Def/Impl). */
+  /** declaration / type-definition / implementation — all Location-based,
+   *  merged across providers (renderer's Go to Declaration/Type Def/Impl). */
   provideDeclaration(uri: string, line: number, character: number): Promise<LocationDto[]>
   provideTypeDefinition(uri: string, line: number, character: number): Promise<LocationDto[]>
   provideImplementation(uri: string, line: number, character: number): Promise<LocationDto[]>
-  /** B6g: signature help (parameter hints popup). */
+  /** signature help (parameter hints popup). */
   provideSignatureHelp(uri: string, line: number, character: number, triggerCharacter?: string): Promise<SignatureHelpDto | null>
-  /** B6h: document symbols (outline / Go to Symbol) + document links. */
+  /** document symbols (outline / Go to Symbol) + document links. */
   provideDocumentSymbols(uri: string): Promise<DocumentSymbolDto[]>
   provideDocumentLinks(uri: string): Promise<DocumentLinkDto[]>
-  /** B6i: inlay hints (range-scoped) + selection ranges (per cursor position). */
+  /** inlay hints (range-scoped) + selection ranges (per cursor position). */
   provideInlayHints(uri: string, startLine: number, startChar: number, endLine: number, endChar: number): Promise<InlayHintDto[]>
   provideSelectionRanges(uri: string, positions: { line: number; character: number }[]): Promise<RangeDto[][]>
-  /** B6j: code lenses (clickable annotations above lines). */
+  /** code lenses (clickable annotations above lines). */
   provideCodeLenses(uri: string): Promise<CodeLensDto[]>
-  /** B6k: document colors (swatches) + the picker's format presentations. */
+  /** document colors (swatches) + the picker's format presentations. */
   provideDocumentColors(uri: string): Promise<ColorInformationDto[]>
   provideColorPresentations(uri: string, color: ColorDto, range: RangeDto): Promise<ColorPresentationDto[]>
-  /** B6l: rename → a workspace edit the renderer applies. */
+  /** rename → a workspace edit the renderer applies. */
   provideRename(uri: string, line: number, character: number, newName: string): Promise<WorkspaceEditDto | null>
-  /** B6m: code actions (lightbulb) over a range. */
+  /** code actions (lightbulb) over a range. */
   provideCodeActions(uri: string, range: RangeDto): Promise<CodeActionDto[]>
-  /** B6n: semantic tokens (remapped to the standard legend). */
+  /** semantic tokens (remapped to the standard legend). */
   provideDocumentSemanticTokens(uri: string): Promise<SemanticTokensDto | null>
   /** Workspace symbols (Go to Symbol in Workspace, Ctrl+T) — query, not per-doc. */
-  provideWorkspaceSymbols(query: string): Promise<WorkspaceSymbolDto[]>
-  /** B7a: inbound webview events relayed from the renderer's iframes. */
+  provideWorkspaceSymbols(query: string): Promise<WorkspaceSymbolDto[] | null>
+  /** inbound webview events relayed from the renderer's iframes. */
   webviewMessage(id: string, msg: unknown, owner?: string): boolean
   /** A page's queued frames in one round trip, delivered in order: one answer
    *  per frame. A frame whose delivery threw ends the list; it and the ones
@@ -120,7 +117,7 @@ export interface ExtHost extends Disposable {
   webviewMessages(id: string, msgs: unknown[], owner?: string): boolean[]
   webviewViewState(id: string, active: boolean, visible: boolean, column?: number): void
   webviewDisposed(id: string): void
-  /** B7b: renderer asks to resolve a webview view (its sidebar body mounted). */
+  /** renderer asks to resolve a webview view (its sidebar body mounted). */
   resolveWebviewView(viewId: string, snapshot?: { provider: string; state: unknown; hasState?: boolean; project?: string | null }, hidden?: boolean): void
   /** Re-create + deserialize webview panels saved from a prior run (once, on the
    *  first renderer connect so the create broadcasts reach a live renderer). */
@@ -144,7 +141,7 @@ export interface ExtHost extends Disposable {
   treeGetMeta(viewId: string): TreeViewMetaDto
   /** FileDecorationProvider: decoration for one fs path (file tree rows). */
   fileDecoration(fsPath: string): Promise<FileDecorationDto | null>
-  /** B8: current status-bar items, pulled by a renderer on (re)connect. */
+  /** current status-bar items, pulled by a renderer on (re)connect. */
   statusBarSnapshot(): StatusBarItemState[]
   /** Problems panel: every diagnostic currently held, pulled on (re)connect
    *  ( `kamin:diag:set` only carries deltas). */

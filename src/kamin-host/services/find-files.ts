@@ -1,6 +1,6 @@
-// File queries of the extensions, answered beside the list of files. An extension
-// that looked for one file used to get the whole list over the process boundary
-// and compiled its glob again for every path: seconds in a large project.
+// File queries of the extensions, answered beside the list of files: sending
+// the whole list over the process boundary and compiling the glob again for
+// every path takes seconds in a large project.
 import { access } from "node:fs/promises"
 import { join } from "node:path"
 import { Minimatch } from "minimatch"

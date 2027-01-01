@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { randomUUID } from 'node:crypto'
 import type { AttachmentData } from './media'
+import { replaceFileAsync } from '../utils/replace-file'
 
 export async function cachedMedia(file: string): Promise<AttachmentData | undefined> {
   try {
@@ -14,13 +14,7 @@ export async function cachedMedia(file: string): Promise<AttachmentData | undefi
 /** Both the URL cache and Read URIs must expose only complete snapshots. */
 export async function saveMedia(file: string, source: AttachmentData) {
   await fs.promises.mkdir(path.dirname(file), { recursive: true })
-  const temporary = file + '.' + randomUUID() + '.tmp'
-  try {
-    await fs.promises.writeFile(temporary, JSON.stringify(source), { mode: 0o600, flag: 'wx' })
-    await fs.promises.rename(temporary, file)
-  } finally {
-    await fs.promises.rm(temporary, { force: true })
-  }
+  await replaceFileAsync(file, JSON.stringify(source))
 }
 
 function readAt(fd: number, position: number, size: number) {

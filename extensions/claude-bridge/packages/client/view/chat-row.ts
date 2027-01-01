@@ -79,6 +79,8 @@ export interface ChatRow extends Pick<JsonlEntry, 'sentAsFile' | 'attachmentKind
   content?: string
   subtype?: string
   level?: string
+  /** The CLI's own record of the failure this line of the server tells about. */
+  hookRecord?: string
   /** A turn cut by a server restart: what Retry sends again. */
   retry?: TurnRetry
   interruptedPreview?: { id: string; text: string; question: string; engine?: string }

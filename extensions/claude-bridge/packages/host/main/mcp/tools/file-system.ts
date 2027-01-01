@@ -21,6 +21,7 @@ import { userReadDenyFilter } from '../user-deny-rules'
 import {
   type McpResult, textResult, errorResult, MAX_READ_BYTES, WARN_READ_BYTES, IMAGE_EXTENSIONS, isBlockedDevicePath,
 } from './fs-shared'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 export type { McpResult } from './fs-shared'
 export { grepSearch } from './grep-tool'
@@ -142,7 +143,7 @@ function fsError(err: unknown, filePath: string): McpResult {
   if (code === 'EISDIR') return errorResult(`Path is a directory, not a file: ${filePath}`)
   if (code === 'EACCES' || code === 'EPERM') return errorResult(`Permission denied: ${filePath}`)
   if (code === 'EBUSY') return errorResult(`File is locked by another process: ${filePath}`)
-  return errorResult(err instanceof Error ? err.message : String(err))
+  return errorResult(errorText(err))
 }
 
 export async function writeFile(input: Record<string, unknown>, context?: ToolCallContext): Promise<McpResult> {
@@ -245,6 +246,6 @@ export async function globSearch(input: Record<string, unknown>, context?: ToolC
         : ''
     return textResult((shown.join('\n') || 'No files found') + suffix)
   } catch (err: unknown) {
-    return errorResult(err instanceof Error ? err.message : String(err))
+    return errorResult(errorText(err))
   }
 }

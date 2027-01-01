@@ -4,7 +4,7 @@
 // notice per hook and kind of failure. A native declaration never has
 // `bridgeHook`, so on an engine with the callback these select nothing.
 import type { PtySession } from '../types/pty'
-import { isRecord } from '../utils/is-record'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 import { hookSessionId } from './hook-context'
 import { listSession, registeredBy } from './registry'
 import { callHook } from './background-hooks'

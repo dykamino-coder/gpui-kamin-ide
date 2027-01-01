@@ -9,6 +9,7 @@ import { isTurnStepsOpen, toggleTurnSteps } from '../../signals/turn-steps'
 import { ArchiveEdge } from './archive-rows'
 import { JsonlEntry } from './JsonlEntry'
 import { StepExpansion } from './step-expansion'
+import { plural } from '@kamin/bridge-contracts/number-format'
 
 /** How long the turn has worked: from its records, live while it runs. */
 function useWorkedMs(info: Fold['_turnSteps'], waiting: boolean): number | undefined {
@@ -48,8 +49,8 @@ export function TurnStepsEntry({
   const chosen = choice.value
   const worked = useWorkedMs(info, waiting)
   const time = worked === undefined || worked < 500 ? '' : info.running ? workedText(worked) : `worked ${workedText(worked)}`
-  const count = `${info.steps} step${info.steps === 1 ? '' : 's'}`
-  const tally = activity && info.tools ? `${info.tools} tool call${info.tools === 1 ? '' : 's'}` : count
+  const count = plural(info.steps, 'step')
+  const tally = activity && info.tools ? plural(info.tools, 'tool call') : count
   const bodyId = `steps-body-${key}`
   const details = entry._stepEntries
   const notices = info.noticesOnly && details.length > 0
@@ -96,9 +97,9 @@ export function TurnStepsEntry({
             {!!info.taskCompleted && <span> · {info.taskCompleted} task completed</span>}
             {!!info.taskStopped && <span> · {info.taskStopped} task stopped</span>}
             {!!info.taskRunning && <span> · {info.taskRunning} task running</span>}
-            {!!info.teammateReports && <span> · {info.teammateReports} teammate report{info.teammateReports === 1 ? '' : 's'}</span>}
-            {!!info.serviceEvents && <span> · {info.serviceEvents} system event{info.serviceEvents === 1 ? '' : 's'}</span>}
-            {!!info.serviceFailed && <span class="turn-steps-failed"> · {info.serviceFailed} system error{info.serviceFailed === 1 ? '' : 's'}</span>}
+            {!!info.teammateReports && <span> · {plural(info.teammateReports, 'teammate report')}</span>}
+            {!!info.serviceEvents && <span> · {plural(info.serviceEvents, 'system event')}</span>}
+            {!!info.serviceFailed && <span class="turn-steps-failed"> · {plural(info.serviceFailed, 'system error')}</span>}
             {info.running && !activity && <span class="turn-steps-count"> · {count}</span>}
           </span>
         </>}

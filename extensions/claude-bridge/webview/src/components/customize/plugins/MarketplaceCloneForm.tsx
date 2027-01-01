@@ -4,7 +4,7 @@ import { useBridge } from '../../../hooks/useBridge'
 import { TextInput } from '../../ui/Field'
 import { Button } from '../../ui/Button'
 import styles from './MarketplaceCloneForm.module.css'
-import { ownErrors } from '../../../lib/own-errors'
+import { errorText, ownErrors } from '../../../lib/own-errors'
 
 interface Props {
   onDone: (name: string) => void
@@ -43,7 +43,7 @@ export function MarketplaceCloneForm({ onDone, onCancel }: Props): JSX.Element {
       setBusy(false)
       onDone(added.name)
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err)
+      const msg = errorText(err)
       setLabel('Retry')
       if (/^MARKETPLACE_/.test(String((err as { code?: unknown }).code))) setName(name ?? '')
       setError(msg)

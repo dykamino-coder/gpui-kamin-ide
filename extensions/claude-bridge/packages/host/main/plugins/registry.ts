@@ -9,6 +9,7 @@ import { pluginSwitches, type InstalledRow } from './installed'
 import { stageFolders } from './imported-folder'
 import { cacheName, copyTree, sameTree } from './plugin-files'
 import { pluginStateChanged } from './plugin-state'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 function revision(installed: string): string {
   const stat = fs.statSync(installed, { bigint: true, throwIfNoEntry: false })
@@ -38,8 +39,8 @@ export class PluginRegistry {
     this.revision = revision(this.installed)
     this.initial = readOwn('installedPlugins')
     const plugins = this.initial.plugins === undefined ? {} : this.initial.plugins
-    if (!plugins || typeof plugins !== 'object' || Array.isArray(plugins)) throw new Error('Invalid plugin registry')
-    this.plugins = { ...plugins }
+    if (!isRecord(plugins)) throw new Error('Invalid plugin registry')
+    this.plugins = { ...(plugins as Record<string, InstalledRow[]>) }
     this.known = new Set(Object.keys(plugins))
     settings()
     this.enabled = Object.fromEntries(pluginSwitches())

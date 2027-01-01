@@ -7,6 +7,7 @@ import path from 'node:path'
 import { createHash } from 'node:crypto'
 import { getDataDir } from '../stats/database/lifecycle'
 import { replaceFile } from '../utils/replace-file'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 export const selectableClaudeModes = ['default', 'acceptEdits', 'plan', 'dontAsk', 'bypassPermissions'] as const
 export type ClaudeMode = (typeof selectableClaudeModes)[number]
@@ -25,8 +26,7 @@ function ownerStore(owner: string) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
     values = {}
   }
-  if (!values || typeof values !== 'object' || Array.isArray(values))
-    throw new Error('The saved Claude permission choices are unreadable.')
+  if (!isRecord(values)) throw new Error('The saved Claude permission choices are unreadable.')
   return { file, values }
 }
 

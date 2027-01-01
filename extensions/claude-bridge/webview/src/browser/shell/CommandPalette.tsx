@@ -4,6 +4,7 @@ import { createPortal } from 'preact/compat'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import './CommandPalette.css'
 import { escapePriority, useEscapeLayer } from '../../lib/escape-router'
+import { plural } from '@kamin/bridge-contracts/number-format'
 
 export interface WorkspaceCommand {
   id: string
@@ -123,7 +124,7 @@ export function CommandPalette({ commands }: { commands: WorkspaceCommand[] }): 
           {!rows.length && <div class="workspace-palette-empty">No commands match "{query}"</div>}
         </div>
         {error && <div class="workspace-palette-error" role="alert">{error}</div>}
-        <div class="workspace-palette-footer">{filtered.length} command{filtered.length === 1 ? '' : 's'} · {busy ? 'Running...' : 'Enter to run'}</div>
+        <div class="workspace-palette-footer">{plural(filtered.length, 'command')} · {busy ? 'Running...' : 'Enter to run'}</div>
       </div>
     </div>, document.body,
   )

@@ -18,6 +18,7 @@ import { monitorDeclarations } from '../plugins/monitors/declarations'
 import { splitPluginId } from '../plugins/plugin-id'
 import type { PluginCheck, PluginChange } from '../plugins/publish'
 import { changedMeanwhile, treePrint } from './fingerprint'
+import { plural } from '@kamin/bridge-contracts/number-format'
 
 export interface Reviewed {
   review: ExtensionReview
@@ -128,7 +129,7 @@ export async function reviewSkill(folder: string, name: string, id: string, sour
   return {
     action: 'install', kind: 'skill', id, name, ...(description ? { description } : {}), source, runs: [],
     notes: [
-      `The skill has ${files} file${files === 1 ? '' : 's'}. The agents can read them and run its scripts.`,
+      `The skill has ${plural(files, 'file')}. The agents can read them and run its scripts.`,
       ...(replaces ? ['It takes the place of the one you have, with all its files.'] : []),
     ],
   }

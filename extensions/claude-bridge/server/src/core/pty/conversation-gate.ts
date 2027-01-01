@@ -9,11 +9,6 @@ const opening = new Map<string, number>()
 
 const key = (tokenId: string, id: string) => `${tokenId}\0${id}`
 
-/** Whether a createSession is opening this conversation right now. */
-export function isConversationOpening(tokenId: string, conversationId: string): boolean {
-  return opening.has(key(tokenId, conversationId))
-}
-
 export function assertNotBeingDeleted(tokenId: string, conversationId: string): void {
   if (deleting.has(key(tokenId, conversationId))) throw new Error('This conversation is being deleted.')
 }

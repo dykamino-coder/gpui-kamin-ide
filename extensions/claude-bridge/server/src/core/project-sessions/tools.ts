@@ -12,6 +12,7 @@ import { ScopeError, type CallerContext } from './scope'
 import { searchSessions } from './search'
 import type { ToolOutput } from './types'
 import { PROJECT_SESSION_TOOLS, type ProjectSessionToolName } from './tool-schemas'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 export { PROJECT_SESSION_TOOLS, type ProjectSessionToolName } from './tool-schemas'
 
 const HANDLERS: Record<
@@ -107,7 +108,7 @@ export async function runProjectSessionTool(
           : 'project session tool failed'
     // The requested id is logged only as a pseudonymous ref by the caller's logger.
     const record: AccessRecord = { tool: name, outcome, conversationId: requested, bytes: 0 }
-    if (outcome === 'error') record.error = err instanceof Error ? err.message : String(err)
+    if (outcome === 'error') record.error = errorText(err)
     log(record)
     return { content: [{ type: 'text', text: `Error: ${message}` }], isError: true }
   }

@@ -1,8 +1,7 @@
-// One host-side observer of preview state for every connected browser view.
-// Browsers used to poll GET /preview/state once a second each; now the host
-// pushes descriptor changes at once and samples the entry fingerprint (the
-// remount fallback for dev servers without HMR) once per interval for all views,
-// and only while a remote is mounted and someone listens.
+// One host-side observer of preview state for every connected browser view. The
+// host pushes descriptor changes at once and samples the entry fingerprint (the
+// remount fallback for dev servers without HMR) once per interval for all
+// views, and only while a remote is mounted and someone listens.
 import type { PreviewSnapshot, WorkspacePreview } from './preview.js'
 
 export interface PreviewFeed {

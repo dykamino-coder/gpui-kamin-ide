@@ -1,10 +1,9 @@
 import { warnLog } from '../../logging'
 import { rollupBuildStatus } from '../../stats/database/rollup-source'
 
-// Request-triggered catch-up sweeps used to run on EVERY stats request.
-// The background sweeper already runs every 5 min — throttle the extra
-// per-request kick so a burst of dashboard opens can't stack sweeps on
-// top of the heavy scans they're waiting for.
+// The background sweeper runs every 5 min. A stats request asks for one more,
+// throttled, so a burst of dashboard opens can't stack sweeps on top of the
+// heavy scans they're waiting for.
 let lastRequestSweepAt = 0
 export function sweepThrottled(): void {
   const now = Date.now()

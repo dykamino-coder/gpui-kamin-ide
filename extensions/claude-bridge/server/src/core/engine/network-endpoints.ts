@@ -4,6 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { NetworkEndpoint } from '../../shared/network-check'
 import type { NetworkTransport } from '../network/transport'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 export interface EngineNetworkDriver {
   endpoints: () => Promise<readonly NetworkEndpoint[]>
@@ -44,7 +45,7 @@ const forAccountType = (rows: readonly NetworkEndpoint[], accounts: string): Net
 async function accountState(file: string): Promise<Record<string, unknown>> {
   try {
     const value: unknown = JSON.parse(await readFile(file, 'utf8'))
-    return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
+    return isRecord(value) ? value : {}
   } catch {
     return {}
   }
@@ -52,10 +53,7 @@ async function accountState(file: string): Promise<Record<string, unknown>> {
 
 export function codexEndpoints(state: Record<string, unknown>): NetworkEndpoint[] {
   // Explicit auth_mode has the same precedence as Codex's auth manager.
-  const tokens =
-    state.tokens && typeof state.tokens === 'object' && !Array.isArray(state.tokens)
-      ? (state.tokens as Record<string, unknown>)
-      : undefined
+  const tokens = isRecord(state.tokens) ? (state.tokens as Record<string, unknown>) : undefined
   const hasTokens =
     tokens &&
     ['access_token', 'id_token', 'refresh_token'].some(

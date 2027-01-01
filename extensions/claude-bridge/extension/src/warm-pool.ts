@@ -1,8 +1,8 @@
 // After a cold start the other open sessions get their tabs in the background,
 // with the transcript already painted from the local disk mirror, so that the
 // first switch to one shows it at once. No server is involved: a warm tab
-// connects when it is selected. (A replay of every chat at start used to stall
-// the extension host.)
+// connects when it is selected. Replaying every chat at start would stall the
+// extension host.
 import * as kaminide from 'kaminide'
 import { openSessionRecord } from '@kamin/bridge-client/host'
 import { isAgentEngine } from '@kamin/bridge-host/shared/types'

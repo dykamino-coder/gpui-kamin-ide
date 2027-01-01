@@ -19,6 +19,7 @@
 import { spentReceipt, type SubmissionUpdate } from '@kamin/bridge-submissions'
 import type { WorkspaceDraftWireState } from '@kamin/bridge-contracts/workspace-draft'
 import type { HostFrame } from '@kamin/bridge-contracts/workspace-protocol'
+import { recordOf } from '@kamin/bridge-contracts/is-record'
 
 /** Console output: the frames only a view drawing a console needs. */
 export const CONSOLE_OUTPUT = 'pty-output'
@@ -54,10 +55,6 @@ const CAPABILITY_FIELDS = new Set(['type', 'sessionId', 'id', 'capable', 'retrya
 
 type Kind = 'activity' | 'capability'
 
-function record(value: unknown): Record<string, unknown> | undefined {
-  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined
-}
-
 /** The receipt of one message and its chat. */
 function receiptOf({ channel, args }: { channel?: unknown; args?: unknown }): { tabId: string; receipt: SubmissionUpdate } | undefined {
   if (channel !== 'session:submission' || !Array.isArray(args) || typeof args[0] !== 'string') return undefined
@@ -67,7 +64,7 @@ function receiptOf({ channel, args }: { channel?: unknown; args?: unknown }): { 
 
 /** Which restatable state a frame carries, if any. */
 export function stateKind(channel: string, payload: unknown): Kind | undefined {
-  const p = record(payload)
+  const p = recordOf(payload)
   if (!p) return undefined
   // Only the hooks' state: the terminal-title fallback depends on when it comes.
   if (channel === 'session:activity') return p.hookDriven === true ? 'activity' : undefined
@@ -183,7 +180,7 @@ export class ViewFrames<V extends object> {
   observe(channel: string, args: readonly unknown[]): void {
     const tabId = args[0]
     if (typeof tabId !== 'string') return
-    const payload = record(args[1])
+    const payload = recordOf(args[1])
     if (channel === 'session:activity' && payload?.hookDriven === true) this.hooked.add(tabId)
     // As the page does: a new process or a closed chat starts on the terminal again.
     else if (channel === 'pty-exit' || channel === 'tab:closed' || (channel === 'session-restarted' && payload?.inPlace !== true)) {

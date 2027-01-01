@@ -1,11 +1,10 @@
-// History of a resumed chat before its CLI runs. Opening a chat used to show
-// its transcript only after the engine's CLI had started (and, for agy, after
-// the token's sync lock and the CLI's first report): an Antigravity chat of 140
-// entries opened in about 50 s. The opening now places the session, reads the
-// transcript the session's watcher will tail, through the same JsonlWatcher
-// and the same frame projection, and sends it at once. The session's own
-// watcher continues from where this one ended (`history.continued`), so the
-// client gets every record once.
+// History of a resumed chat before its CLI runs: an engine can take tens of
+// seconds to start (agy waits for the token's sync lock and the CLI's first
+// report). The opening places the session, reads the transcript the session's
+// watcher will tail, through the same JsonlWatcher and the same frame
+// projection, and sends it at once. The session's own watcher continues from
+// where this one ended (`history.continued`), so the client gets every record
+// once.
 import type WS from 'ws'
 import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import { ConversationCostPublisher } from './conversation-cost-publisher'

@@ -29,7 +29,7 @@ export class Webviews {
   private seq = 0
   private readonly lifetime = randomUUID()
   private readonly panels = new Map<string, PanelControls>()
-  // B7b: registered `registerWebviewViewProvider` providers + the ids already
+  // registered `registerWebviewViewProvider` providers + the ids already
   // resolved (so a re-show doesn't re-run resolve).
   private readonly viewProviders = new Map<string, ViewRegistration>()
   private readonly resolvedViews = new Set<string>()
@@ -118,13 +118,13 @@ export class Webviews {
       views: this.viewProviders, states: this.viewStates, persist: () => { this.persist() } }, id, state, provider, hasState, project, key)
   }
 
-  /** Start restoration once a renderer connects; retry failed/pending entries. */
   /** The shell drops its modal queue with the connection. Retire its owners
    * so waiting pages can recover locally and new requests get a new turn. */
   disconnectModals(): void {
     for (const panel of this.panels.values()) if (panel.modal) panel.hostDispose?.()
   }
 
+  /** Start restoration once a renderer connects; retry failed/pending entries. */
   restore(activate?: (viewType: string) => Promise<void>): void {
     this.restoration.restore(activate)
   }

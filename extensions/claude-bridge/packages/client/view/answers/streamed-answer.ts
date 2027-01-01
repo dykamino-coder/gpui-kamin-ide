@@ -102,7 +102,7 @@ export function showSnapshot(rows: readonly ChatRow[], snapshot: ChatRow, now: n
   // msg_id; or a subagent turn whose canonical goes to the subagent store, not
   // this one). Refresh it on EVERY write (not first-seen): otherwise a long
   // answer is retired WHILE STILL STREAMING — the text vanishes mid-turn and
-  // later deltas drop (no stub) until the final snapshot recreates it (#73).
+  // later deltas drop (no stub) until the final snapshot recreates it.
   const stamped: ChatRow = {
     ...snapshot,
     __streamStartedAt: now,

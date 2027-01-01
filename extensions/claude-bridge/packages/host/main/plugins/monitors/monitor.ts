@@ -11,6 +11,7 @@ import { MonitorNotifications } from './notifications'
 import { consumeMonitorOutput } from './output'
 import { broadcast } from './page'
 import { endMonitorProcess } from './process'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 let lines = 0
 
@@ -67,7 +68,7 @@ export class PluginMonitor {
     try {
       this.spawn()
     } catch (error) {
-      this.write('meta', `[monitor] failed to spawn: ${error instanceof Error ? error.message : String(error)}`)
+      this.write('meta', `[monitor] failed to spawn: ${errorText(error)}`)
       this.failed()
     }
     const { id, tabId, pluginId, pluginName, monitorName, description, command } = this.summary()

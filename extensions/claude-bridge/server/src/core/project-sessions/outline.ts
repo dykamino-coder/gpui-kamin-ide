@@ -1,5 +1,4 @@
-// One transcript pass for outline and brief (INC-2026-0072).
-// Bound maps and recent turns and keep only the latest compact summary.
+// One transcript pass for outline and brief: bounded maps and recent turns, only the latest compact summary (INC-2026-0072).
 import { bounds } from './tool-schemas'
 import { isEngineUsageLine, isUsagelessItemLine } from '@kamin/bridge-contracts/engine-accounting'
 import { logMap } from './log-map'
@@ -11,6 +10,7 @@ import { assistantText, classify, oneLine, promptText, timestampOf, type Entry, 
 import type { CallerContext } from './scope'
 import { resolveTarget } from './target'
 import type { ToolOutput } from './types'
+import { plural } from '@kamin/bridge-contracts/number-format'
 
 const MAX_TOOLS = 200
 const MAX_FILES = 500
@@ -272,7 +272,7 @@ export async function briefSession(ctx: CallerContext, args: Record<string, unkn
     turnParts.unshift(part)
     remaining -= part.length
   }
-  const turnsPart = `## Last ${turnParts.length} turn${turnParts.length === 1 ? '' : 's'}\n\n${turnParts.join('')}`
+  const turnsPart = `## Last ${plural(turnParts.length, 'turn')}\n\n${turnParts.join('')}`
   const r = redact(head + summaryPart + filesPart + turnsPart)
   return {
     blocks: [r.text.slice(0, maxChars)],

@@ -4,10 +4,12 @@
 // of it; a save moves it aside first, and without that nothing is saved. One
 // that says what protects the user is not replaced at all.
 import { enqueueState, jsonChunks, replaceFile, syncParent } from '../state-writer'
-import { retryHeld } from '../move-folder'
+import { retryHeld } from '@kamin/bridge-client/node'
 import fs from 'fs'
 import path from 'path'
 import { keepUnreadable, parseState, readJsonFile, readStateText, UnreadableStateError } from './durable-file'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 // Own every mutable record across serializer yields. Large strings are
 // immutable and can be shared without a structured clone of their bytes.
@@ -46,7 +48,7 @@ export class SettingsFile {
   constructor(readonly file: string, private readonly lost: string, private readonly replaceable = true, private readonly restore?: () => Restored) {}
 
   private object(value: unknown): Record<string, unknown> | undefined {
-    if (value !== undefined && (!value || typeof value !== 'object' || Array.isArray(value)))
+    if (value !== undefined && !isRecord(value))
       throw new UnreadableStateError(this.file, new Error('unexpected content'), true)
     this.failed = undefined
     this.told = false
@@ -114,7 +116,7 @@ export class SettingsFile {
       return 'unreadable'
     }
     const restored = this.restore?.()
-    if (!this.told) console.error(`[bridge] ${error instanceof Error ? error.message : String(error)}`)
+    if (!this.told) console.error(`[bridge] ${errorText(error)}`)
     if (restored?.value) {
       this.rebuild(restored.value, restored.text)
       return restored.value

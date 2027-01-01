@@ -13,6 +13,7 @@ import { readPluginJsonAsync } from '../plugins/json-file'
 import { withSourcesLock } from '../sources/lock'
 import type { CopyReport } from '../sources/found'
 import { copyTree } from '../sources/tree'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 // Some catalogues have no index. Keep the same two levels the browser lists
 // and describe them without copying the contents of each plugin.
@@ -56,7 +57,7 @@ export async function copyCatalog(from: string, to: string, transfer?: { report:
       await fs.promises.mkdir(path.dirname(target), { recursive: true })
       await fs.promises.writeFile(target, contents)
       const json = await readPluginJsonAsync(target)
-      if (!json || typeof json !== 'object' || Array.isArray(json)) throw new Error('The marketplace description could not be read.')
+      if (!isRecord(json)) throw new Error('The marketplace description could not be read.')
       const old = path.join(to, relative)
       changed ||= !await trustedFolder(to, old) || !contents.equals(await fs.promises.readFile(old))
     }

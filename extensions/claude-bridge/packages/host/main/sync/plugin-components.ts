@@ -3,6 +3,7 @@ import path from 'path'
 import { savedPluginOptions } from '../plugins/installed'
 import { substituteUserConfig } from '../plugins/options'
 import { readText, safeResolve, walkFiles } from './plugin-files'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 function annotateWithHostPath(content: string, absHostPath: string): string {
   const marker = '<!-- bridge-sync -->'
@@ -20,7 +21,7 @@ export function mergeNonSensitivePluginOptions(
       out[key] = (spec as { default: unknown }).default
     }
   }
-  if (savedOptions && typeof savedOptions === 'object' && !Array.isArray(savedOptions)) {
+  if (isRecord(savedOptions)) {
     for (const [key, value] of Object.entries(savedOptions)) {
       const spec = manifest?.userConfig?.[key]
       // Old Claude builds could leave a plaintext shadow of a sensitive
@@ -123,7 +124,7 @@ export async function addDeclaredCommands(
 ): Promise<void> {
   // Same normalization as the menu: one object, or objects inside an array of declarations.
   const declarations = (Array.isArray(manifest.commands) ? manifest.commands : [manifest.commands]).filter(
-    (item): item is Record<string, unknown> => !!item && typeof item === 'object' && !Array.isArray(item),
+    isRecord,
   )
   for (const declaration of declarations) {
     for (const [name, value] of Object.entries(declaration)) {

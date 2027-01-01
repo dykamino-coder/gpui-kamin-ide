@@ -1,7 +1,7 @@
 import { signal } from '@preact/signals'
 import type { TabInfo, PersistedTabState } from '@kamin/bridge-contracts/types'
 import { tabs, pinnedTabs, tabOrder, topTabsOrder, ghostPinnedTabs } from '../signals/tabs'
-import { ownErrors } from './own-errors'
+import { errorText, ownErrors } from './own-errors'
 import { tellOfPins } from './tabs-notice'
 import { TabsAccountChanged, ensureSavedTabs, savedTabsRead, savedTabsWereRead } from './tabs-read'
 
@@ -43,7 +43,7 @@ async function saveNow(): Promise<void> {
     if (result && result.ok === false) error = result.error || 'the host did not save it'
   } catch (e) {
     if (e instanceof TabsAccountChanged) return
-    error = e instanceof Error ? e.message : String(e)
+    error = errorText(e)
   }
   const state = tabsPersistState.peek()
   if (error === null) {

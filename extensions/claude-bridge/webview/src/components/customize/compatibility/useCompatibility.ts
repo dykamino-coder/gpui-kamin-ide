@@ -7,7 +7,7 @@ import type { ExternalMcpServerInfo } from '@kamin/bridge-contracts/types'
 import { useBridge } from '../../../hooks/useBridge'
 import { onPageShown } from '../../../lib/page-shown'
 import type { PendingApproval } from '../hooks/hook-approval-queue'
-import { ownErrors } from '../../../lib/own-errors'
+import { errorText, ownErrors } from '../../../lib/own-errors'
 
 interface Compatibility {
   /** The host's version of all of this; none while nothing current is known. */
@@ -65,7 +65,7 @@ export function useCompatibility(cwd: string | undefined): CompatibilityView {
       }
     } catch (e) {
       if (turn !== asks.current) return
-      show({ ...NOTHING, error: e instanceof Error ? e.message : String(e) })
+      show({ ...NOTHING, error: errorText(e) })
     }
     setLoading(false)
   }

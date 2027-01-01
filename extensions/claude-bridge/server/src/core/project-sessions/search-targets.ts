@@ -5,6 +5,7 @@ import { openTranscript, readWindow } from './line-reader'
 import { isPlainFile } from './plain-files'
 import { parseEntry, timestampOf } from './render'
 import { listTranscripts, resolveScope, subagentDirs, type CallerContext } from './scope'
+import { keepLatest } from '@kamin/bridge-contracts/keep-latest'
 
 interface SearchTarget {
   key: string
@@ -43,9 +44,7 @@ async function startedAt(file: string, st: Stats): Promise<string> {
           break
         }
       }
-      starts.delete(file)
-      starts.set(file, { identity, size: st.size, mtime: st.mtimeMs, ctime: st.ctimeMs, value })
-      if (starts.size > 512) starts.delete(starts.keys().next().value!)
+      keepLatest(starts, file, { identity, size: st.size, mtime: st.mtimeMs, ctime: st.ctimeMs, value }, 512)
       return value
     } finally {
       await fh.close()

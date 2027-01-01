@@ -1,4 +1,5 @@
 import type { ItemNotification } from './protocol'
+import { keepLatest } from '@kamin/bridge-contracts/keep-latest'
 
 /** When the items still running began, by item id: codex reports the start and
  *  the end of an item in two notifications. */
@@ -7,8 +8,7 @@ export class ItemStarts {
 
   started(n: ItemNotification, id: string): void {
     if (!id || typeof n.startedAtMs !== 'number') return
-    this.at.set(id, n.startedAtMs)
-    if (this.at.size > 64) this.at.delete(this.at.keys().next().value!)
+    keepLatest(this.at, id, n.startedAtMs, 64)
   }
 
   /** When a finished item began. Undefined when codex did not say when it

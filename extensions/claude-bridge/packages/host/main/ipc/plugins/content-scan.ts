@@ -11,6 +11,7 @@ import { mayHaveIcon } from '../../catalog-icons/local'
 import { readPluginJsonAsync } from '../../plugins/json-file'
 import { skipComponentDirectory } from '../../sync/component-resources'
 import { manifestPathRefs, safeResolve } from '../../sync/plugin-files'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 /** Plugin content counts — .md files in commands/agents/skills + LSP count.
  *  Counts top-level only (matches Claude Code CLI's scan behaviour). If a
@@ -124,12 +125,12 @@ async function countPluginLspServers(entry: { lspServers?: unknown } | null | un
   if (pluginDir) {
     const lspJson = path.join(pluginDir, '.lsp.json')
     const data = files?.possible('.lsp.json') && await readPluginJsonAsync(lspJson)
-    if (data && typeof data === 'object' && !Array.isArray(data)) return Object.keys(data).length
+    if (isRecord(data)) return Object.keys(data).length
     if (Array.isArray(spec)) return spec.length
     if (spec && typeof spec === 'object') return Object.keys(spec).length
     if (typeof spec === 'string') {
       const lsp = await readPluginJsonAsync(path.isAbsolute(spec) ? spec : path.join(pluginDir, spec))
-      if (lsp && typeof lsp === 'object' && !Array.isArray(lsp)) return Object.keys(lsp).length
+      if (isRecord(lsp)) return Object.keys(lsp).length
     }
   }
   const declared = entry?.lspServers

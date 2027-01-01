@@ -6,6 +6,7 @@ import { codexPluginManifest } from '@kamin/bridge-contracts/plugin-manifest'
 import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import { safeResolve } from '../sync/plugin-files'
 import { pluginFileReader } from './manifest-file'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 export type HookSettings = Record<string, unknown[]>
 type FileReader = (relative: string) => unknown
@@ -15,9 +16,9 @@ const DEFAULT_FILE = 'hooks/hooks.json'
 const LEGACY_FILES = ['hooks.json', '.claude-plugin/hooks.json']
 
 function append(target: HookSettings, source: unknown): void {
-  if (!source || typeof source !== 'object' || Array.isArray(source)) return
+  if (!isRecord(source)) return
   const { hooks } = source as { hooks?: unknown }
-  const events = hooks && typeof hooks === 'object' && !Array.isArray(hooks) ? hooks : source
+  const events = isRecord(hooks) ? hooks : source
   for (const [event, groups] of Object.entries(events)) {
     if (Array.isArray(groups)) target[event] = [...(target[event] ?? []), ...groups]
   }

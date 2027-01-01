@@ -1,4 +1,4 @@
-// The `kaminide` virtual module (Phase 3) — what `require('kaminide')` resolves
+// The `kaminide` virtual module — what `require('kaminide')` resolves
 // to inside an extension. ADDITIVE to `vscode`: an extension that never requires
 // it is unaffected, and it is NOT exposed as `vscode.kaminide` (which would
 // violate the faithful `@types/vscode` mirror). Sessions are global and shared;

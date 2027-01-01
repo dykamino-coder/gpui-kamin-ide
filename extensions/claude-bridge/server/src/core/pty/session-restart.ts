@@ -156,9 +156,9 @@ async function restartResumed(
     session.streamingProxy = undefined
   }
 
-  // Kill current PTY and WAIT for it to exit — spawning the new --resume CLI
-  // while the old one is still flushing used to interleave two writers on
-  // the same conversation JSONL (chain forks / torn lines).
+  // Kill current PTY and WAIT for it to exit: a new --resume CLI beside one
+  // still flushing makes two writers of the same conversation JSONL (chain
+  // forks / torn lines).
   sessionClosing(session, 'restart')
   await killPtyAndWait(session)
   finishRetiredSessionHooks(session, 'restart')

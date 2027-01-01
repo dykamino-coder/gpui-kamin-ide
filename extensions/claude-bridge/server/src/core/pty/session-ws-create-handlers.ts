@@ -18,6 +18,7 @@ import { publishAttachedState } from './session-ws-ready'
 import { attachLiveSession, claimPreviousSession } from './session-ws-live'
 import { bindStartedSession, clientLaunchConfig, startedSession } from './session-ws-start'
 import { startupStep } from './session-startup'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 export async function handleSessionCreate(ctx: SocketContext, msg: SocketMessage<'session:create'>): Promise<void> {
   // INC-2026-0070: a create carries no conversation id by definition —
   // the journal shows whether a tab asked for a fresh session.
@@ -110,7 +111,7 @@ export async function handleSessionCreate(ctx: SocketContext, msg: SocketMessage
         ctx.sendError(ctx.ws, err.message, undefined, undefined, false, 'disabled')
         return
       }
-      const errMsg = err instanceof Error ? err.message : String(err)
+      const errMsg = errorText(err)
       errorLog('Failed to create session', { error: errMsg })
       ctx.sendError(
         ctx.ws,

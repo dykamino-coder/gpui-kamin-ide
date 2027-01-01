@@ -13,6 +13,7 @@ import type { TransportContext } from './context'
 import { awaitMcpReply, endMcpStream, withProgressToken } from './request-deadline'
 import { acceptInitialize, initializeRequest } from './handshake'
 import { McpRpcError } from './rpc-error'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 export async function connectWs(ctx: TransportContext, id: string): Promise<void> {
   const state = ctx.servers.get(id)!
@@ -90,7 +91,7 @@ export async function callWsTool(
     })
     return externalToolResult(result, state.toolSchemas.get(toolName))
   } catch (err) {
-    return errorResult(err instanceof Error ? err.message : String(err))
+    return errorResult(errorText(err))
   }
 }
 
