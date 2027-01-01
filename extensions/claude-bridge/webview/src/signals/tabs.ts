@@ -58,6 +58,7 @@ export function previewChat(key: string | null, session: string | null, choice: 
 }
 
 export function selectChatTab(bridge: Pick<KaminBridgeApi, 'switchTab'>, id: string): void {
+  wantedOpening = undefined
   const request = mintTabId()
   const previous = { tab: activeTabId.peek(), pick: pendingPick.peek() }
   pendingPick.value = { tab: id, request }
@@ -75,18 +76,19 @@ export function selectChatTab(bridge: Pick<KaminBridgeApi, 'switchTab'>, id: str
 }
 
 type Receipt = { choice?: number; request?: string }
-// При создании хост сообщает о переключении до ответа на запрос. Браузер
-// подтвердит выбор отдельно, если человек за это время не выбрал другой чат.
+// The host comes to a new chat before it answers the request for it. The page
+// goes along, unless the person has chosen another chat since.
 const openingTabs = new Set<string>()
+let wantedOpening: string | undefined
 export function beginTabOpen() {
   const tabId = mintTabId()
   openingTabs.add(tabId)
+  wantedOpening = tabId
   return { tabId, done: () => openingTabs.delete(tabId) }
 }
-
 /** Only the answer to this action settles it. Older peers echo only the tab. */
 export function applyTabSwitch(tabId: string | null, seq?: number, generation = 0, receipt?: Receipt): boolean {
-  if (tabId && openingTabs.has(tabId) && !receipt?.request && !receipt?.choice) return false
+  if (tabId && tabId !== wantedOpening && openingTabs.has(tabId) && !receipt?.request && !receipt?.choice) return false
   const pick = generation > order.generation ? null : pendingPick.peek()
   if (receipt?.choice) {
     if (receipt.choice < latestChoice) return false
