@@ -353,7 +353,7 @@ impl<NodeContext> TaffyTree<NodeContext> {
         if contexts > 0 {
             let buckets = if contexts < 8 { contexts + 1 } else { contexts / 7 * 8 };
             let slots = buckets * size_of::<(u32, (NodeContext, u32))>();
-            let bytes = (slots + 15) / 16 * 16 + buckets + 16;
+            let bytes = slots.div_ceil(16) * 16 + buckets + 16;
             sink("layout/taffy-nodes", core::ptr::null(), bytes);
         }
         let mut styles = std::collections::HashSet::new();
