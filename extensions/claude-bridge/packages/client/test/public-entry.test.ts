@@ -52,6 +52,7 @@ const PUBLIC = [
   'ToolCallHandler',
   'TranscriptRecord',
   'TurnChange',
+  'TurnStopState',
   'UNREADABLE_REFUSAL',
   'Unsubscribe',
   'WaitOptions',
