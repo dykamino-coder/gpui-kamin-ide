@@ -37,6 +37,7 @@
   color: var(--text-muted);
 }
 button.turn-error-action { display: block; margin-top: var(--space-2); }
+.turn-error-past { visibility: hidden; }
 .turn-error > :last-child:not(.turn-error-body) {
   flex: none;
   color: var(--text-muted);
