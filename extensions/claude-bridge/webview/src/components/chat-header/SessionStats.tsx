@@ -168,7 +168,7 @@ export function SessionStats({ variant = 'strip' }: { variant?: 'strip' | 'pills
           {s.pct !== null && (
             <span style={`color:${pctColor};font-weight:500`}>{approximate ? '≈' : ''}{s.pct}%</span>
           )}
-          <span>{contextText}</span>
+          <span>{s.used === null && !switching ? 'pending' : contextText}</span>
         </span>
         <span
           data-tooltip={costSettling ? 'Session cost finalises once history finishes loading' : cost.tooltip}
