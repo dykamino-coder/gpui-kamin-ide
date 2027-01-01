@@ -354,3 +354,22 @@ test('a side question goes from a page that opens later once its chat has left t
   assert.equal(tell(left), false)
   assert.equal(tell({ ...answered, snapshot: true }), false)
 })
+
+test('messages of an earlier run go when the chat leaves their conversation: no transcript would claim them again', () => {
+  const state = new WorkspacePresentation((channel, ...args) => { state.observe({ kind: 'event', channel, args }) })
+  const tell = (id: string, receipt: object) =>
+    state.observe({ kind: 'event', channel: 'session:submission', args: ['tab', { id, text: id, ...receipt }] })
+  const shown = () => state.snapshot().map(frame => (frame.args as any)[1]).filter(receipt => !receipt?.left).map(receipt => receipt.id)
+  tell('message', { state: 'read', committed: true, uuid: 'row' })
+  tell('side', { state: 'read', localResponse: 'a file' })
+  tell('refused', { state: 'cancelled', rejected: true })
+  tell('clear', { state: 'fallback' })
+  tell('next', { state: 'queued' })
+  const status = (left?: boolean) => state.observe({ kind: 'event', channel: 'jsonl-status',
+    args: ['tab', { status: 'searching', compacted: true, ...(left ? { left } : {}) }] })
+  // The next journal of the same conversation takes nothing away.
+  status()
+  assert.deepEqual(shown().slice(0, 2), ['message', 'side'])
+  status(true)
+  assert.deepEqual(shown().filter(Boolean), ['refused', 'clear', 'next'])
+})

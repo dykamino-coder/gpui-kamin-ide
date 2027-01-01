@@ -1,5 +1,5 @@
 import type { ChatRow } from './chat-row.js'
-import { mergeSubmissionRows, pendingSubmissionRows, type PendingSubmission } from '../session/submission-rows.js'
+import { mergeSubmissionRows, pendingSubmissionRows, type ChatPart, type PendingSubmission } from '../session/submission-rows.js'
 import type { RenderModel } from './render-model.js'
 import { foldTurnSteps, type CardWaits, type TurnStepsEntry } from './turn-steps.js'
 import { assistantParts, hasStreamSteps, separateThinkingRows } from './thinking-rows.js'
@@ -19,6 +19,7 @@ export interface DisplayRows {
   model: RenderModel
   receipts?: PendingSubmission[] | undefined
   working: boolean
+  part: ChatPart | undefined
   showSystemLines: boolean
   seen: TurnBoundaryContext['seen']
   cards: TurnBoundaryContext['cards']
@@ -59,12 +60,13 @@ export function displayRows(
   entries: ChatRow[],
   receipts: PendingSubmission[] | undefined,
   working: boolean,
-  options: TurnBoundaryContext & { showSystemLines?: boolean },
+  options: TurnBoundaryContext & { showSystemLines?: boolean; part?: ChatPart },
   previous?: DisplayRows,
 ): DisplayRows {
-  const { seen, known, cards, showSystemLines = false } = options
+  const { seen, known, cards, part, showSystemLines = false } = options
   if (previous && previous.model === model && previous.receipts === receipts &&
-      previous.working === working && previous.showSystemLines === showSystemLines && previous.seen === seen && previous.cards === cards &&
+      previous.working === working && previous.part?.after === part?.after && previous.part?.before === part?.before &&
+      previous.showSystemLines === showSystemLines && previous.seen === seen && previous.cards === cards &&
       previous.foldedStreams.every(([i, row]) => model.visibleMerged[i] === row) &&
       previous.streams.every(([i, , count]) => {
         const row = model.visibleMerged[i]!
@@ -77,7 +79,7 @@ export function displayRows(
     }
     return previous
   }
-  const pending = receipts?.length ? pendingSubmissionRows(entries, receipts) : []
+  const pending = receipts?.length ? pendingSubmissionRows(entries, receipts, part) : []
   const visible = mergeSubmissionRows(model.visibleMerged, pending)
   // Service records live inside step folds. Never discard them before the
   // fold, otherwise expanding it cannot show the complete ordered history.
@@ -86,7 +88,7 @@ export function displayRows(
   })
   const receiptVersion = receipts?.map(item => `${item.id}:${item.state}:${item.uuid ?? ''}`).join(',') ?? ''
   return {
-    model, receipts, working, showSystemLines, seen, cards, rows, folds,
+    model, receipts, working, part, showSystemLines, seen, cards, rows, folds,
     ...streamPositions(model.visibleMerged, rows),
     hasPending: pending.length > 0, ver: `${model.ver}:${Number(showSystemLines)}:${receiptVersion}`,
   }

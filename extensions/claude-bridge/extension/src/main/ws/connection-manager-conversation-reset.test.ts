@@ -1,3 +1,4 @@
+// Whoever left a conversation is told so: its finished messages go with it.
 // O4: a successful new-conversation reset drops the old transcript at once:
 // the mirror, the pending batch, the pages and the segment index, before any
 // early return, with no reconnect. A not-found resume keeps all of it.
@@ -33,15 +34,19 @@ const entriesSent = (send: ReturnType<typeof vi.fn>) =>
   send.mock.calls.filter(([channel]) => channel === 'jsonl-entries').flatMap(([, , entries]) => entries as unknown[])
 
 describe.each(engines)('%s: conversation reset', (engine) => {
-  it('started-new empties the view at once and a flushed old batch stays empty', () => {
+  it.each([
+    ['started-new', { left: true }],
+    ['changed', { left: true }],
+    ['continued', {}],
+  ] as const)('%s empties the view at once and a flushed old batch stays empty', (kind, left) => {
     const { m, internal, send, close } = seeded(engine)
-    internal.session.core.host.conversationReset('started-new')
+    internal.session.core.host.conversationReset(kind)
     expect(m.getChatEntries()).toEqual([])
     expect(internal.session.history.getViewSnapshot().entries).toEqual([])
     expect(internal.session.history.lastSegmentIndex).toBeNull()
     expect(close).toHaveBeenCalledOnce()
     expect(internal.session.history.mirror).toBeNull()
-    expect(send).toHaveBeenCalledWith('jsonl-status', 'tab', { status: 'searching', compacted: true })
+    expect(send).toHaveBeenCalledWith('jsonl-status', 'tab', { status: 'searching', compacted: true, ...left })
     internal.session.history.batcher.flushMain()
     vi.runAllTimers()
     expect(entriesSent(send)).toEqual([])

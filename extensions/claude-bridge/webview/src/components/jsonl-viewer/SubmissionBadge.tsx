@@ -1,5 +1,6 @@
 import type { JSX } from 'preact'
 import { useState } from 'preact/hooks'
+import { commandStays } from '@kamin/bridge-client/transcript'
 import { typedCommand } from '@kamin/bridge-submissions'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { submissions } from '../../signals/submissions'
@@ -43,12 +44,12 @@ export function SubmissionBadge({ entry }: { entry: JsonlEntryData }): JSX.Eleme
   // A wait reason left on the receipt from before delivery no longer applies.
   // A message sent into the running turn says so: it did not wait for the turn's end.
   const cutIn = !!item.cutIn && (read || item.state === 'sending')
-  const hidden = (read && item.localResponse === undefined && !cutIn) || item.state === 'cancelled' || !!item.stays
+  const hidden = (read && item.localResponse === undefined && !cutIn) || item.state === 'cancelled' || commandStays(item)
   if (hidden) return null
   // On its way it needs nothing from the person and is gone in a moment: it stands
   // below the bubble without a place of its own, so that the answer does not move.
   // A free agent takes a queued message at once: that is on its way too.
-  const onItsWay = item.state === 'sending' || item.state === 'queued' && !queued
+  const onItsWay = item.state === 'sending' || item.state === 'queued' && (!queued || command && !stays && !item.warning)
   const passing = (onItsWay || item.state === 'fallback' || (queued && !stays && !item.warning)) && !cutIn && !item.dialogEpoch && item.localResponse === undefined
   const words = queueLabels()
   // An answer of the model, not of a command: it has a name of its own and no kind.
@@ -89,8 +90,8 @@ export function SubmissionBadge({ entry }: { entry: JsonlEntryData }): JSX.Eleme
   return (
     <span class={`submission-status ${styles.status} ${passing ? styles.passing : ''}`} style={passing ? `--quiet:${QUIET_MS}ms` : undefined} data-submission-id={item.id} data-state={item.state}>
       <span class={styles.caption} role="status" title={explanation}>
-        {queued && <i class="far fa-clock" aria-hidden="true" />} {label}
-        {queued && !held && position > 0 && <span>{words.position(position, queue.length)}</span>}
+        {queued && !onItsWay && <i class="far fa-clock" aria-hidden="true" />} {label}
+        {queued && !onItsWay && !held && position > 0 && <span>{words.position(position, queue.length)}</span>}
       </span>
       <span class={`submission-actions ${styles.actions}`}>
       {(item.state === 'queued' || item.state === 'sending' || uncertain) && warning && (

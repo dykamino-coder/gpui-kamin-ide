@@ -14,6 +14,8 @@ export interface JsonlStatus {
   /** True when watcher switched to a new JSONL file (compaction/new conversation).
    * Renderer should clear existing entries for this tab. */
   compacted?: boolean | undefined
+  /** With compacted: the chat went on to another conversation, not to the next journal of this one. */
+  left?: boolean
   /** True when all historical JSONL entries have been sent (replay phase is done).
    * Renderer can now distinguish historical agents from live ones. */
   replayComplete?: boolean

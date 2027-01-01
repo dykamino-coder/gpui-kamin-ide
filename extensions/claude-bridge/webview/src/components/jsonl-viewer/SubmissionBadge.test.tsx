@@ -274,8 +274,10 @@ it('puts no command in a queue before the host has: it waits for no turn', () =>
     expect(status().textContent).toContain('1 of 1')
     // The host holds the command, behind a dialog for one: now it does wait.
     act(() => render(null, root))
-    act(() => receiveSubmission('tab', { id, state: 'queued', actions: ['cancel'] }))
-    show(id)
+    const held = optimisticSubmission('tab', '/btw and this', undefined, ['cancel'])
+    show(held)
+    act(() => receiveSubmission('tab', { id: held, state: 'queued', actions: ['cancel'] }))
+    expect(status().textContent).not.toContain('Queued')
     act(() => { vi.advanceTimersByTime(400) })
     expect(status().textContent).toContain('Queued')
     expect(status().className).not.toMatch(/passing/)

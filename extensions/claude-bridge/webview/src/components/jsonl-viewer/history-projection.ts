@@ -15,6 +15,9 @@ interface ReadingStart {
   key: string
 }
 
+/** What compactions stand around a segment. */
+export const partOf = (segs: CompactSegment[], at: number) => ({ after: segs[at - 1]?.ts, before: segs[at]?.ts })
+
 /** Each compact keeps its own chain and tool grouping. Prepend enough older
  * projections for this viewport without moving the live conversation pin. */
 export function useHistoryProjection(
@@ -40,7 +43,7 @@ export function useHistoryProjection(
     while (first > 0 && (count < cap || (through >= 0 && first > through))) {
       first--
       const model = getRenderModel(tab, entries, segs, first, version)
-      const page = displayRows(model, entries, undefined, false, { ...turnBoundaryContext(tab), showSystemLines: live.showSystemLines })
+      const page = displayRows(model, entries, live.receipts, false, { ...turnBoundaryContext(tab), showSystemLines: live.showSystemLines, part: partOf(segs, first) })
       pages.push({ rows: page.rows, toTs: segs[first]?.ts ?? '' })
       count += page.rows.length
     }

@@ -445,7 +445,7 @@ describe('submission transcript identity', () => {
     expect(pendingSubmissionRows([], submissions.value.get('tab')!).map((row) => row.submissionId)).toEqual(['another'])
   })
 
-  it('ends the queue item of a command the engine declined, and toasts its reason once', () => {
+  it('takes away the sent row of a command the engine declined, and toasts its reason once', () => {
     const shownFor = (id: string) =>
       submissions
         .peek()
@@ -458,7 +458,8 @@ describe('submission transcript identity', () => {
       state: 'fallback',
       cancelable: false,
     })
-    expect(localQueue.value.get('tab')?.map((item) => item.id)).toEqual([id])
+    const rows = () => pendingSubmissionRows([], submissions.peek().get('tab')!).map((row) => row.submissionId)
+    expect(rows()).toEqual([id])
     const declined = {
       id,
       text: '/compact',
@@ -467,6 +468,7 @@ describe('submission transcript identity', () => {
     }
     expect(shouldToastDelivery(declined, shownFor(id))).toBe(true)
     receiveSubmission('tab', declined)
+    expect(rows()).toEqual([])
     expect(localQueue.value.has('tab')).toBe(false)
     expect(shouldToastDelivery(declined, shownFor(id))).toBe(false)
     // A waiting reason on a queued message stays on its badge.
@@ -475,13 +477,13 @@ describe('submission transcript identity', () => {
     ).toBe(false)
   })
 
-  it('clears localQueue when a fallback slash command settles as read, uncertain, or committed', () => {
+  it('clears localQueue when a fallback slash command of another view settles as read, uncertain, or committed', () => {
     for (const outcome of [
       { state: 'read' as const },
       { state: 'uncertain' as const, warning: 'unconfirmed' },
       { state: 'fallback' as const, committed: true },
     ]) {
-      const id = optimisticSubmission('tab', '/compact')
+      const id = crypto.randomUUID()
       receiveSubmission('tab', {
         id,
         text: '/compact',
@@ -985,11 +987,35 @@ describe('a command the CLI ran by itself', () => {
     expect(shown()).toEqual(['/model opus'])
   })
 
-  it('goes by the outcome of a command that has one, and with the conversation it was sent in', () => {
+  it('stays while the CLI runs it and is in no queue beside the input; its row takes over when it is done', () => {
+    const row = '<command-name>/compact</command-name>'
+    arrive('before', 90, 'hello')
     const compact = run('/compact')
-    expect(shown()).toEqual([])
+    expect(shown()).toContain('/compact')
+    expect(localQueue.value.get('tab') ?? []).toEqual([])
     receiveSubmission('tab', { id: compact, state: 'fallback', committed: true })
-    expect(shown()).toEqual([])
+    expect(shown()).toContain('/compact')
+    arrive('row', 91, row)
+    expect(shown()).toEqual(['hello', row])
+  })
+
+  it('finds its row in the conversation it has started, whose positions start anew', () => {
+    const row = '<command-name>/clear</command-name>'
+    arrive('old', 900, 'a long conversation')
+    run('/clear')
+    jsonlEntriesByTab.value = new Map()
+    expect(shown()).toEqual(['/clear'])
+    arrive('row', 1, row)
+    expect(shown()).toEqual([row])
+  })
+
+  it('says what became of it: turned down, unknown, or left with its conversation', () => {
+    const lost = run('/compact')
+    receiveSubmission('tab', { id: lost, state: 'uncertain', warning: 'Session ended before this command completed.', actions: ['dismiss'] })
+    expect(pendingSubmissionRows([], submissions.value.get('tab')!)[0]).toMatchObject({ unconfirmedSubmission: true })
+    receiveSubmission('tab', { id: lost, state: 'cancelled', committed: true })
+    const refused = run('/compact')
+    receiveSubmission('tab', { id: refused, state: 'cancelled', rejected: true, warning: 'Nothing to compact' })
     const cost = run('/cost', { committed: true })
     receiveSubmission('tab', { id: cost, state: 'cancelled', committed: true, left: true })
     expect(shown()).toEqual([])

@@ -29,7 +29,7 @@ import { useFirstRows } from './first-rows'
 import { historyLoad } from './history-load'
 import { HistoryPageStatus } from './HistoryPageStatus'
 import { HistoryLoadState } from './HistoryLoadState'
-import { useHistoryProjection } from './history-projection'
+import { partOf, useHistoryProjection } from './history-projection'
 import { useHistoryWindow } from './history-window'
 import { ImageProgress } from './ImageProgress'
 import { ChatRowCache } from './prepare-chat-window'
@@ -125,19 +125,19 @@ export function JsonlViewer(): JSX.Element {
   useEffect(() => rowCacheRef.current.clear(), [currentTabId])
   const [replayingTab, setReplayingTab] = useShownChat(bridge, currentTabId, onScreen.length, !!missing, generation, rows.drawn, opening || first.preparing)
 
-  // Keep live receipts and chain filtering scoped to their own segment.
   const segs = compactSegments.value
   const segIdx = activeSegmentIdx.value
   // A partial replay must not cache an empty model under the incoming
   // transcript's real version.
   const structureVersion = opening ? -1 : currentTabId ? getJsonlStructureVersion(currentTabId) : 0
   const model = getRenderModel(currentTabId ?? '', currentEntries, segs, segIdx, structureVersion)
-  const receipts = currentTabId && segIdx >= segs.length - 1 ? submissions.value.get(currentTabId) : undefined
+  const receipts = currentTabId ? submissions.value.get(currentTabId) : undefined
   const liveSegment = !!currentTabId && !segment && segIdx >= segs.length - 1
   const showActivity = liveSegment && canShowTurnActivity.value && !compactingTabs.value.has(currentTabId) && !generatingImages.value.has(currentTabId)
   const working = showActivity && !!tabWorking.value.get(currentTabId)
   const display = displayRows(
-    model, currentEntries, receipts, working, { ...turnBoundaryContext(currentTabId), showSystemLines: showSystemLines.value }, displayRef.current,
+    model, currentEntries, receipts, working,
+    { ...turnBoundaryContext(currentTabId), showSystemLines: showSystemLines.value, part: partOf(segs, segIdx) }, displayRef.current,
   )
   displayRef.current = display
   const { hasPending, ver } = display
