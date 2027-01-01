@@ -8,7 +8,7 @@
   "[\"src/core/conversation/turn-context.ts\",\"exports\",\"takeTurnContext\"]",
   "[\"src/core/dashboard/controllers/stats.ts\",\"exports\",\"clearOverviewCache\"]",
   "[\"src/core/engine/agent-preferences.ts\",\"exports\",\"invalidateDefaultEngineCache\"]",
-  "[\"src/core/engine/engine-auth.ts\",\"exports\",\"setClaudeAuthForTests\"]",
+  "[\"src/core/engine/claude-auth-monitor.ts\",\"exports\",\"setClaudeAuthForTests\"]",
   "[\"src/core/engine/handoff.ts\",\"exports\",\"buildHandoff\"]",
   "[\"src/core/engine/model-names.ts\",\"exports\",\"resetEngineModelsForTests\"]",
   "[\"src/core/engine/transcript-digest.ts\",\"exports\",\"resetDigestsForTests\"]",
