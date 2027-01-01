@@ -1,184 +1,24 @@
 //! Ввод: клик, драг, ховер, скролл, набор текста, клавиши.
 
+#[cfg(windows)]
 use crate::events::TermEvent;
 use serde_json::{Value, json};
 
 /// `None` — команда не из этой группы.
 pub(crate) fn handle_input(cmd: &str, req: &Value) -> Option<Value> {
-    if !matches!(
-        cmd,
-        "click"
-            | "drag"
-            | "draghold"
-            | "dragrelease"
-            | "hover"
-            | "key"
-            | "scroll"
-            | "type"
-            | "wvjs"
-            | "weburl"
-            | "webkey"
-            | "webcompose"
-            | "webmouse"
-            | "opendialog"
-            | "webfocus"
-            | "maximize"
-    ) {
-        return None;
-    }
-    // Ранние `return json!(…)` в телах веток должны выходить из ВЕТКИ, а не из этой функции.
     Some(match cmd {
+        "click" | "drag" | "draghold" | "dragrelease" | "hover" | "key" | "maximize" | "scroll"
+        | "type" | "wvjs" => {
+            #[cfg(windows)]
+            {
+                super::outcome(window_input(cmd, req))
+            }
+            #[cfg(not(windows))]
+            {
+                json!({"ok": false, "err": "windows only"})
+            }
+        }
         "webmouse" => super::web_pointer::handle(req),
-        // {"cmd":"click","x":..,"y":..} — лог. px client-области;
-        // "target":"overlay" — клик в overlay-окно (меню/модалки)
-        "click" => {
-            #[cfg(windows)]
-            {
-                let (x, y) = (
-                    req.get("x").and_then(Value::as_f64).unwrap_or(0.0) as f32,
-                    req.get("y").and_then(Value::as_f64).unwrap_or(0.0) as f32,
-                );
-                let right = req.get("button").and_then(Value::as_str) == Some("right");
-                let res = if right {
-                    crate::probe::input::right_click(x, y)
-                } else {
-                    crate::probe::input::click(x, y)
-                };
-                match res {
-                    Ok(()) => json!({"ok": true}),
-                    Err(e) => json!({"ok": false, "err": e}),
-                }
-            }
-            #[cfg(not(windows))]
-            {
-                json!({"ok": false, "err": "windows only"})
-            }
-        }
-        // {"cmd":"drag","from":[x,y],"to":[x,y]}
-        "drag" => {
-            #[cfg(windows)]
-            {
-                let pt = |key: &str| -> Option<(f32, f32)> {
-                    let a = req.get(key)?.as_array()?;
-                    Some((a.first()?.as_f64()? as f32, a.get(1)?.as_f64()? as f32))
-                };
-                match (pt("from"), pt("to")) {
-                    (Some((x1, y1)), Some((x2, y2))) => {
-                        match crate::probe::input::drag_to(x1, y1, x2, y2) {
-                            Ok(()) => json!({"ok": true}),
-                            Err(e) => json!({"ok": false, "err": e}),
-                        }
-                    }
-                    _ => json!({"ok": false, "err": "need from:[x,y] to:[x,y]"}),
-                }
-            }
-            #[cfg(not(windows))]
-            {
-                json!({"ok": false, "err": "windows only"})
-            }
-        }
-        // {"cmd":"hover","x":..,"y":..} — WM_MOUSEMOVE без клика
-        "hover" => {
-            #[cfg(windows)]
-            {
-                let (x, y) = (
-                    req.get("x").and_then(Value::as_f64).unwrap_or(0.0) as f32,
-                    req.get("y").and_then(Value::as_f64).unwrap_or(0.0) as f32,
-                );
-                match crate::probe::input::hover(x, y) {
-                    Ok(()) => json!({"ok": true}),
-                    Err(e) => json!({"ok": false, "err": e}),
-                }
-            }
-            #[cfg(not(windows))]
-            {
-                json!({"ok": false, "err": "windows only"})
-            }
-        }
-        // {"cmd":"scroll","x":..,"y":..,"lines":-5} — колесо (минус = вниз)
-        "scroll" => {
-            #[cfg(windows)]
-            {
-                let (x, y) = (
-                    req.get("x").and_then(Value::as_f64).unwrap_or(0.0) as f32,
-                    req.get("y").and_then(Value::as_f64).unwrap_or(0.0) as f32,
-                );
-                let lines = req.get("lines").and_then(Value::as_i64).unwrap_or(-3) as i32;
-                match crate::probe::input::scroll(x, y, lines) {
-                    Ok(()) => json!({"ok": true}),
-                    Err(e) => json!({"ok": false, "err": e}),
-                }
-            }
-            #[cfg(not(windows))]
-            {
-                json!({"ok": false, "err": "windows only"})
-            }
-        }
-        // {"cmd":"type","text":"..."} — WM_CHAR в сфокусированный инпут
-        "type" => {
-            #[cfg(windows)]
-            {
-                let text = req.get("text").and_then(Value::as_str).unwrap_or("");
-                // "target":"overlay" — ввод в инпут оверлея
-                let overlay = req.get("target").and_then(Value::as_str) == Some("overlay");
-                match crate::probe::input::type_text_to(overlay, text) {
-                    Ok(()) => json!({"ok": true}),
-                    Err(e) => json!({"ok": false, "err": e}),
-                }
-            }
-            #[cfg(not(windows))]
-            {
-                json!({"ok": false, "err": "windows only"})
-            }
-        }
-        // {"cmd":"maximize"} — развернуть/восстановить главное окно (стенд
-        // подстройки контента под большой прыжок размера).
-        "maximize" => {
-            #[cfg(windows)]
-            {
-                crate::overlay::toggle_main_maximize();
-                json!({"ok": true})
-            }
-            #[cfg(not(windows))]
-            {
-                json!({"ok": false, "err": "windows only"})
-            }
-        }
-        // {"cmd":"draghold","from":[x,y],"to":[x,y]} — вести и НЕ отпускать;
-        // {"cmd":"dragrelease","at":[x,y]} — отпустить. Нужны стендам, чтобы
-        // снимать кадр в процессе перетаскивания.
-        "draghold" | "dragrelease" => {
-            #[cfg(windows)]
-            {
-                let pair = |key: &str| -> (f32, f32) {
-                    req.get(key)
-                        .and_then(Value::as_array)
-                        .map(|a| {
-                            (
-                                a.first().and_then(Value::as_f64).unwrap_or(0.0) as f32,
-                                a.get(1).and_then(Value::as_f64).unwrap_or(0.0) as f32,
-                            )
-                        })
-                        .unwrap_or((0.0, 0.0))
-                };
-                let res = if cmd == "draghold" {
-                    let (x1, y1) = pair("from");
-                    let (x2, y2) = pair("to");
-                    crate::probe::input::drag_hold(x1, y1, x2, y2)
-                } else {
-                    let (x, y) = pair("at");
-                    crate::probe::input::drag_release(x, y)
-                };
-                match res {
-                    Ok(()) => json!({"ok": true}),
-                    Err(e) => json!({"ok": false, "err": e}),
-                }
-            }
-            #[cfg(not(windows))]
-            {
-                json!({"ok": false, "err": "windows only"})
-            }
-        }
         // {"cmd":"weburl","id":"browser","url":"..."} — открыть адрес в вью.
         // Нужна стендам: без неё страницу для проверки не подсунуть.
         "weburl" => {
@@ -250,50 +90,76 @@ pub(crate) fn handle_input(cmd: &str, req: &Value) -> Option<Value> {
             crate::web::probe_focus(id);
             json!({"ok": true})
         }
-        // {"cmd":"wvjs","id":"claudeBridgeChat","js":"..."} — выполнить
-        // JS в composition-вью (диагностика страниц)
-        "wvjs" => {
-            #[cfg(windows)]
-            {
-                // COM STA: исполнять на UI-потоке (напрямую из TCP-потока
-                // ExecuteScript молча теряется)
-                let id = req.get("id").and_then(Value::as_str).unwrap_or("browser");
-                let js = req.get("js").and_then(Value::as_str).unwrap_or("");
-                match crate::host_link::event_tx() {
-                    Some(tx) => {
-                        let _ = tx.try_send(crate::host_link::ShellEvent::Term(TermEvent::WvJs(
-                            id.to_string(),
-                            js.to_string(),
-                        )));
-                        json!({"ok": true})
-                    }
-                    None => json!({"ok": false, "err": "no event channel"}),
-                }
-            }
-            #[cfg(not(windows))]
-            {
-                json!({"ok": false, "err": "windows only"})
-            }
+        _ => return None,
+    })
+}
+
+/// Ввод прямо в окно программы.
+#[cfg(windows)]
+fn window_input(cmd: &str, req: &Value) -> Result<(), String> {
+    use crate::probe::input;
+    let number = |key: &str| req.get(key).and_then(Value::as_f64).unwrap_or(0.0) as f32;
+    let text = |key: &str| req.get(key).and_then(Value::as_str).unwrap_or("");
+    let point = |key: &str| -> Option<(f32, f32)> {
+        let at = req.get(key)?.as_array()?;
+        Some((at.first()?.as_f64()? as f32, at.get(1)?.as_f64()? as f32))
+    };
+    let (x, y) = (number("x"), number("y"));
+    // "target":"overlay" — ввод в overlay-окно (меню/модалки)
+    let overlay = text("target") == "overlay";
+    match cmd {
+        // {"cmd":"click","x":..,"y":..,"button":"right"} — лог. px client-области
+        "click" if text("button") == "right" => input::right_click(x, y),
+        "click" => input::click(x, y),
+        // {"cmd":"hover","x":..,"y":..} — WM_MOUSEMOVE без клика
+        "hover" => input::hover(x, y),
+        // {"cmd":"scroll","x":..,"y":..,"lines":-5} — колесо (минус = вниз)
+        "scroll" => {
+            let lines = req.get("lines").and_then(Value::as_i64).unwrap_or(-3);
+            input::scroll(x, y, lines as i32)
         }
+        // {"cmd":"drag","from":[x,y],"to":[x,y]}
+        "drag" => match (point("from"), point("to")) {
+            (Some((x1, y1)), Some((x2, y2))) => input::drag_to(x1, y1, x2, y2),
+            _ => Err("need from:[x,y] to:[x,y]".into()),
+        },
+        // {"cmd":"draghold","from":[x,y],"to":[x,y]} — вести и НЕ отпускать;
+        // {"cmd":"dragrelease","at":[x,y]} — отпустить. Нужны стендам, чтобы
+        // снимать кадр в процессе перетаскивания.
+        "draghold" => {
+            let ((x1, y1), (x2, y2)) = (
+                point("from").unwrap_or_default(),
+                point("to").unwrap_or_default(),
+            );
+            input::drag_hold(x1, y1, x2, y2)
+        }
+        "dragrelease" => {
+            let (x, y) = point("at").unwrap_or_default();
+            input::drag_release(x, y)
+        }
+        // {"cmd":"type","text":"..."} — WM_CHAR в сфокусированный инпут
+        "type" => input::type_text_to(overlay, text("text")),
+        // {"cmd":"key","name":"enter","repeat":1}
         "key" => {
-            #[cfg(windows)]
-            {
-                let name = req.get("name").and_then(Value::as_str).unwrap_or("");
-                let repeat = req.get("repeat").and_then(Value::as_u64).unwrap_or(1) as u32;
-                match crate::probe::input::press_key_to(
-                    req.get("target").and_then(Value::as_str) == Some("overlay"),
-                    name,
-                    repeat,
-                ) {
-                    Ok(()) => json!({"ok": true}),
-                    Err(e) => json!({"ok": false, "err": e}),
-                }
-            }
-            #[cfg(not(windows))]
-            {
-                json!({"ok": false, "err": "windows only"})
-            }
+            let repeat = req.get("repeat").and_then(Value::as_u64).unwrap_or(1);
+            input::press_key_to(overlay, text("name"), repeat as u32)
+        }
+        // {"cmd":"maximize"} — развернуть/восстановить главное окно (стенд
+        // подстройки контента под большой прыжок размера).
+        "maximize" => {
+            crate::overlay::toggle_main_maximize();
+            Ok(())
+        }
+        // {"cmd":"wvjs","id":"claudeBridgeChat","js":"..."} — выполнить JS в
+        // composition-вью (диагностика страниц). COM STA: только на UI-потоке,
+        // напрямую из TCP-потока ExecuteScript молча теряется.
+        "wvjs" => {
+            let id = req.get("id").and_then(Value::as_str).unwrap_or("browser");
+            let tx = crate::host_link::event_tx().ok_or("no event channel")?;
+            let run = TermEvent::WvJs(id.to_string(), text("js").to_string());
+            let _ = tx.try_send(crate::host_link::ShellEvent::Term(run));
+            Ok(())
         }
         _ => unreachable!("список команд выше"),
-    })
+    }
 }

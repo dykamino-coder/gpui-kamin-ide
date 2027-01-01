@@ -63,35 +63,6 @@ fn reg_key_exists(hk_key: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// Read one string value from a registry key, or `None`.
-#[cfg(windows)]
-fn read_reg_value(hk_key: &str, name: &str) -> Option<String> {
-    use std::os::windows::process::CommandExt;
-    use std::process::Command;
-    let out = Command::new("reg")
-        .args(["query", hk_key, "/v", name])
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-        .ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    let text = String::from_utf8_lossy(&out.stdout);
-    // A `/v <name>` query prints `    <name>    REG_SZ    <data>` (data may hold
-    // spaces). Match either plain or expandable string types.
-    for line in text.lines() {
-        for ty in ["REG_EXPAND_SZ", "REG_SZ"] {
-            if let Some(pos) = line.find(ty) {
-                let val = line[pos + ty.len()..].trim();
-                if !val.is_empty() {
-                    return Some(val.to_string());
-                }
-            }
-        }
-    }
-    None
-}
-
 /// Delete a registry key with `/f`; reports whether it actually existed.
 #[cfg(windows)]
 fn reg_delete(hk_key: &str) -> bool {
@@ -131,7 +102,7 @@ fn squirrel_present() -> bool {
 #[cfg(windows)]
 fn squirrel_uninstall_cmd() -> Option<String> {
     for name in ["QuietUninstallString", "UninstallString"] {
-        if let Some(v) = read_reg_value(UNINSTALL_KEY, name) {
+        if let Some(v) = crate::reg_query::text(UNINSTALL_KEY, name) {
             return Some(v);
         }
     }

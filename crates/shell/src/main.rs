@@ -62,6 +62,8 @@ mod os_open;
 mod output_log;
 mod overlay;
 mod probe;
+#[cfg(windows)]
+mod reg_query;
 mod root;
 mod shutdown;
 mod slot_toggle;
