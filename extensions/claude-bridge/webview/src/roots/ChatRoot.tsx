@@ -28,6 +28,7 @@ import { PluginUpdateNotice } from '../components/chat-header/PluginUpdateNotice
 import { CliLinkNotice } from '../components/chat-header/CliLinkNotice'
 import { FolderNotice } from '../components/chat-header/FolderNotice'
 import { LostLinkNotice } from '../components/chat-header/LostLinkNotice'
+import { UnheardStopNotice } from '../components/chat-header/UnheardStopNotice'
 import { WidgetsPanel } from '../components/widgets/WidgetsPanel'
 import { ZenBody } from '../components/terminal/ZenBody'
 import { InputBar } from '../components/input-bar/InputBar'
@@ -129,6 +130,7 @@ export function ChatRoot({ renderAboveInput, Empty = NoSessionEmptyContent }: { 
           <PluginUpdateNotice tabId={tabId} />
           <CliLinkNotice tabId={tabId} />
           <LostLinkNotice place="chat" />
+          <UnheardStopNotice bridge={bridge} tabId={tabId} />
           <FolderNotice tabId={tabId} />
           <WidgetsPanel />
           <InputBar>{renderAboveInput?.()}</InputBar>

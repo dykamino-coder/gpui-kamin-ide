@@ -9,6 +9,7 @@ import { clearLocalQueue } from './queue'
 import { endEngineSwitch } from './engine-switch'
 import { pickSettled } from './waiting-pick'
 import { cliLinks } from './cli-link'
+import { forgetStop } from './unheard-stop'
 import { setTabCost, setTabUsage } from './session-usage'
 import { pendingPlugins, pickedEffortByTab, tabActivity, tabHibernation, tabWaiting } from './ui'
 
@@ -34,5 +35,6 @@ export function forgetTabSignals(id: string): void {
     removeTabValue(tabHibernation, id)
     removeTabValue(pendingPlugins, id)
     removeTabValue(cliLinks, id)
+    forgetStop(id)
   })
 }

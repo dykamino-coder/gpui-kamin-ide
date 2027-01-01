@@ -24,6 +24,7 @@ vi.mock('../signals/ui', () => ({
 vi.mock('../signals/queue', () => ({ localQueue: f.queue, clearLocalQueue: f.clear }))
 vi.mock('../signals/submissions', () => ({ submissions: f.submissions }))
 vi.mock('../signals/jsonl', () => ({ abortStreamingForTab: f.abort }))
+vi.mock('../signals/unheard-stop', () => ({ stopAsked: vi.fn() }))
 vi.mock('../signals/toasts', () => ({ showToast: vi.fn() }))
 vi.mock('../lib/draft-owner', () => ({ returnToDraft: f.returned }))
 import { useGlobalEscapeCancel } from './useGlobalEscapeCancel'

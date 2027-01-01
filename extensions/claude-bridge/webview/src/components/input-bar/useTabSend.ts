@@ -12,6 +12,7 @@ import { activeTabId } from '../../signals/tabs'
 import { abortStreamingForTab } from '../../signals/jsonl'
 import { showChatEnd } from '../../lib/open-segment'
 import { sendMessageToTab, rememberOriginal } from '../../lib/send-message'
+import { stopTurn } from '../../lib/stop-turn'
 import type { WorkspaceDraft } from '@kamin/bridge-contracts/workspace-draft'
 
 export interface TabSendHandle {
@@ -61,7 +62,7 @@ export function useTabSend(bridge: KaminBridgeApi): TabSendHandle {
     // response (so the stream stops NOW instead of flushing to completion) AND
     // SIGINTs the CLI to end the turn. Do NOT also send \x03 here — that would
     // deliver SIGINT twice, and a second cancel signal can pop the input queue.
-    bridge.interruptSession(tabId)
+    stopTurn(bridge, tabId)
   }
 
   /** The composer's text with its pending attachments is sendable (submission contract). */

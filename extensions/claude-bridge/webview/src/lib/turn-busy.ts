@@ -4,6 +4,7 @@
 // defaults of their own would disagree.
 import { tabPromptReady } from '../signals/connection'
 import { tabWorking } from '../signals/ui'
+import { linkLost } from '../signals/lost-link'
 import { tabs } from '../signals/tabs'
 import { submissions, type Submission } from '../signals/submissions'
 
@@ -41,7 +42,8 @@ export function turnBusyFrom(
 }
 
 export function turnBusy(tabId: string | null | undefined): boolean {
-  if (!tabId) return false
+  // A Stop that cannot get through is not offered.
+  if (!tabId || linkLost(tabId)) return false
   const sent = submissions.value.get(tabId)
   return turnBusyFrom(
     tabs.value.find((tab) => tab.id === tabId)?.status,

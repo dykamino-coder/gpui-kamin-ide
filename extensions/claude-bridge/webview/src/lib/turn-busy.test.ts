@@ -53,6 +53,17 @@ it('keeps Stop while a side question is being answered, and not after it', () =>
   }
 })
 
+it('offers no Stop while nothing gets through, though the chat still counts as connected', () => {
+  const link = (more: object) => { tabs.value = [{ id: 't', status: 'connected', ...more }] as unknown as typeof tabs.value }
+  tabActivity.value = new Map([['t', { rawTitle: '', isWorking: true }]])
+  link({})
+  expect(turnBusy('t')).toBe(true)
+  link({ transportFailure: 'timeout' }) // the server does not answer
+  expect(turnBusy('t')).toBe(false)
+  link({})
+  expect(turnBusy('t')).toBe(true)
+})
+
 // Every page frame is a full host window redraw; a background fade on each
 // Send/Stop change drew ~56 extra frames per turn. Hover keeps its fade.
 it('changes the send button between Send and Stop without a fade', () => {
