@@ -12,8 +12,18 @@ pub(crate) fn own_keys(root: &gpui::FocusHandle, window: &mut Window, cx: &mut g
     crate::web::own_keys(root, cx);
 }
 
+/// What had the keyboard is gone for good, a page with its chat for one. A key
+/// finds the root by itself then. Text without a key (dictation, the emoji panel)
+/// does not: it goes only to what has the focus.
+pub(crate) fn keep_keys(root: &gpui::FocusHandle, window: &mut Window, cx: &mut gpui::App) {
+    if window.focused(cx).is_none() {
+        window.focus(root, cx);
+    }
+}
+
 impl RootView {
     pub(crate) fn frame_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        keep_keys(&self.focus_handle, window, cx);
         self.return_session_keys();
         if std::mem::take(&mut self.term.takes_keys) {
             window.focus(&self.terminal_focus, cx);
