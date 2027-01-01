@@ -12,6 +12,17 @@ use kamin_sidecar::{HostState, Leaving, Stopped};
 const HOST_LIMIT: Duration = Duration::from_secs(8);
 mod note;
 mod relaunch;
+
+/// A second query supersedes the previous snapshot. Cancellation restores
+/// crash reporting without consuming the previous launch's notification.
+#[cfg(windows)]
+pub(crate) fn session_saved(confirmed: bool) {
+    relaunch::ended(if confirmed {
+        &[]
+    } else {
+        &[note::CHATS, note::LAYOUT]
+    });
+}
 pub(crate) use note::tell_what_was_not_saved;
 pub(crate) use relaunch::{closing, forward, listening, owner};
 const KILL_LIMIT: Duration = Duration::from_secs(1);

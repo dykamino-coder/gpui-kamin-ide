@@ -1,5 +1,7 @@
 //! Normal document teardown waits for its last local state, independently of the POST FIFO.
 //! A failed handoff retains the renderer rather than silently losing the last input.
+#[cfg(windows)]
+pub(crate) mod checkpoint;
 mod renderer;
 use renderer::{cancel, request};
 use std::collections::HashMap;
@@ -91,6 +93,10 @@ fn begin(id: &str, evict: bool, done: impl FnOnce() -> bool + Send + 'static) {
 }
 
 pub(super) fn accept(id: &str, owner: &str, incarnation: u64, message: &serde_json::Value) -> bool {
+    #[cfg(windows)]
+    if let Some(token) = message["checkpoint"].as_u64() {
+        return checkpoint::accept(id, owner, incarnation, token, message);
+    }
     let Some(completed) = take_completed(id, owner, incarnation, message) else {
         return false;
     };

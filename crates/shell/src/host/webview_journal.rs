@@ -213,7 +213,7 @@ pub(crate) fn finish(limit: Duration) -> bool {
 }
 
 /// Everything asked for by now is on disk, unless `limit` passes first.
-fn settled(limit: Duration) -> bool {
+pub(crate) fn settled(limit: Duration) -> bool {
     let waits = |state: &mut State| {
         let now = Instant::now();
         state.busy || !state.due.is_empty() || state.asks.iter().any(|ask| ask.at <= now)

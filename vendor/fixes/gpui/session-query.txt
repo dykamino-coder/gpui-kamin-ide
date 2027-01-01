@@ -1,0 +1,1 @@
+AsyncApp: allow a synchronous native shutdown query to skip a reentrant update when the app is already borrowed, leaving the save unconfirmed instead of panicking.

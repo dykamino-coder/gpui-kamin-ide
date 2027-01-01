@@ -1,0 +1,1 @@
+Session query: let the shell checkpoint before another HWND can exit on WM_ENDSESSION. Notify cancellation so the live process can re-arm crash reporting. Never veto shutdown.

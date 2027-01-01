@@ -66,6 +66,13 @@ const { readFileSync } = require('node:fs');
     api.postMessage(api.getState().text);
     await new Promise(done => setImmediate(done));
     process.stdout.write(JSON.stringify({events, confirmed: requests.find(r => r.body.__kaminResumed)?.body.__kaminResumed, sent:requests.filter(r => r.body.msg).map(r => r.body.msg), serial:requests.filter(r => r.body.msg).map(r => r.body.transportSequence)}));
+  } else if (input.checkpoint) {
+    api.setState({ text: 'before' });
+    await Promise.resolve();
+    window.__kaminCheckpoint(19);
+    api.setState({ text: 'after cancellation' });
+    window.__kaminHandoff(20);
+    process.stdout.write(JSON.stringify(requests.filter(r => r.url === '/__handoff').map(r => r.body)));
   } else if (input.teardown) {
     api.setState({ text: 'first outstanding POST' });
     await Promise.resolve();

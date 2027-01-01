@@ -3,6 +3,25 @@ use super::super::tests::{pages, pause};
 use super::*;
 
 #[test]
+fn session_query_waits_for_earlier_jobs_and_leaves_the_worker_running() {
+    let jobs = start_worker(pages("session-query"));
+    let (entered, resume) = pause(&jobs);
+    entered.recv_timeout(Duration::from_secs(3)).unwrap();
+    let (tx, rx) = mpsc::channel();
+    jobs.send(Job::FlushStates(Some(tx))).unwrap();
+    assert_eq!(
+        rx.recv_timeout(Duration::from_millis(20)),
+        Err(mpsc::RecvTimeoutError::Timeout)
+    );
+    resume.send(()).unwrap();
+    rx.recv_timeout(Duration::from_secs(3)).unwrap();
+    let (entered, resume) = pause(&jobs);
+    entered.recv_timeout(Duration::from_secs(3)).unwrap();
+    resume.send(()).unwrap();
+    assert!(jobs.shutdown());
+}
+
+#[test]
 fn host_audit_r7_b3_shutdown_is_bounded_when_worker_is_blocked() {
     let jobs = start_worker(pages("r7-shutdown"));
     let (entered, resume) = pause(&jobs);
