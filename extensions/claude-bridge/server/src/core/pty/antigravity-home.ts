@@ -69,10 +69,14 @@ const UNAVAILABLE_DENY = JSON.stringify({ decision: 'deny', reason: 'Bridge hook
 
 /** Only PreToolUse fails closed. Other hooks must not block the CLI on failure. */
 export function agyRelayScript(event: AgyHookEvent): string {
-  const relay = buildHookCommandRelay(`/${event}/native`, { event, type: 'command', host: 'server' }, false, {
-    baseUrlEnv: AGY_HOOK_BASE_ENV,
-    failure: event === 'PreToolUse' ? { stdout: UNAVAILABLE_DENY, exitCode: 0 } : { stdout: '', exitCode: 0 },
-  })
+  const relay = buildHookCommandRelay(
+    `/${event}/native`,
+    { event, type: 'command', host: 'server' },
+    {
+      baseUrlEnv: AGY_HOOK_BASE_ENV,
+      failure: event === 'PreToolUse' ? { stdout: UNAVAILABLE_DENY, exitCode: 0 } : { stdout: '', exitCode: 0 },
+    },
+  )
   // Status is periodic and carries no decision. Its shell can outlive the CLI
   // with an open input pipe. Cover both stdin and HTTP without keeping it alive.
   return event === 'Status' ? 'setTimeout(()=>process.exit(0),5000).unref();' + relay : relay

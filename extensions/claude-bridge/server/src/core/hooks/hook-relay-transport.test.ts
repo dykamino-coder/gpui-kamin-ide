@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net'
 import { runInNewContext } from 'node:vm'
 import { afterEach, describe, expect, it } from 'vitest'
 import { BASH_HOME_HEADER } from './hook-environment'
-import { buildHookCommandRelay, HOOK_RELAY_TOKEN_ENV } from './command-relay'
+import { buildHookCommandRelay, hookRelayCommand, HOOK_RELAY_TOKEN_ENV } from './command-relay'
 
 const servers: Server[] = []
 afterEach(async () => {
@@ -27,14 +27,11 @@ function relay(url: string): Promise<{ stdout: string; stderr: string; code: num
   return new Promise((resolve, reject) => {
     const child = spawn(
       process.execPath,
-      [
-        '-e',
-        buildHookCommandRelay(url, {
-          event: 'SessionStart',
-          type: 'command',
-          host: 'local',
-        }),
-      ],
+      hookRelayCommand(url, {
+        event: 'SessionStart',
+        type: 'command',
+        host: 'local',
+      }).args,
       { env: { ...process.env, [HOOK_RELAY_TOKEN_ENV]: 'secret-do-not-print' } },
     )
     let stdout = '',
@@ -61,7 +58,8 @@ describe('hook relay transport', () => {
       req.resume()
       res.end(success)
     })
-    const child = spawn(process.execPath, ['-e', buildHookCommandRelay(url, undefined, true)], {
+    const context = { event: 'PermissionRequest', type: 'command', host: 'local' }
+    const child = spawn(process.execPath, hookRelayCommand(url, context, true).args, {
       env: {
         ...process.env,
         HOME: '/settings-home',
