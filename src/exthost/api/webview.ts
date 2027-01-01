@@ -175,7 +175,10 @@ export class Webviews {
     const state = { html: "", visible: this.mountedViews.get(viewId) ?? true, revision: 0, refused: 0 }
     const thisWorkspaceRoots = (): readonly string[] => this.workspace.roots(viewId)
     let viewOptions: WebviewOptions = { localResourceRoots: roots.uris }
-    const outdated = new Outdated(mark => { broadcast("kamin:webviewView:outdated", { ...identity, mark }) }, msg => webview.postMessage(msg))
+    const outdated = new Outdated(
+      mark => { broadcast("kamin:webviewView:outdated", { ...identity, mark }) },
+      msg => webview.postMessage(msg), isCurrent,
+    )
     const webview = {
       get options(): WebviewOptions { return viewOptions },
       set options(value: WebviewOptions) {
@@ -229,12 +232,14 @@ export class Webviews {
         this.mountedViews.set(viewId, visible)
         if (visible === state.visible) return
         state.visible = visible
+        if (visible) outdated.retry()
         state.refused = 0
         transportLog.warn("[webview] view visibility", JSON.stringify({ view: viewId, document: `${identity.generation}:${state.revision}`, visible }))
         onVisibility.fire()
       },
       fireDispose: () => {
         disposed = true
+        outdated.dispose()
         cancelResolve()
         this.closedPages.delete(stateKey)
         this.posts.purge(stateKey) // renderer already dropped this owner's iframe

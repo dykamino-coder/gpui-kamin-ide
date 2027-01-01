@@ -8,5 +8,7 @@ export interface InputDraftPort {
   ready(tabId: string): boolean
 }
 let port: InputDraftPort | undefined
+// Фокус может опередить смену обработчика ввода на том же элементе.
+export const draftTab = new WeakMap<HTMLTextAreaElement, string | null>()
 export const inputDraftPort = (): InputDraftPort | undefined => port
 export function installInputDraftPort(value: InputDraftPort): void { port = value }

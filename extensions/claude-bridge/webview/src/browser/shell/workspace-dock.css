@@ -52,6 +52,8 @@
 .ws-notices { position: fixed; right: 64px; bottom: 42px; z-index: 3000; display: flex; flex-direction: column; gap: 8px; max-width: 350px; }
 .ws-notices > div { position: relative; padding: 13px 40px 13px 16px; border-radius: 16px; background: var(--bg-pop); box-shadow: 0 0 0 1px var(--ring), var(--shadow-pop); font-size: 13px; }
 .ws-notices strong { font-weight: 560; }
+.ws-opening-draft { overflow-wrap: anywhere; }
+.ws-opening-draft p { max-height: 20vh; overflow: auto; white-space: pre-wrap; user-select: text; }
 .ws-notices p { margin-top: 3px; color: var(--text-secondary); line-height: 1.5; }
 .ws-notices button { position: absolute; top: 9px; right: 9px; }
 

@@ -29,6 +29,7 @@ vi.mock('../../signals/ui', async () => {
 })
 
 const { useInputDraft } = await import('./useInputDraft')
+const { draftTab } = await import('../../lib/input-draft-port')
 const { returnToDraft } = await import('../../lib/draft-owner')
 let operation = 0
 const restoreRejectedInputDraft = (tabId: string, text: string, attachments: { path: string; name: string; ext: string }[] = []) =>
@@ -88,7 +89,9 @@ describe('useInputDraft', () => {
     textarea.addEventListener('input', event => { if ('draftRestore' in event) seen.push(textarea.value) })
     for (const tabId of ['long', 'empty', 'empty-too', 'long']) {
       mocked.cleanup?.()
+      expect(draftTab.get(textarea)).toBeFalsy()
       useInputDraft({ tabId, textareaRef: { current: textarea }, setHasText: vi.fn() })
+      expect(draftTab.get(textarea)).toBe(tabId)
     }
     // The height of the field follows this event.
     expect(seen).toEqual(['one\ntwo\nthree', '', 'one\ntwo\nthree'])
