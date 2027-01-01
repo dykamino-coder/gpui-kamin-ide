@@ -3,6 +3,7 @@ import { connections } from './fake-connection.test-support'
 import { k } from './fake-program.test-support'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { registerSessionInputIpc } from '@kamin/bridge-host/main/ipc/session-input'
+import { reportDisplayedTab } from '@kamin/bridge-host/displayed-tab'
 import { PageHost } from '@kamin/bridge-host/page-host'
 import { testPage } from '../../packages/host/bridge-host.test-support'
 import { typedCommands } from './typed-commands'
@@ -39,6 +40,20 @@ const later = (session: { open: boolean }) => {
   k.active = session
   return draft(start().getActiveTabId()!)
 }
+
+it('the program hears which chat is shown only once the page shows it', async () => {
+  const tm = start(), b = k.sessions[1], heard = vi.fn()
+  const shown = () => { const { tabId, seq, generation } = tm.activeSwitch(); reportDisplayedTab(tabId!, seq, generation) }
+  shown()
+  show(b)
+  const answer = Promise.resolve(command('showsSession', b.id, 'tab')).then(heard)
+  await settle()
+  expect(heard).not.toHaveBeenCalled()
+  shown()
+  await answer
+  expect(heard).toHaveBeenCalledWith(bridge!.chatOf(b.id))
+  expect(await command('showsSession', b.id)).toBe(true)
+})
 
 it.each(['before', 'after'])('text for A is in its draft when A is closed %s it came', async when => {
   const tm = start(), [a, b] = k.sessions
