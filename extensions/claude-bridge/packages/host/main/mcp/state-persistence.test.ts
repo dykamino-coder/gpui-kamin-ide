@@ -6,6 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { ExternalMcpServerConfig } from '../../shared/types'
+import { holdNextSync } from '../../held-file.test-support'
 import { LazyTools, mcpConnectionFingerprint } from './lazy-tools'
 import { getMcpStore, loadToolSchemaCache, saveToolSchemaCache, toolSchemaKey } from './state-persistence'
 import type { McpServerState } from './transports/context'
@@ -73,32 +74,18 @@ it('leaves nothing of a file that cannot be read', async () => {
 
 it.each([true, false])('commits concurrent choices together before granting consent (fail %s)', async fail => {
   const allowed = new SavedKeys('allowed.json')
-  const open = fs.promises.open
-  let started!: () => void, release!: () => void
-  const waiting = new Promise<void>(r => { started = r })
-  const gate = new Promise<void>(r => { release = r })
   const rename = vi.spyOn(fs.promises, 'rename')
   vi.spyOn(console, 'error').mockImplementation(() => {})
-  vi.spyOn(fs.promises, 'open').mockImplementationOnce(async (...args) => {
-    const handle = await open(...args)
-    const sync = handle.sync.bind(handle)
-    handle.sync = async () => {
-      started()
-      await gate
-      if (fail) throw new Error('disk full')
-      await sync()
-    }
-    return handle
-  })
+  const disk = holdNextSync(fail)
   const first = allowed.set(['first', true])
   const second = allowed.set(['second', true])
-  await waiting
+  await disk.waiting
   try {
     expect(allowed.has('first')).toBe(false)
     expect(allowed.has('second')).toBe(false)
     expect(rename).not.toHaveBeenCalled()
     await new SavedKeys('other.json').set(['other', true])
-  } finally { release() }
+  } finally { disk.release() }
   const results = await Promise.allSettled([first, second])
   expect(results.map(r => r.status)).toEqual(fail ? ['rejected', 'rejected'] : ['fulfilled', 'fulfilled'])
   expect(rename).toHaveBeenCalledTimes(fail ? 1 : 2)

@@ -1,53 +1,9 @@
 // The tab lifecycle contract: explicit ids, close for any tab, dormant restore.
+import { config, flush, manager } from './fake-tabs.test-support'
 import { describe, expect, it, vi } from 'vitest'
-
-vi.mock('./ws/kaminide-tab', () => ({
-  ConnectionManager: class {
-    status = 'disconnected'
-    connect = vi.fn(() => {
-      this.status = 'connecting'
-    })
-    reconnect = vi.fn(() => {
-      this.connect()
-    })
-    disconnect = vi.fn()
-    disconnectForRebind = vi.fn()
-    dispose = vi.fn()
-    submitText = vi.fn()
-    changeModel = vi.fn()
-    goesTo = vi.fn((): { engine: 'codex'; model: string } | undefined => undefined)
-    changeEffort = vi.fn()
-    getSettingsDir = () => null
-    // A socket carries it once the tab is attached (not dormant).
-    requestEngineModels = vi.fn(() => this.status !== 'disconnected')
-    sendInput = vi.fn()
-    warmSession = vi.fn()
-    getState = () => ({ status: this.status, authority: 'session', revision: 1 })
-    getWorkspacePermission = () => 'bypassPermissions' as const
-    getPermissionSelection = () => undefined
-    getEngine = () => 'claude' as const
-    setRendererMuted = vi.fn()
-    getExtendedState = () => ({ status: this.status })
-  },
-}))
-vi.mock('./sync/sync-client', () => ({
-  syncUserData: vi.fn(async () => ({ ok: true })),
-  syncProjectData: vi.fn(async () => ({ ok: true })),
-  resetSyncTimers: vi.fn(),
-}))
-vi.mock('fs', () => ({ default: { appendFileSync: vi.fn() } }))
-import { TabManager } from './tab-manager'
 import { confirmConversation } from './resume-identity'
 import { requestedTabId } from './tab-id'
 import { configureOwnedNotices } from './notifications/owned-notices'
-import type { ConnectionConfig } from '../shared/types'
-
-const config = { serverUrl: 'ws://synthetic', token: 'synthetic-token', cwd: '/synthetic-project' } as ConnectionConfig
-function manager() {
-  const send = vi.fn()
-  return { tabs: new TabManager({ isDestroyed: () => false, webContents: { send } } as any), send }
-}
-const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 describe('createTab: the caller names the tab', () => {
   it('creates under the caller-minted id and is idempotent for a retried create', () => {

@@ -7,11 +7,11 @@
 import fs from 'node:fs'
 import { createServer, type IncomingHttpHeaders, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { ExternalMcpServerConfig } from '../../../shared/types'
 import { MCP_CLIENT_STATELESS_OFFER } from '@kamin/bridge-contracts/mcp-revisions'
-import type { McpServerState, TransportContext } from './context'
+import { answered, connecting, tempDir } from './connecting.test-support'
 import { McpRevisionError } from './handshake'
 import { mcpHeaderValue, mirroredParams } from './stateless'
 
@@ -29,11 +29,7 @@ const TOOLS = [
 ]
 
 let server: Server | undefined
-const states: McpServerState[] = []
-const directories: string[] = []
 afterEach(() => new Promise<void>((resolve) => {
-  for (const state of states.splice(0)) state.process?.kill()
-  for (const directory of directories.splice(0)) fs.rmSync(directory, { recursive: true, force: true })
   if (!server) return resolve()
   server.closeAllConnections()
   server.close(() => resolve())
@@ -42,32 +38,16 @@ afterEach(() => new Promise<void>((resolve) => {
 
 interface Seen { method: string; headers: IncomingHttpHeaders; body: any }
 
-function state(config: Record<string, unknown>): McpServerState {
-  const created = {
-    config: { id: 's', name: 'fixture', enabled: true, ...config },
-    status: 'connecting', tools: [], toolSchemas: new Map(), resources: [], resourceTemplates: [], prompts: [],
-    capabilities: {}, pendingRequests: new Map(), nextRequestId: 1, inputBuffer: '', testLog: [],
-  } as unknown as McpServerState
-  states.push(created)
-  return created
-}
-
-function context(target: McpServerState, answer: (msg: any) => unknown = () => ({})) {
-  const logs: string[] = []
-  const ctx = {
-    servers: new Map([['s', target]]),
-    appendLog: (_id: string, _level: string, msg: string) => logs.push(msg),
-    notifyChanged: () => {},
-    onToolsChanged: null,
+/** `answer`: what the client says to a question of the server. */
+function connector(config: Partial<ExternalMcpServerConfig>, answer: (msg: any) => unknown = () => ({})) {
+  const made = connecting(config, {
     buildHttpHeaders: async () => ({}),
     handleServerMessage: (_id: string, msg: any, reply: (response: Record<string, unknown>) => void) => {
       if (msg.method) return reply({ jsonrpc: '2.0', id: msg.id, result: answer(msg) })
-      const pending = target.pendingRequests.get(msg.id)
-      target.pendingRequests.delete(msg.id)
-      pending?.resolve(msg)
+      answered(made.state, msg)
     },
-  } as unknown as TransportContext
-  return { ctx, logs }
+  })
+  return { ...made, target: made.state }
 }
 
 /** A stateless Streamable HTTP server that checks headers against the body as the revision requires. */
@@ -116,8 +96,7 @@ async function httpFixture(options: { supported?: string[]; rejectVersion?: bool
 describe('stateless MCP over Streamable HTTP', () => {
   it('agrees the revision by server/discover: no initialize, no session, every request names it', async () => {
     const { seen, url } = await httpFixture()
-    const target = state({ type: 'http', url })
-    const { ctx, logs } = context(target)
+    const { ctx, logs, target } = connector({ type: 'http', url })
     await connectHttp(ctx, 's')
     expect(target.protocolVersion).toBe(MCP_CLIENT_STATELESS_OFFER)
     expect(logs.join('\n')).toContain(`server "stateless-fixture" v2, protocol ${MCP_CLIENT_STATELESS_OFFER} (stateless)`)
@@ -138,8 +117,7 @@ describe('stateless MCP over Streamable HTTP', () => {
 
   it('names the target in Mcp-Name (base64 when not plain ASCII) and mirrors x-mcp-header arguments', async () => {
     const { seen, url } = await httpFixture()
-    const target = state({ type: 'http', url })
-    const { ctx, logs } = context(target)
+    const { ctx, logs, target } = connector({ type: 'http', url })
     await connectHttp(ctx, 's')
     // The definition with an x-mcp-header on a number property is left out, with a reason.
     expect(target.tools).toEqual(['echo', 'ünïcode', 'regional'])
@@ -154,9 +132,8 @@ describe('stateless MCP over Streamable HTTP', () => {
 
   it('answers input_required: the elicitation is asked, then the call is retried with a new id and the exact requestState', async () => {
     const { seen, url } = await httpFixture({ askInput: true })
-    const target = state({ type: 'http', url })
     const asked: any[] = []
-    const { ctx } = context(target, (msg) => { asked.push(msg); return { action: 'accept', content: { name: 'Ada' } } })
+    const { ctx } = connector({ type: 'http', url }, (msg) => { asked.push(msg); return { action: 'accept', content: { name: 'Ada' } } })
     await connectHttp(ctx, 's')
     expect(await callHttpTool(ctx, 's', 'echo', {})).toMatchObject({ content: [{ text: 'Ada' }] })
     expect(asked).toMatchObject([{ method: 'elicitation/create', params: { message: 'Name?' } }])
@@ -167,8 +144,7 @@ describe('stateless MCP over Streamable HTTP', () => {
 
   it('refuses structured content that breaks the tool output schema', async () => {
     const { url } = await httpFixture({ badOutput: true })
-    const target = state({ type: 'http', url })
-    const { ctx } = context(target)
+    const { ctx } = connector({ type: 'http', url })
     await connectHttp(ctx, 's')
     const result = await callHttpTool(ctx, 's', 'echo', {})
     expect(result.isError).toBe(true)
@@ -177,8 +153,7 @@ describe('stateless MCP over Streamable HTTP', () => {
 
   it('a stateless server with no revision in common is a shown McpRevisionError naming both lists; initialize is never tried', async () => {
     const { seen, url } = await httpFixture({ supported: ['2099-01-01'] })
-    const target = state({ type: 'http', url })
-    const { ctx } = context(target)
+    const { ctx, target } = connector({ type: 'http', url })
     const failure = await connectHttp(ctx, 's').catch((error) => error)
     expect(failure).toBeInstanceOf(McpRevisionError)
     expect(failure.message).toContain('supports protocol 2099-01-01')
@@ -189,8 +164,7 @@ describe('stateless MCP over Streamable HTTP', () => {
 
   it('a dual-era server whose stateless revisions differ gets initialize', async () => {
     const { url } = await httpFixture({ supported: ['2025-11-25'] })
-    const target = state({ type: 'http', url })
-    const { ctx, logs } = context(target)
+    const { ctx, logs, target } = connector({ type: 'http', url })
     // This fixture refuses initialize, so the fallback shows as that refusal.
     await expect(connectHttp(ctx, 's')).rejects.toThrow('stateless only: 2025-11-25')
     expect(logs.join('\n')).toContain('using initialize')
@@ -233,8 +207,7 @@ describe('a handshake-era HTTP server answering the probe its own way', () => {
       })
     })
     await new Promise<void>((resolve) => server!.listen(0, '127.0.0.1', resolve))
-    const target = state({ type: 'http', url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp` })
-    const { ctx, logs } = context(target)
+    const { ctx, logs, target } = connector({ type: 'http', url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp` })
     await connectHttp(ctx, 's')
     expect(target.protocolVersion).toBe('2024-11-05')
     expect(target.tools).toEqual(['echo'])
@@ -277,26 +250,22 @@ rl.on('line', (line) => {
 })
 `
 
-function stdioState(mode: string) {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mcp-stateless-'))
-  directories.push(directory)
-  const script = path.join(directory, 'server.cjs')
+function stdioConnector(mode: string) {
+  const script = path.join(tempDir('mcp-stateless-'), 'server.cjs')
   fs.writeFileSync(script, STDIO)
-  return state({ type: 'stdio', command: process.execPath, args: [script], env: { MODE: mode } })
+  return connector({ type: 'stdio', command: process.execPath, args: [script], env: { MODE: mode } })
 }
 
 describe('stateless MCP over stdio, and the handshake fallback', () => {
   it('agrees the revision by server/discover and names it in every request', async () => {
-    const target = stdioState('stateless')
-    const { ctx } = context(target)
+    const { ctx, target } = stdioConnector('stateless')
     await connectStdio(ctx, 's')
     expect(target.protocolVersion).toBe(MCP_CLIENT_STATELESS_OFFER)
     expect(await callStdioTool(ctx, 's', 'echo', {})).toMatchObject({ content: [{ text: MCP_CLIENT_STATELESS_OFFER }] })
   })
 
   it('reads a silent server as handshake-only after the probe wait, then initializes', async () => {
-    const target = stdioState('silent')
-    const { ctx, logs } = context(target)
+    const { ctx, logs, target } = stdioConnector('silent')
     await connectStdio(ctx, 's')
     expect(target.protocolVersion).toBe('2025-11-25')
     expect(logs.join('\n')).toContain('server/discover: no answer; using initialize')
@@ -304,8 +273,7 @@ describe('stateless MCP over stdio, and the handshake fallback', () => {
   }, 20_000)
 
   it('a server that dies on the probe fails that connect; the next connect skips the probe', async () => {
-    const target = stdioState('dies')
-    const { ctx } = context(target)
+    const { ctx, target } = stdioConnector('dies')
     await expect(connectStdio(ctx, 's')).rejects.toThrow()
     target.process = undefined
     await connectStdio(ctx, 's')
