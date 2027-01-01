@@ -77,7 +77,7 @@ impl RootView {
             let text = gpui::SharedString::from(text);
             let mirror_src = text.clone();
             let input = cx.new(|cx| {
-                // 0.7.1 сворачивает блоки по умолчанию; у нас сворачивания не
+                // gpui-component сворачивает блоки по умолчанию; у нас сворачивания не
                 // было, а его шевроны ложатся поверх нашего глиф-бара.
                 let mut st = CodeEditorState::new(window, cx)
                     .language(lang)
@@ -86,7 +86,7 @@ impl RootView {
                     // Monaco оригинала: `scrollBeyondLastLine: false`
                     // (`MonacoEditor.tsx:185`). Иначе колесо уводит под
                     // строку пути даже файл, целиком помещённый в вьюпорт.
-                    // В 0.7.1 это штатная опция upstream:
+                    // Это штатная опция upstream:
                     // `Some(0)` — ни одной пустой строки под последней.
                     .scroll_beyond_last_line(Some(0))
                     .soft_wrap(false);

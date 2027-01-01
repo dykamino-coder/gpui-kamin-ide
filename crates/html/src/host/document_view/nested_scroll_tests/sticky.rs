@@ -84,11 +84,12 @@ fn sticky_tracks_vertical_writing_frames(cx: &mut TestAppContext) {
         for step in 0..3 {
             let before = root(&view, vcx).offset();
             let builds = vcx.update(|_, cx| view.read(cx).document.retained_frames().0);
-            vcx.simulate_event(ScrollWheelEvent {
+            vcx.simulate_event(ScrollEvent {
                 position: point(px(200.), px(150.)),
                 delta: ScrollDelta::Pixels(point(px(-60.), px(0.))),
                 modifiers: Modifiers::default(),
                 touch_phase: gpui::TouchPhase::Moved,
+                source: gpui::ScrollSource::Pointer,
             });
             frame(vcx);
             assert_ne!(root(&view, vcx).offset(), before, "{mode}");
@@ -120,11 +121,12 @@ fn sticky_tracks_each_smooth_frame_through_rtl(cx: &mut TestAppContext) {
     let mut app = cx.clone();
     let (view, vcx) = open(&mut app, &html);
     super::smooth::at(vcx, 0);
-    vcx.simulate_event(ScrollWheelEvent {
+    vcx.simulate_event(ScrollEvent {
         position: point(px(200.), px(150.)),
         delta: ScrollDelta::Lines(point(0., -3.)),
         modifiers: Modifiers::default(),
         touch_phase: gpui::TouchPhase::Moved,
+        source: gpui::ScrollSource::Pointer,
     });
     let before = vcx.update(|_, cx| view.read(cx).document.retained_frames());
     let mut offsets = Vec::new();

@@ -120,14 +120,6 @@ pub(crate) struct Shown {
     motor: Option<AnyElement>,
 }
 
-impl IntoElement for Turning {
-    type Element = Self;
-
-    fn into_element(self) -> Self {
-        self
-    }
-}
-
 impl gpui::Element for Turning {
     type RequestLayoutState = Shown;
     type PrepaintState = ();

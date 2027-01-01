@@ -20,7 +20,7 @@ pub fn apply(kind: ThemeKind, cx: &mut App) {
     Theme::change(mode, None, cx);
 
     let p = kind.palette();
-    // 0.7.1: только `Theme::update` сводит цвета в `tokens` (их читают Root/скроллбары).
+    // Только `Theme::update` сводит цвета в `tokens` (их читают Root/скроллбары).
     Theme::update(cx, |theme| {
         // Инпуты/редактор в цветах IDE
         // Фон Input-редактора = editor.background темы (was bg_primary — юзер

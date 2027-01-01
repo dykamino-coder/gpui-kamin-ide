@@ -157,13 +157,6 @@ struct Passenger {
     sample: Rc<dyn Fn() -> Sample>,
 }
 
-impl IntoElement for Passenger {
-    type Element = Self;
-    fn into_element(self) -> Self {
-        self
-    }
-}
-
 impl gpui::Element for Passenger {
     type RequestLayoutState = ();
     type PrepaintState = ();

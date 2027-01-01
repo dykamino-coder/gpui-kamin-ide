@@ -2,7 +2,7 @@
 
 use super::tests::{LONG, frame};
 use super::*;
-use gpui::{Modifiers, ScrollDelta, ScrollWheelEvent, TestAppContext, point, size};
+use gpui::{Modifiers, ScrollDelta, ScrollEvent, TestAppContext, point, size};
 
 struct Shell {
     page: Entity<DocumentView>,
@@ -41,11 +41,12 @@ fn embedded_window_frames_and_wheel_reuse_but_host_moves_revalidate(cx: &mut Tes
     for _ in 0..4 {
         frame(cx);
     }
-    cx.simulate_event(ScrollWheelEvent {
+    cx.simulate_event(ScrollEvent {
         position: point(px(100.), px(100.)),
         delta: ScrollDelta::Pixels(point(px(0.), px(-120.))),
         modifiers: Modifiers::default(),
         touch_phase: gpui::TouchPhase::Moved,
+        source: gpui::ScrollSource::Pointer,
     });
     frame(cx);
     cx.update(|_, cx| {

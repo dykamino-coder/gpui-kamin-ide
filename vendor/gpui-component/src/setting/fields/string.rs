@@ -15,12 +15,15 @@ use crate::{
 };
 
 pub(crate) struct StringField<T> {
+    /// The setting's title, the input's accessible name.
+    title: SharedString,
     _marker: std::marker::PhantomData<T>,
 }
 
 impl<T> StringField<T> {
-    pub(crate) fn new() -> Self {
+    pub(crate) fn new(title: SharedString) -> Self {
         Self {
+            title,
             _marker: std::marker::PhantomData,
         }
     }
@@ -28,6 +31,9 @@ impl<T> StringField<T> {
 
 struct State {
     input: Entity<InputState>,
+    /// Writes the setting shown in the last render: the state is kept by
+    /// position, where another setting may take its place.
+    set_value: Rc<dyn Fn(SharedString, &mut App)>,
     _subscription: gpui::Subscription,
 }
 
@@ -46,6 +52,8 @@ where
         let value = get_value::<T>(&field, cx);
         let value: SharedString = value.into();
         let set_value = set_value::<T>(&field, cx);
+        let set_value: Rc<dyn Fn(SharedString, &mut App)> =
+            Rc::new(move |value, cx| set_value(value.into(), cx));
 
         let state_entity = window.use_keyed_state(
             SharedString::from(format!(
@@ -57,13 +65,15 @@ where
             cx,
             {
                 let value = value.clone();
+                let set_value = set_value.clone();
                 |window, cx| {
                     let input = cx.new(|cx| InputState::new(window, cx).default_value(value));
                     let _subscription = cx.subscribe(&input, {
-                        move |_, input, event: &InputEvent, cx| match event {
+                        move |state: &mut State, input, event: &InputEvent, cx| match event {
                             InputEvent::Change => {
                                 let value = input.read(cx).value();
-                                set_value(value.into(), cx);
+                                let set_value = state.set_value.clone();
+                                set_value(value, cx);
                             }
                             _ => {}
                         }
@@ -71,6 +81,7 @@ where
 
                     State {
                         input,
+                        set_value,
                         _subscription,
                     }
                 }
@@ -79,6 +90,7 @@ where
 
         // Sync the displayed value when the underlying setting changed externally
         state_entity.update(cx, |state, cx| {
+            state.set_value = set_value;
             if state.input.read(cx).value() != value {
                 state.input.update(cx, |input, cx| {
                     input.set_value(value.clone(), window, cx);
@@ -89,6 +101,7 @@ where
         let state = state_entity.read(cx);
 
         Input::new(&state.input)
+            .aria_label(self.title.clone())
             .disabled(options.is_disabled())
             .with_size(options.size())
             .map(|this| {

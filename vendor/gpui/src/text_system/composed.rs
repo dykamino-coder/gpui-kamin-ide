@@ -13,7 +13,7 @@
 
 use super::{LineLayout, TextRun, WindowTextSystem};
 use crate::{Pixels, SharedString, px};
-use collections::FxHashMap;
+use gpui_util::collections::FxHashMap;
 use parking_lot::Mutex;
 use std::{ops::Range, sync::Arc};
 

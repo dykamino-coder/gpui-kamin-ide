@@ -1,1 +1,1 @@
-KaminIDE patch: anchor editor hover content at the pointer on the visible part of the symbol. Limit width and height to the editor viewport, including in narrow splits and on horizontally scrolled lines. Keep the rendered bounds and pointer retention region aligned.
+Editor hover: the popover opens at the pointer on the visible part of the symbol and stays between the sides of its editor, also in narrow splits and on lines scrolled sideways. The opening pointer stays the anchor while the pointer moves into the popover.

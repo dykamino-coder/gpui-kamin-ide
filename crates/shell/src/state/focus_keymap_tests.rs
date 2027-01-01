@@ -95,7 +95,7 @@ fn draw(cx: &mut VisualTestContext) {
     cx.update(|window, cx| window.draw(cx).clear(cx));
 }
 
-fn press(key: &str, cx: &mut VisualTestContext) -> bool {
+fn press(key: &'static str, cx: &mut VisualTestContext) -> bool {
     let handled =
         cx.update(|window, cx| window.dispatch_keystroke(Keystroke::parse(key).unwrap(), cx));
     draw(cx);

@@ -26,7 +26,7 @@ impl WindowsPlatform {
                 let vsync_provider = VSyncProvider::new();
                 while pacer.wait(&stop) {
                     let signal_source = vsync_provider.wait_for_vsync();
-                    let signal_at = PlatformFrameSignal::capture(scheduler::Instant::now);
+                    let signal_at = PlatformFrameSignal::capture(gpui_scheduler::Instant::now);
                     if stop.load(Ordering::Acquire) {
                         break;
                     }
@@ -37,7 +37,6 @@ impl WindowsPlatform {
                             &mut directx_device,
                             platform_window.as_raw(),
                             validation_number,
-                            &all_windows,
                             &text_system,
                         ) {
                             panic!("Device lost: {err}");

@@ -16,8 +16,8 @@ use super::{
 };
 use crate::{document::state::DocState, style::computed::AnimSpec};
 use gpui::{
-    AnyElement, App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, IntoElement,
-    LayoutId, LiveEffect, LiveSample, Pixels, ScaledPixels, TransformationMatrix, Window,
+    AnyElement, App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, LayoutId,
+    LiveEffect, LiveSample, Pixels, ScaledPixels, TransformationMatrix, Window,
 };
 mod matrix;
 mod plan;
@@ -171,14 +171,6 @@ impl Element for Composited {
         });
         let child = &mut layout.child;
         window.paint_live_group(effect, |window| child.paint(window, cx));
-    }
-}
-
-impl IntoElement for Composited {
-    type Element = Self;
-
-    fn into_element(self) -> Self {
-        self
     }
 }
 

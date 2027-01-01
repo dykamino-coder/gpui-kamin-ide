@@ -19,10 +19,10 @@ import zlib
 
 ROOT = Path(__file__).resolve().parent.parent
 PINS = {
-    "gpui": "gpui-pre 0.3.8 (zed 279fe070bb389b79652e52065b2f001edcc0b11b)",
-    "gpui-windows": "gpui-pre-windows 0.3.8 (zed 279fe070bb389b79652e52065b2f001edcc0b11b)",
-    "gpui-base": "gpui-base 0.7.1 (longbridge/gpui-kit 87d10ae5e1299d1be18670a37570c5402f952e34)",
-    "gpui-component": "gpui-component 0.7.1 (longbridge/gpui-kit 87d10ae5e1299d1be18670a37570c5402f952e34)",
+    "gpui": "gpui 0.3.0 (531fd5df2f7fb9c6f8406f885c5254dfa5755ba9)",
+    "gpui-windows": "gpui_platform_windows 0.3.0 (531fd5df2f7fb9c6f8406f885c5254dfa5755ba9)",
+    "gpui-base": "gpui-base 1.2.0 (longbridge/gpui-kit 418ca9386eed10fc33e1d2bf778fb987180366b5)",
+    "gpui-component": "gpui-component 1.2.0 (longbridge/gpui-kit 418ca9386eed10fc33e1d2bf778fb987180366b5)",
     "taffy": "taffy 0.16.1 (DioxusLabs/taffy d0ab9cf7344d702d2d24774d31e5237bde989c14)",
     "html5ever": "html5ever 0.40.1",
     "tendril": "tendril 0.5.1",
@@ -32,8 +32,8 @@ PINS = {
     "usvg": "usvg 0.51.0 (linebender/resvg b923c756ac3fbbbac9d456a1485bdd8158438b7f)",
 }
 PACKAGE_REVISIONS = {
-    "gpui-base": "87d10ae5e1299d1be18670a37570c5402f952e34",
-    "gpui-component": "87d10ae5e1299d1be18670a37570c5402f952e34",
+    "gpui-base": "418ca9386eed10fc33e1d2bf778fb987180366b5",
+    "gpui-component": "418ca9386eed10fc33e1d2bf778fb987180366b5",
     "taffy": "d0ab9cf7344d702d2d24774d31e5237bde989c14",
 }
 FIXES_DIR = ROOT / "vendor" / "fixes"

@@ -107,6 +107,19 @@ pub struct SvgRenderer {
 /// scales should retain this value to avoid re-paying the parse cost.
 pub struct ParsedSvg(usvg::Tree);
 
+/// The font of an SVG `<text>` element, as the values of its presentation attributes.
+#[derive(Clone, Copy, Debug)]
+pub struct SvgTextFont<'a> {
+    /// The `font-family` list.
+    pub family: &'a str,
+    /// The `font-size`, in pixels.
+    pub size: f32,
+    /// The `font-weight`.
+    pub weight: &'a str,
+    /// The `font-style`.
+    pub style: &'a str,
+}
+
 /// The size in which to rasterize the SVG.
 #[derive(Clone, Copy)]
 pub enum SvgSize {
@@ -348,6 +361,28 @@ impl SvgRenderer {
         self.parse(bytes).map(ParsedSvg)
     }
 
+    /// Returns the advance of `text` drawn by this renderer as a single line of SVG `<text>`.
+    pub fn measure_text_width(
+        &self,
+        text: &str,
+        font: &SvgTextFont<'_>,
+    ) -> Result<f32, usvg::Error> {
+        let mut svg = String::from(
+            r#"<svg xmlns="http://www.w3.org/2000/svg"><text xml:space="preserve" text-decoration="underline" font-family=""#,
+        );
+        push_xml_escaped(&mut svg, font.family);
+        svg.push_str(r#"" font-weight=""#);
+        push_xml_escaped(&mut svg, font.weight);
+        svg.push_str(r#"" font-style=""#);
+        push_xml_escaped(&mut svg, font.style);
+        let size = font.size;
+        svg.push_str(&format!(r#"" font-size="{size}">"#));
+        push_xml_escaped(&mut svg, text);
+        svg.push_str("</text></svg>");
+
+        Ok(underline_width(self.parse(svg.as_bytes())?.root()))
+    }
+
     /// Rasterizes a previously parsed SVG into an image buffer.
     pub fn render_parsed(
         &self,
@@ -470,6 +505,37 @@ fn rasterize_tree(tree: &usvg::Tree, size: SvgSize) -> Result<Pixmap, usvg::Erro
     Ok(pixmap)
 }
 
+fn underline_width(group: &usvg::Group) -> f32 {
+    group.children().iter().fold(0., |width, node| {
+        width
+            + match node {
+                usvg::Node::Text(text) => text
+                    .layouted()
+                    .iter()
+                    .filter_map(|span| span.underline.as_ref())
+                    .fold(0., |width, underline| {
+                        width + underline.data().bounds().width()
+                    }),
+                usvg::Node::Group(group) => underline_width(group),
+                usvg::Node::Path(_) | usvg::Node::Image(_) => 0.,
+            }
+    })
+}
+
+fn push_xml_escaped(xml: &mut String, text: &str) {
+    for character in text.chars() {
+        match character {
+            '&' => xml.push_str("&amp;"),
+            '<' => xml.push_str("&lt;"),
+            '>' => xml.push_str("&gt;"),
+            '"' => xml.push_str("&quot;"),
+            '\t' | '\n' | '\r' => xml.push(character),
+            '\u{0}'..='\u{1f}' | '\u{fffe}' | '\u{ffff}' => {}
+            _ => xml.push(character),
+        }
+    }
+}
+
 fn load_bundled_fonts(asset_source: &dyn AssetSource, db: &mut usvg::fontdb::Database) {
     let font_paths = [
         "fonts/ibm-plex-sans/IBMPlexSans-Regular.ttf",
@@ -520,11 +586,19 @@ fn fix_generic_font_families(db: &mut usvg::fontdb::Database) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::{borrow::Cow, cell::Cell};
     use usvg::fontdb::{Database, Family, Query};
 
     const IBM_PLEX_REGULAR: &[u8] =
         include_bytes!("../tests/fonts/IBMPlexSans-Regular.ttf");
     const LILEX_REGULAR: &[u8] = include_bytes!("../tests/fonts/Lilex-Regular.ttf");
+
+    fn db_with_bundled_fonts() -> Database {
+        let mut db = Database::new();
+        db.load_font_data(IBM_PLEX_REGULAR.to_vec());
+        db.load_font_data(LILEX_REGULAR.to_vec());
+        db
+    }
 
     #[test]
     fn renders_parsed_svg_at_requested_size() -> Result<()> {
@@ -554,11 +628,66 @@ mod tests {
         Ok(())
     }
 
-    fn db_with_bundled_fonts() -> Database {
-        let mut db = Database::new();
-        db.load_font_data(IBM_PLEX_REGULAR.to_vec());
-        db.load_font_data(LILEX_REGULAR.to_vec());
-        db
+    #[test]
+    fn displacement_map_with_layer_wider_than_filter_region_does_not_panic() -> Result<()> {
+        let renderer = SvgRenderer::new(Arc::new(()));
+        let image = renderer.render_single_frame(
+            br##"<svg xmlns="http://www.w3.org/2000/svg" width="800" height="533.333"><filter id="f" x="-5" y="-5" width="100%" height="100%" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feFlood flood-color="#808080" result="map"/><feDisplacementMap in="SourceGraphic" in2="map" scale="5" xChannelSelector="R" yChannelSelector="G"/></filter><rect width="8" height="8" transform="translate(557.05 436.333)" filter="url(#f)"/></svg>"##,
+            1.,
+        )?;
+
+        let size = image.size(0);
+        assert_eq!(size, Size::new(DevicePixels(1600), DevicePixels(1066)));
+        let rect_center_alpha = (880 * size.width.0 as usize + 1122) * 4 + 3;
+        assert_eq!(
+            image.as_bytes(0).map(|bytes| bytes[rect_center_alpha]),
+            Some(255)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn renders_gzip_compressed_svg() -> Result<()> {
+        let svgz = [
+            0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff, 0xb3, 0x29, 0x2e, 0x4b,
+            0x57, 0xa8, 0xc8, 0xcd, 0xc9, 0x2b, 0xb6, 0x55, 0xca, 0x28, 0x29, 0x29, 0xb0, 0xd2,
+            0xd7, 0x2f, 0x2f, 0x2f, 0xd7, 0x2b, 0x37, 0xd6, 0xcb, 0x2f, 0x4a, 0xd7, 0x37, 0x32,
+            0x30, 0x30, 0xd0, 0x07, 0xaa, 0x50, 0x52, 0x28, 0xcf, 0x4c, 0x29, 0xc9, 0xb0, 0x55,
+            0x32, 0x56, 0x52, 0xc8, 0x48, 0xcd, 0x4c, 0xcf, 0x28, 0xb1, 0x55, 0x32, 0x52, 0xd2,
+            0xb7, 0x03, 0x00, 0x25, 0x08, 0xdc, 0x66, 0x3e, 0x00, 0x00, 0x00,
+        ];
+        let image = SvgRenderer::new(Arc::new(())).render_single_frame(&svgz, 1.)?;
+
+        assert_eq!(image.size(0), Size::new(DevicePixels(6), DevicePixels(4)));
+        Ok(())
+    }
+
+    #[test]
+    fn measured_text_width_matches_rasterized_advance() -> Result<()> {
+        let renderer = SvgRenderer::new(Arc::new(BundledFonts));
+        let font = SvgTextFont {
+            family: "IBM Plex Sans",
+            size: 40.,
+            weight: "normal",
+            style: "normal",
+        };
+        let frame_width = rasterized_text_width(&renderer, "MM")?;
+        assert!(frame_width > 0.);
+
+        for text in ["MMMM", " ", "   ", "\u{a0}", "\u{200b}", "M\u{200b}"] {
+            let measured = renderer.measure_text_width(text, &font)?;
+            let rasterized = rasterized_text_width(&renderer, &format!("M{text}M"))? - frame_width;
+            assert!(
+                (measured - rasterized).abs() <= 1.,
+                "{text:?} measured {measured}px, rasterized {rasterized}px"
+            );
+        }
+        assert_eq!(
+            renderer.measure_text_width("M\u{200b}", &font)?,
+            renderer.measure_text_width("M", &font)?
+        );
+        assert!(renderer.measure_text_width("<&\"\u{1}>", &font)? > 0.);
+        Ok(())
     }
 
     #[test]
@@ -645,7 +774,7 @@ mod tests {
 
     #[test]
     fn test_select_emoji_font_skips_family_without_glyph() {
-        let mut db = db_with_bundled_fonts();
+        let db = db_with_bundled_fonts();
 
         let ibm_plex_sans = db
             .query(&usvg::fontdb::Query {
@@ -686,5 +815,45 @@ mod tests {
             "Monospace should map to Lilex, got {:?}",
             face.families
         );
+    }
+
+    struct BundledFonts;
+
+    impl AssetSource for BundledFonts {
+        fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
+            Ok(match path {
+                "fonts/ibm-plex-sans/IBMPlexSans-Regular.ttf" => {
+                    Some(Cow::Borrowed(IBM_PLEX_REGULAR))
+                }
+                "fonts/lilex/Lilex-Regular.ttf" => Some(Cow::Borrowed(LILEX_REGULAR)),
+                _ => None,
+            })
+        }
+
+        fn list(&self, _path: &str) -> Result<Vec<SharedString>> {
+            Ok(Vec::new())
+        }
+    }
+
+    fn rasterized_text_width(renderer: &SvgRenderer, text: &str) -> Result<f32> {
+        let svg = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="400" height="60"><text xml:space="preserve" x="10" y="45" font-family="IBM Plex Sans" font-size="40">{text}</text></svg>"#
+        );
+        let pixmap = renderer.render_pixmap(svg.as_bytes(), SvgSize::ScaleFactor(1.))?;
+        let width = pixmap.width() as usize;
+        let inked_columns = (0..width)
+            .filter(|column| {
+                pixmap
+                    .pixels()
+                    .iter()
+                    .skip(*column)
+                    .step_by(width)
+                    .any(|pixel| pixel.alpha() > 0)
+            })
+            .collect::<Vec<_>>();
+        Ok(match (inked_columns.first(), inked_columns.last()) {
+            (Some(first), Some(last)) => (last - first + 1) as f32,
+            _ => 0.,
+        })
     }
 }

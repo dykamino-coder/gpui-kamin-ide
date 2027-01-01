@@ -25,7 +25,10 @@ use crate::{
     StrikethroughStyle, TextRenderingMode, UnderlineStyle, px,
 };
 use anyhow::{Context as _, anyhow};
-use collections::{FxHashMap, FxHashSet};
+use gpui_util::{
+    canonical_float_bits,
+    collections::{FxHashMap, FxHashSet},
+};
 use core::fmt;
 use derive_more::{Add, Deref, FromStr, Sub};
 use itertools::Itertools;
@@ -1490,9 +1493,9 @@ impl Hash for RenderGlyphParams {
     fn hash<H: Hasher>(&self, state: &mut H) {
         self.font_id.0.hash(state);
         self.glyph_id.0.hash(state);
-        self.font_size.0.to_bits().hash(state);
+        self.font_size.hash(state);
         self.subpixel_variant.hash(state);
-        self.scale_factor.to_bits().hash(state);
+        canonical_float_bits(self.scale_factor).hash(state);
         self.is_emoji.hash(state);
         self.subpixel_rendering.hash(state);
         self.dilation.hash(state);
@@ -1771,5 +1774,92 @@ mod missing_glyph_tests {
 
     fn missing_glyph(grapheme: &'static str) -> MissingGlyph {
         MissingGlyph::new(grapheme.into(), FallbackFontClass::Proportional)
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod font_resolution_tests {
+    use super::*;
+    use crate::{NoopTextSystem, point, size};
+
+    pub(crate) struct CountingTextSystem {
+        pub(crate) font_id_calls: AtomicUsize,
+        pub(crate) font_metrics_calls: AtomicUsize,
+        pub(crate) raster_bounds_calls: AtomicUsize,
+        pub(crate) rasterize_calls: AtomicUsize,
+        returned_font_id: AtomicUsize,
+    }
+
+    impl CountingTextSystem {
+        pub(crate) fn new(initial_font_id: usize) -> Self {
+            Self {
+                font_id_calls: AtomicUsize::new(0),
+                font_metrics_calls: AtomicUsize::new(0),
+                raster_bounds_calls: AtomicUsize::new(0),
+                rasterize_calls: AtomicUsize::new(0),
+                returned_font_id: AtomicUsize::new(initial_font_id),
+            }
+        }
+    }
+
+    impl PlatformTextSystem for CountingTextSystem {
+        fn add_fonts(&self, _fonts: Vec<Cow<'static, [u8]>>) -> Result<()> {
+            self.returned_font_id.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+        fn all_font_names(&self) -> Vec<String> {
+            Vec::new()
+        }
+        fn font_id(&self, _descriptor: &Font) -> Result<FontId> {
+            self.font_id_calls.fetch_add(1, Ordering::SeqCst);
+            Ok(FontId(self.returned_font_id.load(Ordering::SeqCst)))
+        }
+        fn font_metrics(&self, font_id: FontId) -> FontMetrics {
+            self.font_metrics_calls.fetch_add(1, Ordering::SeqCst);
+            let mut metrics = NoopTextSystem::new().font_metrics(font_id);
+            metrics.units_per_em = 1000 + font_id.0 as u32;
+            metrics
+        }
+        fn typographic_bounds(&self, font_id: FontId, glyph_id: GlyphId) -> Result<Bounds<f32>> {
+            NoopTextSystem::new().typographic_bounds(font_id, glyph_id)
+        }
+        fn advance(&self, font_id: FontId, glyph_id: GlyphId) -> Result<Size<f32>> {
+            NoopTextSystem::new().advance(font_id, glyph_id)
+        }
+        fn glyph_for_char(&self, font_id: FontId, ch: char) -> Option<GlyphId> {
+            NoopTextSystem::new().glyph_for_char(font_id, ch)
+        }
+        fn glyph_raster_bounds(&self, params: &RenderGlyphParams) -> Result<Bounds<DevicePixels>> {
+            self.raster_bounds_calls.fetch_add(1, Ordering::SeqCst);
+            if params.glyph_id == GlyphId(0) {
+                Ok(Bounds::default())
+            } else {
+                Ok(Bounds {
+                    origin: point(DevicePixels(1), DevicePixels(2)),
+                    size: size(DevicePixels(8), DevicePixels(10)),
+                })
+            }
+        }
+        fn rasterize_glyph(
+            &self,
+            _params: &RenderGlyphParams,
+            raster_bounds: Bounds<DevicePixels>,
+        ) -> Result<(Size<DevicePixels>, Vec<u8>)> {
+            self.rasterize_calls.fetch_add(1, Ordering::SeqCst);
+            Ok((
+                raster_bounds.size,
+                vec![0xff; (raster_bounds.size.width.0 * raster_bounds.size.height.0) as usize],
+            ))
+        }
+        fn layout_line(&self, text: &str, font_size: Pixels, runs: &[FontRun]) -> LineLayout {
+            NoopTextSystem::new().layout_line(text, font_size, runs)
+        }
+        fn recommended_rendering_mode(
+            &self,
+            font_id: FontId,
+            font_size: Pixels,
+        ) -> TextRenderingMode {
+            NoopTextSystem::new().recommended_rendering_mode(font_id, font_size)
+        }
     }
 }

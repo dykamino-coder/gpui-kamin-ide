@@ -25,7 +25,7 @@
 
 use super::{Area, DAMAGE_TILE, KIND_SHIFT, entry_area};
 use crate::scene::Scene;
-use collections::FxHashMap;
+use gpui_util::collections::FxHashMap;
 use items::{Item, bin, each_primitive, items, unchanged_layers};
 
 mod compare;

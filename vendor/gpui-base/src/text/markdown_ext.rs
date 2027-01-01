@@ -1,5 +1,5 @@
 use std::{
-    any::Any,
+    any::{Any, TypeId},
     collections::HashMap,
     fmt,
     ops::Range,
@@ -9,7 +9,7 @@ use std::{
     },
 };
 
-use gpui::{AnyElement, App, IntoElement, SharedString, Window};
+use gpui::{AnyElement, App, Div, IntoElement, SharedString, Window};
 use markdown::{ParseOptions, mdast};
 
 use super::{InlineElement, InlineRenderContext};
@@ -31,6 +31,9 @@ pub type MarkdownBlockParserFn =
 /// Type for a custom Markdown block renderer.
 pub type MarkdownBlockRenderFn =
     dyn Fn(&MarkdownNode, &mut Window, &mut App) -> AnyElement + Send + Sync;
+
+/// Builds the container of a [block surface](MarkdownExtensions::block_surface).
+pub type BlockSurfaceRenderFn = dyn Fn(&mut Window, &mut App) -> Div + Send + Sync;
 
 /// Parser for a single inline AST node; follows the block parser contract.
 type MarkdownInlineParserFn = MarkdownBlockParserFn;
@@ -108,6 +111,9 @@ impl<'a> MarkdownParseContext<'a> {
 pub struct MarkdownNode {
     name: SharedString,
     text: SharedString,
+    /// Whether the plugin set the text, so an empty one stays empty instead
+    /// of falling back to the node's source.
+    text_set: bool,
     markdown: SharedString,
     accessibility_label: Option<SharedString>,
     data: Arc<dyn Any + Send + Sync>,
@@ -123,6 +129,7 @@ impl MarkdownNode {
         Self {
             name: name.into(),
             text: SharedString::default(),
+            text_set: false,
             markdown: SharedString::default(),
             accessibility_label: None,
             data: Arc::new(data),
@@ -178,7 +185,7 @@ impl MarkdownNode {
     }
 
     pub(crate) fn with_inline_source(mut self, source: &str) -> Self {
-        if self.text.is_empty() {
+        if !self.text_set {
             self.text = source.to_string().into();
         }
         if self.markdown.is_empty() {
@@ -187,9 +194,13 @@ impl MarkdownNode {
         self
     }
 
-    /// Set the text representation of this custom node.
+    /// Set the text representation of this custom node. Without one, an
+    /// inline node takes its Markdown source. An empty text marks an inline
+    /// node that copies nothing, such as a marker drawn after the words: it
+    /// takes no part in a text selection.
     pub fn text(mut self, text: impl Into<SharedString>) -> Self {
         self.text = text.into();
+        self.text_set = true;
         self
     }
 
@@ -246,18 +257,35 @@ impl PartialEq for MarkdownNode {
 pub struct MarkdownExtensions {
     enable_mdx: bool,
     enable_frontmatter: bool,
+    disable_raw_html: bool,
     block_parsers: Vec<Arc<MarkdownBlockParserFn>>,
+    block_parser_types: Vec<TypeId>,
     block_renderers: HashMap<SharedString, Arc<MarkdownBlockRenderFn>>,
     inline_parsers: Vec<Arc<MarkdownInlineParserFn>>,
+    inline_parser_types: Vec<TypeId>,
     inline_renderers: HashMap<SharedString, Arc<MarkdownInlineRenderFn>>,
+    block_surfaces: HashMap<SharedString, Arc<BlockSurfaceRenderFn>>,
     revision: u64,
     parser_revision: u64,
 }
 
+/// Whether two maps hold the same keys.
+fn same_keys<K: std::hash::Hash + Eq, V, W>(a: &HashMap<K, V>, b: &HashMap<K, W>) -> bool {
+    a.len() == b.len() && a.keys().all(|key| b.contains_key(key))
+}
+
 impl MarkdownExtensions {
-    /// Change this revision when parser captures or plugin configuration change.
-    /// Reusing it allows equivalent registrations rebuilt during rendering to
-    /// retain the parsed document. Renderer-only changes do not need a new value.
+    /// Identifies the parser configuration for document reuse.
+    ///
+    /// Defaults to `0`. Registration shape (feature flags, parser and renderer
+    /// counts, renderer and surface names) and the registered parser types
+    /// (each [`MarkdownPlugin`]'s own type, or a closure's type) are compared
+    /// as well. Captured state cannot be inspected: set this to a distinct
+    /// value whenever the state a parser or plugin captures changes, or
+    /// document reuse can treat the two handles as equivalent and keep the old
+    /// parsed tree. Reuse the same value for equivalent registrations rebuilt
+    /// during rendering so they retain the parsed document. Renderer-only
+    /// changes do not need a new value.
     pub fn parser_revision(mut self, revision: u64) -> Self {
         self.parser_revision = revision;
         self.bump_revision();
@@ -285,6 +313,19 @@ impl MarkdownExtensions {
         self
     }
 
+    /// Set whether raw HTML in Markdown is parsed as HTML (the default).
+    ///
+    /// When `false`, CommonMark's HTML blocks and inline tags are not
+    /// recognized, so a `<b>` or an `<img>` in the source shows as the text
+    /// it is written as, and nothing is loaded from it. Use this for Markdown
+    /// from a source that must not render HTML. Autolinks such as
+    /// `<https://example.com>` are not HTML and still render as links.
+    pub fn raw_html(mut self, enabled: bool) -> Self {
+        self.disable_raw_html = !enabled;
+        self.bump_revision();
+        self
+    }
+
     /// Register a parser for block-level Markdown AST nodes.
     pub fn block_parser<F>(mut self, parser: F) -> Self
     where
@@ -307,6 +348,62 @@ impl MarkdownExtensions {
         self
     }
 
+    /// Draw a top-level blockquote that opens with the marker `[!name]` inside
+    /// a container.
+    ///
+    /// ```markdown
+    /// > [!summary]
+    /// > Blocks of any kind, as many as you like.
+    /// >
+    /// > - They stay part of the document.
+    /// ```
+    ///
+    /// This is the syntax of GitHub alerts, with names of your own, and other
+    /// renderers show it as a blockquote. Names match ASCII-case-insensitively,
+    /// so `[!NOTE]` opens a surface registered as `note`. The marker is alone on
+    /// the first line, and is not document text; the lines after it are the
+    /// first paragraph.
+    ///
+    /// `render` runs each time the document renders and returns the container
+    /// with its background, shape, padding and text style, and any children to
+    /// show before the blocks, such as an icon and a title. The blocks are
+    /// appended to it and bring the view's paragraph gap, so a `gap` on the
+    /// container adds to that. Read theme colors in `render`, so a theme change
+    /// needs no new parse. What the container shows itself is not document text.
+    /// Unless the container sets a width, it takes the row's.
+    ///
+    /// The blocks remain the document's: selection, range highlights and
+    /// reveals go across and inside the container, and
+    /// [`rendered_text`](super::TextViewState::rendered_text) has them without
+    /// the marker. A select-all copies the source verbatim. A partial source
+    /// copy is quoted under the marker line, as a blockquote's is quoted.
+    ///
+    /// Only a blockquote at the top level of a Markdown view, with a registered
+    /// name, is a surface. A nested one stays a blockquote, and so does one with
+    /// text after the marker on its line, such as Obsidian's `> [!note] Title`:
+    /// the container shows its own title. Surfaces do not nest. The marker is
+    /// markup, so escape text you don't control, as with any other Markdown.
+    ///
+    /// A surface is one row of a scrollable view, so keep it to what fits a few
+    /// screens. While it is the last block of a streaming view, each append
+    /// parses and measures all of it again, so streaming one costs time
+    /// quadratic in its length. Until its marker line is complete, it shows as
+    /// a blockquote.
+    pub fn block_surface<F>(mut self, name: impl Into<SharedString>, render: F) -> Self
+    where
+        F: Fn(&mut Window, &mut App) -> Div + Send + Sync + 'static,
+    {
+        let name = name.into();
+        let name = if name.bytes().any(|byte| byte.is_ascii_uppercase()) {
+            name.to_ascii_lowercase().into()
+        } else {
+            name
+        };
+        self.block_surfaces.insert(name, Arc::new(render));
+        self.bump_revision();
+        self
+    }
+
     /// Apply a reusable Markdown plugin.
     pub fn plugin<P>(self, plugin: P) -> Self
     where
@@ -318,23 +415,25 @@ impl MarkdownExtensions {
         let renderer = plugin;
 
         if parser.is_block() {
-            let mut extensions = self.block_parser(move |node, cx| parser.parse(node, cx));
+            let mut extensions = self;
+            extensions
+                .push_block_parser_typed(move |node, cx| parser.parse(node, cx), TypeId::of::<P>());
             extensions.push_block_renderer(name, move |node, window, cx| {
                 renderer.render(node, window, cx).into_any_element()
             });
             extensions
         } else {
             let mut extensions = self;
-            extensions
-                .inline_parsers
-                .push(Arc::new(move |node, cx| parser.parse(node, cx)));
+            extensions.push_inline_parser_typed(
+                move |node, cx| parser.parse(node, cx),
+                TypeId::of::<P>(),
+            );
             extensions.inline_renderers.insert(
                 name,
                 Arc::new(move |node, context, window, cx| {
                     renderer.render_inline(node, context, window, cx)
                 }),
             );
-            extensions.bump_revision();
             extensions
         }
     }
@@ -348,22 +447,25 @@ impl MarkdownExtensions {
     /// Render methods commonly rebuild equivalent plugin closures every frame.
     /// Their globally unique revisions differ, but the parser shape remains
     /// stable; render handles may be refreshed without reparsing the document.
+    /// When both handles use the default `parser_revision` (`0`), the type of
+    /// each registered parser — a [`MarkdownPlugin`]'s own type, or a closure's
+    /// type — is compared too, so registering a different parser or plugin type
+    /// reparses. Captured state that changes within the same type or closure
+    /// expression is invisible here and needs a distinct
+    /// [`Self::parser_revision`].
     pub(crate) fn has_same_parser_configuration(&self, other: &Self) -> bool {
         self.parser_revision == other.parser_revision
+            && (self.parser_revision != 0
+                || (self.block_parser_types == other.block_parser_types
+                    && self.inline_parser_types == other.inline_parser_types))
             && self.enable_mdx == other.enable_mdx
             && self.enable_frontmatter == other.enable_frontmatter
+            && self.disable_raw_html == other.disable_raw_html
             && self.block_parsers.len() == other.block_parsers.len()
-            && self.block_renderers.len() == other.block_renderers.len()
             && self.inline_parsers.len() == other.inline_parsers.len()
-            && self.inline_renderers.len() == other.inline_renderers.len()
-            && self
-                .inline_renderers
-                .keys()
-                .all(|name| other.inline_renderers.contains_key(name))
-            && self
-                .block_renderers
-                .keys()
-                .all(|name| other.block_renderers.contains_key(name))
+            && same_keys(&self.block_renderers, &other.block_renderers)
+            && same_keys(&self.inline_renderers, &other.inline_renderers)
+            && same_keys(&self.block_surfaces, &other.block_surfaces)
     }
 
     pub(crate) fn push_block_parser<F>(&mut self, parser: F)
@@ -373,7 +475,32 @@ impl MarkdownExtensions {
             + Sync
             + 'static,
     {
+        self.push_block_parser_typed(parser, TypeId::of::<F>());
+    }
+
+    /// Registers a block parser under `parser_type`: a closure's own type, or
+    /// the type of the [`MarkdownPlugin`] that wraps it.
+    fn push_block_parser_typed<F>(&mut self, parser: F, parser_type: TypeId)
+    where
+        F: for<'a> Fn(&mdast::Node, &MarkdownParseContext<'a>) -> Option<MarkdownNode>
+            + Send
+            + Sync
+            + 'static,
+    {
         self.block_parsers.push(Arc::new(parser));
+        self.block_parser_types.push(parser_type);
+        self.bump_revision();
+    }
+
+    fn push_inline_parser_typed<F>(&mut self, parser: F, parser_type: TypeId)
+    where
+        F: for<'a> Fn(&mdast::Node, &MarkdownParseContext<'a>) -> Option<MarkdownNode>
+            + Send
+            + Sync
+            + 'static,
+    {
+        self.inline_parsers.push(Arc::new(parser));
+        self.inline_parser_types.push(parser_type);
         self.bump_revision();
     }
 
@@ -397,6 +524,10 @@ impl MarkdownExtensions {
         // construct swallows a `$$` block, so a block plugin matching
         // `Node::Math` never fires and the formula renders inline.
         options.constructs.math_flow = true;
+        if self.disable_raw_html {
+            options.constructs.html_flow = false;
+            options.constructs.html_text = false;
+        }
         if self.enable_mdx {
             options.constructs.html_flow = false;
             options.constructs.html_text = false;
@@ -406,6 +537,32 @@ impl MarkdownExtensions {
             options.constructs.mdx_jsx_text = true;
         }
         options
+    }
+
+    pub(crate) fn has_block_surfaces(&self) -> bool {
+        !self.block_surfaces.is_empty()
+    }
+
+    /// The registered name that `written` matches, ignoring ASCII case.
+    pub(crate) fn block_surface_name(&self, written: &str) -> Option<SharedString> {
+        let name = if written.bytes().any(|byte| byte.is_ascii_uppercase()) {
+            self.block_surfaces
+                .get_key_value(written.to_ascii_lowercase().as_str())
+        } else {
+            self.block_surfaces.get_key_value(written)
+        };
+        name.map(|(name, _)| name.clone())
+    }
+
+    pub(crate) fn render_block_surface(
+        &self,
+        name: &str,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<Div> {
+        self.block_surfaces
+            .get(name)
+            .map(|render| render(window, cx))
     }
 
     pub(crate) fn parse_block(
@@ -520,5 +677,76 @@ impl MarkdownPlugin for TestInlinePlugin {
         self.renderer
             .as_ref()
             .and_then(|render| render(node, context, window, cx))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct FirstPlugin;
+
+    impl MarkdownPlugin for FirstPlugin {
+        fn is_block(&self) -> bool {
+            true
+        }
+
+        fn name(&self) -> &str {
+            "same-name"
+        }
+
+        fn parse(
+            &self,
+            _node: &mdast::Node,
+            _cx: &MarkdownParseContext<'_>,
+        ) -> Option<MarkdownNode> {
+            None
+        }
+    }
+
+    struct SecondPlugin;
+
+    impl MarkdownPlugin for SecondPlugin {
+        fn is_block(&self) -> bool {
+            true
+        }
+
+        fn name(&self) -> &str {
+            "same-name"
+        }
+
+        fn parse(
+            &self,
+            _node: &mdast::Node,
+            _cx: &MarkdownParseContext<'_>,
+        ) -> Option<MarkdownNode> {
+            None
+        }
+    }
+
+    #[test]
+    fn plugin_types_are_part_of_the_parser_configuration() {
+        let first = MarkdownExtensions::default().plugin(FirstPlugin);
+        let second = MarkdownExtensions::default().plugin(SecondPlugin);
+        assert!(!first.has_same_parser_configuration(&second));
+        assert!(first.has_same_parser_configuration(&first.clone()));
+    }
+
+    #[test]
+    fn different_parser_registrations_need_distinct_parser_revisions() {
+        let first = MarkdownExtensions::default().block_parser(|_, _| None);
+        let second = MarkdownExtensions::default().block_parser(|_, _| None);
+        assert!(!first.has_same_parser_configuration(&second));
+
+        let reused = first.clone();
+        assert!(first.has_same_parser_configuration(&reused));
+
+        let pinned_first = MarkdownExtensions::default()
+            .parser_revision(7)
+            .block_parser(|_, _| None);
+        let pinned_second = MarkdownExtensions::default()
+            .parser_revision(7)
+            .block_parser(|_, _| None);
+        assert!(pinned_first.has_same_parser_configuration(&pinned_second));
     }
 }

@@ -166,7 +166,7 @@ fn retained_border_and_background_pixels_match_fresh() {
         let doc = document(&page("", false), &fonts);
         let (capture, sink) = CaptureSession::open();
         let window = cx
-            .open_window(
+            .open_window_sync(
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(Bounds {
                         origin: point(px(0.), px(0.)),

@@ -4,7 +4,7 @@
 //! записями сцены, а не догадкой.
 
 use super::{Compare, DamageIndex, KIND_SHIFT, Scene, entry_area};
-use collections::FxHashMap;
+use gpui_util::collections::FxHashMap;
 
 /// Сколько повреждённых клеток описать за кадр.
 const TILES: usize = 6;

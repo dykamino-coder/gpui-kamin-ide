@@ -2,7 +2,7 @@
 
 use super::tests::{LONG, frame};
 use super::*;
-use gpui::{Modifiers, ScrollDelta, ScrollWheelEvent, TestAppContext, point, size};
+use gpui::{Modifiers, ScrollDelta, ScrollEvent, TestAppContext, point, size};
 
 struct Panel {
     page: Entity<DocumentView>,
@@ -52,11 +52,12 @@ fn embedded_frames_and_wheel_replay_without_layout(cx: &mut TestAppContext) {
         });
     }
     let before = cx.update(|_, cx| page.read(cx).document.frame_counters());
-    cx.simulate_event(ScrollWheelEvent {
+    cx.simulate_event(ScrollEvent {
         position: point(px(50.), px(100.)),
         delta: ScrollDelta::Pixels(point(px(0.), px(-120.))),
         modifiers: Modifiers::default(),
         touch_phase: gpui::TouchPhase::Moved,
+        source: gpui::ScrollSource::Pointer,
     });
     frame(cx);
     cx.update(|_, cx| {
