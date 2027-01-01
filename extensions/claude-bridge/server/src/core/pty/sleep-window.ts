@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto'
 import type { PublishedSubmissionReceipt } from '@kamin/bridge-submissions'
 import type { WebSocket } from 'ws'
 import type { PtySession } from '../types/pty'
+import { chatKeys, chatNames, keptAnswers } from './kept-answers'
 import { receiptWindow } from './receipt-window'
 import { sendToClient } from './session-io'
 import { lastOutcomes, submissionReceiptIds } from './submission-receipts'
@@ -26,9 +27,6 @@ interface SleepWindow {
 const MAX_WINDOWS = 2000
 const windows = new Map<string, SleepWindow>()
 
-const keysOf = (tokenId: string, names: Names) =>
-  names.flatMap((name) => (name ? [JSON.stringify([tokenId, name])] : []))
-
 function forget(window: SleepWindow | undefined): void {
   for (const key of window?.keys ?? []) if (windows.get(key) === window) windows.delete(key)
 }
@@ -42,16 +40,9 @@ function keep(keys: string[], window: Omit<SleepWindow, 'keys'>): SleepWindow {
   return kept
 }
 
-/** All names a client can open this chat by. */
-const chatNames = (chat: Pick<PtySession, 'conversation' | 'cliConversationId' | 'launchConfig'>): Names => [
-  chat.conversation?.id,
-  chat.cliConversationId,
-  chat.launchConfig?.resumeConversationId,
-]
-
 /** The chat's session stops, and the chat sleeps on with the list it had. */
 export function keepSleepWindow(session: PtySession): void {
-  keep(keysOf(session.tokenId, chatNames(session)), {
+  keep(chatKeys(session.tokenId, chatNames(session)), {
     receiptWindow: receiptWindow(session),
     known: submissionReceiptIds(session),
   })
@@ -61,7 +52,7 @@ export function keepSleepWindow(session: PtySession): void {
  *  while the CLI stops: the returned function takes them in. */
 export function keepLeftWindow(session: PtySession, interrupted: boolean): () => void {
   const said = () => ({ known: submissionReceiptIds(session), outcomes: lastOutcomes(session) })
-  const kept = keep(keysOf(session.tokenId, chatNames(session)), {
+  const kept = keep(chatKeys(session.tokenId, chatNames(session)), {
     receiptWindow: receiptWindow(session),
     interrupted,
     ...said(),
@@ -73,7 +64,7 @@ export function keepLeftWindow(session: PtySession, interrupted: boolean): () =>
 export function endSleepWindow(
   chat: Pick<PtySession, 'tokenId' | 'conversation' | 'cliConversationId' | 'launchConfig'>,
 ): void {
-  for (const key of keysOf(chat.tokenId, chatNames(chat))) forget(windows.get(key))
+  for (const key of chatKeys(chat.tokenId, chatNames(chat))) forget(windows.get(key))
 }
 
 /** Said with every opening that is not a reattach. `asleep`: no engine starts with it. */
@@ -81,9 +72,10 @@ export function publishOpeningWindow(
   ws: WebSocket,
   opening: { tokenId: string; sessionId: string; names: Names; asleep: boolean },
 ): void {
-  const keys = keysOf(opening.tokenId, opening.names)
+  const keys = chatKeys(opening.tokenId, opening.names)
   const slept = keys.map((key) => windows.get(key)).find((window) => window)
-  const fresh: Omit<SleepWindow, 'keys'> = { receiptWindow: randomUUID(), known: [] }
+  const answers = keptAnswers(opening.tokenId, opening.names)
+  const fresh: Omit<SleepWindow, 'keys'> = { receiptWindow: randomUUID(), known: answers.map(({ id }) => id) }
   // Kept under these names too: the chat may wake by one this list has not had.
   const names = [...keys, ...(slept?.keys ?? [])]
   const window = opening.asleep ? keep(names, slept ?? fresh) : (slept ?? fresh)
@@ -99,8 +91,10 @@ export function publishOpeningWindow(
       ...(interrupted ? { turnInterrupted: true } : {}),
     })
   list(window)
+  // The answers no transcript has are told with every opening: the client may be another one.
+  const told = window.outcomes ?? answers.map((answer) => ({ ...answer, snapshot: true }))
+  for (const outcome of told) sendToClient(ws, { ...outcome, type: 'session:submission', sessionId })
   if (!window.outcomes) return
-  for (const outcome of window.outcomes) sendToClient(ws, { ...outcome, type: 'session:submission', sessionId })
   // Said once, to one client. The ids stay known, but under another generation: another client of the chat is
   // not told these outcomes, and must not take an absence from this list for a proof.
   if (opening.asleep) list(keep(names, { ...fresh, known: window.known }))

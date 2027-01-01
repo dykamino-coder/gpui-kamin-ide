@@ -22,6 +22,7 @@ import { combinedDraft } from './combined-draft'
 import { titleSnippet } from './session-title'
 import { AcceptedTurns } from './accepted-turns'
 import { receiptPlace, type ReceiptPlace } from './receipt-place'
+import { dropAnswer, keepAnswers, takenAnswers } from './kept-answers'
 
 interface Entry extends AttachmentSend {
   uploads?: SubmissionUploads
@@ -62,7 +63,7 @@ export function forgetQueueReceipt(session: PtySession, id: string): void {
 
 function entries(session: PtySession): Map<string, Entry> {
   let items = receipts.get(session)
-  if (!items) receipts.set(session, (items = new Map()))
+  if (!items) receipts.set(session, (items = takenAnswers(session)))
   return items
 }
 
@@ -71,8 +72,7 @@ export function registerSubmission(session: PtySession, id: string, text: string
   const items = entries(session)
   if (items.has(id) || isDismissed(session, id)) return
   if (items.size >= MAX_RECEIPTS) {
-    // A dismissed ID remains terminal for this PTY's lifetime, including late
-    // callbacks after the ordinary replay window has rolled over.
+    // A dismissed ID stays terminal for this PTY's lifetime, also for a callback later than the replay window.
     const settled = [...items].find(
       ([id, item]) =>
         !queueOwners.get(session)?.(id) &&
@@ -173,6 +173,7 @@ export function publishSubmission(session: PtySession, receipt: PublishedSubmiss
     ...(entry.notice ? { notice: entry.notice } : {}),
   }
   rememberSubmissionAttachments(session, entry)
+  keepAnswers(session, entry, entries(session))
   sendToClient(session.ws, { ...entry.receipt, type: 'session:submission', sessionId: session.id })
 }
 
@@ -190,13 +191,13 @@ export function replaySubmissionReceipts(session: PtySession): void {
 }
 
 export function submissionReceiptIds(session: PtySession): string[] {
-  return [...(receipts.get(session)?.keys() ?? []), ...dismissedIds(session)]
+  return [...entries(session).keys(), ...dismissedIds(session)]
 }
 
 /** What became of each message, for a client that left before it was said: a refused one goes back to it, the
  *  others are told as a reattach tells them. One still on its way to the engine has no receipt, and gets none now. */
 export function lastOutcomes(session: PtySession): PublishedSubmissionReceipt[] {
-  return [...(receipts.get(session) ?? [])].map(([id, { receipt, text }]) =>
+  return [...entries(session)].map(([id, { receipt, text }]) =>
     receipt?.rejected
       ? { ...receipt }
       : {
@@ -207,16 +208,15 @@ export function lastOutcomes(session: PtySession): PublishedSubmissionReceipt[] 
 }
 
 function closeReceipt(session: PtySession, id: string, how: Dismissal = 'asked'): void {
-  receipts.get(session)?.delete(id)
+  dropAnswer(session, id, entries(session))
   inputBudget(session).settle(id)
   dismiss(session, id, how)
 }
 
-/** The chat goes on with another conversation, empty or older: what the receipts
- *  alone keep of the old one goes with it. What still waits is for the new one. */
+/** The chat leaves its conversation, and what was asked there goes with it: no later row would claim it. */
 export function leaveReceipts(session: PtySession): void {
-  for (const [id, { receipt, place }] of [...(receipts.get(session) ?? [])])
-    if (place && (receipt?.localResponse !== undefined || (receipt?.committed && receipt.state === 'fallback')))
+  for (const [id, { receipt: r }] of [...entries(session)])
+    if (r && !r.rejected && (r.committed || r.state === 'read' || r.localResponse !== undefined))
       closeReceipt(session, id, 'left')
 }
 
