@@ -104,7 +104,7 @@ futures = "0.3"
 # Настоящие фазы GPUI на тестовой платформе для проверки порядка краски.
 gpui = { workspace = true, features = ["test-support"] }
 # Идентичности узлов для проверки областей измерения без окна.
-taffy = "0.14.0"
+taffy = "0.16.1"
 # Снимок окна для прогона reftest-ов WPT (см. examples/wptrun.rs).
 raw-window-handle = "0.6"
 windows = { version = "0.62", features = [

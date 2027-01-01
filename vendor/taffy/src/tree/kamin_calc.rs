@@ -10,6 +10,7 @@
 //! them inside `compute_layout_with_measure`; leaf measure functions, which
 //! cannot see the tree, read the same scope through `calc_value`.
 
+use crate::CalcHandle;
 #[cfg(feature = "std")]
 use std::sync::{Arc, Mutex};
 
@@ -134,7 +135,7 @@ pub(crate) struct CalcRegistry {
 #[cfg(feature = "std")]
 impl CalcRegistry {
     /// KaminIDE patch: Intern a coefficient pair and return its opaque handle.
-    fn handle(&mut self, px: f32, fraction: f32) -> *const () {
+    fn handle(&mut self, px: f32, fraction: f32) -> CalcHandle {
         let entries = &mut self.entries;
         let at = *self
             .index
@@ -143,11 +144,11 @@ impl CalcRegistry {
                 entries.push(Entry::Pair(px, fraction));
                 entries.len()
             });
-        at.checked_mul(8).expect("calc handle registry overflow") as *const ()
+        CalcHandle::from_bits(at.checked_mul(8).expect("calc handle registry overflow") as u64)
     }
 
     /// KaminIDE patch: Intern an expression use; an equal use takes its handle.
-    fn term_handle(&mut self, term: CalcTerm) -> *const () {
+    fn term_handle(&mut self, term: CalcTerm) -> CalcHandle {
         let candidates = self.terms.entry(term.hash64()).or_default();
         let found = candidates
             .iter()
@@ -158,12 +159,12 @@ impl CalcRegistry {
             candidates.push(self.entries.len());
             self.entries.len()
         });
-        at.checked_mul(8).expect("calc handle registry overflow") as *const ()
+        CalcHandle::from_bits(at.checked_mul(8).expect("calc handle registry overflow") as u64)
     }
 
     /// KaminIDE patch: The calculation of an opaque calc handle.
-    fn entry(&self, handle: *const ()) -> Option<&Entry> {
-        let address = handle as usize;
+    fn entry(&self, handle: CalcHandle) -> Option<&Entry> {
+        let address = handle.to_bits() as usize;
         if address == 0 || address & 7 != 0 {
             return None;
         }
@@ -236,48 +237,48 @@ fn with_current<R>(f: impl FnOnce(&mut CalcRegistry) -> R) -> Option<R> {
 /// there is no owner: a debug build stops, a release build gets the null
 /// handle, which resolves to 0.
 #[cfg(feature = "std")]
-pub fn calc_handle(px: f32, fraction: f32) -> *const () {
+pub fn calc_handle(px: f32, fraction: f32) -> CalcHandle {
     let handle = with_current(|r| r.handle(px, fraction));
     debug_assert!(
         handle.is_some(),
         "calc handle registered outside TaffyTree::calc_scope"
     );
-    handle.unwrap_or(core::ptr::null())
+    handle.unwrap_or(CalcHandle::from_bits(0))
 }
 
 /// Register a use of a non-linear expression in the current tree's
 /// registry; an equal use (`CalcTerm::same`) reuses the handle. Outside a
 /// scope: as `calc_handle`.
 #[cfg(feature = "std")]
-pub fn calc_term_handle(term: CalcTerm) -> *const () {
+pub fn calc_term_handle(term: CalcTerm) -> CalcHandle {
     let handle = with_current(|r| r.term_handle(term));
     debug_assert!(
         handle.is_some(),
         "calc handle registered outside TaffyTree::calc_scope"
     );
-    handle.unwrap_or(core::ptr::null())
+    handle.unwrap_or(CalcHandle::from_bits(0))
 }
 
 #[cfg(feature = "std")]
 /// KaminIDE patch: Resolve an opaque calc handle with a basis, under the
 /// registry's lock (no copy of the entry).
-fn resolve(handle: *const (), basis: f32) -> f32 {
+fn resolve(handle: CalcHandle, basis: f32) -> f32 {
     let found = with_current(|r| r.entry(handle).map(|e| e.value(basis))).flatten();
     debug_assert!(
-        found.is_some() || handle.is_null(),
+        found.is_some() || handle.to_bits() == 0,
         "calc handle unknown to the current tree: {handle:?}"
     );
     found.unwrap_or(0.0)
 }
 
 #[cfg(not(feature = "std"))]
-fn resolve(_handle: *const (), _basis: f32) -> f32 {
+fn resolve(_handle: CalcHandle, _basis: f32) -> f32 {
     0.0
 }
 
 /// Resolve an opaque registered handle without dereferencing it. An unknown
 /// handle is a broken link (debug assertion); it resolves to 0 explicitly.
-pub fn calc_value(handle: *const (), basis: f32) -> f32 {
+pub fn calc_value(handle: CalcHandle, basis: f32) -> f32 {
     resolve(handle, basis)
 }
 

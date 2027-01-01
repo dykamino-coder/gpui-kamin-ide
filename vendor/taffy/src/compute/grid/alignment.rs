@@ -9,13 +9,17 @@ use crate::style::{
     AlignContent, AlignItems, AlignItemsKeyword, AlignSelf, AvailableSpace, CoreStyle, GridItemStyle, Overflow,
     Position,
 };
-use crate::tree::{Layout, LayoutPartialTreeExt, NodeId, OofCandidates, SizingMode};
+use crate::tree::{
+    Layout, LayoutInput, LayoutPartialTreeExt, NodeId, OofCandidates, RequestedAxis, RunMode, SizingMode,
+};
 use crate::util::sys::f32_max;
 use crate::util::{MaybeMath, MaybeResolve, ResolveOrZero};
 
 #[cfg(feature = "content_size")]
-use crate::compute::common::scrollable_overflow::compute_scrollable_overflow_contribution;
-use crate::compute::common::sizing_keyword::{resolve_sizing_keyword, SizingKeywordResolution};
+use crate::compute::common::scrollable_overflow::{
+    ScrollableOverflowContainer, compute_scrollable_overflow_contribution,
+};
+use crate::compute::common::sizing_keyword::{SizingKeywordResolution, resolve_sizing_keyword};
 use crate::{AbsoluteAxis, BoxSizing, Direction, LayoutGridContainer};
 
 /// Align the grid tracks within the grid according to the align-content (rows) or
@@ -106,9 +110,8 @@ pub(super) fn align_and_position_item(
     // stacking (or grid) axis place static-position abspos children from the physical bottom
     // (css-grid-3 §grid-lanes: the static position is reversed with the content).
     y_direction: Direction,
-    container_border_box_width: f32,
-    container_border: Rect<f32>,
-    #[cfg(feature = "content_size")] container_is_scroll_container: bool,
+    #[cfg(feature = "content_size")] padding_box_inset: Rect<f32>,
+    #[cfg(feature = "content_size")] overflow_container: &ScrollableOverflowContainer,
     bubbled_candidates: &mut OofCandidates,
 ) -> PositionedItem {
     let grid_area_size = Size {
@@ -453,6 +456,9 @@ pub(super) fn align_and_position_item(
     // Reapply aspect ratio after stretch and absolute position width adjustments
     let Size { width, height } = Size { width, height: inherent_size.height }.maybe_apply_aspect_ratio(aspect_ratio);
 
+    // A height measured from the item's contents is not definite, so percentages within the item
+    // must not resolve against it.
+    let mut height_is_definite = true;
     let height = height.or_else(|| {
         if position.is_out_of_flow() {
             if let (Some(top), Some(bottom)) = (inset_vertical.start, inset_vertical.end) {
@@ -464,6 +470,7 @@ pub(super) fn align_and_position_item(
             return Some(match resolution {
                 SizingKeywordResolution::Exact(height) => height,
                 SizingKeywordResolution::Measure(available_height) => {
+                    height_is_definite = false;
                     keyword_measured_size.height.unwrap_or_else(|| {
                         tree.measure_child_size(
                             node,
@@ -608,16 +615,21 @@ pub(super) fn align_and_position_item(
         Size { width, height }
     };
 
-    let mut layout_output = tree.perform_child_layout(
+    let mut layout_output = tree.compute_child_layout(
         node,
-        size,
-        containing_block_size.map(Option::Some),
-        // Upstream #1234: a definite available space is the child's border-box space (the
-        // parent subtracts the item's resolved, possibly trimmed, margins; auto = 0). Baseline
-        // shims are not subtracted here (KaminIDE behaviour before the upgrade).
-        available_border_box.map(AvailableSpace::Definite),
-        SizingMode::InherentSize,
-        Line::FALSE,
+        LayoutInput {
+            run_mode: RunMode::PerformLayout,
+            sizing_mode: SizingMode::InherentSize,
+            axis: RequestedAxis::Both,
+            known_dimensions: size,
+            known_dimensions_are_definite: Size { width: true, height: height_is_definite },
+            parent_size: containing_block_size.map(Option::Some),
+            // Upstream #1234: a definite available space is the child's border-box space (the
+            // parent subtracts the item's resolved, possibly trimmed, margins; auto = 0). Baseline
+            // shims are not subtracted here (KaminIDE behaviour before the upgrade).
+            available_space: available_border_box.map(AvailableSpace::Definite),
+            vertical_margins_are_collapsible: Line::FALSE,
+        },
     );
 
     // Resolve final size
@@ -672,7 +684,6 @@ pub(super) fn align_and_position_item(
         shims.bottom,
         y_direction,
     );
-
     // KaminIDE patch: #1323 — baseline относится к нормальному положению.
     let normal_x = x;
     let normal_y = y;
@@ -712,20 +723,16 @@ pub(super) fn align_and_position_item(
 
     #[cfg(feature = "content_size")]
     let contribution = {
-        // Contributions to the container's scrollable overflow rect are measured from the
-        // container's padding-box origin (mirrored for RTL), matching the scrollable overflow region.
-        let contribution_location = if direction.is_rtl() {
-            Point { x: container_border_box_width - (x + width) - container_border.right, y: y - container_border.top }
-        } else {
-            Point { x: x - container_border.left, y: y - container_border.top }
-        };
+        let contribution_location = Point { x: x - padding_box_inset.left, y: y - padding_box_inset.top };
         compute_scrollable_overflow_contribution(
             contribution_location,
             Size { width, height },
-            layout_output.scrollable_overflow_rect,
+            layout_output.scrollable_overflow_rect.rect(),
+            border,
             overflow,
             contain,
-            container_is_scroll_container,
+            overflow_container,
+            resolved_margin,
         )
     };
     #[cfg(not(feature = "content_size"))]

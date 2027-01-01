@@ -3,6 +3,8 @@
 // KaminIDE patch: share the measurement helper instead of compiling duplicate modules.
 use super::content_size_limits;
 
+#[cfg(feature = "content_size")]
+use super::common::scrollable_overflow::{ScrollableOverflowContainer, container_scrollable_overflow};
 use crate::geometry::{AbsoluteAxis, AbstractAxis, InBothAbsAxis};
 use crate::geometry::{Line, Point, Rect, Size};
 use crate::style::{
@@ -13,19 +15,19 @@ use crate::tree::{
     AxisStaticPosition, Baselines, Layout, LayoutInput, LayoutOutput, LayoutPartialTreeExt, NodeId, OofCandidate,
     OofCandidates, OofPositioningArea, RunMode, SizingMode,
 };
-use crate::util::debug::debug_log;
-use crate::util::sys::{f32_max, f32_min, GridTrackVec, Vec};
 use crate::util::MaybeMath;
+use crate::util::debug::debug_log;
+use crate::util::sys::{GridTrackVec, Vec, f32_max, f32_min};
 use crate::util::{MaybeResolve, ResolveOrZero};
 use crate::{
-    style_helpers::*, BoxGenerationMode, BoxSizing, CoreStyle, Direction, GridContainerStyle, GridItemStyle,
-    LayoutGridContainer, RequestedAxis,
+    BoxGenerationMode, BoxSizing, CoreStyle, Direction, GridContainerStyle, GridItemStyle, LayoutGridContainer,
+    RequestedAxis, style_helpers::*,
 };
 use alignment::{align_and_position_item, align_tracks};
-use placement::ItemPlacement;
+use explicit_grid::{AutoRepeatStrategy, initialize_grid_tracks};
 // KaminIDE patch: the explicit grid, the size estimate and item placement run in `subgrid::place_items`
 // (shared with the parent grid that flattens a subgrid's items).
-use explicit_grid::{initialize_grid_tracks, AutoRepeatStrategy};
+use placement::ItemPlacement;
 use track_sizing::{
     determine_if_item_crosses_flexible_or_intrinsic_tracks, resolve_item_track_indexes, track_sizing_algorithm,
 };
@@ -36,7 +38,7 @@ use crate::{CheapCloneStr, GridAreaAxis, GridPlacement};
 use core::ops::Range;
 use types::{GridItem, GridTrackKind, TrackCounts};
 
-pub(crate) use types::{GridCoordinate, GridLine, OriginZeroLine, MAX_GRID_TRACKS, MAX_OZ_LINE, MIN_OZ_LINE};
+pub(crate) use types::{GridCoordinate, GridLine, MAX_GRID_TRACKS, MAX_OZ_LINE, MIN_OZ_LINE, OriginZeroLine};
 
 pub use types::{GridLineNames, GridLineNamesIter};
 // KaminIDE patch: item contributions kept between the queries of one layout pass.
@@ -1026,8 +1028,15 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
 
     // 9. Size, Align, and Position Grid Items
 
+    let padding_box_inset = border
+        + Rect {
+            left: if direction.is_rtl() { scrollbar_gutter.x } else { 0.0 },
+            right: if direction.is_rtl() { 0.0 } else { scrollbar_gutter.x },
+            top: 0.0,
+            bottom: scrollbar_gutter.y,
+        };
     #[cfg_attr(not(feature = "content_size"), allow(unused_mut))]
-    let mut item_overflow_rect = lanes_geometry::grid_inflow_bounds(&columns, &rows, flow, border);
+    let mut item_overflow_rect = lanes_geometry::grid_inflow_bounds(&columns, &rows, flow, padding_box_inset);
 
     // Out-of-flow candidates in document order: direct out-of-flow children of the grid
     // interleaved with candidates bubbled from in-flow children's subtrees. These are laid out
@@ -1035,6 +1044,15 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
     let mut oof_candidates = OofCandidates::new();
 
     let container_alignment_styles = InBothAbsAxis { horizontal: justify_items, vertical: align_items };
+
+    #[cfg(feature = "content_size")]
+    let overflow_container = ScrollableOverflowContainer {
+        parent_is_scroll_container: is_scroll_container,
+        parent_size: container_border_box - padding_box_inset.sum_axes(),
+        // KaminIDE patch: writing modes reverse either physical axis, as they do the tracks.
+        reversed: Point { x: flow.width, y: flow.height },
+        padding,
+    };
 
     // Position in-flow children (stored in items vector)
     let mut baseline_x_items: Vec<(u16, Line<Option<f32>>)> = Vec::new();
@@ -1074,10 +1092,10 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
                 item.margin_trim,
                 direction,
                 Direction::Ltr,
-            container_border_box.width,
-            border,
             #[cfg(feature = "content_size")]
-            is_scroll_container,
+            padding_box_inset,
+            #[cfg(feature = "content_size")]
+            &overflow_container,
             &mut item.oof_candidates,
         );
         item.y_position = y_position;
@@ -1210,15 +1228,8 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
         }
     });
 
-    let absolute_position_inset = border
-        + Rect {
-            left: if direction.is_rtl() { scrollbar_gutter.x } else { 0.0 },
-            right: if direction.is_rtl() { 0.0 } else { scrollbar_gutter.x },
-            top: 0.0,
-            bottom: scrollbar_gutter.y,
-        };
-    let absolute_position_area = container_border_box - absolute_position_inset.sum_axes();
-    let absolute_position_offset = Point { x: absolute_position_inset.left, y: absolute_position_inset.top };
+    let absolute_position_area = container_border_box - padding_box_inset.sum_axes();
+    let absolute_position_offset = Point { x: padding_box_inset.left, y: padding_box_inset.top };
     // Store the detailed grid info before the out-of-flow positioning pass so that the pass can
     // resolve the grid areas of out-of-flow boxes whose containing block is this grid
     let areas =
@@ -1245,19 +1256,23 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
     let oof_positioning_area =
         Some(OofPositioningArea { size: absolute_position_area, offset: absolute_position_offset });
 
+    // A scroll container's own padding at the end of the content is part of its scrollable
+    // overflow region, so it is included in the in-flow overflow rect. Boxes that are not
+    // scroll containers do not extend their overflow region by their own padding.
+    #[cfg(feature = "content_size")]
+    let scrollable_overflow_rect = container_scrollable_overflow(
+        item_overflow_rect,
+        overflow_container.parent_size,
+        padding,
+        overflow_container.reversed,
+        is_scroll_container,
+    );
+    #[cfg(not(feature = "content_size"))]
+    let scrollable_overflow_rect = crate::tree::ScrollableOverflow::ZERO;
+
     // If there are no in-flow items then return the container size and the overflow (no baseline)
     if items.is_empty() {
-        #[cfg(feature = "content_size")]
-        let mut output = {
-            let mut overflow_rect = item_overflow_rect;
-            if is_scroll_container {
-                overflow_rect.right += if direction.is_rtl() { padding.left } else { padding.right };
-                overflow_rect.bottom += padding.bottom;
-            }
-            LayoutOutput::from_sizes(container_border_box, overflow_rect)
-        };
-        #[cfg(not(feature = "content_size"))]
-        let mut output = LayoutOutput::from_outer_size(container_border_box);
+        let mut output = LayoutOutput::from_sizes(container_border_box, scrollable_overflow_rect);
         output.oof_candidates = oof_candidates;
         output.oof_positioning_area = oof_positioning_area;
         return output;
@@ -1270,21 +1285,6 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
     } else {
         container_baselines::compute(&items)
     };
-
-    // A scroll container's own padding at the end of the content is part of its scrollable
-    // overflow region, so it is included in the in-flow overflow rect. Boxes that are not
-    // scroll containers do not extend their overflow region by their own padding.
-    #[cfg(feature = "content_size")]
-    let scrollable_overflow_rect = {
-        let mut overflow_rect = item_overflow_rect;
-        if is_scroll_container {
-            overflow_rect.right += if direction.is_rtl() { padding.left } else { padding.right };
-            overflow_rect.bottom += padding.bottom;
-        }
-        overflow_rect
-    };
-    #[cfg(not(feature = "content_size"))]
-    let scrollable_overflow_rect = item_overflow_rect;
 
     let mut output = LayoutOutput::from_sizes_and_all_baselines(
         container_border_box,
@@ -1361,11 +1361,7 @@ fn resolve_static_position_grid_area<S: CheapCloneStr>(
     }
     /// Resolve a grid line (by track vector index) used as an end edge to a position
     fn line_as_end_edge(tracks: &[GridTrack], index: usize) -> f32 {
-        if index == 0 {
-            tracks.get(1).unwrap_or(&tracks[0]).offset
-        } else {
-            tracks[index].offset
-        }
+        if index == 0 { tracks.get(1).unwrap_or(&tracks[0]).offset } else { tracks[index].offset }
     }
     // In RTL, tracks remain in logical order but physical offsets are assigned
     // right-to-left: a line used as an inline-start edge resolves to the physical
@@ -1388,11 +1384,7 @@ fn resolve_static_position_grid_area<S: CheapCloneStr>(
     }
     /// Resolve a grid line used as an inline-end edge to a physical left x-position (RTL)
     fn rtl_line_as_end_edge(tracks: &[GridTrack], index: usize) -> f32 {
-        if index == 0 {
-            tracks[0].offset
-        } else {
-            tracks[index - 1].offset
-        }
+        if index == 0 { tracks[0].offset } else { tracks[index - 1].offset }
     }
 
     // In RTL the item's physical left edge derives from its logical end line and its
@@ -1543,11 +1535,7 @@ impl<S: CheapCloneStr> DetailedGridTracksInfo<S> {
             .unwrap_or(&self.positions[index]);
         // Collapsed gutters overlap: a start edge follows the shared gutter, while an end
         // edge precedes it.
-        if is_start != is_reversed {
-            track.start
-        } else {
-            track.end
-        }
+        if is_start != is_reversed { track.start } else { track.end }
     }
 }
 

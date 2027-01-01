@@ -716,12 +716,13 @@ impl TaffyLayoutEngine {
     /// видимое переполнение потомков) без округления к физической точке.
     pub fn layout_content_size_unrounded(&self, id: LayoutId, scale_factor: f32) -> Size<Pixels> {
         let layout = self.taffy.layout(id.into()).expect(EXPECT_MESSAGE);
-        // От края РАМКИ: прямоугольник taffy считается от угла отбивки.
-        let r = layout.scrollable_overflow_rect;
-        size(
-            Pixels((layout.border.left + r.right) / scale_factor),
-            Pixels((layout.border.top + r.bottom) / scale_factor),
-        )
+        // От края РАМКИ, у которого начинается прокрутка: прямоугольник taffy
+        // физический, от угла отбивки; у обращённой оси её начало у дальнего края.
+        let (r, border) = (layout.scrollable_overflow_rect, layout.border);
+        let reversed = r.is_reversed();
+        let width = if reversed.x { layout.size.width - border.left - r.left() } else { border.left + r.right() };
+        let height = if reversed.y { layout.size.height - border.top - r.top() } else { border.top + r.bottom() };
+        size(Pixels(width / scale_factor), Pixels(height / scale_factor))
     }
 
     /// KaminIDE patch: размер узла и его смещение от родителя БЕЗ округления
@@ -1643,9 +1644,9 @@ impl ToTaffy<taffy::style::Dimension> for DefiniteLength {
 /// device pixels: the term takes the basis back to logical pixels and scales
 /// the length again. A freed slot (a style used without its leases) is the
 /// null handle, 0.
-fn math_handle(math: crate::MathLength, scale_factor: f32) -> *const () {
+fn math_handle(math: crate::MathLength, scale_factor: f32) -> taffy::CalcHandle {
     math.term(scale_factor)
-        .map_or(std::ptr::null(), taffy::tree::calc_term_handle)
+        .map_or(taffy::CalcHandle::from_bits(0), taffy::tree::calc_term_handle)
 }
 
 impl ToTaffy<taffy::style::LengthPercentage> for AbsoluteLength {

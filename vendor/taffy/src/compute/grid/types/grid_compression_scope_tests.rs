@@ -33,9 +33,9 @@ fn item(replaced: bool, compressible: bool) -> GridItem {
 }
 
 #[test]
-fn compression_uses_css_sizing_scope_in_both_axes() {
+fn only_replaced_items_compress_a_cyclic_maximum_in_both_axes() {
     for axis in [AbstractAxis::Inline, AbstractAxis::Block] {
-        // CSS Sizing 3 включает сжимаемые controls независимо от классификации replaced.
+        // Браузеры не применяют правило CSS Sizing 3 к полям формы (csswg-drafts#6348).
         for (label, replaced, compressible) in [
             ("image", true, true),
             ("input-text", false, true),
@@ -58,7 +58,7 @@ fn compression_uses_css_sizing_scope_in_both_axes() {
                 let actual =
                     child.minimum_contribution(&mut tree.as_layout_tree(), axis, &[], area, area);
                 let expected = match basis {
-                    None if replaced || compressible => 0.0,
+                    None if replaced => 0.0,
                     Some(60.0) => 30.0,
                     _ => 40.0,
                 };

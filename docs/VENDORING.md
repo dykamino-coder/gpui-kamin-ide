@@ -12,7 +12,7 @@
 | `gpui-windows` | crates.io `gpui-pre-windows` 0.3.8, тот же снимок |
 | `gpui-base` | crates.io `gpui-base` 0.7.1, longbridge/gpui-kit `87d10ae5e1299d1be18670a37570c5402f952e34`, `crates/base` |
 | `gpui-component` | crates.io `gpui-component` 0.7.1, тот же commit, `crates/component` |
-| `taffy` | `cargo package` из DioxusLabs/taffy `2d936b7701f64b0fe95e50f1bfdcfc65a9f88f6f` (manifest version 0.14.0) |
+| `taffy` | crates.io `taffy` 0.16.1, DioxusLabs/taffy `d0ab9cf7344d702d2d24774d31e5237bde989c14` |
 | `html5ever` | crates.io `html5ever` 0.40.1 |
 | `tendril` | crates.io `tendril` 0.5.1; fallible storage с leases, подключён через path override |
 | `xml-rs` | crates.io `xml-rs` 0.8.29; canonical fallible reader и leased events, подключён через path override |
@@ -22,12 +22,6 @@
 Архивные файлы `tendril` и `xml-rs` сохранены целиком, включая исходные
 лицензии MIT/Apache-2.0. Пустой полный патч означает неизменённый импорт;
 регистрация базы сама по себе не подключает fork к графу зависимостей.
-
-Taffy с версией manifest 0.14.0 уже содержит изменения upstream после релиза.
-Релизный архив 0.14.0 не является базой этого форка. Для подготовки базы
-checkout указанного commit, затем `cargo package --allow-dirty --no-verify`;
-распаковать полученный `.crate`, проверить `git.sha1` в `.cargo_vcs_info.json`.
-Не запускать обновление зависимостей при подготовке базы.
 
 Архив `.crate` нужен целиком: нормализованный Cargo manifest, lockfile и
 упаковка отличаются от Git checkout. Обновлять resvg и usvg вместе:
@@ -204,7 +198,7 @@ theirs в ours. Так Git видит исходную базу, удалени�
 ```sh
 python vendor/regenerate-patch.py gpui /tmp/upstream/gpui-pre-0.3.8
 python vendor/regenerate-patch.py gpui /tmp/upstream/gpui-pre-0.3.8 --check
-python vendor/regenerate-patch.py taffy /tmp/upstream/taffy-2d936b7 --out /tmp/taffy.patch
+python vendor/regenerate-patch.py taffy /tmp/upstream/taffy-0.16.1 --out /tmp/taffy.patch
 ```
 
 Без `--check` генератор пишет патч в `target/vendor-patches/<crate>-kaminide.patch`
@@ -212,13 +206,9 @@ python vendor/regenerate-patch.py taffy /tmp/upstream/taffy-2d936b7 --out /tmp/t
 Хранимый `vendor/<crate>-kaminide.patch` генератор отвергает.
 
 `python vendor/check-patches.py [crate ...]` сам собирает чистые базы из
-закреплённых источников (архивы crates.io со сверкой SHA-256, Git-источники по
-полному commit id, `cargo package` Taffy toolchain из `rust-toolchain.toml`) и
-проверяет все крейты; `--out DIR` сохраняет сгенерированные патчи. CI запускает
-его при изменениях `vendor/`. Lockfile `cargo package` зависит от даты
-registry, поэтому для Taffy он берётся из записанного при импорте
-`vendor/taffy-upstream.Cargo.lock`; все остальные файлы базы собираются из
-закреплённого commit.
+закреплённых источников (архивы crates.io со сверкой SHA-256) и проверяет все
+крейты; `--out DIR` сохраняет сгенерированные патчи. CI запускает его при
+изменениях `vendor/`.
 
 Слияние двух vendor-правок не требует регенерации: в Git нет общего
 сгенерированного файла, поэтому правки разных файлов и разных записей
