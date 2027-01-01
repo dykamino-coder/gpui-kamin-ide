@@ -1,10 +1,11 @@
 import 'reflect-metadata'
 import { spawn } from 'node:child_process'
 import { EventEmitter } from 'node:events'
+import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterEach, describe, expect, it } from 'vitest'
-import { buildHookCommandRelay, HOOK_RELAY_TOKEN_ENV } from './command-relay'
+import { hookRelayCommand, HOOK_RELAY_TOKEN_ENV } from './command-relay'
 import { rewriteHooksForCli } from './proxy-rewriter'
 import { clearSession, listSession, registerSessionHooks } from './registry'
 import { cancelSessionLocalExecs, dispatchHook, handleLocalHookResponse } from './dispatcher'
@@ -36,8 +37,7 @@ describe('plugin hook proxy', () => {
     const handler = rewritten.PreToolUse?.[0]?.hooks[0] as any
     expect(handler.type).toBe('command')
     expect(handler.command).toBe('node')
-    expect(handler.args[0]).toBe('-e')
-    expect(handler.args[1]).toContain('X-Bridge-Hook-Relay')
+    expect(readFileSync(handler.args[0], 'utf8')).toContain('X-Bridge-Hook-Relay')
     expect(handler.async).toBe(true)
     expect(handler.asyncRewake).toBe(true)
     expect(listSession('plugin-async-test')[0]?.effectiveHost).toBe('local')
@@ -89,12 +89,19 @@ describe('plugin hook proxy', () => {
     const handler = rewritten.UserPromptSubmit?.[0]?.hooks[0] as any
     expect(handler.type).toBe('command')
     expect(handler.command).toBe('node')
-    expect(handler.args[0]).toBe('-e')
-    expect(handler.args[1]).toContain('/api/hooks/plugin-sync-test/UserPromptSubmit/')
+    // The CLI prints this command when the hook fails: an address and three words, no program.
+    expect(handler.args).toEqual([
+      expect.stringMatching(/claude-hook-relay\.cjs$/),
+      expect.stringContaining('/api/hooks/plugin-sync-test/UserPromptSubmit/'),
+      'UserPromptSubmit',
+      'command',
+      'local',
+    ])
     // The credential is read from the environment at run time — the command
     // text itself must stay free of it (see hook-relay-secret.test.ts).
-    expect(handler.args[1]).toContain(HOOK_RELAY_TOKEN_ENV)
-    expect(handler.args[1]).not.toContain('Bearer token')
+    const program = readFileSync(handler.args[0], 'utf8')
+    expect(program).toContain(HOOK_RELAY_TOKEN_ENV)
+    expect(program).not.toContain('Bearer token')
 
     const registered = listSession('plugin-sync-test')[0]!
     let sent: any
@@ -154,11 +161,12 @@ describe('plugin hook proxy', () => {
     })
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
     const address = server.address() as AddressInfo
-    const script = buildHookCommandRelay(`http://127.0.0.1:${address.port}/hook`)
+    const context = { event: 'PreToolUse', type: 'command', host: 'local' }
+    const { args } = hookRelayCommand(`http://127.0.0.1:${address.port}/hook`, context)
     try {
       const result = await new Promise<{ stdout: string; stderr: string; exitCode: number | null }>(
         (resolve, reject) => {
-          const child = spawn(process.execPath, ['-e', script], {
+          const child = spawn(process.execPath, args, {
             stdio: ['pipe', 'pipe', 'pipe'],
             // The credential now reaches the relay through the CLI's environment,
             // which hook children inherit — never through the command text.

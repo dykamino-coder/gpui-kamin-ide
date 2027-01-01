@@ -24,6 +24,9 @@ export function noteStartReplay(tabId: string | null | undefined): void {
   startReplay = tabId || null
 }
 
+/** Whether the host is still to send it. */
+export const startReplayDue = (tabId: string): boolean => startReplay === tabId
+
 /** True once for the tab the host already replays. */
 export function takeStartReplay(tabId: string): boolean {
   if (startReplay !== tabId) return false

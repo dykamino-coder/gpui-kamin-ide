@@ -8,7 +8,7 @@ import { setReplayProgress } from '../../signals/replay-progress'
 import { markOpen } from '../../signals/open-timeline'
 import { isClosedTab } from '../../signals/tab-connection-reconcile'
 import { completedReplays, earlierPrompts, clearTabLoad, failTabLoad, OFFLINE_HISTORY_REASON, openingTab, openingTabs, setPartialHistory, setUsageStart, tabLoadFailures, UNKNOWN_TAB_REASON, UNREAD_HISTORY_REASON } from '../../signals/tab-load'
-import { takeStartReplay } from '../../lib/start-state'
+import { startReplayDue, takeStartReplay } from '../../lib/start-state'
 import { firstScreenShown } from '../../lib/first-screen'
 
 export function useJsonlReplay(
@@ -59,6 +59,8 @@ export function useJsonlReplay(
           return
         }
         if (!status?.replayComplete) return
+        // The rows of the copy are still being read for this page, which has asked for them.
+        if (status.copyHoldsMore && !getJsonlEntries(tabId).length) return
         markOpen(tabId, 'replay-complete')
         // "Nothing will come" for a tab the host does not hold is a failure to
         // show, not an empty conversation.
@@ -93,12 +95,12 @@ export function useJsonlReplay(
   // empty conversation whose history was still to come.
   useLayoutEffect(() => {
     if (!currentTabId) return
-    const empty = !getJsonlEntries(currentTabId).length
-    if (empty || tabNeedsRefill(currentTabId)) clearTabLoad(currentTabId)
+    const coming = !getJsonlEntries(currentTabId).length || tabNeedsRefill(currentTabId)
+    if (coming) clearTabLoad(currentTabId)
     // A completion in the background says only that the replay ended: its rows need
     // not have come to this page. They are asked for below, and until the answer
     // the chat is not called empty.
-    setReplayingTab(empty ? currentTabId : null)
+    setReplayingTab(coming || startReplayDue(currentTabId) ? currentTabId : null)
   }, [currentTabId])
 
   // The rows of an open chat were wiped and come again, as after a reconnection.
@@ -108,9 +110,11 @@ export function useJsonlReplay(
   }, [generation])
 
   useEffect(() => {
-    if (!currentTabId || (getJsonlEntries(currentTabId).length && !tabNeedsRefill(currentTabId))) return
+    if (!currentTabId) return
     // The host already sends it, right behind the page's start reply.
-    if (!takeStartReplay(currentTabId)) askHost(() => {
+    const sent = takeStartReplay(currentTabId)
+    if (sent || (getJsonlEntries(currentTabId).length && !tabNeedsRefill(currentTabId))) return
+    askHost(() => {
       if (getJsonlEntries(currentTabId).length || tabNeedsRefill(currentTabId)) bridge.requestJsonlReplay(currentTabId)
       else bridge.requestJsonlReplay(currentTabId, 'open')
     })

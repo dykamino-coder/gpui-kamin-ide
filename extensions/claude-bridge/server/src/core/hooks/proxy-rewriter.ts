@@ -19,7 +19,7 @@ import { matcherForCli } from './tool-names'
 import { conditionForCli } from './hook-condition'
 import { HTTP_HOOK_EVENTS, HTTP_HOOK_RELAY } from './http-hook-answer'
 import { BASH_HOME_ENV, BASH_HOME_HEADER } from './hook-environment'
-import { buildHookCommandRelay, HOOK_RELAY_TOKEN_ENV } from './command-relay'
+import { hookRelayCommand, HOOK_RELAY_TOKEN_ENV } from './command-relay'
 import { relayTimeoutSeconds } from './startup-receipt'
 
 /** Whether a relayed command hook goes to the CLI as a native http hook.
@@ -132,15 +132,11 @@ function rewrite(
         // async, and asyncRewake without event-specific HTTP translations.
         const relay: HookHandler = {
           type: 'command',
-          command: 'node',
-          args: [
-            '-e',
-            buildHookCommandRelay(
-              proxyUrl,
-              { event, type: h.type, host: reg.effectiveHost },
-              condition.serverRule?.tool === 'Bash',
-            ),
-          ],
+          ...hookRelayCommand(
+            proxyUrl,
+            { event, type: h.type, host: reg.effectiveHost },
+            condition.serverRule?.tool === 'Bash',
+          ),
           timeout: relayTimeoutSeconds(reg),
           if: condition.cliIf,
           statusMessage: h.statusMessage,

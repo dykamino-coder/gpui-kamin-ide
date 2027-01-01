@@ -152,8 +152,9 @@ export function JsonlViewer(): JSX.Element {
   const load = historyLoad(bridge, currentTabId, setReplayingTab)
   const loadingUnderway = opening || replayPct !== undefined || replayingTab === currentTabId
   // A chat can end with hundreds of rows that draw nothing (a mode, a queue
-  // operation). It is not empty while the older ones are still being read.
-  const unread = !missing && timeline.rows.length === 0 && older.above()
+  // operation), and one that opens can begin with them. It is not empty while
+  // the others are still being read, or did not come.
+  const unread = !missing && timeline.rows.length === 0 && (loadingUnderway || !!load.reason || older.above())
   // A receipt arriving between two frames belongs with the finished
   // history. It must not replace the old screen on its own. Neither may one
   // from before this chat was opened stand for a history still being read,

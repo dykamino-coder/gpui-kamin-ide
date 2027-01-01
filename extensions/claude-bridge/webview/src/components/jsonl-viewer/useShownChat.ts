@@ -75,10 +75,11 @@ export function useShownChat(bridge: ReturnType<typeof useBridge>, tab: string |
   // partial replay is still held behind the cover.
   const waiting = (preparing || replaying === tab) && !!tab && !tabLoadFailures.value.has(tab)
   useEffect(() => {
-    if (!waiting || missing || held > 0 || !tab) return
+    if (!waiting || missing || !tab) return
     const timer = window.setTimeout(() => {
       markOpen(tab, 'watchdog-giveup')
       setReplaying((now) => (now === tab ? null : now))
+      if (drawn.current > 0) return
       // A confirmed empty conversation needs no further answer.
       if (replayed.has(tab) && !getJsonlEntries(tab).length) return
       // Giving up is a visible failure with a retry, not an empty chat. Not
@@ -87,7 +88,7 @@ export function useShownChat(bridge: ReturnType<typeof useBridge>, tab: string |
       setReplayProgress(tab, null)
     }, REPLAY_WATCHDOG_MS)
     return () => window.clearTimeout(timer)
-  }, [waiting, tab, held, missing])
+  }, [waiting, tab, missing])
 
   return [replaying, setReplaying] as const
 }

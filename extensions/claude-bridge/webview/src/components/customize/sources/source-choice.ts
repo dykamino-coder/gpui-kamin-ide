@@ -52,6 +52,9 @@ export const needsChoice = (item: SourceItem): boolean =>
 export const replacesNothing = (item: SourceItem): boolean =>
   !needsChoice(item) && (item.state === 'new' || item.state === 'changed')
 
+/** How many things Bridge has nothing of. */
+export const countNew = (items: readonly SourceItem[]): number => items.filter(({ state }) => state === 'new').length
+
 /** Turned on there, so what Bridge used while it still read that folder. */
 export const wasInUse = ({ state, off }: SourceItem): boolean => state === 'new' && !off
 

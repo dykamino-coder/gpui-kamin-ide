@@ -16,6 +16,9 @@ body {
 /* A browser gives buttons and fields a font of its own. They speak with the
    page's; sizes stay with each component, so this is not the `font` shorthand. */
 button, input, textarea, select { font-family: inherit; }
+/* So does code: without this it is drawn in the browser's own font wherever a
+   page forgets to name one. */
+code, pre, samp { font-family: var(--font-mono); }
 
 /* A thin line in a wider track, as the program draws its own. */
 :root { --scrollbar-track-width: 11px; }

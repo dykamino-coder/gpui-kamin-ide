@@ -63,7 +63,7 @@
 
 .runs code {
   display: block;
-  font: var(--fs-code)/1.45 monospace;
+  font: var(--fs-code)/1.45 var(--font-mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }

@@ -185,6 +185,29 @@ it('new chat rows after the local copy come on top of it, not instead of it', as
   expect(sent).toContain('u3')
 })
 
+it('says with the end of the server\'s part that the local copy is still to come', async () => {
+  const { m, internal } = reattached()
+  const live = vi.fn()
+  ;(internal.session.history.window.webContents as { send: unknown }).send = live
+  const ends = () => live.mock.calls.map(call => call.find((arg: any) => arg?.replayComplete)).filter(Boolean)
+  const end = { type: 'jsonl:status', status: 'watching', replayComplete: true, fileHead: 'head', fileSize: 400, ...stamp }
+  await m.getMirrorCursor()
+  const painted = m.replayFromMirror(undefined, vi.fn())
+  internal.session.dispatchMessage(end)
+  expect(ends()).toEqual([expect.objectContaining({ copyHoldsMore: true })])
+  expect(await painted).toBe(4)
+  // The answer to the page's request ends the history for good.
+  const to = vi.fn()
+  m.replayJsonlToRenderer({ mirrorPainted: true, to: to as never })
+  const last = to.mock.calls.filter(([channel]) => channel === 'jsonl-status').at(-1)![2]
+  expect(last).toMatchObject({ replayComplete: true })
+  expect(last).not.toHaveProperty('copyHoldsMore')
+  // Once memory reaches into the copy, the end is the end.
+  internal.session.dispatchMessage({ type: 'jsonl:entries', entries: [chat('a2', 300)], ...stamp })
+  internal.session.dispatchMessage(end)
+  expect(ends().at(-1)).not.toHaveProperty('copyHoldsMore')
+})
+
 it('memory that already reaches back into the local copy is the replay; the copy is not painted again', async () => {
   const { m, internal } = reattached()
   internal.session.dispatchMessage({ type: 'jsonl:entries', entries: [chat('u2', 200), chat('a2', 300), chat('u3', 400)], ...stamp })

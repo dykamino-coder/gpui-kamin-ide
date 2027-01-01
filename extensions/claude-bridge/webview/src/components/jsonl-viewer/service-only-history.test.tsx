@@ -4,7 +4,7 @@ import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import { storage } from '@bridge/storage'
 
-import './host-history.test-support'
+import { hostSays } from './host-history.test-support'
 import { showSystemLines } from '../../signals/turn-steps'
 import { JsonlViewer } from './JsonlViewer'
 import { activeTabId, tabs } from '../../signals/tabs'
@@ -40,6 +40,7 @@ describe('a chat with service records only', () => {
     } as JsonlEntryData))
     appendJsonlEntries('tab-empty', Array.from({ length: 6 }, (_, i) => pair(i + 1, true)).flat())
     act(() => render(<JsonlViewer />, root))
+    hostSays('tab-empty', { replayComplete: true })
     expect(root.textContent).toBe('No messages yet.')
     act(() => { showSystemLines.value = true })
     expect(root.textContent).toBe('No messages yet.')
@@ -91,6 +92,7 @@ describe('a chat with service records only', () => {
     appendJsonlEntries('tab-empty', [{ type: 'system', subtype: 'turn_duration', uuid: 'td1', _ord: 1 } as never])
 
     act(() => render(<JsonlViewer />, root))
+    hostSays('tab-empty', { replayComplete: true })
 
     expect(root.textContent).toBe('No messages yet.')
     expect(root.textContent).not.toContain('system line')
