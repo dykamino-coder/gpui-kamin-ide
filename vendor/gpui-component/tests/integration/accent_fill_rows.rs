@@ -75,9 +75,9 @@ fn content_color(
         }
     });
     // KaminIDE patch: a row under a resting pointer is hovered, and a test window
-    // keeps its pointer in the corner, which is on the row.
+    // keeps its pointer in the corner. The row fills the window: the pointer leaves it.
     if !hovered {
-        cx.simulate_mouse_move(point(px(400.), px(400.)), None, Modifiers::none());
+        cx.simulate_mouse_move(point(px(-10.), px(-10.)), None, Modifiers::none());
     }
     cx.update(|window, cx| window.draw(cx).clear(cx));
     if hovered {
