@@ -1,67 +1,30 @@
-import { afterEach, expect, it, vi } from 'vitest'
+import { expect, it, vi } from 'vitest'
 
-// A second call of the hook is a re-render: refs keep their slot, and an effect
-// runs again only when its dependencies changed.
-const harness = vi.hoisted(() => ({ effects: [] as Array<() => unknown>, refs: [] as Array<{ current: unknown }>, deps: [] as Array<unknown[] | undefined>, slot: 0, fx: 0, scroll: () => {} }))
-vi.mock('preact/hooks', () => {
-  const useEffect = (effect: () => unknown, deps?: unknown[]) => {
-    const i = harness.fx++, old = harness.deps[i]
-    if (i in harness.deps && deps && old && deps.every((d, n) => Object.is(d, old[n]))) return
-    harness.deps[i] = deps
-    harness.effects.push(effect)
-  }
-  return {
-    useRef: (current: unknown) => (harness.refs[harness.slot++] ??= { current }),
-    useEffect,
-    useLayoutEffect: useEffect,
-  }
-})
-vi.mock('../../signals/tabs', () => ({ activeTabId: { value: 'tab' } }))
-vi.mock('../../signals/ui', () => ({ chatAtBottom: { value: true } }))
-vi.mock('../../signals/scroll-memory', () => {
-  const tabScrollMemory = new Map()
-  return { tabScrollMemory, rememberScroll: (id: string, place: unknown) => tabScrollMemory.set(id, place) }
-})
+import { harness, heldFrames, pin } from './scroll-pin.test-support'
 import { useChatScrollPin } from './useChatScrollPin'
 import { chatAtBottom } from '../../signals/ui'
 
-import { tabScrollMemory } from '../../signals/scroll-memory'
-
-afterEach(() => {
-  harness.effects = []
-  harness.refs = []
-  harness.deps = []
-  tabScrollMemory.clear()
-  chatAtBottom.value = true
-  vi.unstubAllGlobals()
-  vi.restoreAllMocks()
-})
-
 it('follows the end again when another segment of the same tab is opened (INC-2026-0104)', () => {
-  const frames: Array<() => void> = []
-  const flush = () => { for (let n = 0; n < 20 && frames.length; n++) frames.shift()!() }
-  vi.stubGlobal('requestAnimationFrame', (callback: () => void) => { frames.push(callback); return frames.length })
+  const flush = heldFrames()
   vi.stubGlobal('window', {})
   vi.stubGlobal('MutationObserver', class { observe() {} disconnect() {} })
   let top = 0
+  let scrolled = () => {}
   const host = {
     get scrollTop() { return top },
     set scrollTop(value: number) { top = Math.min(this.scrollHeight - this.clientHeight, Math.max(0, value)) },
     scrollHeight: 2000, clientHeight: 500,
-    addEventListener: (name: string, callback: () => void) => { if (name === 'scroll') harness.scroll = callback },
+    addEventListener: (name: string, callback: () => void) => { if (name === 'scroll') scrolled = callback },
     removeEventListener() {},
   }
   const render = (entries: number[], view: string) => {
-    harness.slot = 0; harness.fx = 0; harness.effects = []
-    const hook = useChatScrollPin('tab', entries, undefined, view)
-    hook.containerRef.current = { closest: () => host, querySelectorAll: () => [] } as unknown as HTMLDivElement
-    for (const effect of harness.effects) effect()
+    pin(host, 'tab', entries, undefined, view)
     flush()
   }
   render([1], 'past|')
   expect(host.scrollTop).toBe(1500)
   // The reader scrolls to the start of the past segment: the pin is released.
-  host.scrollTop = 0; harness.scroll()
+  host.scrollTop = 0; scrolled()
   expect(chatAtBottom.value).toBe(false)
   // Same segment, new rows: the reader stays where they are.
   render([1, 2], 'past|')
@@ -89,12 +52,7 @@ it('does not mistake the previous archive wheel for input on the new page', () =
     addEventListener(name: string, fn: () => void) { listeners[name] = fn },
     removeEventListener() {},
   }
-  const render = (view: string) => {
-    harness.slot = 0; harness.fx = 0; harness.effects = []
-    const hook = useChatScrollPin('tab', [view], undefined, view)
-    hook.containerRef.current = { closest: () => host, querySelectorAll: () => [] } as unknown as HTMLDivElement
-    for (const effect of harness.effects) effect()
-  }
+  const render = (view: string) => pin(host, 'tab', [view], undefined, view)
   render('archive-a'); flush()
   listeners.wheel!({ deltaY: -500 })
   top = 950; listeners.scroll!()
@@ -150,15 +108,7 @@ function liveFollow(reduced = false) {
   }
   const cleanup: Array<() => void> = []
   function render() {
-    harness.slot = 0
-    harness.fx = 0
-    harness.effects = []
-    const hook = useChatScrollPin('tab', [{}])
-    hook.containerRef.current = { closest: () => host, querySelectorAll: () => [] } as unknown as HTMLDivElement
-    for (const effect of harness.effects) {
-      const undo = effect()
-      if (typeof undo === 'function') cleanup.push(() => undo())
-    }
+    for (const undo of pin(host, 'tab', [{}])) if (typeof undo === 'function') cleanup.push(() => undo())
   }
   function tick(ms: number) {
     now = ms

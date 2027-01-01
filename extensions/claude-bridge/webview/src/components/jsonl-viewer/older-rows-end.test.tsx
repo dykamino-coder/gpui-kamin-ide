@@ -6,6 +6,7 @@ import { settleSegmentNav } from '../../signals/segment-nav'
 import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { bridge, hostSays, hostSends } from './host-history.test-support'
 import { appendJsonlEntries, clearJsonlEntries, forgetJsonlTab, replaceWindowWithSegment } from '../../signals/jsonl'
 import { workspaceOnline } from '../../signals/connection'
 import { tabScrollMemory } from '../../signals/scroll-memory'
@@ -14,20 +15,6 @@ import { ArchivePages } from './ArchivePages'
 import { JsonlViewer } from './JsonlViewer'
 import styles from './JsonlViewer.module.css'
 import buttonStyles from '@kamin/bridge-ui/Button.module.css'
-
-type Listener = (tab: string, page: unknown) => void
-const bridge = vi.hoisted(() => ({
-  listeners: new Set<Listener>(),
-  loadOlderPage: vi.fn(), loadSegment: vi.fn(),
-  onOlderPage(fn: Listener) {
-    bridge.listeners.add(fn)
-    return () => { bridge.listeners.delete(fn) }
-  },
-  onJsonlStatus: (fn: Listener) => { bridge.status = fn; return () => {} },
-  status: (() => {}) as Listener,
-  setLayout() {}, reportBoundTab() {}, requestJsonlReplay() {},
-}))
-vi.mock('../../hooks/useBridge', () => ({ useBridge: () => bridge }))
 
 const tab = 'tail'
 const panel = document.createElement('div')
@@ -56,15 +43,11 @@ function open(start = 1117, count = 10) {
   activeTabId.value = tab
   appendJsonlEntries(tab, Array.from({ length: count }, (_, i) => row(start + i)))
   act(() => render(<JsonlViewer />, root))
-  act(() => bridge.status(tab, { replayComplete: true }))
+  hostSays(tab, { replayComplete: true })
   step(200)
 }
 
-function reply(page: object, before = 1117) {
-  act(() => {
-    for (const receive of [...bridge.listeners]) receive(tab, { beforePos: before * 100, records: [], ...page })
-  })
-}
+const reply = (page: object, before = 1117) => hostSends(tab, { beforePos: before * 100, ...page })
 function refuseTwice(before = 1117, range = {}) {
   reply({ unavailable: true, ...range }, before)
   step(1500)
@@ -88,7 +71,6 @@ afterEach(() => {
   settleSegmentNav(tab)
   forgetJsonlTab(tab)
   tabScrollMemory.delete(tab)
-  bridge.loadOlderPage.mockClear()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
   vi.useRealTimers()

@@ -1,56 +1,11 @@
-import { afterEach, expect, it, vi } from 'vitest'
+import { expect, it, vi } from 'vitest'
 
-// A second call of the hook is a re-render: refs keep their slot, and an effect
-// runs again only when its dependencies changed.
-const harness = vi.hoisted(() => ({
-  effects: [] as Array<() => unknown>,
-  refs: [] as Array<{ current: unknown }>,
-  deps: [] as Array<unknown[] | undefined>,
-  slot: 0,
-  fx: 0,
-  memory: new Map<string, unknown>(),
-}))
-vi.mock('preact/hooks', () => {
-  const useEffect = (effect: () => unknown, deps?: unknown[]) => {
-    const i = harness.fx++,
-      old = harness.deps[i]
-    if (i in harness.deps && deps && old && deps.every((d, n) => Object.is(d, old[n]))) return
-    harness.deps[i] = deps
-    harness.effects.push(effect)
-  }
-  return {
-    useRef: (current: unknown) => (harness.refs[harness.slot++] ??= { current }),
-    useEffect,
-    useLayoutEffect: useEffect,
-  }
-})
-vi.mock('../../signals/tabs', () => ({ activeTabId: { value: 'tab' } }))
-vi.mock('../../signals/ui', () => ({ chatAtBottom: { value: true } }))
-vi.mock('../../signals/scroll-memory', () => ({
-  tabScrollMemory: harness.memory,
-  rememberScroll: (id: string, value: unknown) => harness.memory.set(id, value),
-}))
-import { useChatScrollPin } from './useChatScrollPin'
+import { harness, heldFrames, pin } from './scroll-pin.test-support'
 import { chatAtBottom } from '../../signals/ui'
-
-afterEach(() => {
-  harness.effects = []
-  harness.refs = []
-  harness.deps = []
-  harness.memory.clear()
-  vi.unstubAllGlobals()
-})
 
 /** A chat of 500 px in view. `render` draws it with these rows, `on` holds its listeners. */
 function openChat(saved: { scrollTop: number; atBottom?: boolean }, height: number) {
-  const frames: Array<() => void> = []
-  const flush = () => {
-    for (let n = 0; n < 20 && frames.length; n++) frames.shift()!()
-  }
-  vi.stubGlobal('requestAnimationFrame', (callback: () => void) => {
-    frames.push(callback)
-    return frames.length
-  })
+  const flush = heldFrames()
   vi.stubGlobal('cancelAnimationFrame', () => {})
   vi.stubGlobal('window', { addEventListener() {}, removeEventListener() {} })
   let laidOut = () => {}
@@ -94,12 +49,7 @@ function openChat(saved: { scrollTop: number; atBottom?: boolean }, height: numb
   }
   const older = vi.fn()
   const render = (entries: number[]) => {
-    harness.slot = 0
-    harness.fx = 0
-    harness.effects = []
-    const hook = useChatScrollPin('tab', entries, older)
-    hook.containerRef.current = { closest: () => host, querySelectorAll: () => [] } as unknown as HTMLDivElement
-    for (const effect of harness.effects) effect()
+    pin(host, 'tab', entries, older)
     flush()
   }
   /** The browser moved the chat, and rows changed with it. */

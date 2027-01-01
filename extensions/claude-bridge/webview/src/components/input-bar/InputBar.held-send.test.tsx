@@ -2,99 +2,31 @@
 // Enter while a restored chat still loads its transcript: the message is held,
 // the composer says so, and it is sent by itself once the chat has loaded.
 // Before, Enter did nothing at all in that window and the input looked ready.
-import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const f = vi.hoisted(() => ({ sent: vi.fn(), stop: vi.fn(), reconnect: vi.fn(), warm: vi.fn() }))
-
-vi.mock('../../hooks/useBridge', () => ({
-  useBridge: () => ({
-    getConfig: async () => ({}),
-    listSkills: async () => [],
-    interruptSession: f.stop,
-    warmSession: f.warm,
-    reconnectTab: f.reconnect,
-    getEditorSelection: vi.fn().mockResolvedValue(null),
-  }),
-}))
-vi.mock('../../lib/send-message', () => ({
-  sendMessageToTab: (...args: unknown[]) => f.sent(...args),
-  rememberOriginal: vi.fn(),
-}))
-vi.mock('../../hooks/useInputHistory', () => ({ useInputHistory: () => ({ push() {}, reset() {} }) }))
-vi.mock('../../hooks/useClipboardPaste', () => ({ useClipboardPaste: () => ({ onPaste() {} }) }))
-vi.mock('../../hooks/useVoiceInput', () => ({ useVoiceInput: () => [{}, { setVisible() {} }] }))
-vi.mock('./InputControls', () => ({ InputControls: () => null }))
-vi.mock('./AttachButton', () => ({ AttachButton: () => null }))
-vi.mock('./VoiceButton', () => ({ VoiceButton: () => null }))
-vi.mock('./UsageLimitsRow', () => ({ UsageLimitsRow: () => null }))
-vi.mock('./ScrollDownPill', () => ({ ScrollDownPill: () => null }))
-vi.mock('./ActiveFileStatusBar', () => ({ ActiveFileStatusBar: () => null }))
-
-import { InputBar } from './InputBar'
+import { enter, f, field, mount, openTab, root, tick, type } from './input-bar.test-support'
 import { HELD_SEND_LIMIT_MS, HELD_SEND_NOTICE } from './send-gate'
-import { activeTabId, tabs } from '../../signals/tabs'
+import { tabs } from '../../signals/tabs'
 import { attachActiveFile, hostEditorSelection } from '../../signals/file-viewer'
-import { tabPromptReady } from '../../signals/connection'
-import { boundTabId } from '../../signals/session-binding'
 import { hasHeldSend } from './use-held-send'
-import { tabActivity } from '../../signals/ui'
 import { toasts } from '../../signals/toasts'
 import { beginEngineSwitch, endEngineSwitch } from '../../signals/engine-switch'
 import { REPLAY_STALL_MS, setReplayProgress } from '../../signals/replay-progress'
 import type { TabInfo } from '@kamin/bridge-contracts/types'
 
-let root: HTMLDivElement
-let serial = 0
 let id = ''
-
-const tick = async () => {
-  await act(async () => {
-    for (let i = 0; i < 12; i++) await Promise.resolve()
-  })
-}
-const field = () => root.querySelector('textarea')!
 const notice = () => root.querySelector('.held-send')
-const type = async (text: string) => {
-  await act(() => {
-    field().value = text
-    field().dispatchEvent(new Event('input', { bubbles: true }))
-  })
-}
-const enter = async () => {
-  await act(() => {
-    field().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
-  })
-}
 
 beforeEach(async () => {
-  root = document.createElement('div')
-  document.body.append(root)
-  vi.stubGlobal('requestAnimationFrame', (fn: FrameRequestCallback) => {
-    fn(0)
-    return 1
-  })
-  f.sent.mockClear()
-  f.warm.mockClear()
-  f.reconnect.mockClear()
   toasts.value = []
-  id = 'held-send-' + ++serial
-  tabs.value = [{ id, status: 'connected', engine: 'claude', dormant: true } as TabInfo]
-  activeTabId.value = id
-  boundTabId.value = id
-  tabPromptReady.value = new Map([[id, true]])
-  tabActivity.value = new Map()
-  await act(() => render(<InputBar />, root))
-  await tick()
+  id = openTab('held-send', { dormant: true })
+  await mount()
 })
 
-afterEach(async () => {
+afterEach(() => {
   endEngineSwitch(id)
   setReplayProgress(id, null)
-  await act(() => render(null, root))
-  root.remove()
-  vi.unstubAllGlobals()
 })
 
 describe('Enter while the chat still loads', () => {

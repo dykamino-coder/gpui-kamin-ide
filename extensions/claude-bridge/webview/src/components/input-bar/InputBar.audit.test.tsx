@@ -5,73 +5,44 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { InputDraftPort } from '../../lib/input-draft-port'
 import type { WorkspaceDraft } from '@kamin/bridge-contracts/workspace-draft'
 
-const f = vi.hoisted(() => ({
+const disk = vi.hoisted(() => ({
   port: undefined as InputDraftPort | undefined,
   storage: new Map<string, string>(),
-  persist: vi.fn(), sent: vi.fn(), selection: vi.fn(), stop: vi.fn(),
-  bridge: { retryStoredConversation: vi.fn(), openExternal: vi.fn(), getConfig: async () => ({ serverUrl: 'wss://bridge.example.test/ws/session' }), listSkills: async () => [] },
+  persist: vi.fn(),
 }))
 vi.mock('../../lib/storage', () => ({ storage: { batch: (apply: () => void) => apply(),
-  getItem: (key: string) => f.storage.get(key) ?? null,
-  setItem: (key: string, value: string) => { f.storage.set(key, value); f.persist(key, value) },
-  removeItem: (key: string) => f.storage.delete(key),
+  getItem: (key: string) => disk.storage.get(key) ?? null,
+  setItem: (key: string, value: string) => { disk.storage.set(key, value); disk.persist(key, value) },
+  removeItem: (key: string) => disk.storage.delete(key),
 } }))
-vi.mock('../../lib/input-draft-port', () => ({ inputDraftPort: () => f.port }))
-const bridge = { ...f.bridge, getEditorSelection: f.selection, interruptSession: f.stop }
-vi.mock('../../hooks/useBridge', () => ({ useBridge: () => bridge }))
-vi.mock('../../lib/send-message', () => ({ sendMessageToTab: (...args: unknown[]) => f.sent(...args), rememberOriginal: vi.fn() }))
-vi.mock('../../hooks/useInputHistory', () => ({ useInputHistory: () => ({ push() {}, reset() {} }) }))
-vi.mock('../../hooks/useClipboardPaste', () => ({ useClipboardPaste: () => ({ onPaste() {} }) }))
-vi.mock('../../hooks/useVoiceInput', () => ({ useVoiceInput: () => [{}, { setVisible() {} }] }))
+vi.mock('../../lib/input-draft-port', () => ({ inputDraftPort: () => disk.port }))
 vi.mock('./useAutoFocusOnTabSwitch', () => ({ useAutoFocusOnTabSwitch() {} }))
 vi.mock('./useAppendToInputBridge', () => ({ useAppendToInputBridge() {} }))
-vi.mock('./InputControls', () => ({ InputControls: () => null }))
-vi.mock('./AttachButton', () => ({ AttachButton: () => null }))
-vi.mock('./VoiceButton', () => ({ VoiceButton: () => null }))
-vi.mock('./UsageLimitsRow', () => ({ UsageLimitsRow: () => null }))
-vi.mock('./ScrollDownPill', () => ({ ScrollDownPill: () => null }))
-vi.mock('./ActiveFileStatusBar', () => ({ ActiveFileStatusBar: () => null }))
 
+import { bridge, enter, f, field, mount, openTab, root, tick, type } from './input-bar.test-support'
 import { InputBar } from './InputBar'
 import { NavigationPanel } from '../jsonl-viewer/NavigationPanel'
 import type { NavigationPanel as Panel } from '@kamin/bridge-submissions/navigation'
 import { activeTabId, tabs } from '../../signals/tabs'
-import { tabPromptReady } from '../../signals/connection'
 import { boundTabId } from '../../signals/session-binding'
 import { modelMenuRequest, pendingAttachments } from '../../signals/ui'
 import { attachActiveFile } from '../../signals/file-viewer'
 import { draftOwner, draftOperations, draftValue, ownsDraft, startDraftOperation } from '../../lib/draft-owner'
-import type { TabInfo } from '@kamin/bridge-contracts/types'
 
-let root: HTMLDivElement
-let serial = 0
-const tick = async () => { await act(async () => { for (let i = 0; i < 12; i++) await Promise.resolve() }) }
-const field = () => root.querySelector('textarea')!
-async function type(text: string) {
-  await act(() => { field().value = text; field().dispatchEvent(new Event('input', { bubbles: true })) })
-}
-async function enter() {
-  await act(() => { field().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })) })
-}
+const host = { retryStoredConversation: vi.fn(), openExternal: vi.fn() }
+Object.assign(bridge, host, { getConfig: async () => ({ serverUrl: 'wss://bridge.example.test/ws/session' }) })
+
 async function select(id: string) { await act(() => { activeTabId.value = id; boundTabId.value = id }) }
 const file = (name: string) => ({ path: '/' + name, name, ext: 'txt' })
-beforeEach(async () => {
-  root = document.createElement('div'); document.body.append(root)
-  vi.stubGlobal('requestAnimationFrame', (fn: FrameRequestCallback) => { fn(0); return 1 })
-  f.port = undefined; f.storage.clear(); f.persist.mockClear(); f.sent.mockClear(); f.stop.mockClear()
-  f.selection.mockReset().mockResolvedValue(null); attachActiveFile.value = false
-  const id = `mounted-${++serial}`
-  tabs.value = [id, id + '-b'].map(id => ({ id, status: 'connected', engine: 'claude' }) as TabInfo)
-  tabPromptReady.value = new Map(tabs.value.map(t => [t.id, true]))
-  activeTabId.value = id
-  boundTabId.value = id
+beforeEach(() => {
+  disk.port = undefined; disk.storage.clear(); disk.persist.mockClear()
+  attachActiveFile.value = false
+  openTab('mounted', {}, ['-b'])
 })
-afterEach(async () => {
-  await act(() => render(null, root)); root.remove()
+afterEach(() => {
   for (const op of draftOperations.peek()) op.discard()
-  vi.useRealTimers(); vi.unstubAllGlobals()
+  vi.useRealTimers()
 })
-async function mount() { await act(() => render(<InputBar />, root)); await tick() }
 
 it('shows a refusal on mount, opens the model menu and retries without losing a draft', async () => {
   const id = activeTabId.peek()!
@@ -85,12 +56,12 @@ it('shows a refusal on mount, opens the model menu and retries without losing a 
   const [dashboard, choose, retry] = notice.querySelectorAll('button')
   dashboard!.click()
   await tick()
-  expect(f.bridge.openExternal).toHaveBeenCalledWith('https://bridge.example.test/ui')
+  expect(host.openExternal).toHaveBeenCalledWith('https://bridge.example.test/ui')
   choose!.click()
   expect(modelMenuRequest.peek()).not.toBeNull()
   modelMenuRequest.value = null
   retry!.click()
-  expect(f.bridge.retryStoredConversation).toHaveBeenCalledWith(id)
+  expect(host.retryStoredConversation).toHaveBeenCalledWith(id)
   await act(() => { tabs.value = [{ ...tabs.peek()[0]!, status: 'connected', engine: 'codex' }] })
   expect(root.querySelector('.engine-refusal')).toBeNull()
   expect(field().value).toBe('keep this')
@@ -161,7 +132,7 @@ it('opens the keyboard picker from the real composer before passive effects, nav
 it('A3 clears the whole projection while B loads; B2 remounts a loaded conflicting draft', async () => {
   const callbacks = new Map<string, (value: WorkspaceDraft) => void>()
   let ready = true
-  f.port = { ready: () => ready, watch(id, apply) { callbacks.set(id, apply); return () => callbacks.delete(id) }, save() {}, edit: vi.fn() }
+  disk.port = { ready: () => ready, watch(id, apply) { callbacks.set(id, apply); return () => callbacks.delete(id) }, save() {}, edit: vi.fn() }
   await mount()
   const a = activeTabId.peek()!
   await act(() => callbacks.get(a)!({ text: 'local A', attachments: [file('A.txt')] }))
@@ -174,7 +145,7 @@ it('A3 clears the whole projection while B loads; B2 remounts a loaded conflicti
 
 it('B2 restores a loaded local conflict after visiting another loaded tab', async () => {
   let ready = true
-  f.port = { ready: () => ready, watch(id, apply) { apply({ text: 'local ' + id, attachments: [] }); return () => {} }, save() {}, edit: vi.fn() }
+  disk.port = { ready: () => ready, watch(id, apply) { apply({ text: 'local ' + id, attachments: [] }); return () => {} }, save() {}, edit: vi.fn() }
   await mount()
   const a = activeTabId.peek()!
   ready = false; await select(a + '-b'); await select(a)
@@ -184,20 +155,20 @@ it('B2 restores a loaded local conflict after visiting another loaded tab', asyn
 
 
 it('A5 waits 400 ms before writing native text storage', async () => {
-  await mount(); vi.useFakeTimers(); f.persist.mockClear()
+  await mount(); vi.useFakeTimers(); disk.persist.mockClear()
   await type('one edit')
-  const saves = () => f.persist.mock.calls.filter(call => call[0].startsWith('input-draft:'))
+  const saves = () => disk.persist.mock.calls.filter(call => call[0].startsWith('input-draft:'))
   expect(saves()).toHaveLength(0)
   await vi.advanceTimersByTimeAsync(399); expect(saves()).toHaveLength(0)
   await vi.advanceTimersByTimeAsync(1); expect(saves()).toHaveLength(1)
 })
 
 it('A5 handles one physical input once and debounces native persistence for 400 ms', async () => {
-  await mount(); vi.useFakeTimers(); f.persist.mockClear()
+  await mount(); vi.useFakeTimers(); disk.persist.mockClear()
   const input = vi.fn(); field().addEventListener('input', input)
   await type('a'); await type('ab')
   expect(input).toHaveBeenCalledTimes(2)
-  const saves = () => f.persist.mock.calls.filter(call => call[0].startsWith('input-draft:'))
+  const saves = () => disk.persist.mock.calls.filter(call => call[0].startsWith('input-draft:'))
   expect(saves()).toHaveLength(0)
   await vi.advanceTimersByTimeAsync(399); expect(saves()).toHaveLength(0)
   await vi.advanceTimersByTimeAsync(1)
@@ -207,14 +178,14 @@ it('A5 handles one physical input once and debounces native persistence for 400 
 
 
 it('round3 A5 postpones each native write until 400 ms after the final key', async () => {
-  await mount(); vi.useFakeTimers(); f.persist.mockClear()
+  await mount(); vi.useFakeTimers(); disk.persist.mockClear()
   for (const text of ['a', 'ab', 'abc', 'abcd']) {
     await type(text)
     await vi.advanceTimersByTimeAsync(300)
-    expect(f.persist.mock.calls.filter(call => call[0].startsWith('input-draft:'))).toHaveLength(0)
+    expect(disk.persist.mock.calls.filter(call => call[0].startsWith('input-draft:'))).toHaveLength(0)
   }
   await vi.advanceTimersByTimeAsync(100)
-  expect(f.persist.mock.calls.filter(call => call[0].startsWith('input-draft:'))).toEqual([['input-draft:' + activeTabId.peek(), 'abcd']])
+  expect(disk.persist.mock.calls.filter(call => call[0].startsWith('input-draft:'))).toEqual([['input-draft:' + activeTabId.peek(), 'abcd']])
 })
 
 
@@ -243,22 +214,22 @@ it('round3 B3 removes a background restored rejected draft without resurrecting 
   await mount()
   const id = activeTabId.peek()!
   await select(id + '-b')
-  f.storage.set('input-draft:' + id, 'rejected outside the mounted input')
+  disk.storage.set('input-draft:' + id, 'rejected outside the mounted input')
   await select(id); expect(field().value).toContain('rejected')
   await type(''); await select(id + '-b'); await select(id)
   expect(field().value).toBe('')
 })
 
 it('B7 ignores corrupt legacy cache when a host draft port is available', async () => {
-  f.storage.set('input-attachments:' + activeTabId.peek(), '{')
-  f.port = { ready: () => true, watch(_id, apply) { apply({ text: 'host draft', attachments: [] }); return () => {} }, save() {}, edit: vi.fn() }
+  disk.storage.set('input-attachments:' + activeTabId.peek(), '{')
+  disk.port = { ready: () => true, watch(_id, apply) { apply({ text: 'host draft', attachments: [] }); return () => {} }, save() {}, edit: vi.fn() }
   await mount()
   expect(field().value).toBe('host draft')
 })
 
 it('B7 restores native text and reports corrupt attachment cache', async () => {
-  f.storage.set('input-attachments:' + activeTabId.peek(), '{')
-  f.storage.set('input-draft:' + activeTabId.peek(), 'native text')
+  disk.storage.set('input-attachments:' + activeTabId.peek(), '{')
+  disk.storage.set('input-draft:' + activeTabId.peek(), 'native text')
   const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
   try {
     await mount()

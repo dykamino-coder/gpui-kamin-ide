@@ -1,20 +1,7 @@
 // @vitest-environment jsdom
-import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-const f = vi.hoisted(() => ({ sent: vi.fn(), stop: vi.fn(), selection: vi.fn() }))
-vi.mock('../../hooks/useBridge', () => ({ useBridge: () => ({ getConfig: async () => ({}), listSkills: async () => [], interruptSession: f.stop, getEditorSelection: f.selection }) }))
-vi.mock('../../lib/send-message', () => ({ sendMessageToTab: (...args: unknown[]) => f.sent(...args), rememberOriginal: vi.fn() }))
-vi.mock('../../hooks/useInputHistory', () => ({ useInputHistory: () => ({ push() {}, reset() {} }) }))
-vi.mock('../../hooks/useClipboardPaste', () => ({ useClipboardPaste: () => ({ onPaste() {} }) }))
-vi.mock('../../hooks/useVoiceInput', () => ({ useVoiceInput: () => [{}, { setVisible() {} }] }))
-vi.mock('./InputControls', () => ({ InputControls: () => null }))
-vi.mock('./AttachButton', () => ({ AttachButton: () => null }))
-vi.mock('./VoiceButton', () => ({ VoiceButton: () => null }))
-vi.mock('./UsageLimitsRow', () => ({ UsageLimitsRow: () => null }))
-vi.mock('./ScrollDownPill', () => ({ ScrollDownPill: () => null }))
-vi.mock('./ActiveFileStatusBar', () => ({ ActiveFileStatusBar: () => null }))
-import { InputBar } from './InputBar'
+import { button, enterNow, f, field, mount, openTab, root, tick, type } from './input-bar.test-support'
 import { activeTabId, tabs } from '../../signals/tabs'
 import { tabPromptReady } from '../../signals/connection'
 import { boundTabId } from '../../signals/session-binding'
@@ -26,28 +13,13 @@ import { storage } from '../../lib/storage'
 import { toasts } from '../../signals/toasts'
 import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 import type { TabInfo } from '@kamin/bridge-contracts/types'
-let root: HTMLDivElement
-let serial = 0
-const tick = async () => { await act(async () => { for (let i = 0; i < 12; i++) await Promise.resolve() }) }
-const field = () => root.querySelector('textarea')!
-const button = () => root.querySelector<HTMLButtonElement>('.send-btn')!
-async function type(value: string) { await act(() => { field().value = value; field().dispatchEvent(new Event('input', { bubbles: true })) }) }
-function enterNow() { field().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })) }
+
 beforeEach(() => {
-  root = document.createElement('div'); document.body.append(root)
-  vi.stubGlobal('requestAnimationFrame', (fn: FrameRequestCallback) => { fn(0); return 1 })
-  f.sent.mockClear(); f.stop.mockClear(); f.selection.mockReset().mockResolvedValue(null)
   attachActiveFile.value = false
-  const id = 'round4-' + ++serial
-  tabs.value = [{ id, status: 'connected', engine: 'claude' } as TabInfo]
-  activeTabId.value = id; boundTabId.value = id; tabPromptReady.value = new Map([[id, true]])
+  openTab('round4')
 })
-afterEach(async () => {
-  await act(() => render(null, root)); root.remove()
-  for (const op of draftOperations.peek()) op.discard()
-  vi.unstubAllGlobals()
-})
-async function mount() { await act(() => render(<InputBar />, root)); await tick() }
+afterEach(() => { for (const op of draftOperations.peek()) op.discard() })
+
 it.each(['claude', 'codex', 'antigravity'] as const)('%s: pending input blocks Enter; completion never auto-sends', async engine => {
   tabs.value = tabs.peek().map(tab => ({ ...tab, engine }))
   await mount(); await type('message')
