@@ -98,7 +98,7 @@ mod tests {
     ) -> Size<Option<f32>> {
         let mut tree: TaffyTree = TaffyTree::new();
         // An unexpected probe would fail because NodeId(0) does not exist.
-        let result = resolve_lane_sizing_keywords(
+        resolve_lane_sizing_keywords(
             &mut tree.as_layout_tree(),
             NodeId::new(0),
             styles,
@@ -109,8 +109,7 @@ mod tests {
                 height: AvailableSpace::MaxContent,
             },
             known,
-        );
-        result
+        )
     }
     #[test]
     fn masked_linked_axes_do_not_trigger_keyword_measurement() {

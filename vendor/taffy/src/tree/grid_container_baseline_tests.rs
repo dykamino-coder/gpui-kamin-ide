@@ -51,8 +51,7 @@ fn nested(align: AlignItems, root_height: Option<f32>, top_margin: f32) -> Basel
             &[child],
         )
         .unwrap();
-    let result = tree
-        .as_layout_tree()
+    tree.as_layout_tree()
         .perform_child_layout(
             root,
             Size::NONE,
@@ -61,8 +60,7 @@ fn nested(align: AlignItems, root_height: Option<f32>, top_margin: f32) -> Basel
             SizingMode::InherentSize,
             Line::FALSE,
         )
-        .baselines;
-    result
+        .baselines
 }
 
 #[test]
