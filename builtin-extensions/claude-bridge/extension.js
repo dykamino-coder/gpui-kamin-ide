@@ -61861,7 +61861,11 @@ function transcriptFrame(msg, ctx) {
         ctx.window.webContents,
         "jsonl-status",
         ctx.tabId,
-        ctx.historyId && replayComplete ? { ...statusData, historyId: ctx.historyId() } : statusData
+        replayComplete ? {
+          ...statusData,
+          ...ctx.historyId && { historyId: ctx.historyId() },
+          ...ctx.copyHoldsMore?.() && { copyHoldsMore: true }
+        } : statusData
       );
       if (statusData.compacted) ctx.batcher.replaceMain(announce2);
       else announce2();
@@ -62305,6 +62309,667 @@ var LeftCards = class {
   }
 };
 
+// ../packages/client/host/chat-history-mirror.ts
+init_submission_contract();
+init_transcript_storage();
+
+// ../packages/client/host/opening-history.ts
+init_model_label();
+init_transcript_noise();
+init_transcript_roles();
+var WINDOW = 200;
+var fields2 = /* @__PURE__ */ new Set(["type", "uuid", "parentUuid", "timestamp", "message", "_pos", "_posEnd", "_ord", "_since", "sessionId", "cwd", "version"]);
+var messageFields = /* @__PURE__ */ new Set(["id", "role", "content", "type", "model"]);
+function openingHistory(rows3) {
+  if (rows3.length <= WINDOW) return rows3;
+  let parent = null;
+  let end = 0;
+  let lastPrompt = "";
+  let prompts = 0;
+  const answers = /* @__PURE__ */ new Set();
+  const ids = /* @__PURE__ */ new Set();
+  for (const row2 of rows3) {
+    const message = row2.message;
+    if (!row2.uuid || ids.has(row2.uuid) || row2.parentUuid !== parent || row2._pos !== end || !Number.isSafeInteger(row2._posEnd) || row2._posEnd <= end || !message || Object.keys(row2).some((k) => !fields2.has(k)) || Object.keys(message).some((k) => !messageFields.has(k))) return rows3;
+    ids.add(row2.uuid);
+    const content = message.content;
+    const block = Array.isArray(content) && content.length === 1 ? content[0] : void 0;
+    const text8 = typeof content === "string" ? content : block?.type === "text" ? block.text : void 0;
+    if (typeof text8 !== "string" || !text8.trim()) return rows3;
+    if (row2.type === "assistant") {
+      if (message.role !== "assistant" || !message.id || answers.has(message.id)) return rows3;
+      answers.add(message.id);
+    } else {
+      if (row2.type !== "user" || message.role !== "user" || text8.includes("<")) return rows3;
+      if (ids.size > rows3.length - WINDOW) {
+        const prompt2 = text8.trim();
+        if (!isMainChatUserEntry(row2) || isSyntheticUserText(prompt2) || prompt2 === lastPrompt || /^(?:\[Request interrupted|Unknown command:|Base directory for this skill:)/.test(prompt2)) return rows3;
+        lastPrompt = prompt2;
+        prompts++;
+      }
+    }
+    parent = row2.uuid;
+    end = row2._posEnd;
+  }
+  const at2 = rows3.length - WINDOW;
+  if (prompts < 100 || rows3[at2]?.type !== "user") return rows3;
+  const tail3 = rows3.slice(at2);
+  return historyModel(tail3, "") === historyModel(rows3, "") ? tail3 : rows3;
+}
+function heldPage(rows3, before, count) {
+  if (!Number.isSafeInteger(before) || before <= 0 || !Number.isSafeInteger(count) || count < 1) return;
+  const end = rows3.findIndex((row2) => row2._posEnd === before) + 1;
+  if (!end) return;
+  const start2 = Math.max(0, end - Math.min(count, 400));
+  let cursor = before;
+  for (let i = end - 1; i >= start2; i--) {
+    const row2 = rows3[i];
+    if (row2._posEnd !== cursor || row2._pos === void 0 || row2._pos < 0 || row2._pos >= cursor) return;
+    if (before - row2._pos > 1024 * 1024) return i + 1 === end ? void 0 : rows3.slice(i + 1, end);
+    cursor = row2._pos;
+  }
+  return rows3.slice(start2, end);
+}
+
+// ../packages/client/host/chat-history-mirror.ts
+init_chat_stored_entries();
+
+// ../packages/client/host/transcript-mirror.ts
+init_transcript_storage();
+
+// ../packages/client/host/mirror-records.ts
+init_transcript_storage();
+var MAX_APPEND_GAP_BYTES = 256 * 1024;
+function uuidProof(records2, previous) {
+  for (let i = records2.length - 1; i >= 0; i--) {
+    const r = records2[i];
+    if (r.uuid && typeof r._pos === "number") return { lastUuid: r.uuid, lastPos: r._pos };
+  }
+  return { lastUuid: previous?.lastUuid, lastPos: previous?.lastPos };
+}
+function contiguous(sorted, from) {
+  const out = [];
+  let end = from;
+  for (const r of sorted) {
+    if (r._pos - end > MAX_APPEND_GAP_BYTES) break;
+    out.push(r);
+    end = r._posEnd ?? r._pos + byteLength(JSON.stringify(r)) + 1;
+  }
+  return out;
+}
+function newestRun(sorted) {
+  for (let i = sorted.length - 1; i > 0; i--) {
+    const previous = sorted[i - 1];
+    const end = previous._posEnd ?? previous._pos + byteLength(JSON.stringify(previous)) + 1;
+    if (sorted[i]._pos - end > MAX_APPEND_GAP_BYTES) return sorted.slice(i);
+  }
+  return sorted;
+}
+var MAX_PENDING_BYTES = 32 * 1024 * 1024;
+
+// ../packages/client/host/transcript-mirror-io.ts
+init_transcript_storage();
+
+// ../packages/client/host/mirror-window.ts
+init_transcript_storage();
+var initialWindow = (count) => Math.max(256 * 1024, count * 4096);
+async function mirrorLines(file, bytes, before) {
+  const fh = await transcriptStorage().open(file);
+  try {
+    const end = before ?? (await fh.stat()).size;
+    if (!end) return [];
+    const window12 = Math.min(end, bytes);
+    const start2 = end - window12;
+    const buf = new Uint8Array(window12);
+    const { bytesRead } = await fh.read(buf, 0, window12, start2);
+    const lines2 = utf8Text(buf, 0, bytesRead).split("\n");
+    if (start2 > 0) lines2.shift();
+    return lines2;
+  } finally {
+    await fh.close();
+  }
+}
+
+// ../packages/client/host/mirror-tail.ts
+init_transcript_storage();
+var pending2 = /* @__PURE__ */ new Map();
+function invalidateTail(file) {
+  pending2.delete(file);
+}
+function readMirrorTail(file, limit, writing2, keep) {
+  if (!keep || writing2) return scan(file, limit, keep);
+  const current3 = pending2.get(file);
+  if (current3 && current3.limit === limit && current3.keep === keep) return current3.rows;
+  const rows3 = scan(file, limit, keep).finally(() => {
+    if (pending2.get(file)?.rows === rows3) pending2.delete(file);
+  });
+  pending2.set(file, { limit, keep, rows: rows3 });
+  return rows3;
+}
+async function scan(file, maxRecords, keep) {
+  if (!Number.isSafeInteger(maxRecords) || maxRecords <= 0) return [];
+  let lines2;
+  try {
+    lines2 = await mirrorLines(file, initialWindow(maxRecords));
+  } catch {
+    return [];
+  }
+  const recs = [];
+  for (let i = lines2.length - 1; i >= 0 && recs.length < maxRecords; i--) {
+    if (!lines2[i]) continue;
+    let row2;
+    try {
+      row2 = JSON.parse(lines2[i]);
+    } catch {
+      continue;
+    }
+    if (!keep || keep(row2)) recs.push(row2);
+  }
+  return recs.reverse();
+}
+var BLOCK = 1024 * 1024;
+var CLOCK_MARGIN_MS = 60 * 60 * 1e3;
+var SPOKEN = /"type":"(?:user|system|attachment)"/;
+async function readMirrorSince(file, since, keep) {
+  let fh;
+  try {
+    fh = await transcriptStorage().open(file);
+  } catch {
+    return [];
+  }
+  try {
+    const kept2 = [];
+    let oldest;
+    let { size: end } = await fh.stat();
+    let rest = new Uint8Array(0);
+    while (end > 0) {
+      const start2 = Math.max(0, end - BLOCK);
+      const bytes = new Uint8Array(end - start2 + rest.length);
+      const { bytesRead } = await fh.read(bytes, 0, end - start2, start2);
+      if (bytesRead < end - start2) throw new Error("The transcript copy became shorter while it was read");
+      bytes.set(rest, end - start2);
+      end = start2;
+      const cut = start2 > 0 ? bytes.indexOf(10) + 1 || bytes.length : 0;
+      rest = bytes.slice(0, cut);
+      const lines2 = utf8Text(bytes, cut).split("\n");
+      let first;
+      for (let i = lines2.length - 1; i >= 0; i--) {
+        if (!lines2[i] || i > 0 && !SPOKEN.test(lines2[i])) continue;
+        let row2;
+        try {
+          row2 = JSON.parse(lines2[i]);
+        } catch {
+          continue;
+        }
+        if (keep(row2)) kept2.push(row2);
+        if (typeof row2.timestamp === "string") first = row2;
+      }
+      oldest = first ?? oldest;
+      if (first && Date.parse(first.timestamp) < since - CLOCK_MARGIN_MS) break;
+    }
+    if (oldest && kept2.at(-1) !== oldest) kept2.push(oldest);
+    return kept2.reverse();
+  } finally {
+    await fh.close();
+  }
+}
+
+// ../packages/client/host/mirror-range.ts
+init_transcript_storage();
+var MirrorRange = class {
+  constructor(file) {
+    this.file = file;
+  }
+  file;
+  async readRange(beforePos, count) {
+    if (beforePos <= 0 || count <= 0) return [];
+    const localEnd = await this.localPosition(beforePos);
+    if (localEnd === 0) return [];
+    let window12 = initialWindow(count);
+    for (; ; ) {
+      const out = await this.readRangeWindow(beforePos, count, window12, localEnd);
+      if (out.length > 0 || localEnd <= window12) return out;
+      window12 *= 4;
+    }
+  }
+  async readRangeWindow(beforePos, count, windowSize, localEnd) {
+    const lines2 = await mirrorLines(this.file, windowSize, localEnd);
+    const out = [];
+    for (const line of lines2) {
+      if (!line) continue;
+      try {
+        const r = JSON.parse(line);
+        if (typeof r._pos !== "number" || r._pos >= beforePos) continue;
+        out.push(r);
+      } catch {
+      }
+    }
+    return out.slice(-count);
+  }
+  async localPosition(beforePos) {
+    const fh = await transcriptStorage().open(this.file).catch((error) => {
+      if (error.code === "ENOENT") return null;
+      throw error;
+    });
+    if (!fh) return 0;
+    let size = 0;
+    try {
+      const stat5 = await fh.stat();
+      if (!stat5.isFile()) throw new Error(`transcript mirror is not a file: ${this.file}`);
+      let low = 0;
+      let high = size = stat5.size;
+      const buf = new Uint8Array(64 * 1024);
+      while (low < high) {
+        const mid = Math.floor((low + high) / 2);
+        let rowStart = mid;
+        while (rowStart > low) {
+          const from = Math.max(low, rowStart - buf.length);
+          const read = await fh.read(buf, 0, rowStart - from, from);
+          const nl = buf.subarray(0, read.bytesRead).lastIndexOf(10);
+          rowStart = nl >= 0 ? from + nl + 1 : from;
+          if (nl >= 0) break;
+        }
+        let at2 = rowStart;
+        let text8 = "";
+        let found = false;
+        for (let n = 0; n < 256; n++) {
+          const { bytesRead } = await fh.read(buf, 0, buf.length, at2);
+          if (!bytesRead) break;
+          const a = 0;
+          const nl = buf.subarray(0, bytesRead).indexOf(10, a);
+          text8 += utf8Text(buf, a, nl < 0 ? bytesRead : nl);
+          if (nl >= 0) {
+            const row2 = JSON.parse(text8);
+            if (typeof row2._pos === "number" && row2._pos < beforePos) low = at2 + nl + 1;
+            else high = rowStart;
+            found = true;
+            break;
+          }
+          at2 += bytesRead;
+        }
+        if (!found) high = mid;
+      }
+      return low;
+    } catch (error) {
+      if (error instanceof SyntaxError) return size;
+      throw error;
+    } finally {
+      await fh.close();
+    }
+  }
+};
+
+// ../packages/client/host/transcript-mirror-io.ts
+init_error_text();
+var fileQueues = /* @__PURE__ */ new Map();
+var TranscriptMirrorIO = class {
+  file;
+  sidecar;
+  stream = null;
+  cursor = null;
+  /** Writes are chained so a burst of arriving batches cannot interleave. */
+  queue = Promise.resolve();
+  maxPendingBytes;
+  pendingBytes = 0;
+  /** After close nothing is written by this instance again. */
+  closed = false;
+  state = "ok";
+  error;
+  constructor(dir, conversationId, options2 = {}) {
+    this.file = transcriptStorage().join(dir, `${conversationId}.jsonl`);
+    this.sidecar = transcriptStorage().join(dir, `${conversationId}.cursor.json`);
+    this.maxPendingBytes = options2.maxPendingBytes ?? MAX_PENDING_BYTES;
+  }
+  /** `behind`: writes stopped at the cursor because the disk fell behind;
+   *  `failed`: a write failed. Either way the cursor names only what is on
+   *  disk, so the next resume asks the server for the rest. */
+  status() {
+    return this.error === void 0 ? { state: this.state } : { state: this.state, error: this.error };
+  }
+  stop(state, error) {
+    if (this.state === "failed") return;
+    this.state = state;
+    this.error = errorText(error);
+    console.warn(`[transcript-mirror] ${transcriptStorage().basename(this.file)} ${state}: ${this.error}`);
+    if (state === "failed") {
+      this.stream?.destroy();
+      this.stream = null;
+    }
+  }
+  enqueue(task) {
+    invalidateTail(this.file);
+    this.readingCursor = void 0;
+    const previous = fileQueues.get(this.file) ?? Promise.resolve();
+    const next = previous.then(task).catch((error) => this.stop("failed", error));
+    fileQueues.set(this.file, next);
+    void next.then(() => {
+      if (fileQueues.get(this.file) === next) fileQueues.delete(this.file);
+    });
+    this.queue = next;
+    return next;
+  }
+  openStream() {
+    const stream = transcriptStorage().appendSink(this.file);
+    stream.on("error", (error) => {
+      if (this.stream === stream) this.stop("failed", error);
+    });
+    return stream;
+  }
+  /** Where the copy ends in the file, as far as it has been read. */
+  get end() {
+    return this.cursor?.pos;
+  }
+  /** What we can prove we already hold. `null` = nothing usable. */
+  readCursor() {
+    if (this.resetting) return Promise.resolve(null);
+    if (this.cursor) return Promise.resolve(this.cursor);
+    if (this.readingCursor) return this.readingCursor;
+    const read = this.loadCursor(this.resetEpoch).finally(() => {
+      if (this.readingCursor === read) this.readingCursor = void 0;
+    });
+    this.readingCursor = read;
+    return read;
+  }
+  readingCursor;
+  resetEpoch = 0;
+  resetting = false;
+  async loadCursor(epoch) {
+    try {
+      const raw = await transcriptStorage().readText(this.sidecar);
+      const parsed2 = JSON.parse(raw);
+      if (parsed2.v !== 3 || typeof parsed2.pos !== "number" || !parsed2.head) return null;
+      const size = await transcriptStorage().size(this.file);
+      if (size === 0) return null;
+      if (typeof parsed2.size === "number" && size < parsed2.size) return null;
+      if (epoch !== this.resetEpoch || this.cursor) return this.cursor;
+      this.cursor = { head: parsed2.head, pos: parsed2.pos, lastUuid: parsed2.lastUuid, lastPos: parsed2.lastPos };
+      return this.cursor;
+    } catch {
+      return null;
+    }
+  }
+  /** Read up to `count` records whose byte offset (`_pos`) is BEFORE `beforePos`,
+   *  returned oldest→newest (ready to prepend above the current window). The
+   *  foundation for scroll-up: the chat holds only a recent window in the webview
+   *  heap, and pulls the preceding page from this disk copy on demand.
+   *
+   *  Server offsets refer to the source JSONL, not this serialized mirror.
+   *  Locate the preceding local row by its stored source offset, then read a
+   *  bounded byte window in the host process. */
+  readRange(beforePos, count) {
+    return new MirrorRange(this.file).readRange(beforePos, count);
+  }
+  async readTail(maxRecords, keep) {
+    if (this.resetting) return [];
+    const epoch = this.resetEpoch;
+    const rows3 = await readMirrorTail(this.file, maxRecords, fileQueues.has(this.file), keep);
+    return epoch === this.resetEpoch ? rows3 : [];
+  }
+  async readSince(since, keep) {
+    if (this.resetting) return [];
+    const epoch = this.resetEpoch;
+    const rows3 = await readMirrorSince(this.file, since, keep);
+    return epoch === this.resetEpoch ? rows3 : [];
+  }
+  /** The server says its file is a different one (compaction rewrote it). Start
+   *  over rather than extend something that is no longer a prefix. */
+  async reset() {
+    if (this.closed) return this.queue;
+    return this.enqueue(async () => {
+      this.resetEpoch++;
+      this.resetting = true;
+      this.readingCursor = void 0;
+      try {
+        await this.closeStream();
+        this.cursor = null;
+        await transcriptStorage().remove(this.file);
+        await transcriptStorage().remove(this.sidecar);
+      } finally {
+        this.resetting = false;
+      }
+      this.state = "ok";
+      this.error = void 0;
+    });
+  }
+  /** A session of the chat ended with it: the next one writes with an instance of its own. */
+  get ended() {
+    return this.closed;
+  }
+  /** Final: after the writes accepted before it, flush the cursor and end the
+   *  stream. Nothing is written by this instance afterwards. */
+  close() {
+    if (this.closed) return this.queue;
+    this.closed = true;
+    return this.enqueue(() => this.closeStream());
+  }
+  async closeStream() {
+    if (this.sidecarTimer) {
+      clearTimeout(this.sidecarTimer);
+      this.sidecarTimer = null;
+      await this.writeSidecar().catch(() => {
+      });
+    }
+    const s = this.stream;
+    this.stream = null;
+    if (!s) return;
+    await new Promise((resolve3) => {
+      s.end(() => {
+        resolve3();
+      });
+    });
+  }
+  sidecarTimer = null;
+  /** Writes the sidecar about once a second: the cursor moves often, the disk should not. */
+  scheduleSidecar() {
+    if (this.sidecarTimer) return;
+    this.sidecarTimer = setTimeout(() => {
+      this.sidecarTimer = null;
+      void this.writeSidecar().catch(() => {
+      });
+    }, 1e3);
+  }
+  async writeSidecar() {
+    if (!this.cursor) return;
+    const size = await transcriptStorage().size(this.file).catch(() => null);
+    const body2 = { v: 3, ...this.cursor, ...size !== null ? { size } : {} };
+    const tmp = `${this.sidecar}.tmp`;
+    await transcriptStorage().writeText(tmp, JSON.stringify(body2));
+    await transcriptStorage().rename(tmp, this.sidecar);
+  }
+};
+
+// ../packages/client/host/transcript-mirror.ts
+var TranscriptMirror = class extends TranscriptMirrorIO {
+  /** Append records as they arrive. Never rewrites the file: an append-only
+   *  mirror can be resumed after a crash, a rewritten one cannot. The exception
+   *  is a hole before them: then `held`, what the host has in memory, takes the
+   *  place of the copy. Without it the copy ended there for good, and a chat
+   *  without a connection showed that end after a restart. */
+  append(records2, head3, held2) {
+    if (records2.length === 0 || this.closed || this.state !== "ok") return this.queue;
+    const lines2 = records2.filter((r) => typeof r._pos === "number").map((r) => ({ r, line: JSON.stringify(r) }));
+    const bytes = lines2.reduce((sum, { line }) => sum + byteLength(line) + 1, 0);
+    if (this.pendingBytes + bytes > this.maxPendingBytes) {
+      this.stop("behind", `more than ${this.maxPendingBytes} bytes waiting for disk`);
+      return this.queue;
+    }
+    this.pendingBytes += bytes;
+    return this.enqueue(async () => {
+      try {
+        if (this.state === "failed") return;
+        if (await this.appendNow(lines2, head3) || !held2) return;
+        await this.takeOver(held2(), head3);
+      } finally {
+        this.pendingBytes -= bytes;
+      }
+    });
+  }
+  /** False when a hole kept some of them out. */
+  async appendNow(lines2, head3) {
+    const cur = (await this.readCursor())?.pos ?? 0;
+    const sorted = lines2.filter(({ r }) => r._pos >= cur).sort((a, b) => a.r._pos - b.r._pos);
+    const fresh = [];
+    let end = cur;
+    for (const item2 of sorted) {
+      if (item2.r._pos - end > MAX_APPEND_GAP_BYTES) break;
+      fresh.push(item2);
+      end = item2.r._posEnd ?? item2.r._pos + byteLength(item2.line) + 1;
+    }
+    const whole = fresh.length === sorted.length;
+    if (fresh.length === 0) return whole;
+    this.stream ??= this.openStream();
+    const stream = this.stream;
+    const payload = fresh.map(({ line }) => line).join("\n") + "\n";
+    await new Promise((resolve3, reject) => {
+      stream.write(payload, (err) => {
+        err ? reject(err) : resolve3();
+      });
+    });
+    const written3 = fresh.map(({ r }) => r);
+    const last = written3[written3.length - 1];
+    this.cursor = {
+      head: head3,
+      pos: last._posEnd ?? this.cursor?.pos ?? 0,
+      ...uuidProof(written3, this.cursor)
+    };
+    this.scheduleSidecar();
+    return whole;
+  }
+  /** Replace the mirror with a clean, in-FILE-ORDER copy of `records`.
+   *
+   *  Called at replay-complete with the full replayed history. It exists because
+   *  the append path only runs once the file's identity (head) is known, which
+   *  the server sends at replay-complete — so a RESUMED session's history (which
+   *  streamed before that) was never mirrored, and the windowed store could evict
+   *  it with no way to scroll it back. This writes that history down in one shot.
+   *
+   *  Sorted by `_pos`: the historical replay arrives newest-batch-first and out
+   *  of order, but the mirror must be a valid prefix of the server file for
+   *  `readRange` (which seeks by byte offset) to work. Fresh write, not append —
+   *  a one-time reconciliation, after which live growth appends normally. The
+   *  windowed store never asks for more than SCROLL_UP_MAX (< the ~20k cache this
+   *  is fed), so capping the mirror to the cache costs the reader nothing. */
+  async rewriteInOrder(records2, head3) {
+    if (!records2.some((r) => typeof r._pos === "number") || this.closed || this.state === "failed") return this.queue;
+    return this.enqueue(async () => {
+      if (this.state !== "failed") await this.takeOver(records2, head3);
+    });
+  }
+  async takeOver(records2, head3) {
+    const byUuid = /* @__PURE__ */ new Map();
+    const noUuid = [];
+    for (const r of records2) {
+      if (typeof r._pos !== "number") continue;
+      if (r.uuid) byUuid.set(r.uuid, r);
+      else noUuid.push(r);
+    }
+    const ordered2 = newestRun([...byUuid.values(), ...noUuid].sort(
+      (a, b) => (a._pos ?? 0) - (b._pos ?? 0)
+    ));
+    const last = ordered2.at(-1);
+    if (!last) return;
+    const existing = await this.readCursor();
+    if (existing?.head === head3) {
+      const fresh = contiguous(ordered2.filter((r) => r._pos >= Math.max(existing.pos, (existing.lastPos ?? -1) + 1)), existing.pos);
+      if (fresh.length > 0) {
+        await this.closeStream();
+        await transcriptStorage().appendText(this.file, fresh.map((r) => JSON.stringify(r)).join("\n") + "\n");
+        this.cursor = { head: head3, pos: fresh.at(-1)._posEnd ?? existing.pos, ...uuidProof(fresh, existing) };
+        await this.writeSidecar();
+        return;
+      }
+      if (ordered2[0]._pos - existing.pos <= MAX_APPEND_GAP_BYTES) return;
+    }
+    await this.closeStream();
+    const payload = ordered2.map((r) => JSON.stringify(r)).join("\n") + "\n";
+    await transcriptStorage().writeText(this.file, payload);
+    this.cursor = { head: head3, pos: last._posEnd ?? 0, ...uuidProof(ordered2) };
+    await this.writeSidecar();
+  }
+};
+
+// ../packages/client/host/chat-history-mirror.ts
+init_page_events();
+init_error_text();
+var MIRROR_PAINT_RECORDS = 200;
+async function replayFromMirror(maxRecords = MIRROR_PAINT_RECORDS, to) {
+  this.ensureMirror();
+  const { mirror, conversationId } = this;
+  if (!mirror) return 0;
+  const stale = () => mirror !== this.mirror || conversationId !== this.conversationId;
+  const cursor = await mirror.readCursor();
+  if (!cursor || stale() || this.memoryReaches(cursor.pos)) return 0;
+  const records2 = await mirror.readTail(maxRecords, isChatStoredEntry);
+  if (!records2.length || stale() || this.memoryReaches(cursor.pos)) return 0;
+  this.todos.restoreMirror(records2);
+  if (to) to("jsonl-entries", this.tabId, records2);
+  else emitPageEvent(this.window.webContents, "jsonl-entries", this.tabId, records2);
+  return records2.length;
+}
+function memoryReaches(copyEnd) {
+  return this.cachedJsonlEntries.some((entry) => isChatStoredEntry(entry) && typeof entry._pos === "number" && entry._pos < copyEnd);
+}
+function copyHoldsMore(history) {
+  const end = history.mirror?.end;
+  return end !== void 0 && !history.memoryReaches(end);
+}
+function ensureMirror() {
+  const dir = transcriptStorage().cacheDirectory();
+  if (!dir || !this.conversationId || this.mirror && !this.mirror.ended || this.identityHold) return;
+  try {
+    const root = transcriptStorage().join(dir, "transcripts");
+    transcriptStorage().makeDirectory(root);
+    this.mirror = new TranscriptMirror(root, this.conversationId);
+  } catch {
+    this.mirror = null;
+  }
+}
+async function getMirrorCursor() {
+  this.ensureMirror();
+  const cursor = await this.mirror?.readCursor();
+  return cursor ?? null;
+}
+var settlesMessage = (row2) => mainPromptText(row2) !== void 0 || promptEnding(row2) !== void 0;
+async function readMessagesSince(since) {
+  this.ensureMirror();
+  const { mirror, conversationId } = this;
+  if (!mirror || !await mirror.readCursor() || mirror !== this.mirror) return [];
+  const rows3 = await mirror.readSince(since, settlesMessage);
+  return mirror === this.mirror && conversationId === this.conversationId ? rows3 : [];
+}
+async function loadOlderPage(beforePos, count, range) {
+  const fromTs = range?.fromTs ?? "", toTs = range?.toTs ?? "";
+  if (this.ws?.readyState === SOCKET_OPEN) {
+    this.host.sendRaw(olderPageRequest(beforePos, range));
+    return;
+  }
+  if (!range) {
+    const records3 = heldPage(this.getChatEntries(REPLAY_TAIL_MAX), beforePos, count);
+    if (records3) {
+      emitPageEvent(this.window.webContents, "jsonl:older-page", this.tabId, { beforePos, records: records3, fromTs, toTs });
+      return;
+    }
+    this.ensureMirror();
+  }
+  const mirror = this.mirror, conversation = this.conversationId;
+  let records2 = [];
+  try {
+    if (!range) records2 = await mirror?.readRange(beforePos, count) ?? [];
+  } catch (error) {
+    console.warn(`[transcript-mirror] older page unreadable: ${errorText(error)}`);
+  }
+  const kept2 = () => !this.disposed && this.mirror === mirror && this.conversationId === conversation;
+  if (!kept2()) return;
+  if (!records2.length && beforePos > 0 && (await this.host.askStored?.(olderPageRequest(beforePos, range)) || !kept2())) return;
+  emitPageEvent(this.window.webContents, "jsonl:older-page", this.tabId, {
+    beforePos,
+    records: records2,
+    ...records2.length === 0 && beforePos > 0 ? { unavailable: true } : {},
+    fromTs,
+    toTs
+  });
+}
+
 // ../packages/client/host/handler-ctx.ts
 function createHandlerCtx(host) {
   const { port, permissions, engine, history, core, events: events2, frame } = host;
@@ -62325,6 +62990,7 @@ function createHandlerCtx(host) {
     clearJsonlCache: () => history.clearJsonlCache(),
     noteTranscriptFingerprint: (head3) => history.noteTranscriptFingerprint(head3),
     historyId: () => history.historyId,
+    copyHoldsMore: () => copyHoldsMore(history),
     resetTranscriptMirror: () => {
       history.mirrorHead = null;
       void history.mirror?.reset();
@@ -63318,659 +63984,6 @@ init_util();
 init_jsonl_cache_order();
 init_recent_tool_usage();
 init_util();
-
-// ../packages/client/host/chat-history-mirror.ts
-init_submission_contract();
-init_transcript_storage();
-
-// ../packages/client/host/opening-history.ts
-init_model_label();
-init_transcript_noise();
-init_transcript_roles();
-var WINDOW = 200;
-var fields2 = /* @__PURE__ */ new Set(["type", "uuid", "parentUuid", "timestamp", "message", "_pos", "_posEnd", "_ord", "_since", "sessionId", "cwd", "version"]);
-var messageFields = /* @__PURE__ */ new Set(["id", "role", "content", "type", "model"]);
-function openingHistory(rows3) {
-  if (rows3.length <= WINDOW) return rows3;
-  let parent = null;
-  let end = 0;
-  let lastPrompt = "";
-  let prompts = 0;
-  const answers = /* @__PURE__ */ new Set();
-  const ids = /* @__PURE__ */ new Set();
-  for (const row2 of rows3) {
-    const message = row2.message;
-    if (!row2.uuid || ids.has(row2.uuid) || row2.parentUuid !== parent || row2._pos !== end || !Number.isSafeInteger(row2._posEnd) || row2._posEnd <= end || !message || Object.keys(row2).some((k) => !fields2.has(k)) || Object.keys(message).some((k) => !messageFields.has(k))) return rows3;
-    ids.add(row2.uuid);
-    const content = message.content;
-    const block = Array.isArray(content) && content.length === 1 ? content[0] : void 0;
-    const text8 = typeof content === "string" ? content : block?.type === "text" ? block.text : void 0;
-    if (typeof text8 !== "string" || !text8.trim()) return rows3;
-    if (row2.type === "assistant") {
-      if (message.role !== "assistant" || !message.id || answers.has(message.id)) return rows3;
-      answers.add(message.id);
-    } else {
-      if (row2.type !== "user" || message.role !== "user" || text8.includes("<")) return rows3;
-      if (ids.size > rows3.length - WINDOW) {
-        const prompt2 = text8.trim();
-        if (!isMainChatUserEntry(row2) || isSyntheticUserText(prompt2) || prompt2 === lastPrompt || /^(?:\[Request interrupted|Unknown command:|Base directory for this skill:)/.test(prompt2)) return rows3;
-        lastPrompt = prompt2;
-        prompts++;
-      }
-    }
-    parent = row2.uuid;
-    end = row2._posEnd;
-  }
-  const at2 = rows3.length - WINDOW;
-  if (prompts < 100 || rows3[at2]?.type !== "user") return rows3;
-  const tail3 = rows3.slice(at2);
-  return historyModel(tail3, "") === historyModel(rows3, "") ? tail3 : rows3;
-}
-function heldPage(rows3, before, count) {
-  if (!Number.isSafeInteger(before) || before <= 0 || !Number.isSafeInteger(count) || count < 1) return;
-  const end = rows3.findIndex((row2) => row2._posEnd === before) + 1;
-  if (!end) return;
-  const start2 = Math.max(0, end - Math.min(count, 400));
-  let cursor = before;
-  for (let i = end - 1; i >= start2; i--) {
-    const row2 = rows3[i];
-    if (row2._posEnd !== cursor || row2._pos === void 0 || row2._pos < 0 || row2._pos >= cursor) return;
-    if (before - row2._pos > 1024 * 1024) return i + 1 === end ? void 0 : rows3.slice(i + 1, end);
-    cursor = row2._pos;
-  }
-  return rows3.slice(start2, end);
-}
-
-// ../packages/client/host/chat-history-mirror.ts
-init_chat_stored_entries();
-
-// ../packages/client/host/transcript-mirror.ts
-init_transcript_storage();
-
-// ../packages/client/host/mirror-records.ts
-init_transcript_storage();
-var MAX_APPEND_GAP_BYTES = 256 * 1024;
-function uuidProof(records2, previous) {
-  for (let i = records2.length - 1; i >= 0; i--) {
-    const r = records2[i];
-    if (r.uuid && typeof r._pos === "number") return { lastUuid: r.uuid, lastPos: r._pos };
-  }
-  return { lastUuid: previous?.lastUuid, lastPos: previous?.lastPos };
-}
-function contiguous(sorted, from) {
-  const out = [];
-  let end = from;
-  for (const r of sorted) {
-    if (r._pos - end > MAX_APPEND_GAP_BYTES) break;
-    out.push(r);
-    end = r._posEnd ?? r._pos + byteLength(JSON.stringify(r)) + 1;
-  }
-  return out;
-}
-function newestRun(sorted) {
-  for (let i = sorted.length - 1; i > 0; i--) {
-    const previous = sorted[i - 1];
-    const end = previous._posEnd ?? previous._pos + byteLength(JSON.stringify(previous)) + 1;
-    if (sorted[i]._pos - end > MAX_APPEND_GAP_BYTES) return sorted.slice(i);
-  }
-  return sorted;
-}
-var MAX_PENDING_BYTES = 32 * 1024 * 1024;
-
-// ../packages/client/host/transcript-mirror-io.ts
-init_transcript_storage();
-
-// ../packages/client/host/mirror-window.ts
-init_transcript_storage();
-var initialWindow = (count) => Math.max(256 * 1024, count * 4096);
-async function mirrorLines(file, bytes, before) {
-  const fh = await transcriptStorage().open(file);
-  try {
-    const end = before ?? (await fh.stat()).size;
-    if (!end) return [];
-    const window12 = Math.min(end, bytes);
-    const start2 = end - window12;
-    const buf = new Uint8Array(window12);
-    const { bytesRead } = await fh.read(buf, 0, window12, start2);
-    const lines2 = utf8Text(buf, 0, bytesRead).split("\n");
-    if (start2 > 0) lines2.shift();
-    return lines2;
-  } finally {
-    await fh.close();
-  }
-}
-
-// ../packages/client/host/mirror-tail.ts
-init_transcript_storage();
-var pending2 = /* @__PURE__ */ new Map();
-function invalidateTail(file) {
-  pending2.delete(file);
-}
-function readMirrorTail(file, limit, writing2, keep) {
-  if (!keep || writing2) return scan(file, limit, keep);
-  const current3 = pending2.get(file);
-  if (current3 && current3.limit === limit && current3.keep === keep) return current3.rows;
-  const rows3 = scan(file, limit, keep).finally(() => {
-    if (pending2.get(file)?.rows === rows3) pending2.delete(file);
-  });
-  pending2.set(file, { limit, keep, rows: rows3 });
-  return rows3;
-}
-async function scan(file, maxRecords, keep) {
-  if (!Number.isSafeInteger(maxRecords) || maxRecords <= 0) return [];
-  let lines2;
-  try {
-    lines2 = await mirrorLines(file, initialWindow(maxRecords));
-  } catch {
-    return [];
-  }
-  const recs = [];
-  for (let i = lines2.length - 1; i >= 0 && recs.length < maxRecords; i--) {
-    if (!lines2[i]) continue;
-    let row2;
-    try {
-      row2 = JSON.parse(lines2[i]);
-    } catch {
-      continue;
-    }
-    if (!keep || keep(row2)) recs.push(row2);
-  }
-  return recs.reverse();
-}
-var BLOCK = 1024 * 1024;
-var CLOCK_MARGIN_MS = 60 * 60 * 1e3;
-var SPOKEN = /"type":"(?:user|system|attachment)"/;
-async function readMirrorSince(file, since, keep) {
-  let fh;
-  try {
-    fh = await transcriptStorage().open(file);
-  } catch {
-    return [];
-  }
-  try {
-    const kept2 = [];
-    let oldest;
-    let { size: end } = await fh.stat();
-    let rest = new Uint8Array(0);
-    while (end > 0) {
-      const start2 = Math.max(0, end - BLOCK);
-      const bytes = new Uint8Array(end - start2 + rest.length);
-      const { bytesRead } = await fh.read(bytes, 0, end - start2, start2);
-      if (bytesRead < end - start2) throw new Error("The transcript copy became shorter while it was read");
-      bytes.set(rest, end - start2);
-      end = start2;
-      const cut = start2 > 0 ? bytes.indexOf(10) + 1 || bytes.length : 0;
-      rest = bytes.slice(0, cut);
-      const lines2 = utf8Text(bytes, cut).split("\n");
-      let first;
-      for (let i = lines2.length - 1; i >= 0; i--) {
-        if (!lines2[i] || i > 0 && !SPOKEN.test(lines2[i])) continue;
-        let row2;
-        try {
-          row2 = JSON.parse(lines2[i]);
-        } catch {
-          continue;
-        }
-        if (keep(row2)) kept2.push(row2);
-        if (typeof row2.timestamp === "string") first = row2;
-      }
-      oldest = first ?? oldest;
-      if (first && Date.parse(first.timestamp) < since - CLOCK_MARGIN_MS) break;
-    }
-    if (oldest && kept2.at(-1) !== oldest) kept2.push(oldest);
-    return kept2.reverse();
-  } finally {
-    await fh.close();
-  }
-}
-
-// ../packages/client/host/mirror-range.ts
-init_transcript_storage();
-var MirrorRange = class {
-  constructor(file) {
-    this.file = file;
-  }
-  file;
-  async readRange(beforePos, count) {
-    if (beforePos <= 0 || count <= 0) return [];
-    const localEnd = await this.localPosition(beforePos);
-    if (localEnd === 0) return [];
-    let window12 = initialWindow(count);
-    for (; ; ) {
-      const out = await this.readRangeWindow(beforePos, count, window12, localEnd);
-      if (out.length > 0 || localEnd <= window12) return out;
-      window12 *= 4;
-    }
-  }
-  async readRangeWindow(beforePos, count, windowSize, localEnd) {
-    const lines2 = await mirrorLines(this.file, windowSize, localEnd);
-    const out = [];
-    for (const line of lines2) {
-      if (!line) continue;
-      try {
-        const r = JSON.parse(line);
-        if (typeof r._pos !== "number" || r._pos >= beforePos) continue;
-        out.push(r);
-      } catch {
-      }
-    }
-    return out.slice(-count);
-  }
-  async localPosition(beforePos) {
-    const fh = await transcriptStorage().open(this.file).catch((error) => {
-      if (error.code === "ENOENT") return null;
-      throw error;
-    });
-    if (!fh) return 0;
-    let size = 0;
-    try {
-      const stat5 = await fh.stat();
-      if (!stat5.isFile()) throw new Error(`transcript mirror is not a file: ${this.file}`);
-      let low = 0;
-      let high = size = stat5.size;
-      const buf = new Uint8Array(64 * 1024);
-      while (low < high) {
-        const mid = Math.floor((low + high) / 2);
-        let rowStart = mid;
-        while (rowStart > low) {
-          const from = Math.max(low, rowStart - buf.length);
-          const read = await fh.read(buf, 0, rowStart - from, from);
-          const nl = buf.subarray(0, read.bytesRead).lastIndexOf(10);
-          rowStart = nl >= 0 ? from + nl + 1 : from;
-          if (nl >= 0) break;
-        }
-        let at2 = rowStart;
-        let text8 = "";
-        let found = false;
-        for (let n = 0; n < 256; n++) {
-          const { bytesRead } = await fh.read(buf, 0, buf.length, at2);
-          if (!bytesRead) break;
-          const a = 0;
-          const nl = buf.subarray(0, bytesRead).indexOf(10, a);
-          text8 += utf8Text(buf, a, nl < 0 ? bytesRead : nl);
-          if (nl >= 0) {
-            const row2 = JSON.parse(text8);
-            if (typeof row2._pos === "number" && row2._pos < beforePos) low = at2 + nl + 1;
-            else high = rowStart;
-            found = true;
-            break;
-          }
-          at2 += bytesRead;
-        }
-        if (!found) high = mid;
-      }
-      return low;
-    } catch (error) {
-      if (error instanceof SyntaxError) return size;
-      throw error;
-    } finally {
-      await fh.close();
-    }
-  }
-};
-
-// ../packages/client/host/transcript-mirror-io.ts
-init_error_text();
-var fileQueues = /* @__PURE__ */ new Map();
-var TranscriptMirrorIO = class {
-  file;
-  sidecar;
-  stream = null;
-  cursor = null;
-  /** Writes are chained so a burst of arriving batches cannot interleave. */
-  queue = Promise.resolve();
-  maxPendingBytes;
-  pendingBytes = 0;
-  /** After close nothing is written by this instance again. */
-  closed = false;
-  state = "ok";
-  error;
-  constructor(dir, conversationId, options2 = {}) {
-    this.file = transcriptStorage().join(dir, `${conversationId}.jsonl`);
-    this.sidecar = transcriptStorage().join(dir, `${conversationId}.cursor.json`);
-    this.maxPendingBytes = options2.maxPendingBytes ?? MAX_PENDING_BYTES;
-  }
-  /** `behind`: writes stopped at the cursor because the disk fell behind;
-   *  `failed`: a write failed. Either way the cursor names only what is on
-   *  disk, so the next resume asks the server for the rest. */
-  status() {
-    return this.error === void 0 ? { state: this.state } : { state: this.state, error: this.error };
-  }
-  stop(state, error) {
-    if (this.state === "failed") return;
-    this.state = state;
-    this.error = errorText(error);
-    console.warn(`[transcript-mirror] ${transcriptStorage().basename(this.file)} ${state}: ${this.error}`);
-    if (state === "failed") {
-      this.stream?.destroy();
-      this.stream = null;
-    }
-  }
-  enqueue(task) {
-    invalidateTail(this.file);
-    this.readingCursor = void 0;
-    const previous = fileQueues.get(this.file) ?? Promise.resolve();
-    const next = previous.then(task).catch((error) => this.stop("failed", error));
-    fileQueues.set(this.file, next);
-    void next.then(() => {
-      if (fileQueues.get(this.file) === next) fileQueues.delete(this.file);
-    });
-    this.queue = next;
-    return next;
-  }
-  openStream() {
-    const stream = transcriptStorage().appendSink(this.file);
-    stream.on("error", (error) => {
-      if (this.stream === stream) this.stop("failed", error);
-    });
-    return stream;
-  }
-  /** What we can prove we already hold. `null` = nothing usable. */
-  readCursor() {
-    if (this.resetting) return Promise.resolve(null);
-    if (this.cursor) return Promise.resolve(this.cursor);
-    if (this.readingCursor) return this.readingCursor;
-    const read = this.loadCursor(this.resetEpoch).finally(() => {
-      if (this.readingCursor === read) this.readingCursor = void 0;
-    });
-    this.readingCursor = read;
-    return read;
-  }
-  readingCursor;
-  resetEpoch = 0;
-  resetting = false;
-  async loadCursor(epoch) {
-    try {
-      const raw = await transcriptStorage().readText(this.sidecar);
-      const parsed2 = JSON.parse(raw);
-      if (parsed2.v !== 3 || typeof parsed2.pos !== "number" || !parsed2.head) return null;
-      const size = await transcriptStorage().size(this.file);
-      if (size === 0) return null;
-      if (typeof parsed2.size === "number" && size < parsed2.size) return null;
-      if (epoch !== this.resetEpoch || this.cursor) return this.cursor;
-      this.cursor = { head: parsed2.head, pos: parsed2.pos, lastUuid: parsed2.lastUuid, lastPos: parsed2.lastPos };
-      return this.cursor;
-    } catch {
-      return null;
-    }
-  }
-  /** Read up to `count` records whose byte offset (`_pos`) is BEFORE `beforePos`,
-   *  returned oldest→newest (ready to prepend above the current window). The
-   *  foundation for scroll-up: the chat holds only a recent window in the webview
-   *  heap, and pulls the preceding page from this disk copy on demand.
-   *
-   *  Server offsets refer to the source JSONL, not this serialized mirror.
-   *  Locate the preceding local row by its stored source offset, then read a
-   *  bounded byte window in the host process. */
-  readRange(beforePos, count) {
-    return new MirrorRange(this.file).readRange(beforePos, count);
-  }
-  async readTail(maxRecords, keep) {
-    if (this.resetting) return [];
-    const epoch = this.resetEpoch;
-    const rows3 = await readMirrorTail(this.file, maxRecords, fileQueues.has(this.file), keep);
-    return epoch === this.resetEpoch ? rows3 : [];
-  }
-  async readSince(since, keep) {
-    if (this.resetting) return [];
-    const epoch = this.resetEpoch;
-    const rows3 = await readMirrorSince(this.file, since, keep);
-    return epoch === this.resetEpoch ? rows3 : [];
-  }
-  /** The server says its file is a different one (compaction rewrote it). Start
-   *  over rather than extend something that is no longer a prefix. */
-  async reset() {
-    if (this.closed) return this.queue;
-    return this.enqueue(async () => {
-      this.resetEpoch++;
-      this.resetting = true;
-      this.readingCursor = void 0;
-      try {
-        await this.closeStream();
-        this.cursor = null;
-        await transcriptStorage().remove(this.file);
-        await transcriptStorage().remove(this.sidecar);
-      } finally {
-        this.resetting = false;
-      }
-      this.state = "ok";
-      this.error = void 0;
-    });
-  }
-  /** A session of the chat ended with it: the next one writes with an instance of its own. */
-  get ended() {
-    return this.closed;
-  }
-  /** Final: after the writes accepted before it, flush the cursor and end the
-   *  stream. Nothing is written by this instance afterwards. */
-  close() {
-    if (this.closed) return this.queue;
-    this.closed = true;
-    return this.enqueue(() => this.closeStream());
-  }
-  async closeStream() {
-    if (this.sidecarTimer) {
-      clearTimeout(this.sidecarTimer);
-      this.sidecarTimer = null;
-      await this.writeSidecar().catch(() => {
-      });
-    }
-    const s = this.stream;
-    this.stream = null;
-    if (!s) return;
-    await new Promise((resolve3) => {
-      s.end(() => {
-        resolve3();
-      });
-    });
-  }
-  sidecarTimer = null;
-  /** Writes the sidecar about once a second: the cursor moves often, the disk should not. */
-  scheduleSidecar() {
-    if (this.sidecarTimer) return;
-    this.sidecarTimer = setTimeout(() => {
-      this.sidecarTimer = null;
-      void this.writeSidecar().catch(() => {
-      });
-    }, 1e3);
-  }
-  async writeSidecar() {
-    if (!this.cursor) return;
-    const size = await transcriptStorage().size(this.file).catch(() => null);
-    const body2 = { v: 3, ...this.cursor, ...size !== null ? { size } : {} };
-    const tmp = `${this.sidecar}.tmp`;
-    await transcriptStorage().writeText(tmp, JSON.stringify(body2));
-    await transcriptStorage().rename(tmp, this.sidecar);
-  }
-};
-
-// ../packages/client/host/transcript-mirror.ts
-var TranscriptMirror = class extends TranscriptMirrorIO {
-  /** Append records as they arrive. Never rewrites the file: an append-only
-   *  mirror can be resumed after a crash, a rewritten one cannot. The exception
-   *  is a hole before them: then `held`, what the host has in memory, takes the
-   *  place of the copy. Without it the copy ended there for good, and a chat
-   *  without a connection showed that end after a restart. */
-  append(records2, head3, held2) {
-    if (records2.length === 0 || this.closed || this.state !== "ok") return this.queue;
-    const lines2 = records2.filter((r) => typeof r._pos === "number").map((r) => ({ r, line: JSON.stringify(r) }));
-    const bytes = lines2.reduce((sum, { line }) => sum + byteLength(line) + 1, 0);
-    if (this.pendingBytes + bytes > this.maxPendingBytes) {
-      this.stop("behind", `more than ${this.maxPendingBytes} bytes waiting for disk`);
-      return this.queue;
-    }
-    this.pendingBytes += bytes;
-    return this.enqueue(async () => {
-      try {
-        if (this.state === "failed") return;
-        if (await this.appendNow(lines2, head3) || !held2) return;
-        await this.takeOver(held2(), head3);
-      } finally {
-        this.pendingBytes -= bytes;
-      }
-    });
-  }
-  /** False when a hole kept some of them out. */
-  async appendNow(lines2, head3) {
-    const cur = (await this.readCursor())?.pos ?? 0;
-    const sorted = lines2.filter(({ r }) => r._pos >= cur).sort((a, b) => a.r._pos - b.r._pos);
-    const fresh = [];
-    let end = cur;
-    for (const item2 of sorted) {
-      if (item2.r._pos - end > MAX_APPEND_GAP_BYTES) break;
-      fresh.push(item2);
-      end = item2.r._posEnd ?? item2.r._pos + byteLength(item2.line) + 1;
-    }
-    const whole = fresh.length === sorted.length;
-    if (fresh.length === 0) return whole;
-    this.stream ??= this.openStream();
-    const stream = this.stream;
-    const payload = fresh.map(({ line }) => line).join("\n") + "\n";
-    await new Promise((resolve3, reject) => {
-      stream.write(payload, (err) => {
-        err ? reject(err) : resolve3();
-      });
-    });
-    const written3 = fresh.map(({ r }) => r);
-    const last = written3[written3.length - 1];
-    this.cursor = {
-      head: head3,
-      pos: last._posEnd ?? this.cursor?.pos ?? 0,
-      ...uuidProof(written3, this.cursor)
-    };
-    this.scheduleSidecar();
-    return whole;
-  }
-  /** Replace the mirror with a clean, in-FILE-ORDER copy of `records`.
-   *
-   *  Called at replay-complete with the full replayed history. It exists because
-   *  the append path only runs once the file's identity (head) is known, which
-   *  the server sends at replay-complete — so a RESUMED session's history (which
-   *  streamed before that) was never mirrored, and the windowed store could evict
-   *  it with no way to scroll it back. This writes that history down in one shot.
-   *
-   *  Sorted by `_pos`: the historical replay arrives newest-batch-first and out
-   *  of order, but the mirror must be a valid prefix of the server file for
-   *  `readRange` (which seeks by byte offset) to work. Fresh write, not append —
-   *  a one-time reconciliation, after which live growth appends normally. The
-   *  windowed store never asks for more than SCROLL_UP_MAX (< the ~20k cache this
-   *  is fed), so capping the mirror to the cache costs the reader nothing. */
-  async rewriteInOrder(records2, head3) {
-    if (!records2.some((r) => typeof r._pos === "number") || this.closed || this.state === "failed") return this.queue;
-    return this.enqueue(async () => {
-      if (this.state !== "failed") await this.takeOver(records2, head3);
-    });
-  }
-  async takeOver(records2, head3) {
-    const byUuid = /* @__PURE__ */ new Map();
-    const noUuid = [];
-    for (const r of records2) {
-      if (typeof r._pos !== "number") continue;
-      if (r.uuid) byUuid.set(r.uuid, r);
-      else noUuid.push(r);
-    }
-    const ordered2 = newestRun([...byUuid.values(), ...noUuid].sort(
-      (a, b) => (a._pos ?? 0) - (b._pos ?? 0)
-    ));
-    const last = ordered2.at(-1);
-    if (!last) return;
-    const existing = await this.readCursor();
-    if (existing?.head === head3) {
-      const fresh = contiguous(ordered2.filter((r) => r._pos >= Math.max(existing.pos, (existing.lastPos ?? -1) + 1)), existing.pos);
-      if (fresh.length > 0) {
-        await this.closeStream();
-        await transcriptStorage().appendText(this.file, fresh.map((r) => JSON.stringify(r)).join("\n") + "\n");
-        this.cursor = { head: head3, pos: fresh.at(-1)._posEnd ?? existing.pos, ...uuidProof(fresh, existing) };
-        await this.writeSidecar();
-        return;
-      }
-      if (ordered2[0]._pos - existing.pos <= MAX_APPEND_GAP_BYTES) return;
-    }
-    await this.closeStream();
-    const payload = ordered2.map((r) => JSON.stringify(r)).join("\n") + "\n";
-    await transcriptStorage().writeText(this.file, payload);
-    this.cursor = { head: head3, pos: last._posEnd ?? 0, ...uuidProof(ordered2) };
-    await this.writeSidecar();
-  }
-};
-
-// ../packages/client/host/chat-history-mirror.ts
-init_page_events();
-init_error_text();
-var MIRROR_PAINT_RECORDS = 200;
-async function replayFromMirror(maxRecords = MIRROR_PAINT_RECORDS, to) {
-  this.ensureMirror();
-  const { mirror, conversationId } = this;
-  if (!mirror) return 0;
-  const stale = () => mirror !== this.mirror || conversationId !== this.conversationId;
-  const cursor = await mirror.readCursor();
-  if (!cursor || stale() || this.memoryReaches(cursor.pos)) return 0;
-  const records2 = await mirror.readTail(maxRecords, isChatStoredEntry);
-  if (!records2.length || stale() || this.memoryReaches(cursor.pos)) return 0;
-  this.todos.restoreMirror(records2);
-  if (to) to("jsonl-entries", this.tabId, records2);
-  else emitPageEvent(this.window.webContents, "jsonl-entries", this.tabId, records2);
-  return records2.length;
-}
-function memoryReaches(copyEnd) {
-  return this.cachedJsonlEntries.some((entry) => isChatStoredEntry(entry) && typeof entry._pos === "number" && entry._pos < copyEnd);
-}
-function ensureMirror() {
-  const dir = transcriptStorage().cacheDirectory();
-  if (!dir || !this.conversationId || this.mirror && !this.mirror.ended || this.identityHold) return;
-  try {
-    const root = transcriptStorage().join(dir, "transcripts");
-    transcriptStorage().makeDirectory(root);
-    this.mirror = new TranscriptMirror(root, this.conversationId);
-  } catch {
-    this.mirror = null;
-  }
-}
-async function getMirrorCursor() {
-  this.ensureMirror();
-  const cursor = await this.mirror?.readCursor();
-  return cursor ?? null;
-}
-var settlesMessage = (row2) => mainPromptText(row2) !== void 0 || promptEnding(row2) !== void 0;
-async function readMessagesSince(since) {
-  this.ensureMirror();
-  const { mirror, conversationId } = this;
-  if (!mirror || !await mirror.readCursor() || mirror !== this.mirror) return [];
-  const rows3 = await mirror.readSince(since, settlesMessage);
-  return mirror === this.mirror && conversationId === this.conversationId ? rows3 : [];
-}
-async function loadOlderPage(beforePos, count, range) {
-  const fromTs = range?.fromTs ?? "", toTs = range?.toTs ?? "";
-  if (this.ws?.readyState === SOCKET_OPEN) {
-    this.host.sendRaw(olderPageRequest(beforePos, range));
-    return;
-  }
-  if (!range) {
-    const records3 = heldPage(this.getChatEntries(REPLAY_TAIL_MAX), beforePos, count);
-    if (records3) {
-      emitPageEvent(this.window.webContents, "jsonl:older-page", this.tabId, { beforePos, records: records3, fromTs, toTs });
-      return;
-    }
-    this.ensureMirror();
-  }
-  const mirror = this.mirror, conversation = this.conversationId;
-  let records2 = [];
-  try {
-    if (!range) records2 = await mirror?.readRange(beforePos, count) ?? [];
-  } catch (error) {
-    console.warn(`[transcript-mirror] older page unreadable: ${errorText(error)}`);
-  }
-  const kept2 = () => !this.disposed && this.mirror === mirror && this.conversationId === conversation;
-  if (!kept2()) return;
-  if (!records2.length && beforePos > 0 && (await this.host.askStored?.(olderPageRequest(beforePos, range)) || !kept2())) return;
-  emitPageEvent(this.window.webContents, "jsonl:older-page", this.tabId, {
-    beforePos,
-    records: records2,
-    ...records2.length === 0 && beforePos > 0 ? { unavailable: true } : {},
-    fromTs,
-    toTs
-  });
-}
 
 // ../packages/client/host/chat-history-memory.ts
 init_recent_tool_usage();
