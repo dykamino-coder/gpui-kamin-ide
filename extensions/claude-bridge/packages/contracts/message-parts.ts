@@ -5,6 +5,7 @@
 // after another, and the page's transport joins them before anyone sees it
 // (browser-client/src/transport.ts). Small messages go as they are.
 import { MAX_BUFFER } from './socket-limits.js'
+import { keepLatest } from './keep-latest.js'
 
 /** Characters of serialized message in one part: at most 3 UTF-8 bytes each,
  *  so a part stays under the 1 MiB post limit with its envelope. */
@@ -88,8 +89,7 @@ export function joinParts(receive: (frame: unknown) => void, invalid?: () => voi
       if (source === 'socket' && open.size) return reject()
       if (frame.index !== 0) return
       message = { count: frame.count, data: [], chars: 0 }
-      open.set(frame.key, message)
-      while (open.size > OPEN) open.delete(open.keys().next().value!)
+      keepLatest(open, frame.key, message, OPEN)
     }
     if (frame.count !== message.count || frame.index !== message.data.length) {
       open.delete(frame.key)

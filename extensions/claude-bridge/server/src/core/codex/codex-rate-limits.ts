@@ -2,9 +2,10 @@
 // engine-neutral dashboard shape (shared/engine-rate-limits.ts).
 
 import type { EngineLimitBucket, EngineLimitWindow, EngineRateLimits } from '../../shared/engine-rate-limits'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 type Obj = Record<string, unknown>
-const obj = (v: unknown): Obj | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Obj) : null)
+const obj = (v: unknown): Obj | null => (isRecord(v) ? (v as Obj) : null)
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null)
 const str = (v: unknown): string | null => (typeof v === 'string' && v ? v : null)
 

@@ -1,4 +1,6 @@
 import type { McpRegistryEntry } from '../../shared/types'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 // The public MCP registry. Without `version=latest&visibility=commercial` the
 // endpoint answers with an empty list, and it pages with an opaque cursor.
@@ -8,14 +10,12 @@ const MAX_PAGES = 20
 
 export interface McpRegistryList { ok: boolean; servers: McpRegistryEntry[]; error?: string }
 
-type Json = Record<string, unknown>
-const isRegistryObject = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value)
 const registryText = (value: unknown): string | undefined => typeof value === 'string' && value.trim() ? value : undefined
 
 function remoteInstall(remotes: unknown): McpRegistryEntry['install'] {
   if (!Array.isArray(remotes)) return undefined
   for (const remote of remotes) {
-    if (!isRegistryObject(remote)) continue
+    if (!isRecord(remote)) continue
     const url = registryText(remote.url)
     if (!url) continue
     if (remote.type === 'streamable-http' || remote.type === 'http') return { type: 'http', url }
@@ -27,9 +27,9 @@ function remoteInstall(remotes: unknown): McpRegistryEntry['install'] {
 function packageInstall(packages: unknown): McpRegistryEntry['install'] {
   if (!Array.isArray(packages)) return undefined
   for (const pkg of packages) {
-    if (!isRegistryObject(pkg)) continue
+    if (!isRecord(pkg)) continue
     const identifier = registryText(pkg.identifier)
-    const transport = isRegistryObject(pkg.transport) ? pkg.transport.type : 'stdio'
+    const transport = isRecord(pkg.transport) ? pkg.transport.type : 'stdio'
     if (!identifier || transport !== 'stdio') continue
     if (pkg.registryType === 'npm') return { type: 'stdio', command: registryText(pkg.runtimeHint) ?? 'npx', args: ['-y', identifier] }
     if (pkg.registryType === 'pypi') return { type: 'stdio', command: registryText(pkg.runtimeHint) ?? 'uvx', args: [identifier] }
@@ -39,8 +39,8 @@ function packageInstall(packages: unknown): McpRegistryEntry['install'] {
 
 /** One registry record (`{ server: {...} }`, or the bare server object) as the entry the UI lists. */
 export function toRegistryEntry(record: unknown): McpRegistryEntry | null {
-  const server = isRegistryObject(record) && isRegistryObject(record.server) ? record.server : record
-  if (!isRegistryObject(server)) return null
+  const server = isRecord(record) && isRecord(record.server) ? record.server : record
+  if (!isRecord(server)) return null
   const name = registryText(server.name)
   if (!name) return null
   const entry: McpRegistryEntry = { name }
@@ -48,7 +48,7 @@ export function toRegistryEntry(record: unknown): McpRegistryEntry | null {
   if (title) entry.title = title
   const description = registryText(server.description)
   if (description) entry.description = description
-  const repository = isRegistryObject(server.repository) ? registryText(server.repository.url) : registryText(server.repository)
+  const repository = isRecord(server.repository) ? registryText(server.repository.url) : registryText(server.repository)
   if (repository) entry.repository = repository
   const homepage = registryText(server.websiteUrl) ?? registryText(server.homepage)
   if (homepage) entry.homepage = homepage
@@ -77,18 +77,18 @@ export async function listMcpRegistry(fetchPage: typeof fetch = fetch): Promise<
         return { ok: false, error: 'HTTP ' + res.status, servers }
       }
       const data = await res.json() as unknown
-      const records = Array.isArray(data) ? data : isRegistryObject(data) && Array.isArray(data.servers) ? data.servers : []
+      const records = Array.isArray(data) ? data : isRecord(data) && Array.isArray(data.servers) ? data.servers : []
       for (const record of records) {
         const entry = toRegistryEntry(record)
         if (entry) servers.push(entry)
       }
-      const next = isRegistryObject(data) && isRegistryObject(data.metadata) ? registryText(data.metadata.nextCursor) : undefined
+      const next = isRecord(data) && isRecord(data.metadata) ? registryText(data.metadata.nextCursor) : undefined
       if (!next || seen.has(next) || records.length === 0) break
       seen.add(next)
       cursor = next
     }
     return { ok: true, servers }
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : String(err), servers }
+    return { ok: false, error: errorText(err), servers }
   }
 }

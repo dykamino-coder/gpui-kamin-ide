@@ -11,7 +11,7 @@ import path from 'node:path'
 import type { TestContext } from 'node:test'
 import { WebSocket, WebSocketServer } from 'ws'
 import { WorkspaceSessionState } from '../../src/session-state.js'
-import { retryHeld } from '../../../packages/host/move-folder.js'
+import { retryHeld } from '@kamin/bridge-client/node'
 import { startRuntimeProcess } from './runtime-process.js'
 import { waitFrame } from './runtime-protocol.js'
 

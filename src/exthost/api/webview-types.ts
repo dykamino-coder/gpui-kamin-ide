@@ -8,7 +8,7 @@ export interface WebviewOptions {
   enableScripts?: boolean
   enableForms?: boolean
   enableCommandUris?: boolean | readonly string[]
-  localResourceRoots?: readonly URI[] // B7c-2: honored for asWebviewUri/CSP
+  localResourceRoots?: readonly URI[] // honored for asWebviewUri/CSP
   portMapping?: readonly unknown[]
 }
 
@@ -38,7 +38,7 @@ export interface PanelControls {
   hostDispose?: () => void
 }
 
-/** A `WebviewViewProvider` (B7b) — resolveWebviewView is called lazily when the
+/** A `WebviewViewProvider` — resolveWebviewView is called lazily when the
  *  view first becomes visible in the renderer. */
 export interface WebviewViewProvider {
   resolveWebviewView: (view: unknown, context: { state: unknown }, token: unknown) => void | Promise<void>

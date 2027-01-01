@@ -21,6 +21,7 @@ import { publishAttachedState, untilChatTakesInput } from './session-ws-ready'
 import { type Asleep, rememberInSleep, sleepDetails } from './session-ws-sleep-state'
 import { sessionSockets } from './session-ws-sockets'
 import { bindWokenSession } from './session-ws-wake-binding'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 export class SocketSleep {
   asleep: Asleep | null = null
@@ -220,7 +221,7 @@ export class SocketSleep {
   private failed(sleeping: Asleep, created: boolean, err: unknown): void {
     const { socket } = this
     const { id: sessionId } = sleeping.session
-    const error = err instanceof Error ? err.message : String(err)
+    const error = errorText(err)
     errorLog('Session wake failed', { sessionId, error })
     socket.startLost = retryOpening('The chat could not wake', err)
     // A message that comes back brings the reason with it.

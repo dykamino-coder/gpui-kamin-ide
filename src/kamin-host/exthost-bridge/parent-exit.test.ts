@@ -4,7 +4,7 @@ import { PassThrough } from "node:stream"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import type { TreeRoot } from "../../../extensions/claude-bridge/packages/host/process-tree.js"
 import { forkExtHost, type ParentDeps } from "./parent.js"
-import { HOST_STOP_MS } from "./protocol.js"
+import { CHILD_READY, HOST_STOP_MS } from "./protocol.js"
 
 const mocks = vi.hoisted(() => ({ fork: vi.fn(), endProcessTree: vi.fn() }))
 vi.mock("node:child_process", async (load) => ({ ...await load<typeof childProcess>(), fork: mocks.fork }))
@@ -60,6 +60,23 @@ it("never ends a process by the pid of a child that has exited", () => {
   vi.advanceTimersByTime(200)
   expect(children).toHaveLength(2)
   expect(mocks.endProcessTree.mock.calls.map(([root]) => exited(root as TreeRoot))).toEqual([true])
+  void host.dispose()
+})
+
+it("one notice tells that extensions stopped and then that they run again", () => {
+  const shown = (): { id: string; severity: string }[] => vi.mocked(deps.broadcast).mock.calls
+    .filter(([channel]) => channel === "kamin:notification:show").map(([, notice]) => notice as { id: string; severity: string })
+  vi.mocked(deps.broadcast).mockClear()
+  const host = forkExtHost(deps)
+  const ready = { kind: "evt", channel: CHILD_READY, payload: null }
+  children[0]?.emit("message", ready)
+  expect(shown()).toEqual([])
+  children[0]?.exit(1)
+  expect(shown().map(n => n.severity)).toEqual(["error"])
+  vi.advanceTimersByTime(200)
+  children[1]?.emit("message", ready)
+  expect(shown().map(n => n.severity)).toEqual(["error", "info"])
+  expect(new Set(shown().map(n => n.id)).size).toBe(1)
   void host.dispose()
 })
 

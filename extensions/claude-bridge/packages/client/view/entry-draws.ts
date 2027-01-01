@@ -1,12 +1,11 @@
-// Whether a row's renderer draws anything (INC-2026-0071 / BR-22).
+// Whether a row's renderer draws anything.
 //
 // Several entry components decide to render nothing only once they are mounted
-// (AssistantEntry with no visible block, SystemEntry for bookkeeping subtypes or
-// empty content, CompactSummaryEntry without text, an empty tool group).
-// JsonlEntry used to return their vnode anyway, so the viewer mounted an empty
-// wrapper for the row and counted it as drawn. These checks are the single
-// source for both: the components bail out with them, and JsonlEntry returns
-// null up front, which is what the drawable render window counts.
+// (AssistantEntry with no visible block, SystemEntry for bookkeeping subtypes
+// or empty content, CompactSummaryEntry without text, an empty tool group).
+// These checks are the single source for both sides: the components bail out
+// with them, and JsonlEntry returns null up front, so an empty row is not
+// counted as drawn by the render window.
 
 import { promptDisplayText, promptEnding, promptEndingText } from '@kamin/bridge-submissions'
 import type { ChatBlock, ChatRow } from './chat-row.js'

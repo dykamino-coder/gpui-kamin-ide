@@ -7,17 +7,12 @@ import { warnLog } from '../logging'
 import type { SyncUserData } from '@kamin/bridge-contracts/sync-types'
 import type { preparePluginChange } from './plugin-change'
 import { forget, renamedTree, treeFingerprint as fingerprint } from './content-identity'
+import { keepLatest } from '@kamin/bridge-contracts/keep-latest'
 
 // The upload each published tree was last built from, and that tree's content.
 const published = new Map<string, { upload: string; tree: string }>()
-
-// Eviction only forces a fresh content check. Do not retain every project
-// path ever seen by a long-running server.
-function cache<T>(entries: Map<string, T>, key: string, value: T) {
-  entries.delete(key)
-  entries.set(key, value)
-  if (entries.size > 4096) entries.delete(entries.keys().next().value!)
-}
+/** Not every project path a long-running server ever saw. A dropped one is only compared anew. */
+const PUBLISHED_MAX = 4096
 
 const destinationOf = (tokenHash: string, cwd?: string) =>
   cwd ? getProjectSyncDir(tokenHash, cwd) : getUserSyncDir(tokenHash)
@@ -114,7 +109,7 @@ function transactionOn(on: {
         )
       }
       if (!changed) {
-        if (upload !== undefined) cache(published, destination, { upload, tree: candidateContent })
+        if (upload !== undefined) keepLatest(published, destination, { upload, tree: candidateContent }, PUBLISHED_MAX)
         return false
       }
       const backup = `${destination}.previous`
@@ -132,7 +127,7 @@ function transactionOn(on: {
       }
       plugins?.apply()
       renamedTree(candidate, destination)
-      if (upload !== undefined) cache(published, destination, { upload, tree: candidateContent })
+      if (upload !== undefined) keepLatest(published, destination, { upload, tree: candidateContent }, PUBLISHED_MAX)
       else published.delete(destination)
       // A `.previous` left here would be removed by the next reader, all at once.
       const retired = retiredSnapshot(destination)

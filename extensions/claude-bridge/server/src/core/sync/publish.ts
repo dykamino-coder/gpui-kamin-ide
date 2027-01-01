@@ -12,6 +12,7 @@ import { refreshUserConfigurations } from './refresh-configurations'
 import type { Upload } from './request-body'
 import { recordSkillsSnapshot, repeatSkillsSnapshot } from './skills-reload-telemetry'
 import type { SkillsSnapshotUpdate } from './snapshot-files'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 function reportConfigurationError(tokenHash: string, reason: string, projectPath?: string): void {
   for (const session of getAllSessions())
@@ -59,7 +60,7 @@ export function publish<T extends SyncUserData | SyncProjectData>(
       refreshUserConfigurations(owner, projectPath, telemetry, transaction)
       return c.json({ ok: true })
     } catch (err) {
-      const reason = err instanceof Error ? err.message : String(err)
+      const reason = errorText(err)
       warnLog('[sync] Failed to publish', { tokenId: owner, scope, error: reason })
       reportConfigurationError(owner, reason, projectPath)
       return c.json({ error: 'Sync failed', details: reason }, 500)

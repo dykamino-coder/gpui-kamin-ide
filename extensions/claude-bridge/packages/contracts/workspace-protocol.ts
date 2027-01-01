@@ -1,4 +1,5 @@
 import type { WireRefusal } from './wire-versions.js'
+import { isRecord } from './is-record.js'
 // The browser carries existing BridgeHost frames; no alternate tool protocol.
 /** Internal catch-up projection. Omit it to restore every tab after reconnect. */
 export type DeliveryScope = { shown: string } | { receipts: string }
@@ -134,7 +135,7 @@ export type HostFrame = Record<string, unknown>
 
 export function parseClientFrame(raw: string): ClientFrame {
   const frame: unknown = JSON.parse(raw)
-  if (!frame || typeof frame !== 'object' || Array.isArray(frame)) throw new Error('Invalid frame')
+  if (!isRecord(frame)) throw new Error('Invalid frame')
   const f = frame as Record<string, unknown>
   if (f.kind === 'invoke-release') {
     if (!Number.isSafeInteger(f.id) || (f.id as number) < 1 ||

@@ -30,8 +30,8 @@ export function buildLanguages(h: NsHooks, docs: DocumentsApi) {
       const scheme = typeof doc.uri?.scheme === "string" ? doc.uri.scheme : "file"
       return scoreSelector(selector as never, lang, scheme)
     },
-    // B6: completion providers are real — registered into the shared
-    // host-wide LanguageFeatures registry the renderer's Monaco queries.
+    // completion providers are real — registered into the shared
+    // host-wide LanguageFeatures registry the renderer's editor queries.
     // reason: the extension-facing `provider` is untyped at this API boundary;
     // `query()` guards each call (matchesSelector + try/catch) at runtime.
     registerCompletionItemProvider: (selector: unknown, provider: unknown) =>
@@ -88,7 +88,7 @@ export function buildLanguages(h: NsHooks, docs: DocumentsApi) {
     registerDocumentPasteEditProvider: () => new Disposable(() => {}),
     registerInlineCompletionItemProvider: () => new Disposable(() => {}),
     createLanguageStatusItem: () => ({ dispose() {} }),
-    // B6c: diagnostics are real — collections push markers to the renderer's
+    // diagnostics are real — collections push markers to the renderer's
     // Monaco via the shared host-wide registry; getDiagnostics aggregates.
     createDiagnosticCollection: (name?: string) => h.diagnostics.createCollection(name),
     // reason: `uri` is an untyped vscode.Uri at this boundary; the registry's
@@ -129,7 +129,7 @@ export function buildEnv(h: NsHooks) {
 
 export function buildExtensions(h: NsHooks) {
   return {
-    // Installed extensions + built-in facades (#22); a real extension with the
+    // Installed extensions + built-in facades; a real extension with the
     // same id always wins over its builtin facade.
     get all() {
       const real = h.listExtensions()

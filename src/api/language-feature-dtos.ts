@@ -1,10 +1,7 @@
-// Single source of truth for the B6 language-feature WS contract. These DTOs
-// cross the loopback WS verbatim between the kamin-host ext-host (which maps
-// untyped extension results into them) and the renderer's Monaco providers
-// (which map them into Monaco shapes). Both sides import these types from here
-// — previously they were defined twice (host api/* + renderer host-rpc-lang-dtos)
-// and could silently drift. Pure types only: no runtime, so this module is safe
-// to import from either bundle.
+// Single source of truth for the language-feature WS contract. These DTOs cross
+// the loopback WS verbatim between the kamin-host ext-host (which maps untyped
+// extension results into them) and the renderer's editor providers. Pure types
+// only: no runtime, so this module is safe to import from either bundle.
 
 /** 0-based range crossing the WS (renderer adds 1 for Monaco's 1-based lines). */
 export interface RangeDto { startLine: number; startChar: number; endLine: number; endChar: number }

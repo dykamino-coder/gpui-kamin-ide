@@ -98,7 +98,7 @@ export interface ExtensionContextStub {
 
 export function makeContext(extPath: string, subscriptions: Disposable[], extension: ExtensionFacade, storage: StorageHost, extId: string): ExtensionContextStub {
   const extensionUri = URI.file(extPath)
-  // B9: persistence dirs live under the host data root (not the read-only,
+  // persistence dirs live under the host data root (not the read-only,
   // once-VSIX-packaged extension dir). storageUri is undefined with no folder.
   const logUri = URI.file(storage.logDir(extId))
   const globalStorageUri = URI.file(storage.globalStorageDir(extId))

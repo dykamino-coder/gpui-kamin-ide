@@ -8,4 +8,4 @@ export function ownErrors<T extends object>(bridge: T): T {
   return (bridge as { ownErrors?: T }).ownErrors ?? bridge
 }
 
-export const errorText = (error: unknown): string => error instanceof Error ? error.message : String(error)
+export { errorText } from '@kamin/bridge-contracts/error-text'

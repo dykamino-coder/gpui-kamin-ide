@@ -1,6 +1,7 @@
 import type { AgentEvent } from '@kamin/bridge-contracts/agent-events'
 import type { CodexAgentSession } from './codex-session'
 import { MAX_SUBAGENTS, type ChildIdleListener, type SubagentListener } from './codex-subagents'
+import { keepLatest, addLatest } from '@kamin/bridge-contracts/keep-latest'
 
 type Notice = Extract<AgentEvent, { kind: 'notice' }>
 
@@ -19,8 +20,7 @@ export function followActivity(
   // Children whose lifecycle subAgentActivity reports (v2).
   const reported = new Set<string>()
   const report = (thread: string) => {
-    if (reported.size >= MAX_SUBAGENTS * 4) reported.delete(reported.values().next().value!)
-    reported.add(thread)
+    addLatest(reported, thread, MAX_SUBAGENTS * 4)
   }
   const offParent = agent.events.subscribe((event) => {
     if (event.kind === 'notice' && event.activity && event.turnId) {
@@ -28,8 +28,7 @@ export function followActivity(
       report(thread)
       if (kind === 'started') {
         forwarded.delete(thread)
-        if (pending.size >= MAX_SUBAGENTS) pending.delete(pending.keys().next().value!)
-        pending.set(thread, event)
+        keepLatest(pending, thread, event, MAX_SUBAGENTS)
       } else if (['interrupted', 'failed', 'completed'].includes(kind)) {
         pending.delete(thread)
         if (forwarded.has(thread)) return
@@ -61,8 +60,7 @@ export function followActivity(
     const start = pending.get(id)
     if (!start?.activity) return
     pending.delete(id)
-    if (forwarded.size >= MAX_SUBAGENTS) forwarded.delete(forwarded.values().next().value!)
-    forwarded.add(id)
+    addLatest(forwarded, id, MAX_SUBAGENTS)
     parent({
       ...start,
       at: event.at,

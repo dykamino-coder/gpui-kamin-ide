@@ -17,6 +17,7 @@ import type { HookResult } from './session-tab-ports.js'
 import { commandSnapshot, mcpActivity } from './tab-command-events.js'
 import type { TabToolCatalog } from './tab-hooks.js'
 import type { TabSession } from './tab-session.js'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 type McpCall = Parameters<typeof handleMcpCall>[1]
 
@@ -86,7 +87,7 @@ export class TabTools {
     try {
       result = await this.runHook(msg)
     } catch (err) {
-      result = { stdout: '', stderr: err instanceof Error ? err.message : String(err), exitCode: 1, outcome: 'error', durationMs: 0 }
+      result = { stdout: '', stderr: errorText(err), exitCode: 1, outcome: 'error', durationMs: 0 }
     }
     reply({ type: 'hook:response', requestId: msg.requestId, result })
   }

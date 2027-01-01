@@ -20,7 +20,7 @@ export function buildInvokeTable(host: ExtHost, revive: (arg: unknown) => unknow
   const s = (v: unknown) => v as string
   const n = (v: unknown) => v as number
   return {
-    // ── диагностика памяти (#74) — зовётся родителем из kamin:diag:* ──
+    // ── диагностика памяти — зовётся родителем из kamin:diag:* ──
     "diag:memory": () => ({ pid: process.pid, ...process.memoryUsage() }),
     "diag:heapSnapshot": async (dir) =>
       (await import("node:v8")).writeHeapSnapshot(joinPath(s(dir), `exthost-${process.pid}.heapsnapshot`)),
@@ -31,7 +31,7 @@ export function buildInvokeTable(host: ExtHost, revive: (arg: unknown) => unknow
     setExtensionEnabled: (id, enabled) => host.setExtensionEnabled(s(id), enabled as boolean),
     installExtension: (extDir) => host.installExtension(s(extDir)),
     uninstallExtension: (id) => host.uninstallExtension(s(id)),
-    // ── language features (B6) ──
+    // ── language features ──
     provideCompletionItems: (uri, line, char, tk, tc) =>
       host.provideCompletionItems(s(uri), n(line), n(char), tk as number | undefined, tc as string | undefined),
     provideHover: (uri, line, char) => host.provideHover(s(uri), n(line), n(char)),
@@ -55,7 +55,7 @@ export function buildInvokeTable(host: ExtHost, revive: (arg: unknown) => unknow
     provideCodeActions: (uri, range) => host.provideCodeActions(s(uri), range as never),
     provideDocumentSemanticTokens: (uri) => host.provideDocumentSemanticTokens(s(uri)),
     provideWorkspaceSymbols: (query) => host.provideWorkspaceSymbols(s(query)),
-    // ── webviews (B7) ──
+    // ── webviews ──
     webviewMessage: (id, msg, owner) => host.webviewMessage(s(id), msg, typeof owner === "string" ? owner : undefined),
     webviewMessages: (id, msgs, owner) => host.webviewMessages(s(id), Array.isArray(msgs) ? msgs : [], typeof owner === "string" ? owner : undefined),
     webviewViewState: (id, active, visible, column) => { host.webviewViewState(s(id), active as boolean, visible as boolean, typeof column === "number" ? column : undefined) },
@@ -65,7 +65,7 @@ export function buildInvokeTable(host: ExtHost, revive: (arg: unknown) => unknow
     restoreWebviews: () => { host.restoreWebviews() },
     webviewPersistState: (id, state, provider, hasState, project, owner) => host.webviewPersistState(s(id), state, typeof provider === "string" ? provider : undefined, hasState !== false, project as string | null | undefined, typeof owner === "string" ? owner : undefined),
     flushWebviewState: () => host.flushWebviewState() && flushChildStorage(),
-    // ── tree views (B7b/B10) ──
+    // ── tree views ──
     treeGetChildren: (viewId, handle) => host.treeGetChildren(s(viewId), handle as string | undefined),
     treeReportSelection: (viewId, handles) => { host.treeReportSelection(s(viewId), handles as string[]) },
     treeReportExpansion: (viewId, handle, expanded) => { host.treeReportExpansion(s(viewId), s(handle), expanded as boolean) },
@@ -80,7 +80,7 @@ export function buildInvokeTable(host: ExtHost, revive: (arg: unknown) => unknow
     fileDecorations: (fsPaths) => Promise.all((fsPaths as string[]).map((path) => host.fileDecoration(path).catch(() => null))),
     statusBarSnapshot: () => host.statusBarSnapshot(),
     diagnosticsSnapshot: () => host.diagnosticsSnapshot(),
-    // ── renderer Monaco doc/editor sync (B5/B5b) — fed straight to the
+    // ── document/editor sync of the renderer — fed straight to the
     //    in-child mirror services so textDocuments/activeTextEditor track ──
     "doc:open": (doc, owner) => { documents.syncDocOpen(doc as documents.DocState, tabOwner(owner)) },
     "doc:change": (uri, changes, version) => { documents.syncDocChange(s(uri), changes as documents.DocChange[], n(version)) },

@@ -4,6 +4,7 @@
 // thinking, error, error_code, exit_code, tool_calls[{name, args}], media,
 // truncated_fields}. type/status/source are the CLI's enum names without the
 // CORTEX_STEP_TYPE_/STATUS_/SOURCE_ prefix (agy 1.5.24).
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 export type StepKind =
   /** The user's message. */
@@ -203,12 +204,10 @@ export function userRequest(content: string, modeCommands: readonly string[] = [
   return command ? text.slice(command.length + 1) : text
 }
 
-const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
-
 /** Tool call arguments: agy writes each value JSON-encoded ("\"ls\"", "5000",
  *  "true"); a value that is not valid JSON stays as written. */
 export function toolArgs(args: unknown): Record<string, unknown> {
-  if (!object(args)) return {}
+  if (!isRecord(args)) return {}
   return Object.fromEntries(
     Object.entries(args).map(([key, value]) => {
       if (typeof value !== 'string') return [key, value]
@@ -231,12 +230,12 @@ export function canonicalAntigravityToolCall(
   call: unknown,
   knownServers: readonly string[] = KNOWN_EAGER_MCP_SERVERS,
 ): { name: string; input: Record<string, unknown> } | null {
-  if (!object(call) || typeof call.name !== 'string') return null
+  if (!isRecord(call) || typeof call.name !== 'string') return null
   const args = toolArgs(call.args)
   if (call.name === 'call_mcp_tool' && typeof args.ToolName === 'string' && args.ToolName) {
     const server = typeof args.ServerName === 'string' && args.ServerName ? args.ServerName : 'mcp'
     const rawInput = args.Arguments
-    const input: Record<string, unknown> = object(rawInput)
+    const input: Record<string, unknown> = isRecord(rawInput)
       ? rawInput
       : rawInput !== undefined && rawInput !== null
         ? { value: rawInput }
@@ -267,14 +266,14 @@ export interface AntigravitySubagent {
 
 /** CLI 1.5.30 sends a single agent directly. Older versions batch Subagents. */
 export function antigravitySubagents(call: unknown): AntigravitySubagent[] | null {
-  if (!object(call) || call.name !== 'invoke_subagent') return null
+  if (!isRecord(call) || call.name !== 'invoke_subagent') return null
   const args = toolArgs(call.args)
   if ('Subagents' in args && 'TypeName' in args) return null
   const list = 'Subagents' in args ? args.Subagents : [args]
   if (!Array.isArray(list) || !list.length) return null
   const subagents: AntigravitySubagent[] = []
   for (const entry of list) {
-    if (!object(entry) || typeof entry.TypeName !== 'string' || !entry.TypeName) return null
+    if (!isRecord(entry) || typeof entry.TypeName !== 'string' || !entry.TypeName) return null
     subagents.push({
       typeName: entry.TypeName,
       role: typeof entry.Role === 'string' ? entry.Role : '',
@@ -303,7 +302,7 @@ export function canonicalAntigravityToolUses(call: unknown): Array<{ name: strin
  *  {ServerName, ToolName, Arguments} or by the eager name `mcp_<server>_<tool>`
  *  (toolclassify.unwrapMcpToolCallVariants; there is no `mcp__` form). */
 export function bridgeToolName(call: unknown, server: string): string | undefined {
-  if (!object(call) || typeof call.name !== 'string') return undefined
+  if (!isRecord(call) || typeof call.name !== 'string') return undefined
   if (call.name === 'call_mcp_tool') {
     const args = toolArgs(call.args)
     return args.ServerName === server && typeof args.ToolName === 'string' ? args.ToolName : undefined

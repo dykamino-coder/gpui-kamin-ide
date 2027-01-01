@@ -1,4 +1,5 @@
 import type { AgentEvent } from '@kamin/bridge-contracts/agent-events'
+import { keepLatest } from '@kamin/bridge-contracts/keep-latest'
 
 interface Turn {
   requests: Set<string>
@@ -27,9 +28,8 @@ export class CodexSubmissionRows {
     const value = request ? event.clientUserMessageId : event.id
     let turn = this.turns.get(key)
     if (!turn) {
-      if (this.turns.size >= 32) this.turns.delete(this.turns.keys().next().value!)
       turn = { requests: new Set(), rows: new Set(), pending: [], waitingForRow: request }
-      this.turns.set(key, turn)
+      keepLatest(this.turns, key, turn, 32)
     }
     const seen = request ? turn.requests : turn.rows
     if (value && seen.has(value)) return

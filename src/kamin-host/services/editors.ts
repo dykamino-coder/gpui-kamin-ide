@@ -2,7 +2,7 @@
 import { isAbsolute } from "node:path"
 import type { SessionEditorSelection } from "../../exthost/host-services.js"
 
-// Active-editor + selection mirror (B5b-2a). The renderer (Monaco) is the
+// Active-editor + selection mirror. The renderer is the
 // source of truth for which document is focused and where the cursor/selection
 // is; it reports over the WS and this store mirrors it so the extension host's
 // `window.activeTextEditor` / `onDidChangeTextEditorSelection` reflect reality.

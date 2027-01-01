@@ -1,6 +1,6 @@
 // One line of agy's transcript.jsonl as a step of the trajectory.
-import { object } from './antigravity-cursor-validation'
 import { FINISHED_STATUSES, HIDDEN_STATUSES, UNFINISHED_STATUSES } from './antigravity-steps'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 export interface NativeStep {
   row: Record<string, unknown> & { type: string; status: string }
@@ -19,7 +19,7 @@ export function nativeStep(line: string, diagnostic: (reason: string) => void): 
     diagnostic('invalid JSON')
     return null
   }
-  if (!object(row) || typeof row.type !== 'string' || typeof row.status !== 'string') {
+  if (!isRecord(row) || typeof row.type !== 'string' || typeof row.status !== 'string') {
     diagnostic('non-step record')
     return null
   }

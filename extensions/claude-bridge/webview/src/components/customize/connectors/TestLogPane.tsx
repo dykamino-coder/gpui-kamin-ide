@@ -6,19 +6,12 @@ import { copyWithFeedback } from '../../../lib/clipboard'
 import { errorText, ownErrors } from '../../../lib/own-errors'
 import { PanelError } from '../../ui/PanelError'
 import styles from './TestLogPane.module.css'
+import { plural } from '@kamin/bridge-contracts/number-format'
+import { logClockMs } from '../../../lib/log-clock'
 
 interface LogEntry { ts: number; level: string; msg: string }
 
 interface Props { serverId: string }
-
-function formatTime(ts: number): string {
-  const d = new Date(ts)
-  const hh = String(d.getHours()).padStart(2, '0')
-  const mm = String(d.getMinutes()).padStart(2, '0')
-  const ss = String(d.getSeconds()).padStart(2, '0')
-  const ms = String(d.getMilliseconds()).padStart(3, '0')
-  return `${hh}:${mm}:${ss}.${ms}`
-}
 
 export function TestLogPane({ serverId }: Props): JSX.Element {
   const bridge = useBridge()
@@ -73,7 +66,7 @@ export function TestLogPane({ serverId }: Props): JSX.Element {
   }
 
   async function handleCopy(): Promise<void> {
-    const text = entries.map(e => `${formatTime(e.ts)} [${e.level}] ${e.msg}`).join('\n')
+    const text = entries.map(e => `${logClockMs(e.ts)} [${e.level}] ${e.msg}`).join('\n')
     await copyWithFeedback(text, 'Log copied')
   }
 
@@ -81,7 +74,7 @@ export function TestLogPane({ serverId }: Props): JSX.Element {
     <div class={styles.pane}>
       <div class={styles.header}>
         <span class={styles.title}>Connection log</span>
-        <span class={styles.count}>{entries.length} line{entries.length === 1 ? '' : 's'}</span>
+        <span class={styles.count}>{plural(entries.length, 'line')}</span>
         <div class={styles.spacer} />
         <Button onClick={handleCopy} disabled={entries.length === 0}>Copy</Button>
         <Button variant="danger" onClick={handleClear} disabled={entries.length === 0}>Clear</Button>
@@ -93,7 +86,7 @@ export function TestLogPane({ serverId }: Props): JSX.Element {
         )}
         {entries.map((e, i) => (
           <div key={i} class={`${styles.row} ${styles[`lvl-${e.level}`] ?? ''}`}>
-            <span class={styles.ts}>{formatTime(e.ts)}</span>
+            <span class={styles.ts}>{logClockMs(e.ts)}</span>
             <span class={styles.level}>{e.level}</span>
             <span class={styles.msg}>{e.msg}</span>
           </div>

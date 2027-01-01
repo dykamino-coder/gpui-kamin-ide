@@ -24,12 +24,13 @@ import {
 } from './mcp-methods-data'
 import { handleElicitationCreate } from './mcp-methods-elicitation'
 import { handleSubscriptionsListen, handleTasksGet } from './mcp-methods-tasks'
-import { MODERN_MCP, modernRequest, record } from './mcp-modern'
+import { MODERN_MCP, modernRequest } from './mcp-modern'
 import { jsonRpcError, logMcpRequest, type JsonRpcRequest } from './mcp-request'
 import { mcpRequestContext, type McpRequestContext } from './mcp-request-context'
 import { openToolNotificationStream } from './mcp-tool-notify'
 import { handleToolsCall } from './mcp-tools-call'
 import { getSession } from './session-manager'
+import { recordOf } from '@kamin/bridge-contracts/is-record'
 
 const METHODS: Record<string, (context: McpRequestContext) => Promise<Response>> = {
   'server/discover': handleServerDiscover,
@@ -62,7 +63,7 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
     return c.json(jsonRpcError(undefined, -32700, 'Parse error'), 400)
   }
   if (
-    !record(body) ||
+    !recordOf(body) ||
     body.jsonrpc !== '2.0' ||
     typeof body.method !== 'string' ||
     (body.id !== undefined && typeof body.id !== 'string' && typeof body.id !== 'number')

@@ -1,4 +1,4 @@
-// Each load of an extension owns its module graph (audit H29). Node caches
+// Each load of an extension owns its module graph. Node caches
 // modules for the life of the process — CommonJS by file name, ESM by URL —
 // so a reinstall over the same path, or a re-enable, would otherwise run the
 // code of the first load. CommonJS: the load drops every cached module under

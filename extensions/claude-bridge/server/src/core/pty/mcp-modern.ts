@@ -5,19 +5,17 @@ import {
   type McpHandshakeRevision,
 } from '@kamin/bridge-contracts/mcp-revisions'
 import type { PtySession } from '../types/pty'
+import { recordOf } from '@kamin/bridge-contracts/is-record'
 
 export const MODERN_MCP = MCP_SERVER_STATELESS_REVISION
 export const TASK_EXTENSION = 'io.modelcontextprotocol/tasks'
-export function record(value: unknown): Record<string, unknown> | undefined {
-  return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined
-}
 export function modernRequest(
   body: { method: string; params?: unknown },
   header: (name: string) => string | undefined,
   session?: Pick<PtySession, 'mcpProtocolVersion'>,
 ): { modern: boolean; error?: { code: number; message: string; data?: unknown } } {
-  const params = record(body.params)
-  const meta = record(params?._meta)
+  const params = recordOf(body.params)
+  const meta = recordOf(params?._meta)
   const version = meta?.['io.modelcontextprotocol/protocolVersion']
   const headerVersion = header('MCP-Protocol-Version')
   const modern =
@@ -36,7 +34,7 @@ export function modernRequest(
         data: { supported: [MODERN_MCP], requested: version },
       },
     }
-  if (!record(meta?.['io.modelcontextprotocol/clientCapabilities']))
+  if (!recordOf(meta?.['io.modelcontextprotocol/clientCapabilities']))
     return { modern: true, error: { code: -32602, message: 'Missing clientCapabilities' } }
   // Every request names its revision: the session's request log records it.
   if (session) session.mcpProtocolVersion = MODERN_MCP
@@ -63,7 +61,7 @@ export function modernRequest(
   return { modern: true }
 }
 export function supportsTasks(params: unknown): boolean {
-  const meta = record(record(params)?._meta)
-  const extensions = record(record(meta?.['io.modelcontextprotocol/clientCapabilities'])?.extensions)
-  return record(extensions?.[TASK_EXTENSION]) !== undefined
+  const meta = recordOf(recordOf(params)?._meta)
+  const extensions = recordOf(recordOf(meta?.['io.modelcontextprotocol/clientCapabilities'])?.extensions)
+  return recordOf(extensions?.[TASK_EXTENSION]) !== undefined
 }

@@ -68,6 +68,8 @@ pub(crate) use input::{
     wheel as probe_mouse_wheel,
 };
 pub(crate) use key_codes::char_vk;
+#[cfg(windows)]
+pub(crate) use key_codes::windows_key_code;
 pub(crate) use keyboard::probe_key;
 #[cfg(feature = "probe")]
 pub(crate) use keyboard::probe_key_code;

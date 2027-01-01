@@ -7,6 +7,7 @@ import { BASH_ID_REQUIRED, backgroundShellId } from './shell-background-id'
 import type { BackgroundOutput } from './shell-output-tail'
 import type { McpResult } from './shell-result'
 import { stopBackgroundProcess } from './shell-stop'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 // Only trusted runtime metadata identifies the session that owns the cursor.
 function ownedOutput(id: number, context?: ToolCallContext): BackgroundOutput | undefined {
@@ -60,7 +61,7 @@ export async function killBackgroundShell(input: Record<string, unknown>, contex
   } catch (e) {
     out.stopped = false
     shellChanged(out)
-    return errorResult(`Failed to kill shell ${bgId}: ${e instanceof Error ? e.message : String(e)}`)
+    return errorResult(`Failed to kill shell ${bgId}: ${errorText(e)}`)
   }
   return textResult(`Killed background shell ${bgId}.`)
 }

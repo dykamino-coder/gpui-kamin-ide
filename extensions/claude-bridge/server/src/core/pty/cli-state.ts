@@ -35,6 +35,10 @@ export class CliState {
     return this.osc === 'blocked'
   }
 
+  get shown() {
+    return { blocked: this.blocked, working: this.working(), idle: this.osc === 'idle' }
+  }
+
   get turnEnded(): boolean {
     return this.osc === 'done' || this.osc === 'error'
   }

@@ -38,31 +38,6 @@ pub fn owns_context_menu(exe: &Path, install_dir: Option<&Path>) -> bool {
     !normalized_dir(dir).is_empty() && normalized_dir(dir) == normalized_dir(exe_dir)
 }
 
-/// Одно строковое значение реестра через `reg query`; None — ключа нет.
-#[cfg(windows)]
-fn read_reg_value(hk_key: &str, name: &str) -> Option<String> {
-    use std::os::windows::process::CommandExt as _;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let out = std::process::Command::new("reg")
-        .args(["query", hk_key, "/v", name])
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-        .ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    let text = String::from_utf8_lossy(&out.stdout);
-    for line in text.lines() {
-        if let Some(pos) = line.find("REG_SZ") {
-            let val = line[pos + "REG_SZ".len()..].trim();
-            if !val.is_empty() {
-                return Some(val.to_string());
-            }
-        }
-    }
-    None
-}
-
 /// Explorer агрессивно кэширует иконку пункта меню — после смены exe нужен
 /// broadcast «ассоциации изменились», иначе висит старая.
 #[cfg(windows)]
@@ -89,7 +64,7 @@ pub fn register_context_menu() {
     let Ok(exe) = std::env::current_exe() else {
         return;
     };
-    let install_dir = read_reg_value(INSTALL_KEY, "InstallDir");
+    let install_dir = crate::reg_query::text(INSTALL_KEY, "InstallDir");
     if !owns_context_menu(&exe, install_dir.as_deref().map(Path::new)) {
         return; // не установленная копия: меню принадлежит установке
     }
@@ -107,7 +82,8 @@ pub fn register_context_menu() {
         .unwrap_or(0);
     let fingerprint = format!("{exe_str}|{mtime}");
     let root0 = format!("HKCU\\{}", MENU_KEYS[0]);
-    let changed = read_reg_value(&root0, "_Fingerprint").as_deref() != Some(fingerprint.as_str());
+    let changed =
+        crate::reg_query::text(&root0, "_Fingerprint").as_deref() != Some(fingerprint.as_str());
     if !changed {
         return; // уже указывает на этот exe этой сборки
     }

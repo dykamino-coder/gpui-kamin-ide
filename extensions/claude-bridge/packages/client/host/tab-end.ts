@@ -75,8 +75,8 @@ export function disconnectTab<S extends TabSocket>(tab: TabSession<S>, asked: Di
   // A transient disconnect keeps the mirror. SessionEnd owns it until its last write.
   if (terminal && !waitingForClose) void history.mirror?.close()
   if (terminal) {
-    // A pending idle notice ends with its session: it used to announce
-    // "Session finished" for a tab already closed.
+    // A pending idle notice ends with its session: "Session finished" must not
+    // come for a tab already closed.
     tab.idle.dispose()
     tab.ports.shells.disposeAll(tab.tabId)
     tab.renewTodos()

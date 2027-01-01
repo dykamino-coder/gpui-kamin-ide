@@ -7,6 +7,8 @@ import { matcherAccepts, toolNames } from './tool-names'
 import { nativeConversationIdentity } from '../pty/session-conversation-identity'
 import type { PtySession } from '../types/pty'
 import type { HookExecutionResult, RegisteredHook } from './types'
+import { keepLatest } from '@kamin/bridge-contracts/keep-latest'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 const consumed = new WeakSet<RegisteredHook>()
 const runningOnce = new WeakSet<RegisteredHook>()
@@ -53,8 +55,7 @@ export function offerTaskPermission(session: PtySession, id: string, tool: strin
   if (offer.permissionHook) {
     let ids = offers.get(session.ws)
     if (!ids) offers.set(session.ws, (ids = new Map()))
-    if (!ids.has(id)) ids.set(id, 'pending')
-    if (ids.size > 256) ids.delete(ids.keys().next().value!)
+    if (!ids.has(id)) keepLatest(ids, id, 'pending', 256)
   }
   return offer
 }
@@ -71,8 +72,7 @@ export function takeTaskPermission(session: PtySession, id: string) {
 
 const failed = 'PermissionRequest hook failed. Check the hook log.'
 const denied = 'Permission denied by PermissionRequest hook'
-const record = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === 'object' && !Array.isArray(value)
+const record = (value: unknown): value is Record<string, unknown> => isRecord(value)
 
 function refusal(result: HookExecutionResult): string | undefined {
   if (result.exitCode === 2) return denied

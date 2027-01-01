@@ -1,4 +1,4 @@
-// `vscode.workspace.getConfiguration` + `onDidChangeConfiguration` (B2).
+// `vscode.workspace.getConfiguration` + `onDidChangeConfiguration`.
 // Split from ns-workspace.ts to keep both under the 250-LOC ceiling and so
 // the config logic is independently testable (ns-config.test.ts). Bridged
 // to the host config layers via the injected `ConfigHost` (host-services.ts).

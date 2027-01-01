@@ -7,6 +7,7 @@ import { substituteArguments } from './component-arguments'
 import { bridgePromptText } from './bridge-prompts'
 import type { ChatCommandEntry } from '@kamin/bridge-contracts/bridge-prompt-commands'
 import { runPromptExpansion } from '../hooks/bridge-lifecycle'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 export { COMPONENT_URI }
 function usesCatalog(session: PtySession): boolean {
@@ -22,7 +23,7 @@ function currentCatalog(session: PtySession) {
     return captureComponents(session)
   } catch (error) {
     // A catalog failure never refuses a message: it is delivered as typed, as on main.
-    logger.warn('User component catalog unavailable', { error: error instanceof Error ? error.message : String(error) })
+    logger.warn('User component catalog unavailable', { error: errorText(error) })
     return undefined
   }
 }

@@ -1,4 +1,4 @@
-// Host-side status-bar registry (B8). Extensions call
+// Host-side status-bar registry. Extensions call
 // `window.createStatusBarItem(...)`; the returned item's mutations (text /
 // tooltip / command / show / hide / dispose) broadcast to the renderer's
 // StatusBar component, which renders contributed items alongside the built-ins.

@@ -12,11 +12,12 @@ import { pluginDependencies } from '../plugins/dependency-requirements'
 import { pluginManifestObjectAsync } from '../plugins/manifest-file'
 import { pluginDataDir, splitPluginId } from '../plugins/plugin-id'
 import { collectPluginHooks } from '../plugins/hook-declarations'
-import { assertCopy, ChangedCopy, field, isObject, objectOf, put, type Context, type CopyReport, type Failed, type Found, type Json } from './found'
+import { assertCopy, ChangedCopy, field, objectOf, put, type Context, type CopyReport, type Failed, type Found, type Json } from './found'
 import { hooksOf, whatRuns } from './settings'
 import { copyTree, readTree } from './tree'
 import { findMarketplaces } from './marketplaces'
 import { changeTogether } from './paired'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 export interface PluginFiles {
   /** The folder of the source: a plugin outside of it stays where it is. */
@@ -40,7 +41,7 @@ export interface PluginFiles {
 type Row = Json & { installPath: string }
 const rowsOf = (installed: Json, id: string): Row[] => {
   const rows = field(objectOf(installed.plugins), id)
-  return Array.isArray(rows) ? rows.filter((row): row is Row => isObject(row) && typeof row.installPath === 'string') : []
+  return Array.isArray(rows) ? rows.filter((row): row is Row => isRecord(row) && typeof row.installPath === 'string') : []
 }
 /** What tells one copy of a plugin from another: files inside of it are not compared. */
 const versions = (rows: Row[]): unknown =>
@@ -117,10 +118,10 @@ async function onePlugin(context: Context, files: PluginFiles, catalogs: PluginC
   const { installPath: from } = rows[0]!
   const ownManifest = files.form ? files.form.manifest(from) : objectOf(await pluginManifestObjectAsync(from))
   const market = field(files.marketplaces, marketplace)
-  const entry = isObject(market) && typeof market.installLocation === 'string' ? catalogs.entry(name, marketplace) : null
+  const entry = isRecord(market) && typeof market.installLocation === 'string' ? catalogs.entry(name, marketplace) : null
   const manifest = mergePluginDeclarations(from, name, entry ?? null, ownManifest)
   const wanted = [
-    ...(isObject(field(files.marketplaces, marketplace)) ? [`marketplace/${marketplace}`] : []),
+    ...(isRecord(field(files.marketplaces, marketplace)) ? [`marketplace/${marketplace}`] : []),
     ...pluginDependencies(manifest, marketplace).filter((one) => rowsOf(files.installed, one.id).length).map((one) => `plugin/${one.id}`),
   ]
   const events = new Set<string>()
@@ -202,7 +203,7 @@ export async function findPlugins(context: Context, files: PluginFiles, failed: 
   const ids = (files.installed.version ?? 2) === 2 ? Object.keys(objectOf(files.installed.plugins)) : []
   const own = readOwn('installedPlugins')
   const roots = Object.entries(files.marketplaces).flatMap(([name, entry]) =>
-    isObject(entry) && typeof entry.installLocation === 'string' ? [[name, entry.installLocation]] : [])
+    isRecord(entry) && typeof entry.installLocation === 'string' ? [[name, entry.installLocation]] : [])
   const catalogs = new PluginCatalog(Object.fromEntries(roots))
   const settings = readOwn('settings')
   const credentials = readOwn('credentials')

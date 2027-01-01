@@ -1,5 +1,6 @@
 import { Button } from '../ui/Button'
 import type { JSX } from 'preact'
+import { plural } from '@kamin/bridge-contracts/number-format'
 
 const PREVIEW_CHARS = 80
 
@@ -14,7 +15,7 @@ export function ReturnedMessage({ message, files, reason, onSettle }: {
 }): JSX.Element {
   const line = message.replace(/\s+/g, ' ').trim()
   const preview = line.length > PREVIEW_CHARS ? `${line.slice(0, PREVIEW_CHARS - 1)}…` : line
-  const attached = files ? ` (${files} attached file${files === 1 ? '' : 's'})` : ''
+  const attached = files ? ` (${plural(files, 'attached file')})` : ''
   return <div role="alert" data-workspace-draft="returned" class="ws-draft-status">
     <span><i class="fas fa-rotate-left" aria-hidden="true" />
       <span>{reason && <>{reason}<br /></>}Your message was not sent{preview ? <>: <q>{preview}</q></> : ''}{attached}. What you typed after it stays in the input.</span></span>

@@ -24,12 +24,12 @@ import type { ConfigStore } from "./main/config/store"
 import type { HttpRequest as ServerFetchInit } from '@kamin/bridge-client/host'
 import { BridgeHttp } from '@kamin/bridge-client/host'
 import { showTimedNotice } from "./main/notifications/toast-window"
+import { errorText } from "@kamin/bridge-contracts/error-text"
 
 export function registerCoreIpc(context: vscode.ExtensionContext, configStore: Pick<ConfigStore, "get">, tabs: TabManager): void {
   ipcMain.handle("get-version", () => String(context.extension.packageJSON.version ?? ""))
   ipcMain.handle("vscode:is-available", () => false)
   ipcMain.handle('whisper:transcribe', (_e: IpcMainInvokeEvent, base64: string, mime: string) => transcribeAudio(configStore.get(), base64, mime))
-  ipcMain.on("vscode:open", () => {})
   ipcMain.on("theme:set", () => {})
 
   // Clipboard via the host — the sandboxed webview (opaque origin) can't use
@@ -46,7 +46,7 @@ export function registerCoreIpc(context: vscode.ExtensionContext, configStore: P
 
   // Notifications go to KaminIDE's SHARED notification UI (not a Bridge-owned
   // toast overlay) — the extension shows them via vscode.window.show*Message.
-  // The webview's own duration rides along (BR-23: it used to be dropped here).
+  // The webview's own duration rides along.
   ipcMain.on("show-notification", (_e: unknown, severity: string, message: string, durationMs?: unknown) => {
     const m = String(message ?? "")
     if (!m) return
@@ -112,7 +112,7 @@ export function registerCoreIpc(context: vscode.ExtensionContext, configStore: P
       const buf = await fs.promises.readFile(filePath)
       return { ok: true, base64: buf.toString("base64"), mimeType: imageMime(filePath) ?? "application/octet-stream" }
     } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+      return { ok: false, error: errorText(err) }
     }
   })
 
@@ -149,7 +149,7 @@ export function registerCoreIpc(context: vscode.ExtensionContext, configStore: P
       await fs.promises.writeFile(uri.fsPath, opts.text ?? "", "utf8")
       return { ok: true, filePath: uri.fsPath }
     } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+      return { ok: false, error: errorText(err) }
     }
   })
 }

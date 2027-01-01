@@ -60,7 +60,8 @@ pub struct SearchOverlays {
     pub ws_input: Option<Entity<InputState>>,
     pub ws_sub: Option<gpui::Subscription>,
     pub ws_results: Vec<crate::ui::workspace_symbols::SymbolHit>,
-    pub ws_query_len: usize,
+    /// Строка вместо списка, пока он пуст: ищем, не нашли, искать некому.
+    pub ws_says: Option<&'static str>,
 }
 
 impl SearchOverlays {

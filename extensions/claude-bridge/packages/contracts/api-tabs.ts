@@ -20,10 +20,10 @@ export interface TabsApi {
   onTabCreated(callback: (tab: TabInfo) => void): () => void
   onTabClosed(callback: (tabId: string) => void): () => void
   onTabSwitched(callback: (tabId: string | null, sequence?: number, generation?: number, receipt?: { choice?: number; request?: string }) => void): () => void
-  /** `revision`: the host's list revision (tab:list-snapshot numbers the same list);
-   *  `generation` orders the lists of a restarted host after those of the old one. */
   /** For a page of one chat: the chat it stands for has changed its place. */
   onOnePage(callback: (one: OnePage) => void): () => void
+  /** `revision`: the host's list revision (tab:list-snapshot numbers the same list);
+   *  `generation` orders the lists of a restarted host after those of the old one. */
   onTabListChanged(callback: (tabs: TabInfo[], revision?: number, generation?: number) => void): () => void
   saveTabsState(tabs: PersistedTabState[]): Promise<{ ok: boolean; error?: string }>
   restoreTabsState(): Promise<PersistedTabState[]>

@@ -1,7 +1,8 @@
-import { isObject, readSettingFile, readJsonStore } from '../utils/json-store'
+import { readSettingFile, readJsonStore } from '../utils/json-store'
 import { replaceFile } from '../utils/replace-file'
 import fs from 'node:fs'
 import path from 'node:path'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 /** Bridge's settings of one chat's agy, passed with `--settings` ("Settings
  *  for this session only, never saved: a JSON object of settings.json keys",
@@ -44,11 +45,11 @@ export function forgetSharedBridgeSettings(home: string, appDir: string, statusC
   if (!Object.keys(settings).length) return
   const next: Record<string, unknown> = { ...settings }
   const ours = bridgeSettings(statusCommand) as { permissions: { allow: string[]; deny: string[] } }
-  if (record(next.statusLine) && next.statusLine.command === statusCommand) delete next.statusLine
+  if (isRecord(next.statusLine) && next.statusLine.command === statusCommand) delete next.statusLine
   if (next.agentMode === '') delete next.agentMode
   if (next.toolPermission === 'request-review') delete next.toolPermission
   if (next.enableTerminalSandbox === false) delete next.enableTerminalSandbox
-  if (record(next.permissions)) {
+  if (isRecord(next.permissions)) {
     const legacy = new Set([...ours.permissions.allow, ...ours.permissions.deny, 'unsandboxed(*)'])
     const kept = Object.fromEntries(
       Object.entries(next.permissions).map(([k, v]) => [k, Array.isArray(v) ? v.filter((r) => !legacy.has(r)) : v]),
@@ -60,7 +61,7 @@ export function forgetSharedBridgeSettings(home: string, appDir: string, statusC
   const trusted = readSettingFile(
     ownFile,
     (value): value is { dirs: string[] } =>
-      isObject(value) && Array.isArray(value.dirs) && value.dirs.every((d) => typeof d === 'string'),
+      isRecord(value) && Array.isArray(value.dirs) && value.dirs.every((d) => typeof d === 'string'),
   )
   const owned = new Set(trusted?.dirs)
   if (Array.isArray(next.trustedWorkspaces) && owned.size)
@@ -69,7 +70,6 @@ export function forgetSharedBridgeSettings(home: string, appDir: string, statusC
   fs.rmSync(ownFile, { force: true })
 }
 
-const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : [])
 
 /** The forms agy may see the directory under: as given and with links resolved. */
@@ -87,7 +87,7 @@ export function directoryForms(dir: string): string[] {
 export function mergeJson(file: string, keys: Record<string, unknown>): void {
   const current = readJsonStore<unknown>(file)
   const merged = { ...current, ...keys }
-  if (record(keys.permissions) && record(current.permissions)) {
+  if (isRecord(keys.permissions) && isRecord(current.permissions)) {
     const ours = keys.permissions
     const theirs = current.permissions
     merged.permissions = Object.fromEntries(

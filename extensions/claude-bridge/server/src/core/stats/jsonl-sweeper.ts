@@ -10,6 +10,7 @@ import { fillPastModelsOnce } from './model-estimates'
 import { sweepCache, type JsonlFileInfo } from './sweep-cache'
 import { SWEEP_BATCH_BYTES, sweepFile, type SweepResult } from './sweep-file'
 import { listTranscripts, withModifiedTimes } from './sweep-files'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 const { clearInterval, setInterval, setTimeout } = registeredTimers('core.stats.jsonl-sweeper')
 
@@ -35,7 +36,7 @@ export async function sweepAll(): Promise<{ files: number; inserted: number }> {
         const read = await sweepFile(info, SWEEP_SLICE_BYTES).catch((error): SweepResult => {
           warnLog('jsonl-sweeper processOneFile failed', {
             path: info.path,
-            error: error instanceof Error ? error.message : String(error),
+            error: errorText(error),
           })
           return { inserted: 0 }
         })

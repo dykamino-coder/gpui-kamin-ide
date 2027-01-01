@@ -89,8 +89,7 @@ impl LayoutSnapshot {
 
 impl Default for LayoutSnapshot {
     fn default() -> Self {
-        // DEFAULT_LAYOUT_SNAPSHOT — ДОСЛОВНО из src/config/default-layout.ts
-        // (заводской вид свежей установки; слабее stored layout и user-пресета).
+        // Заводской вид свежей установки; слабее stored layout и user-пресета.
         fn slot(pinned: &[&str], active: Option<&str>) -> ActivitySlot {
             ActivitySlot {
                 pinned: pinned.iter().map(|s| s.to_string()).collect(),

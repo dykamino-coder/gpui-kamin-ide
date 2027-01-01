@@ -18,7 +18,7 @@ interface NodeModulePrivate {
 export function installVscodeRequireHook(
   requireFn: (id: string) => unknown,
   resolveApi: (parentPath: string) => VscodeApi,
-  /** `require('kaminide')` resolver (Phase 3) — additive. Per extension, like
+  /** `require('kaminide')` resolver — additive. Per extension, like
    *  `vscode`: the toasts its `window` owns belong to the calling extension.
    *  NOTE: `kaminide` is a RESERVED module name (like `vscode`) — the hook
    *  hijacks it unconditionally, so a third-party npm dep named `kaminide`

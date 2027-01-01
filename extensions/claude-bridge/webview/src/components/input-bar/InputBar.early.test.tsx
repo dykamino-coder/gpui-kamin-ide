@@ -146,3 +146,22 @@ it.each([['a text', 'stored ', []], ['only a file', '', [shot]]] as const)(
     expect(field().value).toBe(text + 'go')
     expect(pendingAttachments.peek()).toEqual(files)
   })
+
+it('looks unavailable only where Send does not take the message', async () => {
+  const pale = () => root.querySelector('#input-bar')!.classList.contains('disabled')
+  const tab = tabs.peek()[0]!
+  const as = async (state: Partial<TabInfo>) => { await act(() => { tabs.value = [{ ...tab, ...state }, tabs.peek()[1]!] }); await tick() }
+  // The stored draft is still on its way: Enter is held and goes by itself.
+  expect(pale()).toBe(false)
+  await arrives(a, '')
+  for (const open of [{ status: 'connected' }, { status: 'connecting' },
+    { status: 'disconnected', manuallyDisconnected: true }, { status: 'disconnected', dormant: true }] as const) {
+    await as(open)
+    expect(pale()).toBe(false)
+  }
+  for (const closed of [{ status: 'disconnected' }, { status: 'error', error: 'refused' },
+    { status: 'error', resumeNotFound: true }] as const) {
+    await as(closed)
+    expect(pale()).toBe(true)
+  }
+})

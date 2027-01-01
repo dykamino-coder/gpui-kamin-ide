@@ -4,6 +4,8 @@ import type { McpCallCtx, PendingMcpExecution, PermissionOutcome } from './mcp-p
 import { CONNECTION_LOST } from './elicitations.js'
 import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
 import type { ExtensionReview } from '@kamin/bridge-contracts/extension-review'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 export type { PermissionOutcome } from './mcp-pipeline-types.js'
 const EXTENSIONS_READ_ONLY = 'The chat is in Plan or read-only mode, where extensions cannot be changed. The user was not asked. Say what you want to change, and do it once the user leaves this mode.'
@@ -131,7 +133,7 @@ function askOnCard<D extends string>(
       const category = ctx.permissionManager.getToolCategory(toolName)
       emitPageEvent(ctx.window.webContents, 'permission-request', ctx.tabId, { requestId, toolName, input, category, askedAt: Date.now(), ...(review ? { review } : {}) })
     } catch (error) {
-      settle({ allowed: false, reason: `Permission request delivery failed: ${error instanceof Error ? error.message : String(error)}` })
+      settle({ allowed: false, reason: `Permission request delivery failed: ${errorText(error)}` })
     }
   })
 }
@@ -142,9 +144,9 @@ function askOnCard<D extends string>(
  *  worked time. A duration only: the two clocks never need to agree. */
 export function withUserWait(result: unknown, waitedMs: number): unknown {
   const ms = Math.round(waitedMs)
-  if (ms < 1 || !result || typeof result !== 'object' || Array.isArray(result)) return result
+  if (ms < 1 || !isRecord(result)) return result
   const meta = (result as { _meta?: unknown })._meta
-  const own = meta && typeof meta === 'object' && !Array.isArray(meta) ? meta : {}
+  const own = isRecord(meta) ? meta : {}
   return { ...result, _meta: { ...own, 'bridge/userWaitMs': ms } }
 }
 

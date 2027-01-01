@@ -190,7 +190,7 @@ export class NativeRespawnState {
         }
         const digest = hash.digest('hex')
         if (digest === this.lastSaved) return
-        await replaceFile(this.file, (async function* () { yield* parts })(), false)
+        await replaceFile(this.file, (async function* () { yield* parts })(), { durable: false })
         this.lastSaved = digest
       }, this)
     } catch {

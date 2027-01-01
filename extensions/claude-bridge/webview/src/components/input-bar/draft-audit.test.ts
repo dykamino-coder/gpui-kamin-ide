@@ -14,10 +14,9 @@ import { useInputDraft } from './useInputDraft'
 import { useClipboardPaste } from '../../hooks/useClipboardPaste'
 import { useTabSend } from './useTabSend'
 import { describeSelection } from './file-selection'
-import { bindWorkspaceDraft } from './workspace-draft-binding'
 import { pendingAttachments } from '../../signals/ui'
 import { activeTabId, tabs } from '../../signals/tabs'
-import { activeSelectionByTab, attachActiveFile, hostEditorSelection } from '../../signals/file-viewer'
+import { attachActiveFile, hostEditorSelection } from '../../signals/file-viewer'
 import type { KaminBridgeApi, TabInfo } from '@kamin/bridge-contracts/types'
 
 class Textarea extends EventTarget { value = ''; readOnly = false; style = { height: '' }; focus() {} }
@@ -97,12 +96,11 @@ it('keeps every delayed pasted file with the draft where the paste started', asy
 
 })
 
-it.each([true, false])('reads the current Enter selection synchronously (native host=%s)', native => {
+it('reads the current Enter selection synchronously', () => {
   activeTabId.value = 'draft-a'
   attachActiveFile.value = true
   const fresh = { path: 'fresh.ts', text: 'fresh', startLine: 2, endLine: 2 }
-  hostEditorSelection.value = native ? { tabId: 'draft-a', selection: fresh } : null
-  activeSelectionByTab.value = new Map([['draft-a', native ? { ...fresh, path: 'wrong-tab.ts' } : fresh]])
+  hostEditorSelection.value = { tabId: 'draft-a', selection: fresh }
   f.bridge.getEditorSelection.mockResolvedValue({ ...fresh, path: 'later.ts' })
   const message = useTabSend(f.bridge as unknown as KaminBridgeApi).buildMessage({ value: 'question' } as HTMLTextAreaElement)
   expect(message).toContain('fresh.ts')
@@ -139,24 +137,10 @@ it('never sends the file of the chat in front into a different draft', () => {
   attachActiveFile.value = true
   const selection = { path: '/a/private.ts', text: 'private lines', startLine: 2, endLine: 3 }
   hostEditorSelection.value = { tabId: 'a', selection }
-  activeSelectionByTab.value = new Map()
   const send = useTabSend(f.bridge as unknown as KaminBridgeApi)
   const message = (target: string) => send.buildMessage(null, { text: 'hello', attachments: [] }, target)
   expect(message('b')).toBe('hello')
   expect(message('a')).toContain('private lines')
   activeTabId.value = 'b'
   expect(message('b')).toBe('hello')
-})
-
-it('does not inspect attachment payloads when only the text changes', () => {
-  const el = new Textarea() as unknown as HTMLTextAreaElement
-  let reads = 0
-  const attachment = { path: '/image.png', name: 'image.png', ext: 'png', get dataUri() { reads++; return 'data:image/png;base64,AAAA' } }
-  const save = vi.fn()
-  const dispose = bindWorkspaceDraft({ ready: () => true, save, edit: vi.fn(), watch(_id, apply) { apply({ text: '', attachments: [attachment] }); return () => {} } }, 'a', el, () => {})
-  reads = 0
-  el.value = 'new text'; el.dispatchEvent(new Event('input'))
-  expect(reads).toBe(0)
-  expect(save).toHaveBeenCalledOnce()
-  dispose()
 })

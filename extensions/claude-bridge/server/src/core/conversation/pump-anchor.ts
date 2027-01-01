@@ -4,17 +4,15 @@
 // The pump keeps a byte offset into the native file. Rewriters change the bytes
 // before that offset. One example is the resume-time tail repair
 // (pty/jsonl-repair.ts), which drops a torn or synthetic line and re-parents
-// the lines after it.
-//
-// The old offset then lands inside a later line, or past it. The pump used to
-// read on from there and lose whole records. Live, that was the first user
-// message after a resume: it was in the CLI's journal and missing from the chat.
+// the lines after it. The old offset then lands inside a later line, or past
+// it, and reading on from there would lose whole records, such as the first
+// message after a resume.
 //
 // The anchor is a fingerprint of the last copied line. Before reading on, the
 // pump checks that this line still ends at its offset. When it does not, the
 // pump finds the line again in the file (nearest to the old offset) and goes on
-// after it. If the line is gone, the pump goes on after the last line whose uuid
-// the log already holds.
+// after it. If the line is gone, the pump goes on after the last line whose
+// uuid the log already holds.
 
 import crypto from 'node:crypto'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'

@@ -8,6 +8,7 @@ import type { TaskLedger } from './mcp-task-ledger'
 import type { TaskMaintenance } from './mcp-task-maintenance'
 import type { TaskMarkers } from './mcp-task-markers'
 import { recordLimit, taskPending, TASK_LIMITS, type TaskRecord } from './mcp-task-record'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 /** The record in `text`. Throws on one that no version of the store wrote. */
 function parseRecord(name: string, text: string): TaskRecord {
@@ -17,9 +18,7 @@ function parseRecord(name: string, text: string): TaskRecord {
     task.taskId + '.json' !== name ||
     typeof task.owner !== 'string' ||
     typeof task.toolName !== 'string' ||
-    !task.input ||
-    typeof task.input !== 'object' ||
-    Array.isArray(task.input) ||
+    !isRecord(task.input) ||
     !Number.isFinite(Date.parse(task.createdAt)) ||
     !Number.isFinite(task.ttlMs) ||
     task.ttlMs <= 0 ||

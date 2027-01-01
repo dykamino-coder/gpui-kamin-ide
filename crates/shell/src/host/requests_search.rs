@@ -26,11 +26,13 @@ pub fn request_workspace_symbols(tx: Sender<ShellEvent>, query: String, generati
         let Some(client) = client() else { return };
         let Ok(v) = client.request("kamin:lang:workspaceSymbol", vec![serde_json::json!(query)])
         else {
-            let _ = tx.try_send(ShellEvent::WorkspaceSymbolsResults(generation, Vec::new()));
+            let said = Err(crate::ui::workspace_symbols::NO_ANSWER);
+            let _ = tx.try_send(ShellEvent::WorkspaceSymbolsResults(generation, said));
             return;
         };
         let hits = v
             .as_array()
+            .ok_or(crate::ui::workspace_symbols::NOBODY_KNOWS)
             .map(|arr| {
                 arr.iter()
                     .filter_map(|h| {
@@ -51,8 +53,7 @@ pub fn request_workspace_symbols(tx: Sender<ShellEvent>, query: String, generati
                         })
                     })
                     .collect()
-            })
-            .unwrap_or_default();
+            });
         let _ = tx.try_send(ShellEvent::WorkspaceSymbolsResults(generation, hits));
     });
 }

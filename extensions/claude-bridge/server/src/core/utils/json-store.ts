@@ -5,10 +5,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { warnLog } from '../logging'
 import { replaceFile } from './replace-file'
-
-export function isObject(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === 'object' && !Array.isArray(value)
-}
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 /** Only parsing happens here. A failed read must never enter recovery. */
 export function decodeSetting(raw: string | Buffer): unknown {
@@ -41,7 +38,7 @@ export function readSettingFile<T>(
 }
 
 export function readJsonStore<T>(file: string): Record<string, T> {
-  return (readSettingFile(file, isObject) ?? {}) as Record<string, T>
+  return (readSettingFile(file, isRecord) ?? {}) as Record<string, T>
 }
 
 export function writeJsonStore(file: string, store: Record<string, unknown>): void {

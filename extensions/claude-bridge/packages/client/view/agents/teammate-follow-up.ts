@@ -1,4 +1,5 @@
 import { findTeammate, type AgentInfo, type AgentTree } from './agent-tree.js'
+import { keepLatest } from '../../session/util.js'
 
 interface Cycle { idleAt: number; acknowledgedAt: number }
 interface FollowUp { recipient?: string; acknowledgedAt?: number; failed?: boolean }
@@ -18,8 +19,7 @@ function ledger(tree: AgentTree): Map<string, FollowUp> {
 }
 function remember(tree: AgentTree, id: string, update: FollowUp): void {
   const map = ledger(tree)
-  map.set(id, { ...map.get(id), ...update })
-  while (map.size > MAX_FOLLOW_UPS) map.delete(map.keys().next().value!)
+  keepLatest(map, id, { ...map.get(id), ...update }, MAX_FOLLOW_UPS)
 }
 export function inheritTeammateCycle(prior: AgentInfo, next: AgentInfo): void {
   const cycle = cycles.get(prior)

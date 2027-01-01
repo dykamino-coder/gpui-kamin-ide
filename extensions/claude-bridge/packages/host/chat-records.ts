@@ -84,7 +84,7 @@ export class ChatRecords {
       this.change()
     }
     this.open.set(tab, row)
-    return { ...target, chatKey: row.key }
+    return { ...target, chatKey: row.key, ...(row.ids.length > 1 && { continuedFrom: [...row.ids] }) }
   }
 
   projection(tab: string) {

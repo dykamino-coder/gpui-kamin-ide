@@ -1,4 +1,4 @@
-// Real geometry (B5). Position/Range/Selection match the d.ts maths so
+// Real geometry. Position/Range/Selection match the d.ts maths so
 // formatters, linters and selection-aware extensions compute correctly.
 export interface PositionLike { readonly line: number; readonly character: number }
 

@@ -20,6 +20,7 @@ import type { ForceSyncContext as HooksIpcContext } from '../sync/force-sync'
 import { watchOpenedProjects } from '../sync/project-hooks'
 import { reviewUploaded, uploadReview } from '../sync/review-upload'
 import { refreshComponents } from '../sync/sync-client'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 export type { HooksIpcContext }
 
@@ -126,7 +127,7 @@ function bridgeCall<N extends HttpRouteName>(ctx: HooksIpcContext, name: N, ...a
 }
 
 function hookFailure(err: unknown) {
-  return { ok: false, error: err instanceof Error ? err.message : String(err) }
+  return { ok: false, error: errorText(err) }
 }
 
 export function registerHooksIPC(ctx: HooksIpcContext): void {

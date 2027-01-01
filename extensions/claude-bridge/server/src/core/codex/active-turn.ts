@@ -1,5 +1,6 @@
 import type { Turn } from './protocol'
 import { registeredTimers } from '../utils/registered-timers'
+import { addLatest } from '@kamin/bridge-contracts/keep-latest'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.codex.active-turn')
 
@@ -27,9 +28,7 @@ export class ActiveTurn {
   }
 
   ended(turnId: string): void {
-    this.completed.delete(turnId)
-    this.completed.add(turnId)
-    if (this.completed.size > COMPLETED_TURNS_KEPT) this.completed.delete(this.completed.values().next().value!)
+    addLatest(this.completed, turnId, COMPLETED_TURNS_KEPT)
     if (turnId === this.id) this.clear()
   }
 

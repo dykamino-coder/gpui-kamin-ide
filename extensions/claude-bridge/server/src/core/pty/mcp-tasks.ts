@@ -258,9 +258,8 @@ export async function createMcpTask(
 }
 export { cancelEndedSessionTasks, cancelMcpTask, settleAbandonedTasks } from './mcp-task-cancel'
 
-/** Waits up to `graceMs` for a task to leave `working`; returns the latest record.
- *  Woken by the store the moment the settled record is saved — a 200 ms poll
- *  used to add 0–200 ms (and a disk read per tick) to every short command. */
+/** Waits up to `graceMs` for a task to leave `working`; returns the latest
+ *  record. Woken by the store the moment the settled record is saved. */
 export async function awaitMcpTask(
   owner: string,
   taskId: string,

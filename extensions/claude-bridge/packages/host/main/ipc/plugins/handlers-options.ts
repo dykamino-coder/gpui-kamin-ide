@@ -5,6 +5,7 @@ import { readJsonObject } from '../../json-settings'
 import { changeOwn } from '../../own-files'
 import { emptyOption, installedPluginDir, savedPluginOptions } from '../../plugins/installed'
 import { readEffectivePluginManifest } from '../../plugins/effective-manifest'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 function validateOption(key: string, value: unknown, spec: Record<string, any>): void {
   if (value === undefined || value === null || value === '') return
@@ -76,7 +77,7 @@ export function registerOptionsHandlers(reloadRuntime: () => Promise<void>): voi
 
     await changeOwn('settings', settings => changeOwn('credentials', creds => {
       for (const record of [settings.pluginConfigs, settings.pluginConfigs?.[pluginId], creds.pluginSecrets]) {
-        if (record !== undefined && (!record || typeof record !== 'object' || Array.isArray(record))) {
+        if (record !== undefined && !isRecord(record)) {
           throw new Error('Invalid plugin configuration')
         }
       }

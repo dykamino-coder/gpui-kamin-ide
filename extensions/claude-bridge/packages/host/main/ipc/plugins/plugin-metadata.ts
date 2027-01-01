@@ -3,11 +3,12 @@ import { safeResolve } from '../../sync/plugin-files'
 import path from 'node:path'
 import { readPluginJsonAsync } from '../../plugins/json-file'
 import { manifestFiles, pluginManifestObject, type ManifestFiles } from '../../plugins/manifest-file'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 type Fields = Record<string, unknown>
 
 function fields(value: unknown): Fields | undefined {
-  return value && typeof value === 'object' && !Array.isArray(value) ? value as Fields : undefined
+  return isRecord(value) ? value as Fields : undefined
 }
 
 /** What a plugin declares, as it runs. No cache survives an install or an edit. */

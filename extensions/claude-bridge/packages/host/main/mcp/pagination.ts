@@ -1,3 +1,4 @@
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 export const DEFAULT_MCP_LIST_MAX_PAGES = 100
 export const DEFAULT_MCP_LIST_MAX_ITEMS = 10_000
 
@@ -32,7 +33,7 @@ export async function collectMcpList<T>(
   for (let page = 1; page <= maxPages; page++) {
     const params = cursor === undefined ? {} : { cursor }
     const raw = await request(method, params)
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    if (!isRecord(raw)) {
       throw new Error(`${method} returned a malformed page`)
     }
     const result = raw as Record<string, unknown>

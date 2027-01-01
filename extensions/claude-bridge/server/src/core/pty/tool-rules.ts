@@ -8,8 +8,8 @@ import { engineOrLegacy, engineDescriptor } from '../engine/engines'
 import { queueConfigurationNotice } from '../hooks/hook-notices'
 import { RULE_ID_LENGTH, RULE_MARK } from '../proxy/rule-marks'
 import type { PtySession } from '../types/pty'
-import { record } from './mcp-modern'
 import { fileOfCall, ruleIsFor, syncedRules, type RuleFile } from './rule-files'
+import { recordOf } from '@kamin/bridge-contracts/is-record'
 
 /** What each model context of a session was given: context, then the rules' texts. */
 const given = new WeakMap<PtySession, Map<string, Set<string>>>()
@@ -55,7 +55,7 @@ export function withToolRules(
 ): unknown {
   const file = fileOfCall(call.name, call.input, result)
   if (!file || !session.cwd || !getsRulesFromBridge(session)) return result
-  const output = record(result)
+  const output = recordOf(result)
   if (!output || output.isError === true || !Array.isArray(output.content)) return result
   const { cwd } = session
   let rules = chatRules(session).filter((rule) => rule.patterns.length && ruleIsFor(rule.patterns, cwd, file))

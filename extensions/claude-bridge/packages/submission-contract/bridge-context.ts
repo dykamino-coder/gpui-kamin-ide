@@ -29,10 +29,9 @@ export function withoutBridgeContext(text: string): string {
 
 /** The visible part of an answer that is still streaming. The closing tag of a
  *  quoted block arrives deltas later, and `withoutBridgeContext` keeps a block
- *  it cannot see the end of, so the history used to show until the stored
- *  answer replaced the stream. Here an open block hides everything after its
- *  tag, and a tail that may be the start of the tag waits for the next delta.
- *  The stream text itself is not changed: deltas keep appending to the raw text. */
+ *  it cannot see the end of. Here an open block hides everything after its tag,
+ *  and a tail that may be the start of the tag waits for the next delta. The
+ *  stream text itself is not changed: deltas keep appending to the raw text. */
 export function withoutBridgeContextWhileStreaming(text: string): string {
   const start = text.indexOf(OPEN)
   if (start >= 0) {

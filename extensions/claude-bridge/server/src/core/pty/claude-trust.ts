@@ -9,12 +9,12 @@ import path from 'node:path'
 import { debugLog, warnLog } from '../logging'
 import { SESSIONS_BASE } from './session-paths'
 import { replaceFile } from '../utils/replace-file'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 /** The session's .mcp.json server that carries the Bridge tools. */
 export const USER_TOOLS_SERVER = 'user-tools'
 
 type Json = Record<string, unknown>
-const isObject = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 function read(file: string): Json {
   let text: string
@@ -26,7 +26,7 @@ function read(file: string): Json {
   }
   try {
     const parsed: unknown = JSON.parse(text)
-    if (isObject(parsed)) return parsed
+    if (isRecord(parsed)) return parsed
   } catch {
     /* put aside below */
   }
@@ -52,7 +52,7 @@ function set(into: Json, key: string, value: unknown, has = Boolean(into[key])):
 }
 
 function child(of: Json, key: string): Json {
-  if (!isObject(of[key])) of[key] = {}
+  if (!isRecord(of[key])) of[key] = {}
   return of[key] as Json
 }
 

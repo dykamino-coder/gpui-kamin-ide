@@ -6,6 +6,7 @@
 // waits (`serverRequest/resolved`): the question is then withdrawn.
 import type { McpElicitation, McpElicitationAnswer } from '../types/elicitation'
 import type { RequestId } from './protocol'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 /** Asks the chat; a withdrawn question (the signal) resolves as cancelled. */
 export type AskChat = (request: McpElicitation, signal: AbortSignal) => Promise<McpElicitationAnswer>
@@ -38,9 +39,7 @@ export function elicitationRequest(params: unknown): McpElicitation | undefined 
     return {
       ...common,
       mode: 'form',
-      ...(schema && typeof schema === 'object' && !Array.isArray(schema)
-        ? { requestedSchema: schema as Record<string, unknown> }
-        : {}),
+      ...(isRecord(schema) ? { requestedSchema: schema as Record<string, unknown> } : {}),
     }
   }
   if (p.mode === 'url' && typeof p.url === 'string') return { ...common, mode: 'url', url: p.url }

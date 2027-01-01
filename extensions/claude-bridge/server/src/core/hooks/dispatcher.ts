@@ -30,6 +30,7 @@ export { LOCAL_HOOK_CLIENT_WAIT_MS, type ClientWsSource } from './reattach-wait'
 const DEFAULT_TIMEOUT_MS = 10 * 60 * 1000
 export { HOOK_OUTPUT_DRAIN_MS } from '@kamin/bridge-host/hook-process'
 import { dispatchLocal, errorResult, timeoutResult } from './local-execution'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 export { cancelSessionLocalExecs, handleLocalHookResponse, runClientCommand } from './local-execution'
 
 /** Dispatch a webhook payload to its handler's runtime location. */
@@ -97,7 +98,7 @@ export async function dispatchHook(
       result = errorResult(`Cannot dispatch host ${reg.effectiveHost}`, start)
     }
   } catch (err) {
-    result = errorResult(err instanceof Error ? err.message : String(err), start)
+    result = errorResult(errorText(err), start)
   }
   // Where a hook's time goes: `hostMs` is what the executing host measured
   // (the client host for local hooks), the rest of `totalMs` is the server and
@@ -157,6 +158,6 @@ async function dispatchServer(
     })
     return collectHookResult(proc, payload, start, timeoutMs)
   } catch (err) {
-    return errorResult(`spawn failed: ${err instanceof Error ? err.message : String(err)}`, start)
+    return errorResult(`spawn failed: ${errorText(err)}`, start)
   }
 }

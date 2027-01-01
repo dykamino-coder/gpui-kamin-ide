@@ -4,12 +4,11 @@
 //
 // Only the command's own output rows join the block. They share the echo's
 // `promptId`. Rows without prompt ids (older CLIs) join only when they are
-// output tags. A message the user sends right after a command used to be
-// swallowed too: the block draws only the command tags, so the message
-// disappeared (live 1.0.164, a message right after Bridge's `/model`).
+// output tags. The block draws only the command tags, so a message sent right
+// after a command would disappear in it.
 //
-// A local command never reaches the model (the CLI says so in its caveat).
-// Its block is therefore a system line, not a user message.
+// A local command never reaches the model (the CLI says so in its caveat). Its
+// block is therefore a system line, not a user message.
 //
 // A command from a file or a skill is a message: the CLI stores the echo and
 // then, as a service row with the same `promptId`, the text it stands for. The

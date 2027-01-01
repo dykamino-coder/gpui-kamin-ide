@@ -1,5 +1,6 @@
 import { KEPT_PREVIEW_CHARS, NEWER_INPUT } from '@kamin/bridge-submissions'
 import type { WorkspaceDraft } from '@kamin/bridge-contracts/workspace-draft'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 /** What every view is told of a message kept whole beside the input. `why`: what its refusal said. */
 export function keptMessage(id: string, value: WorkspaceDraft, why: unknown, reason = NEWER_INPUT, size = ''): Record<string, unknown> {
@@ -28,5 +29,5 @@ export function notWritten(error: unknown): string {
   const { code } = Object(error) as NodeJS.ErrnoException
   if (code === 'ENOSPC') return 'the disk is full.'
   if (code) return `its file could not be written (${code}).`
-  return error instanceof Error ? error.message : String(error)
+  return errorText(error)
 }

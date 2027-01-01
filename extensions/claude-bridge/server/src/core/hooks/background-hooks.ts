@@ -9,7 +9,7 @@
 import { noteForModel, pendingModelNotes, tellModel } from '../pty/model-notes'
 import { getSession } from '../pty/session-registry'
 import { warnLog } from '../logging'
-import { isRecord } from '../utils/is-record'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 import { dispatchWithPostOnce } from './dispatch-post-once'
 import { runsInBackground } from './hook-capabilities'
 import { wakeText } from './hook-wake'

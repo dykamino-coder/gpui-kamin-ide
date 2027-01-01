@@ -11,6 +11,7 @@
 import { isInside } from '../../utils/within-root'
 import fs from 'fs'
 import path from 'path'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 export interface MonitorDeclaration {
   name: string
@@ -21,7 +22,7 @@ export interface MonitorDeclaration {
 }
 
 const fields = (value: unknown): Record<string, unknown> =>
-  value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
+  isRecord(value) ? value : {}
 const text = (value: unknown) => (typeof value === 'string' ? value : '')
 
 function declaration(value: unknown): MonitorDeclaration | undefined {

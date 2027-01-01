@@ -9,7 +9,7 @@ import { isProjectSessionTool, projectSessionToolsEnabled } from '../project-ses
 import { observeMcpCall } from '../stats/mcp-catalog'
 import { engineDriver } from './engine-drivers'
 import { isUndeclaredBuiltin, undeclaredToolMessage } from './host-declaration'
-import { record, supportsTasks } from './mcp-modern'
+import { supportsTasks } from './mcp-modern'
 import { jsonRpcError, logMcpRequest, type ToolsCallRequest } from './mcp-request'
 import type { McpRequestContext } from './mcp-request-context'
 import { truncateMcpResult } from './mcp-result-size'
@@ -22,6 +22,7 @@ import { runShellAsTask } from './mcp-tools-call-task'
 import type { McpPhases } from './mcp-trace'
 import { runPlanModeTool } from './plan-mode-gateway'
 import { withToolRules } from './tool-rules'
+import { recordOf } from '@kamin/bridge-contracts/is-record'
 
 /** A tool call that may run. */
 export interface ToolCall {
@@ -38,7 +39,7 @@ export async function handleToolsCall(context: McpRequestContext): Promise<Respo
   // The CLI records the tool_use in its transcript before calling the tool.
   session.jsonlWatcher?.poke?.()
   const params = body.params as ToolsCallRequest['params']
-  if (params?.arguments !== undefined && !record(params.arguments))
+  if (params?.arguments !== undefined && !recordOf(params.arguments))
     return jsonResponse(jsonRpcError(body.id, -32602, 'Tool arguments must be an object'), 400)
   const input = params?.arguments ?? {}
   const name = params?.name

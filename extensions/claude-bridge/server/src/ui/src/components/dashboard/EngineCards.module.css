@@ -61,11 +61,6 @@
   color: var(--text-secondary);
   overflow-wrap: anywhere;
 }
-.summary dd {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
 .error {
   font-size: 13px;
   line-height: 1.5;

@@ -13,6 +13,7 @@ import { pluginManifestObject } from './manifest-file'
 import { requireMarketplace } from './marketplace-file'
 import { installedPluginRows } from './installed'
 import { pluginSource, resolvePluginSource } from './source'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 export interface SourceUpdate {
   pluginName: string
@@ -76,6 +77,6 @@ export async function syncPluginCacheFromSubClone(
     const publication = await publishPlugin({ name: pluginName, marketplace, version, source, preserveEnabled: true, update: { revision, manifest } })
     return { ok: true as const, changed: !!publication, version, publication }
   } catch (error) {
-    return { ok: false as const, changed: false, error: error instanceof Error ? error.message : String(error) }
+    return { ok: false as const, changed: false, error: errorText(error) }
   }
 }

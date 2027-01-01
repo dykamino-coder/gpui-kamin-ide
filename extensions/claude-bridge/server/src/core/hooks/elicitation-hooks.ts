@@ -15,7 +15,7 @@ import { sessionOnce } from './session-once'
 // run natively, as far as it can execute them (command and http handlers).
 import type { PtySession } from '../types/pty'
 import type { McpElicitation, McpElicitationAnswer } from '../types/elicitation'
-import { isRecord } from '../utils/is-record'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 import { basePayload, bridgeHooks, hookJsonOutput, noticeHookFailure, runBridgeHook } from './bridge-hook-run'
 import { listSession, registeredBy } from './registry'
 import { matcherAccepts } from './tool-names'

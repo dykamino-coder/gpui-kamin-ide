@@ -1,5 +1,6 @@
 import { lstat } from 'node:fs/promises'
 import { openTranscript, readWindow } from './line-reader'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 interface AgentMetadata {
   agentType?: string
@@ -46,7 +47,7 @@ async function readChecked(file: string, size: number): Promise<AgentMetadata | 
   try {
     const raw = await readWindow(fh, Buffer.allocUnsafe(size), 0)
     const value = JSON.parse(raw.toString('utf8')) as AgentMetadata | null
-    if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+    if (!isRecord(value)) return null
     return {
       agentType: typeof value.agentType === 'string' ? value.agentType : undefined,
       description: typeof value.description === 'string' ? value.description : undefined,

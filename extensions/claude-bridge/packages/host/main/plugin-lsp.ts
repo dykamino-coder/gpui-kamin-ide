@@ -2,6 +2,7 @@ import path from 'node:path'
 import { LSP_DIAGNOSTICS_WAIT_MS } from './plugin-lsp-documents'
 import { discoverPluginLspConfigs, matchLspLanguage, type PluginLspConfig } from './plugin-lsp-config'
 import { fileUri, LspProcess } from './plugin-lsp-process'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 export * from './plugin-lsp-frames'
 export { matchLspLanguage } from './plugin-lsp-config'
@@ -95,7 +96,7 @@ class PluginLspManager {
         return process
       } catch (error) {
         signal?.throwIfAborted()
-        errors.push(`${config.id}: ${error instanceof Error ? error.message : String(error)}`)
+        errors.push(`${config.id}: ${errorText(error)}`)
       }
     }
     if (errors.length) throw new Error(errors.join('\n'))

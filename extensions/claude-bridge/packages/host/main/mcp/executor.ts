@@ -7,6 +7,7 @@ export type { ToolCallContext } from './tool-context'
 import type { McpServerManager } from './manager'
 import { errorResult } from './tool-result'
 import { trackToolCall } from './elicitation-callers'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 // External MCP server manager (set by main process after creation)
 let externalManager: Pick<McpServerManager, 'externalServerOf' | 'callTool' | 'readCatalogResource' | 'getCatalogPrompt'> | null = null
@@ -73,6 +74,6 @@ export async function executeTool(
     // 3. Unknown tool
     throw new Error(`Unknown or unsupported tool "${toolName}"`)
   } catch (error) {
-    return errorResult(`Error executing tool "${toolName}": ${error instanceof Error ? error.message : String(error)}`)
+    return errorResult(`Error executing tool "${toolName}": ${errorText(error)}`)
   }
 }

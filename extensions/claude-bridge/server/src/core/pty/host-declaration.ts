@@ -9,6 +9,7 @@ import type { HostDeclaration } from '../types/pty'
 import { MCP_TOOLS, POWERSHELL_GUIDANCE, READ_ONLY, readToolDescription } from '@kamin/bridge-contracts/mcp-tools'
 import { WORKSPACE_SKILLS_NAME } from './session-tool-guidance'
 import { engineDescriptor, isAgentEngineId } from '../engine/engines'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 export type { HostDeclaration }
 
@@ -45,7 +46,7 @@ function phrase(value: unknown, max: number): string {
 
 /** Wire value → declaration; anything that is not a declaration is "no declaration". */
 export function normalizeHostDeclaration(raw: unknown): HostDeclaration | undefined {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined
+  if (!isRecord(raw)) return undefined
   const input = raw as Record<string, unknown>
   if (!Array.isArray(input.tools)) return undefined
   const declared = new Set(input.tools.filter((name): name is string => typeof name === 'string'))
@@ -59,18 +60,6 @@ export function normalizeHostDeclaration(raw: unknown): HostDeclaration | undefi
     ...(Array.isArray(input.hookOperations) ? { hookOperations: readHookOperations(input.hookOperations) } : {}),
     ...(typeof input.home === 'string' && input.home ? { home: input.home } : {}),
   }
-}
-
-export function sameHostDeclaration(a?: HostDeclaration, b?: HostDeclaration): boolean {
-  if (!a || !b) return a === b
-  return (
-    a.taskCreationProtocol === b.taskCreationProtocol &&
-    a.taskCompletionProtocol === b.taskCompletionProtocol &&
-    a.hookOperations?.join('\n') === b.hookOperations?.join('\n') &&
-    a.platform === b.platform &&
-    a.place === b.place &&
-    a.tools.join('\n') === b.tools.join('\n')
-  )
 }
 
 export function hostPlatformLabel(host: HostDeclaration): string {

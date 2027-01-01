@@ -6,7 +6,8 @@ import os from 'node:os'
 import path from 'node:path'
 import type { SourceItemKind } from '@kamin/bridge-contracts/extension-source'
 import { bridgeHome } from '../bridge-home'
-import { isObject } from './found'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
+import { escapeRegex } from '@kamin/bridge-contracts/escape-regex'
 
 /** A folder of another program, and what lies in the folders below it. Such a
  *  thing has the same place in the folder of Bridge. */
@@ -22,20 +23,18 @@ export interface SourcePaths {
   planned<T>(value: T): T
 }
 
-const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-
 /** A folder, most often the home one, as people and programs write it, with either separator, also a doubled one. */
 function homes(folder: string): string {
   const parts = folder.split(/[\\/]+/)
-  const below = (from: string, rest: string[]) => [from, ...rest.map(escaped)].join('[\\\\/]+')
+  const below = (from: string, rest: string[]) => [from, ...rest.map(escapeRegex)].join('[\\\\/]+')
   const drive = /^([a-z]):$/i.exec(parts[0]!)
   const inHome = path.relative(os.homedir(), folder)
   const names = inHome.split(path.sep)[0] === '..' || path.isAbsolute(inHome) ? [] : ['~', ...['HOME', 'USERPROFILE'].flatMap((name) => [`$${name}`, `\${${name}}`, `%${name}%`, `$env:${name}`, `\${env:${name}}`])]
-  return [below(escaped(parts[0]!), parts.slice(1)), ...(drive ? [below(`(?:/mnt)?/${drive[1]}`, parts.slice(1))] : []), ...names.map((name) => below(escaped(name), inHome ? inHome.split(path.sep) : []))].join('|')
+  return [below(escapeRegex(parts[0]!), parts.slice(1)), ...(drive ? [below(`(?:/mnt)?/${drive[1]}`, parts.slice(1))] : []), ...names.map((name) => below(escapeRegex(name), inHome ? inHome.split(path.sep) : []))].join('|')
 }
 /** `[whole match, home, a quote that ends after it, separator]` */
 const mentions = (text: string, root: string) =>
-  text.matchAll(new RegExp(`(?<![\\w.~$%-])(${homes(path.dirname(root))})(["']?)([\\\\/]+)${escaped(path.basename(root))}(?![\\w-]|\\.\\w)`, process.platform === 'win32' ? 'gi' : 'g'))
+  text.matchAll(new RegExp(`(?<![\\w.~$%-])(${homes(path.dirname(root))})(["']?)([\\\\/]+)${escapeRegex(path.basename(root))}(?![\\w-]|\\.\\w)`, process.platform === 'win32' ? 'gi' : 'g'))
 
 interface Place {
   start: number
@@ -122,7 +121,7 @@ function movedText(text: string, folder: SourceFolder, plan: boolean): string {
 function moved<T>(value: T, folders: SourceFolder[], plan = false): T {
   if (typeof value === 'string') return folders.reduce<string>((text, folder) => movedText(text, folder, plan), value) as T
   if (Array.isArray(value)) return value.map((inner) => moved(inner, folders, plan)) as T
-  if (isObject(value)) return Object.fromEntries(Object.entries(value).map(([name, inner]) => [name, moved(inner, folders, plan)])) as T
+  if (isRecord(value)) return Object.fromEntries(Object.entries(value).map(([name, inner]) => [name, moved(inner, folders, plan)])) as T
   return value
 }
 

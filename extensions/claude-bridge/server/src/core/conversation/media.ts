@@ -15,6 +15,7 @@ import { LEGACY_AGENT_ENGINE } from '../engine/engines'
 import { containsMedia, reconcileEchoes, uploadBlocks } from './upload-blocks'
 import { historyUploads } from './history-uploads'
 import { uploadFile, type Uploads } from './submission-attachments'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 type UploadCache = (file: Uploads[number]) => string[]
 
@@ -27,7 +28,7 @@ export type AttachmentReader = (file: string) => Promise<AttachmentData>
 /** A text fallback cannot acknowledge pixels that have never been read. */
 export class MediaUnavailable extends Error {
   constructor(cause: unknown) {
-    super(`Attachment delivery is pending: ${cause instanceof Error ? cause.message : String(cause)}`, { cause })
+    super(`Attachment delivery is pending: ${errorText(cause)}`, { cause })
     this.name = 'MediaUnavailable'
   }
 }
@@ -165,7 +166,7 @@ export async function nativeMedia(
         } catch (error) {
           return {
             type: 'text',
-            text: `Attachment unavailable: ${error instanceof Error ? error.message : String(error)}`,
+            text: `Attachment unavailable: ${errorText(error)}`,
           }
         }
       }

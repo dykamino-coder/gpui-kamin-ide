@@ -10,6 +10,7 @@
 //   shell path saw, captured once per (shell, environment, directory) by
 //   running a probe through that same path. Until the capture is there, the
 //   hook runs on the shell as before.
+import { keepLatest } from '@kamin/bridge-contracts/keep-latest'
 
 /** Unquoted characters bash keeps as they are. */
 const PLAIN = /^[A-Za-z0-9_.\/:@%+,=-]$/
@@ -96,8 +97,7 @@ export function captureEnv(key: string, probe: () => Promise<{ stdout: string; e
           /* unusable */
         }
       }
-      captured.set(key, env)
-      if (captured.size > CAPTURED_MAX) captured.delete(captured.keys().next().value!)
+      keepLatest(captured, key, env, CAPTURED_MAX)
     })
     .catch(() => void captured.set(key, 'unusable'))
     .finally(() => pending.delete(key))

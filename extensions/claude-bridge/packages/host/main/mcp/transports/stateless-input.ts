@@ -1,6 +1,7 @@
 import type { McpServerState, TransportContext } from './context'
 import type { McpBody, McpReply } from './stateless'
 import { awaitMcpReply } from './request-deadline'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 export const MAX_INPUT_ROUNDS = 8
 
@@ -10,7 +11,7 @@ export class McpStreamLostError extends Error {
 }
 
 export function record(value: unknown): Record<string, any> | undefined {
-  return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, any>) : undefined
+  return isRecord(value) ? (value as Record<string, any>) : undefined
 }
 
 /** Whether a lost request may be sent again: anything but a tool call, and a

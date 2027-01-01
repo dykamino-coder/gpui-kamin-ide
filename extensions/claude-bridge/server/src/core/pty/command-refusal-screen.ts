@@ -1,6 +1,7 @@
 import type { TerminalInputScreen } from './terminal-input-screen'
 import { PaintBoundary, type FrameComplete } from './terminal-paint'
 import { ViewportRows } from './viewport-rows'
+import { escapeRegex } from '@kamin/bridge-contracts/escape-regex'
 
 /** Observe a CLI notification that refuses a delivered command ("Not enough
  * messages to compact") as a change of the session's rendered screen, not as
@@ -36,9 +37,7 @@ export class CommandRefusalScreen {
     // whole-line match so quoted refusal text in ordinary output cannot settle it.
     this.pattern =
       typeof text === 'string'
-        ? new RegExp(
-            `^\\s*(?:[>›❯]\\s*)?${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+')}\\.?\\s*$`,
-          )
+        ? new RegExp(`^\\s*(?:[>›❯]\\s*)?${escapeRegex(text).replace(/\s+/g, '\\s+')}\\.?\\s*$`)
         : text
   }
 

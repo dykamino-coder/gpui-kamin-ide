@@ -1,6 +1,7 @@
 // Trusted Module Federation remote descriptor; retained by the host with zero pages.
 import { createHash } from 'node:crypto'
 import { request } from 'node:http'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 export interface PreviewDescriptor {
   name: string
@@ -74,7 +75,7 @@ export class WorkspacePreview {
   copy(): PreviewDescriptor | null { return this.descriptor ? structuredClone(this.descriptor) : null }
 
   private props(value: unknown): Record<string, unknown> {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Expected a JSON props object')
+    if (!isRecord(value)) throw new Error('Expected a JSON props object')
     const json = JSON.stringify(value)
     if (Buffer.byteLength(json) > 64 * 1024) throw new Error('Preview props exceed 64 KiB')
     return JSON.parse(json) as Record<string, unknown>

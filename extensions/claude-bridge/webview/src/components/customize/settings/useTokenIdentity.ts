@@ -2,6 +2,7 @@ import { useEffect, useState } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
 import { errorText, ownErrors } from '../../../lib/own-errors'
 import { serverFetch } from '../../../lib/server-fetch'
+import { within } from '@kamin/bridge-contracts/within'
 
 export interface TokenIdentity {
   state: 'none' | 'checking' | 'known' | 'failed'
@@ -37,13 +38,10 @@ export function useTokenIdentity(serverUrl: string, token: string): TokenIdentit
     async function ask(): Promise<void> {
       let failed = ''
       for (let tried = 1; tried <= TRIES; tried++) {
-        const answer = await Promise.race([
-          serverFetch(ownErrors(bridge), serverHttpUrl(serverUrl), '/api/dashboard/tokens/resolve', {
-            method: 'POST', body: JSON.stringify({ token }),
-          }).catch((error: unknown) => ({ ok: false, status: 0, data: null, error: errorText(error) })),
-          wait(TRY_MS).then(() => ({ ok: false, status: 0, data: null, error: 'the server did not answer in time' })),
-        ])
-        clearTimeout(timer)
+        const answer = await within(serverFetch(ownErrors(bridge), serverHttpUrl(serverUrl), '/api/dashboard/tokens/resolve', {
+          method: 'POST', body: JSON.stringify({ token }),
+        }).catch((error: unknown) => ({ ok: false, status: 0, data: null, error: errorText(error) })),
+        TRY_MS, { ok: false, status: 0, data: null, error: 'the server did not answer in time' })
         if (cancelled) return
         if (answer.ok) {
           const { id, name } = answer.data as { id?: string; name?: string }

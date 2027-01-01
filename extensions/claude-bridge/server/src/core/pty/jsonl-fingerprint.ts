@@ -77,23 +77,9 @@ export function canResume(
   return Number.isSafeInteger(clientPos) && clientPos >= 0 && clientPos <= current.size
 }
 
-/** Does a record actually START at this offset?
- *
- *  The head hash alone is NOT enough. `repairJsonl` rewrites the transcript
- *  before a resume — dropping torn lines, relinking parents — and a repair that
- *  removes a line from the MIDDLE leaves the first KB untouched while shifting
- *  every offset after it. The head then matches, the file is still longer than
- *  the client's cursor, and the resume is allowed straight into the middle of a
- *  record. Reproduced on a real transcript: the client's offset landed at
- *  `"user","message":{"role":"user","content":[{"tool_use_id":"t` — a fragment
- *  that would have been spliced into its history as if it were a record.
- *
- *  So the boundary is checked directly: read a few bytes at the offset and
- *  require a record to begin there. Cheap (one small read) and it catches every
- *  shift, wherever the edit happened. */
 /** Does the record the client says it holds still sit exactly where it says?
  *
- *  This is the PROOF; the `{` check below is only a cheap screen. A repair that
+ *  This is the PROOF; `isRecordBoundary` is only a cheap screen. A repair that
  *  removes one record shifts everything after it by that record's length — and
  *  when records happen to be similar in size, the shifted offset lands on
  *  another record's opening brace. The boundary check passes and the client
@@ -186,6 +172,11 @@ const CHUNK = 64 * 1024
 /** A single record is bounded in practice; this caps a pathological read. */
 const MAX_RECORD_CHUNKS = 64
 
+/** Whether a record starts at this offset. The head hash alone does not tell:
+ *  `repairJsonl` rewrites the transcript before a resume, and dropping a line
+ *  from the MIDDLE leaves the first KB as it was while every later offset
+ *  shifts. The client would then resume inside a record and take a fragment of
+ *  it for a record. */
 export async function isRecordBoundary(filePath: string, pos: number): Promise<boolean> {
   if (pos < 0) return false
   let fd: fsp.FileHandle | undefined

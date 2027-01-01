@@ -157,8 +157,6 @@ impl RootView {
     ) -> gpui::Div {
         // Слот centralBottom: стрип-панель (как у центральных
         // нижних оригинала), консоль = тул слота
-        let slot = crate::activity::PanelSlot::CentralBottom;
-        let body = self.tool_body(slot, p, window, cx);
         // `style={{ height: Npx, flexShrink: 0 }}`
         // (`FilePanel.tsx:145`) — низ ведёт, верх остаток
         div()
@@ -176,32 +174,13 @@ impl RootView {
             // probe: central-bottom w=0 при живом верхе).
             .w_full()
             .min_w(px(0.))
-            .child(gap_wrap(
-                crate::ui::card::card(
-                    p,
-                    div()
-                        .id("central-bottom")
-                        .relative()
-                        .size_full()
-                        .child(probe_area("central-bottom"))
-                        .children(
-                            self.card_drop_hint_top(crate::activity::PanelSlot::CentralBottom, p),
-                        )
-                        .child(crate::ui::slot_panel::slot_panel(
-                            slot,
-                            self.activity.state(slot),
-                            "Central Bottom",
-                            crate::ui::panel_placeholder::SlotIcon::CenterBottom,
-                            true,
-                            self.tool_drag_over_index(slot),
-                            self.tool_dragging_in(slot),
-                            body,
-                            &self.tx,
-                            p,
-                        ))
-                        .into_any_element(),
-                )
-                .into_any_element(),
+            .child(self.lower_card(
+                crate::activity::PanelSlot::CentralBottom,
+                ("central-bottom", "Central Bottom"),
+                crate::ui::panel_placeholder::SlotIcon::CenterBottom,
+                window,
+                cx,
+                p,
             ))
     }
 }

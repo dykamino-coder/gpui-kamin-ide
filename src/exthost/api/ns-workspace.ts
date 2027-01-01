@@ -1,4 +1,4 @@
-// `vscode.workspace` namespace (B1) — split from ns-data.ts so each stays
+// `vscode.workspace` namespace — split from ns-data.ts so each stays
 // under the 250-LOC ceiling. Folder + fs + findFiles + watchers are bridged
 // to the host services via the injected `WorkspaceHost` (host-services.ts).
 import { basename, relative } from "node:path"
@@ -38,14 +38,14 @@ function relPosix(root: string, abs: string): string | null {
 }
 
 export function buildWorkspace(h: NsHooks, docs: DocumentsApi, extension = "Extension") {
-  // Live folder lookup — read on each access so it tracks Open Folder (B1).
+  // Live folder lookup — read on each access so it tracks Open Folder.
   const folders = () => {
     const path = h.workspaceHost.getFolderPath()
     return path ? [{ uri: URI.file(path), name: basename(path), index: 0 }] : undefined
   }
   const fsHost = h.workspaceHost.fs
 
-  // onDidChangeWorkspaceFolders (B1b): fire a REAL diff when the host's open
+  // onDidChangeWorkspaceFolders: fire a REAL diff when the host's open
   // folder changes (the d.ts contract guarantees at least one of added/removed
   // is non-empty). Single-root today, so a switch is removed:[old] + added:[new],
   // an open is added-only, a close is removed-only. We track the previous path
@@ -70,7 +70,7 @@ export function buildWorkspace(h: NsHooks, docs: DocumentsApi, extension = "Exte
     notebookDocuments: [] as unknown[],
     isTrusted: true,
     trustedDomains: [] as string[],
-    // Configuration (B2) — real layered get/has/inspect/update + change event.
+    // Configuration — real layered get/has/inspect/update + change event.
     getConfiguration: config.getConfiguration,
     onDidChangeConfiguration: config.onDidChangeConfiguration,
     onDidChangeWorkspaceFolders: folderChange.event,
@@ -82,7 +82,7 @@ export function buildWorkspace(h: NsHooks, docs: DocumentsApi, extension = "Exte
     onDidOpenNotebookDocument: noopEvent, onDidCloseNotebookDocument: noopEvent,
     onDidChangeNotebookDocument: noopEvent, onDidSaveNotebookDocument: noopEvent,
     onDidGrantWorkspaceTrust: noopEvent,
-    // Real filesystem (B1) — bridged to the host fs service. `uri` is a
+    // Real filesystem — bridged to the host fs service. `uri` is a
     // vscode-uri URI; `.fsPath` gives the OS path the host service wants.
     fs: {
       async stat(uri: URI) {
@@ -120,7 +120,7 @@ export function buildWorkspace(h: NsHooks, docs: DocumentsApi, extension = "Exte
       return rel.startsWith("..") ? undefined : folder
     },
     updateWorkspaceFolders: () => true,
-    // findFiles (B1b): the host lists and matches the files. include/exclude are
+    // findFiles: the host lists and matches the files. include/exclude are
     // string globs or RelativePattern; matched against workspace-rel paths.
     findFiles: async (include: unknown, exclude?: unknown, maxResults?: number) => {
       const query = { include: patternOf(include), exclude: exclude == null ? null : patternOf(exclude), max: maxResults }
@@ -149,7 +149,7 @@ export function buildWorkspace(h: NsHooks, docs: DocumentsApi, extension = "Exte
     },
     openTextDocument: docs.openTextDocument,
     openNotebookDocument: () => Promise.resolve({ uri: undefined }),
-    // createFileSystemWatcher (B1b): glob-filter the host watcher's events.
+    // createFileSystemWatcher: glob-filter the host watcher's events.
     createFileSystemWatcher: (
       globPattern: unknown,
       ignoreCreate?: boolean,

@@ -19,8 +19,9 @@ import { AGENT_ENGINES, engineDisplayName } from './engines'
 import { engineEnabled } from './engine-enablement'
 import { observationTime } from './observation'
 import { registeredTimers } from '../utils/registered-timers'
+import { within } from '@kamin/bridge-contracts/within'
 
-const { clearTimeout, setTimeout } = registeredTimers('core.engine.engine-auth')
+const timers = registeredTimers('core.engine.engine-auth')
 export interface EngineAuth {
   engineRefusal?: import('@kamin/bridge-contracts/types').EngineRefusalKind
   loggedIn: boolean | null
@@ -91,12 +92,8 @@ export class ClaudeAuthMonitor {
         void this.status().catch(() => undefined)
       return this.known
     }
-    const timeout = new Promise<null>((resolve) => {
-      const timer: ReturnType<typeof setTimeout> = setTimeout(() => resolve(null), waitMs)
-      timer.unref?.()
-    })
     try {
-      const value = await Promise.race([this.status(), timeout])
+      const value = await within(this.status(), waitMs, null, timers)
       return value ? value.loggedIn : this.known
     } catch {
       return this.known
@@ -122,8 +119,8 @@ export class ClaudeAuthMonitor {
     try {
       this.watcher = fs.watch(dir, (_event, name) => {
         if (name && String(name) !== '.credentials.json') return
-        if (this.debounce) clearTimeout(this.debounce)
-        this.debounce = setTimeout(() => {
+        if (this.debounce) timers.clearTimeout(this.debounce)
+        this.debounce = timers.setTimeout(() => {
           this.debounce = null
           void this.status({ fresh: true }).catch(() => undefined)
         }, 500)
@@ -139,7 +136,7 @@ export class ClaudeAuthMonitor {
   unwatch(): void {
     this.watcher?.close()
     this.watcher = null
-    if (this.debounce) clearTimeout(this.debounce)
+    if (this.debounce) timers.clearTimeout(this.debounce)
     this.debounce = null
   }
 }

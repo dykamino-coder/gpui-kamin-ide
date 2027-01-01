@@ -51,6 +51,7 @@ export const claudeDriver: EngineDriver = {
     compact: 'compact',
   },
   turnCommands: CLAUDE_TURN_COMMANDS,
+  sideCommand: 'btw',
   terminalCommandPromptFallback: ['resume', 'clear', 'compact'],
   terminalCommandRequiresArgument: ['resume'],
   informationCommands: {

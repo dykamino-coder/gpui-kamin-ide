@@ -35,18 +35,26 @@ function report(link: string, state: 'open' | 'closed' | 'silent'): void {
 /** The browser page's connection to its workspace host. */
 export const workspaceLink = (state: 'open' | 'closed' | 'silent'): void => report(PAGE, state)
 
-function serverLink({ status, transportFailure }: TabInfo): 'open' | 'closed' | 'silent' {
+/** Undefined: what was before goes on. An attempt to connect says for a moment
+ *  that the chat connects, or that it is disconnected, without saying why. */
+function serverLink({ status, transportFailure, retryAttempt, refusal }: TabInfo): 'open' | 'closed' | 'silent' | undefined {
   // Connected still, and the server does not answer.
   if (status === 'connected') return transportFailure === 'timeout' ? 'silent' : 'open'
-  return transportFailure && status !== 'disconnected' ? 'closed' : 'open'
+  if (refusal) return 'open'
+  if (status === 'disconnected') return transportFailure ? undefined : 'open'
+  if (transportFailure || retryAttempt) return 'closed'
+  return status === 'connecting' ? undefined : 'open'
 }
 
 effect(() => {
-  const now = new Map(tabs.value.map(tab => [tab.id, serverLink(tab)]))
-  for (const link of new Set([...lost.peek().keys(), ...breaks.keys(), ...now.keys()]))
-    if (link !== PAGE) report(link, now.get(link) ?? 'open')
+  const now = new Map(tabs.value.map(tab => [tab.id, tab]))
+  for (const link of new Set([...lost.peek().keys(), ...breaks.keys(), ...now.keys()])) {
+    if (link === PAGE) continue
+    const tab = now.get(link)
+    const state = tab ? serverLink(tab) : 'open'
+    if (state) report(link, state)
+  }
 })
-
 /** The link of the shown chat that carries nothing, and since when. */
 export const lostLink = computed((): { to: 'workspace' | 'server'; since: number } | undefined => {
   const page = lost.value.get(PAGE)

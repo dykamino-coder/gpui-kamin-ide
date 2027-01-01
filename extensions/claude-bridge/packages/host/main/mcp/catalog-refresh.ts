@@ -5,6 +5,7 @@ import type { McpPromptInfo, McpResourceInfo, McpResourceTemplateInfo } from '..
 import { collectMcpList } from './pagination'
 import type { McpServerState } from './transports/context'
 import { isUnknownMethod } from './transports/rpc-error'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 export type Catalog = 'tools' | 'resources' | 'prompts'
 
@@ -30,8 +31,6 @@ function begin(state: McpServerState, kind: Catalog): () => boolean {
 const describe = (failed: Map<Catalog, string>): string | undefined => failed.size
   ? `Not read: ${[...failed].map(([kind, error]) => `${kind} (${error})`).join('; ')}` : undefined
 
-const messageOf = (error: unknown): string => error instanceof Error ? error.message : String(error ?? 'unknown error')
-
 /** Records the outcome of a read. The connector stays connected and its other
  *  lists work: a warning beside its status, never its error. */
 function report(ctx: CatalogCtx, state: McpServerState, kind: Catalog, error?: { reason: unknown }): void {
@@ -39,7 +38,7 @@ function report(ctx: CatalogCtx, state: McpServerState, kind: Catalog, error?: {
   failures.set(state, failed)
   if (!error) failed.delete(kind)
   else {
-    const message = messageOf(error.reason)
+    const message = errorText(error.reason ?? 'unknown error')
     failed.set(kind, message)
     console.warn(`[MCP ${state.config.name}] ${kind} list refresh failed: ${message}`)
   }

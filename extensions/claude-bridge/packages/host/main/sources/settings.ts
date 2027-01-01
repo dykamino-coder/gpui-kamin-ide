@@ -4,7 +4,8 @@ import { isDeepStrictEqual } from 'node:util'
 import { hookSupportRow, isHookEvent } from '@kamin/bridge-contracts/hook-events'
 import { bridgeHome } from '../bridge-home'
 import { changeOwn, readOwn } from '../own-files'
-import { assertCopy, ChangedCopy, field, isObject, objectOf, put, type Context, type Found, type Json } from './found'
+import { assertCopy, ChangedCopy, field, objectOf, put, type Context, type Found, type Json } from './found'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 interface OneHook { event: string; matcher?: string; handler: Json }
 
@@ -13,7 +14,7 @@ export function* hooksOf(hooks: unknown): Generator<OneHook> {
     if (!Array.isArray(groups)) continue
     for (const group of groups) {
       for (const handler of Array.isArray(group?.hooks) ? group.hooks : [])
-        if (isObject(handler)) yield { event, matcher: typeof group.matcher === 'string' ? group.matcher : undefined, handler }
+        if (isRecord(handler)) yield { event, matcher: typeof group.matcher === 'string' ? group.matcher : undefined, handler }
     }
   }
 }
@@ -22,7 +23,7 @@ export function* hooksOf(hooks: unknown): Generator<OneHook> {
 async function addHook({ event, matcher, handler }: OneHook, replaced?: Json) {
   await changeOwn('settings', (settings) => {
     const hooks = settings.hooks ??= {}
-    if (!isObject(hooks)) throw new Error('Expected a hooks object in settings.json')
+    if (!isRecord(hooks)) throw new Error('Expected a hooks object in settings.json')
     const groups = field(hooks, event) ?? []
     if (!Array.isArray(groups)) throw new Error(`Expected a list of ${event} hooks in settings.json`)
     for (const group of groups) {

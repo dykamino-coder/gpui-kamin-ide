@@ -23,8 +23,7 @@ import { ResumeNotFoundNotice } from './ResumeNotFoundNotice'
 import { activeEngineRefusal } from '../../signals/engine-refusal'
 import { ConnectionErrorNotice } from './ConnectionErrorNotice'
 import { KeptRefusalNotice } from './KeptRefusalNotice'
-import { sendHint, SendButton } from './SendButton'
-import type { SendMode } from './SendButton'
+import { sendHint, SendButton, type SendMode } from './SendButton'
 import { AttachButton } from './AttachButton'
 import { VoiceButton } from './VoiceButton'
 import { InputControls } from './InputControls'
@@ -35,7 +34,7 @@ import { SESSION_LIMIT_NOTICE, waitingForSessionSlot } from '../../lib/session-a
 import { UsageLimitsRow } from './UsageLimitsRow'
 import { useTabSend } from './useTabSend'
 import { useHeldSend, type HeldSend } from './use-held-send'
-import { HELD_SEND_NOTICE, NOT_CONNECTED_WARNING, sendGate } from './send-gate'
+import { HELD_SEND_NOTICE, NOT_CONNECTED_WARNING, refusesSend, sendGate } from './send-gate'
 import { showToast } from '../../signals/toasts'
 import { sendSizeRefusal } from '../../lib/send-size'
 import { useAutoFocusOnTabSwitch } from './useAutoFocusOnTabSwitch'
@@ -44,6 +43,7 @@ import { useInputDraft } from './useInputDraft'
 import { engineInfo } from '../../signals/agent'
 import { captureDraftOwner, draftOperations, draftSaveFailures, ownsDraft, retryDraftSave } from '../../lib/draft-owner'
 import { escapePriority, useEscapeLayer } from '../../lib/escape-router'
+import { errorText } from '../../lib/own-errors'
 export function InputBar({ children }: { children?: ComponentChildren } = {}): JSX.Element {
   const bridge = useBridge()
   const textareaRef = useRef<HTMLTextAreaElement>(null)
@@ -162,7 +162,7 @@ export function InputBar({ children }: { children?: ComponentChildren } = {}): J
       showToast({
         type: 'error',
         title: 'Message delivery',
-        message: error instanceof Error ? error.message : String(error),
+        message: errorText(error),
       })
     }
   }
@@ -269,7 +269,7 @@ export function InputBar({ children }: { children?: ComponentChildren } = {}): J
 
   return (
     <div
-      class={`input-bar${gate !== 'send' && sendMode !== 'stop' ? ' disabled' : ''}`}
+      class={`input-bar${refusesSend(gate, refusal, tab) && sendMode !== 'stop' ? ' disabled' : ''}`}
       id="input-bar"
       title={isNotReady && sendMode !== 'stop' ? 'Loading the session…' : undefined}
     >

@@ -224,7 +224,7 @@ export function replayAfterReconnect({ bridge, role, history }: ListenerPage): v
   // АДРЕСНО (активный таб) + глобальный дебаунс: реплей БЕЗ tabId гнал ВСЕ
   // табы во все панели, а рестарт сервера с тёплым пулом бампал нонс по
   // разу на соединение — до 5 циклов × панели × табы × тысячи записей,
-  // мини-«reload storm» (аудит #70 C4). Пропущенные фоновые табы догонят
+  // мини-«reload storm». Пропущенные фоновые табы догонят
   // при переключении (lazy attach + watchdog).
   if (!vscodeApi.onHostMessage && reconnectNonce.peek() > 0 && history) {
     const now = Date.now()

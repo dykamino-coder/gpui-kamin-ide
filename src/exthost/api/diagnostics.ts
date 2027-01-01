@@ -1,4 +1,4 @@
-// Diagnostic registry (B6c). A single host-wide instance owns every
+// Diagnostic registry. A single host-wide instance owns every
 // extension's `languages.createDiagnosticCollection`. Each collection is a
 // thin façade over a per-owner store; mutations broadcast `kamin:diag:set`
 // to the renderer, which maps them onto Monaco model markers. `getDiagnostics`

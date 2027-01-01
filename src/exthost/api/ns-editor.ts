@@ -1,8 +1,8 @@
 // `vscode.window` editor surface — activeTextEditor / visibleTextEditors +
-// onDidChange* (read, B5b-2a) and TextEditor.edit / revealRange +
-// showTextDocument (write, B5b-2b) + setDecorations / insertSnippet / selection
-// write (B5b-2c). The read side is fed by the renderer's Monaco reports through
-// the EditorHost mirror; the write side reaches the renderer's Monaco via the
+// onDidChange* (read) and TextEditor.edit / revealRange +
+// showTextDocument (write) + setDecorations / insertSnippet / selection
+// write. The read side is fed by the renderer's editor reports through
+// the EditorHost mirror; the write side reaches the renderer's editor via the
 // EditorHost's host→renderer RPC methods.
 import type { EditorHost, HostSelection, HostTextEdit } from "../host-services.js"
 import { Position, Selection } from "./classes-core.js"
@@ -90,7 +90,7 @@ function makeTextEditor(uri: string, document: TextDocument, liveSelections: () 
     revealRange: (range: RangeLike, revealType?: number) => {
       void editorHost.revealRange(uri, locRange(range), revealType ?? 0)
     },
-    // B5b-2c: setDecorations applies a decoration type's ranges; insertSnippet
+    // setDecorations applies a decoration type's ranges; insertSnippet
     // inserts a tab-stop snippet at the selection (or `location`).
     setDecorations: (type: { key?: string }, rangesOrOptions: readonly (RangeLike | { range: RangeLike; hoverMessage?: unknown })[]) => {
       if (!type.key) return

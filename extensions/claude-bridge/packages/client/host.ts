@@ -70,6 +70,7 @@ export {
   STABLE_RESET_MS,
   RECONNECT_BASE_MS,
   RECONNECT_MAX_MS,
+  UNREACHED_MAX_MS,
   type ConnectionRefusal,
 } from './transport/policy.js'
 export { sessionStartFrame, CLIENT_STREAM_PROTOCOL, type SessionStart, type SessionStartFrame } from './session/start.js'

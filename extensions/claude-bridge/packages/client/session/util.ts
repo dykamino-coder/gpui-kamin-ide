@@ -9,11 +9,18 @@ export function newId(): string {
 /** This client process, named in its command reports (CommandReport.instance). */
 export const CLIENT_INSTANCE = newId()
 
-/** Bounded by insertion order. A replacement becomes the newest entry. */
-export function keepLatest<T>(map: Map<string, T>, id: string, value: T, limit: number): void {
-  map.delete(id)
-  map.set(id, value)
+/** The rule of contracts/keep-latest. The published library holds its own copy:
+ *  its archive has no contracts, which themselves take entries of this package. */
+export function keepLatest<K, V>(map: Map<K, V>, key: K, value: V, limit: number): void {
+  map.delete(key)
+  map.set(key, value)
   if (map.size > limit) map.delete(map.keys().next().value!)
+}
+
+export function addLatest<T>(set: Set<T>, value: T, limit: number): void {
+  set.delete(value)
+  set.add(value)
+  if (set.size > limit) set.delete(set.values().next().value!)
 }
 
 export type Unsubscribe = () => void

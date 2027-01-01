@@ -6,6 +6,7 @@ import { warnLog } from '../logging'
 import { antigravityDatabase } from './antigravity-database'
 import { userText } from './antigravity-import-steps'
 import { bytes, message, protobufFields } from './antigravity-protobuf'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 /** Marks a journal whose imported USER_INPUT text is in the current fields. */
 export const MIGRATION = 'user_input_text_2_3'
@@ -50,7 +51,7 @@ function repairImportedUserInputs(db: Database.Database): void {
       // An unreadable step stays as it is; it must not block the others or new steps.
       warnLog('Antigravity journal repair skipped an unreadable imported step', {
         idx,
-        error: error instanceof Error ? error.message : String(error),
+        error: errorText(error),
       })
     }
   }
@@ -64,7 +65,7 @@ export function repairJournal(db: Database.Database): void {
     db.transaction(() => repairImportedUserInputs(db)).immediate()
   } catch (error) {
     if (isBusy(error)) throw error
-    warnLog('Antigravity journal repair failed', { error: error instanceof Error ? error.message : String(error) })
+    warnLog('Antigravity journal repair failed', { error: errorText(error) })
   }
 }
 
@@ -95,7 +96,7 @@ function repairSavedJournal(id: string): void {
   } catch (error) {
     if (isBusy(error)) throw error
     warnLog('Antigravity journal repair could not open the conversation', {
-      error: error instanceof Error ? error.message : String(error),
+      error: errorText(error),
     })
   } finally {
     db?.close()

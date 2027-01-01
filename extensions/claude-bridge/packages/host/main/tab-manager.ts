@@ -49,6 +49,7 @@ export class TabManager {
     this.open = new OpenTabs(window)
     this.acts = new TabActs(this.open)
     this.questions = new TabQuestions(this.open)
+    this.hooks.oneStep = (act) => this.open.oneStep(act)
     this.hooks.staysDisconnected = (tabId) => this.open.byId.get(tabId)?.waits === 'manual'
     this.hooks.onNotRunning = (tabId) => {
       const tab = this.open.byId.get(tabId)

@@ -1,6 +1,4 @@
-// Construction contract for ExtensionLoader (extracted from loader.ts, which had
-// outgrown the 250-line ceiling carrying this alongside the loading logic).
-// Types only — no runtime.
+// Construction contract for ExtensionLoader. Types only — no runtime.
 import type { QuickPickItemDto, QuickPickOptionsDto, OpenDialogOptionsDto, SaveDialogOptionsDto } from "../api/types.js"
 import type { Diagnostics } from "./api/diagnostics.js"
 import type { FileDecorations } from "./api/file-decorations.js"
@@ -42,23 +40,23 @@ export interface LoaderOptions {
   emitOutputEvent: (event: { channel: string; op: "append" | "replace" | "clear" | "dispose" | "show"; text?: string; extensionId: string }) => void
   /** `vscode.env.clipboard.writeText` — broadcast to the renderer to do the real write. */
   writeClipboard: (text: string) => void
-  /** Host workspace surface (folder + fs) backing `vscode.workspace` (B1). */
+  /** Host workspace surface (folder + fs) backing `vscode.workspace`. */
   workspaceHost: WorkspaceHost
-  /** Extension persistence backing globalState/workspaceState/secrets (B9). */
+  /** Extension persistence backing globalState/workspaceState/secrets. */
   storage: StorageHost
-  /** Shared language-feature provider registry (B6). */
+  /** Shared language-feature provider registry. */
   languageFeatures: LanguageFeatures
-  /** Shared diagnostic registry (B6c). */
+  /** Shared diagnostic registry. */
   diagnostics: Diagnostics
-  /** Shared webview registry (B7a). */
+  /** Shared webview registry. */
   webviews: Webviews
   /** Shared tree-view registry (TreeDataProvider). */
   treeViews: TreeViews
   /** Shared file-decoration registry (FileDecorationProvider). */
   fileDecorations: FileDecorations
-  /** Shared status-bar registry (B8). */
+  /** Shared status-bar registry. */
   statusBar: StatusBar
-  /** Projects + Sessions registry backing `require('kaminide')` (Phase 3). */
+  /** Projects + Sessions registry backing `require('kaminide')`. */
   sessionsApi: SessionsApi
   /** How long a disable or uninstall waits for `deactivate()`; 5 s by default. */
   deactivateTimeoutMs?: number | undefined

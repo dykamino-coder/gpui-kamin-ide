@@ -5,10 +5,10 @@ import { NetworkCheckModal } from '../dashboard/NetworkCheckModal'
 import { ask, tell } from '../../signals/ask'
 import { theme, toggleTheme } from '../../signals/ui'
 import { api } from '../../services/api-client'
-import { messageOf } from '../../utils/formatters'
 import { BridgeWord } from '../shared/BridgeLogo'
 import styles from './Header.module.css'
 import { callJson } from '../../services/http'
+import { errorText } from '@kamin/bridge-contracts/error-text'
 
 const installerAvailable = signal(false)
 
@@ -27,7 +27,7 @@ async function handleClearHistory() {
     text: 'The whole request history will be deleted. This cannot be undone.',
     action: 'Clear history',
   })
-  if (agreed) await api.clearHistory().catch((error) => tell('The history was not cleared', messageOf(error)))
+  if (agreed) await api.clearHistory().catch((error) => tell('The history was not cleared', errorText(error)))
 }
 
 export function Header() {

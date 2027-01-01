@@ -7,7 +7,8 @@ import { useState } from 'preact/hooks'
 import type { MarketplacePlugin } from '@kamin/bridge-contracts/types'
 import { useBridge } from '../../../hooks/useBridge'
 import styles from './PluginCard.module.css'
-import { ownErrors } from '../../../lib/own-errors'
+import { errorText, ownErrors } from '../../../lib/own-errors'
+import { plural } from '@kamin/bridge-contracts/number-format'
 
 type SubPlugin = Pick<MarketplacePlugin, 'name' | 'iconKey' | 'version' | 'description' | 'marketplace' | 'author' | 'isCached' | 'isInstalled' | 'installPath' | 'pluginPath' | 'counts' | 'isRemoteSource' | 'enabled' | 'dependencies' | 'hasOptions'>
 
@@ -40,7 +41,7 @@ export function PluginCardSubPlugins({
       setSubPlugins(Array.isArray(list) ? list : [])
     } catch (error) {
       setSubPlugins(null)
-      setSubFailure(error instanceof Error ? error.message : String(error))
+      setSubFailure(errorText(error))
     } finally { setSubLoading(false) }
   }
 
@@ -57,7 +58,7 @@ export function PluginCardSubPlugins({
 
   const label = subPluginTotal === undefined
     ? 'View sub-plugins'
-    : `${subPluginTotal} sub-plugin${subPluginTotal === 1 ? '' : 's'} · ${subPluginInstalled} installed`
+    : `${plural(subPluginTotal, 'sub-plugin')} · ${subPluginInstalled} installed`
 
   return (
     <>

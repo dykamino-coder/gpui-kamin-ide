@@ -4,6 +4,7 @@ import { useState, useCallback, useRef, useEffect } from 'preact/hooks'
 import { useBridge } from './useBridge'
 import { captureDraftOwner, draftOperations, startDraftOperation, type DraftOperation } from '../lib/draft-owner'
 import { ownErrors } from '../lib/own-errors'
+import { escapeRegex } from '@kamin/bridge-contracts/escape-regex'
 
 type VoiceState = 'idle' | 'countdown' | 'recording' | 'processing'
 
@@ -32,7 +33,7 @@ function sanitize(text: string): string {
   ]
   let cleaned = text
   for (const phrase of placeholders) {
-    cleaned = cleaned.replace(new RegExp(phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), '')
+    cleaned = cleaned.replace(new RegExp(escapeRegex(phrase), 'gi'), '')
   }
   return cleaned.trim()
 }

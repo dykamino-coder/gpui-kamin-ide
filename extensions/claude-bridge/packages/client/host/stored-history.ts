@@ -16,6 +16,7 @@ import type { HandlerCtx, ServerFrame } from './server-frame-types.js'
 import type { TabSocket } from './session-tab-ports.js'
 import { handleTabFrame, tabFrameHost } from './tab-frame-host.js'
 import type { TabSession } from './tab-session.js'
+import { within } from '@kamin/bridge-contracts/within'
 
 /** How long the first screen of the chat waits for the server: longer, and the local copy is shown first. */
 const FIRST_SCREEN_MS = 700
@@ -51,11 +52,7 @@ export class StoredHistory<S extends TabSocket> {
   private async beforeFirst(): Promise<void> {
     const reading = this.read()
     if (this.given) return
-    if (await this.tab.history.getMirrorCursor()) {
-      let timer: ReturnType<typeof setTimeout> | undefined
-      await Promise.race([reading, new Promise<void>((resolve) => { timer = setTimeout(resolve, FIRST_SCREEN_MS) })])
-      clearTimeout(timer)
-    } else await reading
+    await (await this.tab.history.getMirrorCursor() ? within(reading, FIRST_SCREEN_MS, undefined) : reading)
     this.given = true
   }
 

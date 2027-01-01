@@ -25,7 +25,7 @@
   --tasks-height: calc(var(--chat-popup-room, 100dvh) - 2 * var(--space-2));
   width: min(520px, 100% - 2 * var(--space-2));
   max-height: min(520px, var(--tasks-height));
-  z-index: var(--z-titlebar-popover, 10001);
+  z-index: 10001;
   display: flex;
   flex-direction: column;
   box-sizing: border-box;

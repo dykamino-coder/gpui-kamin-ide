@@ -7,6 +7,7 @@ import { sessionToolAccess } from './mcp-session-catalog'
 import { ownGatewaySchemaRead } from './antigravity-schema-files'
 import { ownsToolOverflow } from './antigravity-overflow'
 import type { PtySession } from '../types/pty'
+import { isRecord } from '@kamin/bridge-contracts/is-record'
 
 export type GateDecision = { decision: 'auto_approve' | 'deny'; reason: string; planRefused?: true }
 
@@ -15,7 +16,7 @@ export function nativeImageTool(call: Record<string, unknown>, root: string, pla
   if (call.name === 'read_file' && isNativeMediaRead(toolArgs(call.args).Path, root))
     return { decision: 'auto_approve', reason: 'Read native conversation image artifact' }
   if (plan) return
-  if (!call.args || typeof call.args !== 'object' || Array.isArray(call.args)) return
+  if (!isRecord(call.args)) return
   const args = call.args as Record<string, unknown>
   if (
     call.name === 'invoke_subagent' &&
