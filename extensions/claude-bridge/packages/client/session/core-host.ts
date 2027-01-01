@@ -60,8 +60,10 @@ export interface CoreHost<S extends SessionSocket, M extends { type: string }> {
   closeChoice(): void
   /** The tab leaves its conversation for a new one (the user's choice). */
   leavingConversation(): void
-  /** The conversation's local records must stop: not found, a new one started, or another adopted. */
-  conversationReset(kind: 'not-found' | 'started-new' | 'changed'): void
+  /** The conversation's local records must stop: not found, a new one started, or another adopted.
+   *  `continued`: the same chat under a new identity (its first engine switch), so what the
+   *  person picked for it still holds. */
+  conversationReset(kind: 'not-found' | 'started-new' | 'changed' | 'continued'): void
   /** An adopted conversation id is the tab's now (persist it, keep its mirror). */
   adopted(id: string): void
   /** A switch committed its new conversation before the separate identity frame. */

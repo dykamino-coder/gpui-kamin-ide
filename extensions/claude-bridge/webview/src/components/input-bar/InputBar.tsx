@@ -96,6 +96,8 @@ export function InputBar({ children }: { children?: ComponentChildren } = {}): J
   const waking = tab?.dormant === true
   const manual = tab?.manuallyDisconnected === true
   const gate = sendGate(connStatus, isNotReady, waking || manual)
+  // Looks unavailable only where Send does not take the message. A held one goes by itself.
+  const cannotSend = gate === 'not-connected' || !!refusal || !!tab?.resumeNotFound
   const wake = useMemo(() => ({ requested: false }), [tabId, waking])
   function wakeDormant() {
     if (!waking || !tabId || wake.requested) return
@@ -269,7 +271,7 @@ export function InputBar({ children }: { children?: ComponentChildren } = {}): J
 
   return (
     <div
-      class={`input-bar${gate !== 'send' && sendMode !== 'stop' ? ' disabled' : ''}`}
+      class={`input-bar${cannotSend && sendMode !== 'stop' ? ' disabled' : ''}`}
       id="input-bar"
       title={isNotReady && sendMode !== 'stop' ? 'Loading the session…' : undefined}
     >

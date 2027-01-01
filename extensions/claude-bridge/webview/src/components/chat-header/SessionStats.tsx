@@ -157,7 +157,7 @@ export function SessionStats({ variant = 'strip' }: { variant?: 'strip' | 'pills
     const costText = costSettling ? '…' : cost.text
     return (
       <>
-        <span class="usage-context" data-tooltip={contextTooltip} title={contextTooltip} style={CHIP_STYLE}>
+        <span class="usage-context" data-tooltip={contextTooltip} title={contextTooltip} style={`${CHIP_STYLE};flex:1 1 auto`}>
           <span style={CHIP_LABEL_STYLE}>Context</span>
           {(s.pct !== null || switching) && (
             <span class="usage-meter" aria-hidden="true" style={METER_TRACK_STYLE}>

@@ -249,7 +249,7 @@ export class BridgeSession extends SessionEvents {
         this.replies.reset()
         if (kind !== 'not-found') this.pager.reset()
         // 'started-new' confirms the leave the user chose (announced above).
-        if (kind === 'changed') this.leaveConversation()
+        if (kind === 'changed' || kind === 'continued') this.leaveConversation()
       },
       adopted: () => this.bond.adopted(),
       detached: () => {},
