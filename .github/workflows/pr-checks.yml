@@ -449,6 +449,13 @@ jobs:
         working-directory: extensions/claude-bridge/server
       - run: npm ci --no-audit --no-fund
         working-directory: extensions/claude-bridge/server/src/ui
+      # Here every package of Bridge but the pages is installed, so the types are known.
+      - name: Refuse a condition that takes a promise for its value
+        if: runner.os == 'Linux'
+        working-directory: .
+        run: |
+          npm --prefix extensions/claude-bridge/webview ci --no-audit --no-fund
+          npm run lint:promises
       - name: Check MCP tools through the workspace host
         working-directory: extensions/claude-bridge/server
         env:

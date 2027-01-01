@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
+    "lint:promises": "node --max-old-space-size=8192 node_modules/eslint/bin/eslint.js --quiet --no-config-lookup -c eslint.promises.config.mjs extensions/claude-bridge",
     "test": "vitest run",
     "test:release": "node --test scripts/release/*.test.mjs",
     "test:ci": "node --test scripts/ci/*.test.mjs",
