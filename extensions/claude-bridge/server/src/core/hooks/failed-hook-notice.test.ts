@@ -36,6 +36,11 @@ it('names the hook that failed and why, once, without its arguments', () => {
   ])
 })
 
+it('says which record of the CLI its line is about', () => {
+  noticeFailedHooks(session, [failed('socket hang up')])
+  expect(hookNoticeEntries(session.id)).toMatchObject([{ hookRecord: 'u' }])
+})
+
 it('says so when Bridge gave the CLI no answer at all', () => {
   const hook = register({ kind: 'user', client: true })
   noticeFailedHooks(session, [failed('socket hang up')])

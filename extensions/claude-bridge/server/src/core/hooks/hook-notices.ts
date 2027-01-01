@@ -139,13 +139,15 @@ export function queueConfigurationNotice(session: Pick<PtySession, 'id'>, source
 }
 
 /** A hook Bridge ran failed or gave no receipt: one entry per hook and kind of failure in a session,
- *  or per `occasion` where each one is news of its own. */
+ *  or per `occasion` where each one is news of its own. `record` is the CLI's own record of this
+ *  failure: a client that shows the entry leaves that record out. */
 export function queueHookExecutionNotice(
   sessionId: string,
   hook: Pick<RegisteredHook, 'event' | 'source' | 'matcher'>,
   outcome: string,
   detail: string,
   occasion = '',
+  record?: string,
 ): void {
   const state = notices(sessionId)
   const key = JSON.stringify(['execution', hook.event, sourceLabel(hook.source), hook.matcher ?? '', outcome, occasion])
@@ -157,6 +159,7 @@ export function queueHookExecutionNotice(
     uuid: randomUUID(),
     timestamp: new Date().toISOString(),
     content: `Hook ${hook.event} (${sourceLabel(hook.source)}) ${outcome}${text ? `: ${text}` : ''}.`,
+    ...(record ? { hookRecord: record } : {}),
   })
 }
 

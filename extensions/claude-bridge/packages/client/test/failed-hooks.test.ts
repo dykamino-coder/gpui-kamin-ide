@@ -14,10 +14,26 @@ const said = (uuid: string, event = 'UserPromptSubmit'): ChatRow => ({
   type: 'system', level: 'warning', uuid, timestamp: '2026-12-31T20:23:37.700Z',
   content: `Hook ${event} (plugin vrp@home) "check" failed with exit code 1: the chat went on without it.`,
 } as unknown as ChatRow)
+const message = (uuid: string): ChatRow => ({ type: 'user', uuid, message: { role: 'user', content: 'hi' } } as unknown as ChatRow)
 const told = (rows: ChatRow[]) => groupChatSegment(rows).map(row => [row.uuid, serviceLabel(row)])
 
 it('tells one failure once, with the name of the plugin', () => {
   expect(told([failed('a'), said('b')])).toEqual([['b', 'The vrp plugin’s user prompt submit hook failed. You can keep chatting without it.']])
+})
+
+// Live on 3120: two hooks failed at once, and a message, an error and the line
+// of the other hook stood between each record and the line of the server.
+it('tells it once however far below the server wrote it', () => {
+  const line = (uuid: string, event: string, hookRecord: string) => ({ ...said(uuid, event), hookRecord })
+  const rows = [
+    failed('a', { hookEvent: 'SessionStart' }), message('m'), failed('b'), message('n'), message('o'), message('p'),
+    line('c', 'SessionStart', 'a'), line('d', 'UserPromptSubmit', 'b'), failed('e'),
+  ]
+  expect(told(rows).map(([uuid]) => uuid).filter(uuid => 'abcde'.includes(uuid!))).toEqual(['c', 'd', 'e'])
+})
+
+it('keeps a record the near line is not about', () => {
+  expect(told([failed('a'), { ...said('b'), hookRecord: 'x' }]).map(([uuid]) => uuid)).toEqual(['a', 'b'])
 })
 
 it('says in plain words what only the CLI recorded', () => {
