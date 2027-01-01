@@ -199,28 +199,30 @@ export class WorkspaceDrafts {
    * new revision supersedes both, and what was written in either stays. */
   async move(from: string, to: string) {
     if (!idValid(from) || !idValid(to)) throw new Error('Invalid draft session')
+    const expected = this.arriving.get(to)
     const arriving = this.arriving.get(from)
     if (arriving && this.arriving.delete(from)) this.arriving.set(to, arriving)
     if (from === to || (!this.states[from] && !this.busy(from))) return
     this.pending.set(to, from)
-    return this.run([from, to], () => this.transfer(from, to))
+    return this.run([from, to], () => this.transfer(from, to, expected))
   }
-  private async transfer(from: string, to: string) {
+  private async transfer(from: string, to: string, expected?: DraftNotice) {
     const source = this.states[from]
     if (!source) { this.pending.delete(to); return }
     const target = this.states[to]
     const typed = isActive(source.value)
-    const state = target
+    const state: StoredDraft = target
       ? { revision: Math.max(source.revision, target.revision) + 1, value: await this.joined(target.value, source.value),
         returned: source.returned ?? target.returned, notice: (typed ? source : target).notice }
-      : source
+      : { ...source, notice: expected ?? source.notice }
     if (!Number.isSafeInteger(state.revision)) throw new Error('Draft revision exhausted')
     await this.moves.begin(from, to, state.revision)
     await this.save(to, state, from)
     this.pending.delete(to)
     await this.drop(from)
     await this.moves.finish(from)
-    return target ? this.wire(state, true) : undefined
+    if (expected && this.arriving.get(to) === expected) this.arriving.delete(to)
+    return target || expected ? this.wire(state, true) : undefined
   }
   private async joined(before: WorkspaceDraft, typed: WorkspaceDraft): Promise<WorkspaceDraft> {
     if (!isActive(before) || sameDraft(before, typed)) return typed

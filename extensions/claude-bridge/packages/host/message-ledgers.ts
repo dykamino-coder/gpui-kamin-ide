@@ -4,7 +4,7 @@
 import * as vscode from 'vscode'
 import { ipcMain } from '@kaminide/host-compat'
 import type { QueueEntry } from '@kamin/bridge-submissions'
-import { CHAT_CLOSED } from './delivery-returns'
+import { CHAT_CLOSED, CHAT_NOT_OPENED } from './delivery-returns'
 import { recoveryPlace } from './recovery-place'
 import { isAgentEngine, type ConnectionConfig } from './shared/types'
 import { bridgeStatePath } from './main/bridge-state'
@@ -21,6 +21,11 @@ import type { SubmissionStorage } from './submission-state'
  *  draft comes next; what the person has to know of it stays with it. */
 export type RecoverChat = (config: ConnectionConfig, closed: string, id?: string) => Promise<string>
 
+type ChatChoice = { cwd?: string; engine?: string; model?: string; effort?: string }
+/** A chat that cannot be opened again: what its input holds goes to a chat of its
+ *  own with the same choice. Undefined when it holds nothing. */
+export type RecoverDraft = (chat: string, choice: ChatChoice) => Promise<string | undefined>
+
 export function messageLedgers({ config, history, tabs, broadcast, root, submissions: storage }: {
   config: () => ReturnType<ConfigStore['get']>
   history?: () => string[]
@@ -28,7 +33,7 @@ export function messageLedgers({ config, history, tabs, broadcast, root, submiss
   broadcast: (channel: string, ...args: unknown[]) => void
   root?: string
   submissions?: SubmissionStorage
-}): { drafts: NativeDrafts; submissions: NativeSubmissions; recover: RecoverChat } {
+}): { drafts: NativeDrafts; submissions: NativeSubmissions; recover: RecoverChat; recoverDraft: RecoverDraft } {
   const storageDir = () => bridgeStatePath()
   const wake = (id: string) => {
     const tab = tabs.getTab(id)
@@ -55,6 +60,14 @@ export function messageLedgers({ config, history, tabs, broadcast, root, submiss
     const place = await recoveryPlace(config.cwd ?? '', vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? '', closed)
     const tab = tabs.createTab({ ...config, cwd: place.cwd }, { ...(id && { id }), dormant: true, background: true })
     drafts.recovering(tab, place.notice)
+    return tab
+  }
+  const chosen = ({ cwd, engine, model, effort }: ChatChoice): ConnectionConfig =>
+    ({ ...config(), cwd, ...(isAgentEngine(engine) ? { engine, model, effort } : {}) })
+  const recoverDraft: RecoverDraft = async (chat, choice) => {
+    if (!drafts.holds(chat)) return
+    const tab = await recover(chosen(choice), CHAT_NOT_OPENED)
+    try { await drafts.refile?.(chat, tab) } catch (error) { tabs.closeTab(tab); throw error }
     return tab
   }
   const submissions: NativeSubmissions = new NativeSubmissions({
@@ -84,9 +97,7 @@ export function messageLedgers({ config, history, tabs, broadcast, root, submiss
         drafts.forgetSent(tab)
         return drafts.returnQueue(tab, ...returned)
       },
-      rescue: ({ cwd, engine, model, effort }) => recover({
-        ...config(), cwd, ...(isAgentEngine(engine) ? { engine, model, effort } : {}),
-      }, CHAT_CLOSED),
+      rescue: choice => recover(chosen(choice), CHAT_CLOSED),
     },
   })
   chatReaders.set(tabs.hooks, id => submissions.record(id))
@@ -113,5 +124,5 @@ export function messageLedgers({ config, history, tabs, broadcast, root, submiss
     }
     return submissions.submissionDraft(tabId, id) ?? null
   })
-  return { drafts, submissions, recover }
+  return { drafts, submissions, recover, recoverDraft }
 }

@@ -3,6 +3,7 @@
 // kept there was lost when the panel closed. Same channels, same store (CAS by
 // revision, one file per chat) and the same client in the webview.
 import { ipcMain } from '@kaminide/host-compat'
+import { isActive } from '../../draft-files'
 import { WorkspaceDrafts } from '../../draft-state'
 import { WorkspaceRefusalRestores } from '../../refusal-restores'
 import type { DraftNotice, Returned } from '../../draft-recovery'
@@ -85,6 +86,8 @@ export interface NativeDrafts {
    *  before it, so a refusal of it is not kept from that text. */
   sent(tabId: string, id: string): void
   returned: Returned
+  /** The chat left something in its input. */
+  holds(tabId: string): boolean
   /** The draft that comes next to this tab is recovered: `notice` stays with it. */
   recovering(tabId: string, notice: DraftNotice): void
   /** `asked`: the person takes them back now, in this chat. */
@@ -182,7 +185,7 @@ export function registerDraftsIPC(ctx: DraftsIpcContext): NativeDrafts {
     busy,
     refile: async (from, to) => {
       const moved = await drafts().move(from, to)
-      if (moved) ctx.published(to, moved)
+      if (moved) published(to, moved)
     },
     prune: () => guard('drop the drafts of closed chats', () => {
       const open = new Set(ctx.tabIds())
@@ -214,6 +217,7 @@ export function registerDraftsIPC(ctx: DraftsIpcContext): NativeDrafts {
     },
     observe: (frame) => refusals.observe(frame),
     sent: (tabId, id) => guard('note a sent message', () => refusals.sent(tabId, id)),
+    holds: (tabId) => isActive(drafts().get(chats.key(tabId)).value),
     recovering: (tabId, notice) => notices.expect(tabId, notice),
     returned: (tabId) => drafts().returned(chats.key(tabId)),
     returnQueue: (...args) => refusals.returnQueue(...args),

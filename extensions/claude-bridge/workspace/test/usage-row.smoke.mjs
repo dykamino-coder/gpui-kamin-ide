@@ -30,6 +30,22 @@ test('no value under the input is cut off', { timeout: 60000 }, async t => {
     contextPercent, contextTokens: contextPercent * 10_000, contextWindowSize: 1_000_000, model: 'claude-haiku-5-5', effort: null, observedAt: new Date().toISOString() } })
   const row = page.locator('.usage-limits-row')
   const heights = []
+  // The count of the context comes later than the cost: it has its room by then.
+  const places = async () => {
+    const at = []
+    for (const width of [320, 390, 600, 900, 1440]) {
+      await page.setViewportSize({ width, height: 844 })
+      await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
+      at.push(await row.evaluate(el => Math.round(el.lastElementChild.getBoundingClientRect().left)))
+    }
+    return at
+  }
+  cost(0.0075)
+  await row.getByText('pending').waitFor()
+  const before = await places()
+  usage([], 37)
+  await row.getByText('370K').waitFor()
+  assert.deepEqual(await places(), before)
   for (const [shown, show] of [
     ['$0.0075', () => cost(0.0075)],
     ['21%', () => { cost(10.16, 0.101); usage([21], 37) }],

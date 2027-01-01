@@ -109,6 +109,10 @@ export class WorkspaceSessionState {
     this.report(`Skipped ${JSON.stringify(id)}: ${reason}`)
   }
 
+  recordKeptDrafts(count: number): void {
+    this.notice(count === 1 ? 'An unsent draft is now in a new chat.' : `${count} unsent drafts are now in new chats.`)
+  }
+
   private notice(message: string): void {
     this.recovery.notices.push(message)
     this.report(message)

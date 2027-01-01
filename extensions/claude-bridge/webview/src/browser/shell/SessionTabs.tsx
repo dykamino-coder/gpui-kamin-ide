@@ -5,10 +5,19 @@ import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { ActionItem } from '../../components/dropdown/ActionMenu'
 import { WorkspaceMenu } from './WorkspaceMenu'
 import { togglePinTab, moveTopTab, scheduleSaveTabsState } from '../../lib/tabs-persist'
-import { sessionNames } from './session-names'
+import { sessionNames } from '../../signals/session-names'
 import { ChatMark } from './ChatMark'
 import { activateSession, closeSession, newSession, renameSession, wakeSession } from './session-actions'
 import { letterForChat } from './panel-keys'
+
+/** The dragged tab goes between the two tabs it was let go at: before the first one
+ *  whose middle is to the right of the pointer, and behind the last one otherwise. */
+function dropTab(id: string, strip: HTMLElement, x: number): void {
+  const shown = [...strip.querySelectorAll<HTMLElement>('[data-tab-id]')]
+  const next = shown.find(tab => { const { left, width } = tab.getBoundingClientRect(); return x < left + width / 2 })
+  const beside = (next ?? shown.at(-1))?.dataset.tabId
+  if (beside) moveTopTab(id, beside, !next)
+}
 
 export function SessionTabs({ onOpen }: { onOpen?: () => void }) {
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null)
@@ -26,6 +35,13 @@ export function SessionTabs({ onOpen }: { onOpen?: () => void }) {
   })
   return <>
     <div ref={strip} data-strip-viewport="" class="ws-session-tabs" role="tablist" aria-label="Open sessions"
+      onDragOver={e => { if (e.dataTransfer?.types.includes('application/x-workspace-session')) e.preventDefault() }}
+      onDrop={e => {
+        const id = e.dataTransfer?.getData('application/x-workspace-session')
+        if (!id) return
+        e.preventDefault()
+        dropTab(id, e.currentTarget, e.clientX)
+      }}
       onWheel={e => { if (!e.deltaX) e.currentTarget.scrollLeft += e.deltaY }}>
       {ghostPinnedTabs.value.map(g => <Button size="bare" class="ws-session-tab sleeping" role="tab" aria-selected="false" key={'ghost-' + g.id}
         title={g.cwd} onClick={() => void wakeSession(g)}
@@ -35,8 +51,6 @@ export function SessionTabs({ onOpen }: { onOpen?: () => void }) {
       {list.map(tab => <div key={tab.id} class={'ws-session-tab' + (active === tab.id ? ' selected' : '')}
         role="tab" aria-selected={active === tab.id} tabIndex={0} data-tab-id={tab.id} title={tab.cwd}
         draggable onDragStart={e => { e.dataTransfer?.setData('application/x-workspace-session', tab.id) }}
-        onDragOver={e => { if (e.dataTransfer?.types.includes('application/x-workspace-session')) e.preventDefault() }}
-        onDrop={e => { e.preventDefault(); const id = e.dataTransfer?.getData('application/x-workspace-session'); if (id) moveTopTab(id, tab.id) }}
         onClick={() => open(tab.id)} onDblClick={() => renameSession(tab.id)}
         onMouseDown={e => keepChatWriter(e, 2)}
         onContextMenu={e => { e.preventDefault(); opener.current = e.currentTarget; setMenu({ id: tab.id, x: e.clientX, y: e.clientY }) }}
