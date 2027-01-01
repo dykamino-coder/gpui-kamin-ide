@@ -11,6 +11,7 @@ import base64
 import difflib
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -27,8 +28,8 @@ PINS = {
     "tendril": "tendril 0.5.1",
     "xml-rs": "xml-rs 0.8.29",
     "markup5ever_rcdom": "markup5ever_rcdom 0.39.0+unofficial",
-    "resvg": "resvg 0.48.1 + src at linebender/resvg 77b12f4951a7b75d759c42e8c9497cff7c839c3c",
-    "usvg": "usvg 0.48.1 + src at linebender/resvg 77b12f4951a7b75d759c42e8c9497cff7c839c3c",
+    "resvg": "resvg 0.51.0 (linebender/resvg b923c756ac3fbbbac9d456a1485bdd8158438b7f)",
+    "usvg": "usvg 0.51.0 (linebender/resvg b923c756ac3fbbbac9d456a1485bdd8158438b7f)",
 }
 PACKAGE_REVISIONS = {
     "gpui-base": "87d10ae5e1299d1be18670a37570c5402f952e34",
@@ -147,8 +148,10 @@ def round_trip(name, before, after, patch, scratch):
             target.write_bytes(data)
         # A clean import has a header-only patch; git apply rejects an empty diff.
         if b"\ndiff --git " in patch:
+            # Inside a repository git apply silently skips every path outside it: look no higher.
             subprocess.run(["git", "apply", "--unidiff-zero", "--whitespace=nowarn", "-"],
-                           input=patch, cwd=root, check=True)
+                           input=patch, cwd=root, check=True,
+                           env={**os.environ, "GIT_CEILING_DIRECTORIES": str(root.resolve().parent)})
         actual = upstream_files(crate)
         if actual != after:
             changed = sorted(k for k in actual.keys() | after.keys() if actual.get(k) != after.get(k))

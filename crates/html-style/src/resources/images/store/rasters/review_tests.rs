@@ -62,7 +62,7 @@ fn canonical_document_matches_the_original_uncached_pixel_producer() {
         for density in [1.0, 2.0] {
             let req = RasterRequest::new(12.0, 8.0, density, 0.0);
             let original =
-                svg_raster::rasterize(&svg, req, Arc::new(Database::new()), &|_| None, true)
+                svg_raster::rasterize(&svg, req, &FontdbResolver::default(), &|_| None, true)
                     .expect("original");
             let canonical = ImageStore::default()
                 .rasterize_svg(&svg, req)

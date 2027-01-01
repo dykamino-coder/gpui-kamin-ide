@@ -24,16 +24,16 @@ struct Resource {
 }
 
 impl Document<'_> {
-    pub(crate) fn import_external(&mut self, opt: &crate::Options, source_bytes: usize, source_nodes: usize) {
+    pub(crate) fn import_external(&mut self, opt: &crate::Options, resolvers: &crate::Resolvers, source_bytes: usize, source_nodes: usize) {
         let base = opt
             .resources_dir
             .as_ref()
             .and_then(|p| Url::from_directory_path(p).ok());
-        let mut session = Session { resolver: opt.use_href_resolver.as_ref(), ..Session::default() };
+        let mut session = Session { resolver: resolvers.use_href.as_ref(), ..Session::default() };
         if session.budget.bytes(source_bytes as u64) && session.budget.nodes(source_nodes + self.nodes.len()) {
             session.expand(self, base.as_ref(), 0);
         }
-        super::super::cycles::fix_resource_cycles(self);
+        self.circular_references = find_circular_references(self);
     }
 }
 

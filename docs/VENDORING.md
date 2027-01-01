@@ -17,7 +17,7 @@
 | `tendril` | crates.io `tendril` 0.5.1; fallible storage с leases, подключён через path override |
 | `xml-rs` | crates.io `xml-rs` 0.8.29; canonical fallible reader и leased events, подключён через path override |
 | `markup5ever_rcdom` | crates.io `markup5ever_rcdom` 0.39.0+unofficial |
-| `resvg`, `usvg` | crates.io 0.48.1 с заменой `src/` из linebender/resvg commit `77b12f4951a7b75d759c42e8c9497cff7c839c3c` |
+| `resvg`, `usvg` | crates.io 0.51.0, linebender/resvg `b923c756ac3fbbbac9d456a1485bdd8158438b7f` |
 
 Архивные файлы `tendril` и `xml-rs` сохранены целиком, включая исходные
 лицензии MIT/Apache-2.0. Пустой полный патч означает неизменённый импорт;
@@ -30,9 +30,7 @@ checkout указанного commit, затем `cargo package --allow-dirty --
 Не запускать обновление зависимостей при подготовке базы.
 
 Архив `.crate` нужен целиком: нормализованный Cargo manifest, lockfile и
-упаковка отличаются от Git checkout. Для SVG сначала распаковать оба
-архива 0.48.1, затем заменить их `src/` каталогами `crates/resvg/src/` и
-`crates/usvg/src/` указанного commit. Обновлять resvg и usvg вместе:
+упаковка отличаются от Git checkout. Обновлять resvg и usvg вместе:
 рендерер использует варианты enum и поля дерева парного парсера.
 
 Полный патч также фиксирует состав принятого пакета: например, в GPUI-связке
@@ -248,13 +246,6 @@ trailing whitespace. Применять сгенерированный патч 
 git apply --check --unidiff-zero target/vendor-patches/gpui-kaminide.patch
 git apply --unidiff-zero target/vendor-patches/gpui-kaminide.patch
 ```
-
-Для resvg/usvg порядок подготовки фиксирован: архивы → upstream `src/` →
-`usvg-kaminide.patch` → `resvg-kaminide.patch`. Два последних патча меняют
-разные каталоги и применяются однократно. Старый `resvg-kaminide.patch`
-содержал последовательные изменения обоих крейтов; его нельзя применять
-вместе с новыми патчами. Новый файл описывает только resvg, полный usvg
-патч находится рядом.
 
 `scripts/vendor_patches.py --export` экспортирует только незакоммиченный
 `git diff` и использует исторический реестр путей. Для восстановления

@@ -1,7 +1,6 @@
 // Copyright 2018 the Resvg Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-use std::str::FromStr;
 use std::sync::Arc;
 
 use strict_num::PositiveF32;
@@ -9,7 +8,7 @@ use svgtypes::{Length, LengthUnit as Unit};
 
 use super::OptionLog;
 use super::converter::{self, Cache, SvgColorExt};
-use super::svgtree::{AId, EId, SvgNode};
+use super::svgtree::{AId, EId, FromValue, SvgNode};
 use crate::*;
 
 pub(crate) enum ServerOrColor {
@@ -54,11 +53,11 @@ fn convert_linear(node: SvgNode, state: &converter::State) -> Option<ServerOrCol
     }
 
     let units = convert_units(node, AId::GradientUnits, Units::ObjectBoundingBox);
-    if is_singular_transform(resolve_attr(node, AId::GradientTransform), AId::GradientTransform) {
+    if is_singular_transform(resolve_attr::<Transform>(node, AId::GradientTransform), AId::GradientTransform) {
         return None;
     }
-    let transform =
-        resolve_attr(node, AId::GradientTransform).resolve_transform(AId::GradientTransform, state);
+    let transform = resolve_attr::<Transform>(node, AId::GradientTransform)
+        .resolve_transform(AId::GradientTransform, state);
 
     let gradient = LinearGradient {
         x1: resolve_number(node, AId::X1, units, state, Length::zero()),
@@ -76,6 +75,7 @@ fn convert_linear(node: SvgNode, state: &converter::State) -> Option<ServerOrCol
             units,
             transform,
             spread_method: convert_spread_method(node),
+            color_interpolation: convert_color_interpolation(node),
             stops,
         },
     };
@@ -127,11 +127,11 @@ fn convert_radial(node: SvgNode, state: &converter::State) -> Option<ServerOrCol
     );
     let fx = resolve_number(node, AId::Fx, units, state, Length::new_number(cx as f64));
     let fy = resolve_number(node, AId::Fy, units, state, Length::new_number(cy as f64));
-    if is_singular_transform(resolve_attr(node, AId::GradientTransform), AId::GradientTransform) {
+    if is_singular_transform(resolve_attr::<Transform>(node, AId::GradientTransform), AId::GradientTransform) {
         return None;
     }
-    let transform =
-        resolve_attr(node, AId::GradientTransform).resolve_transform(AId::GradientTransform, state);
+    let transform = resolve_attr::<Transform>(node, AId::GradientTransform)
+        .resolve_transform(AId::GradientTransform, state);
 
     let gradient = RadialGradient {
         cx,
@@ -145,6 +145,7 @@ fn convert_radial(node: SvgNode, state: &converter::State) -> Option<ServerOrCol
             units,
             transform,
             spread_method,
+            color_interpolation: convert_color_interpolation(node),
             stops,
         },
     };
@@ -165,26 +166,26 @@ fn convert_pattern(
     let id = NonEmptyString::new(node.element_id().to_string())?;
 
     let view_box = {
-        let n1 = resolve_attr(node, AId::ViewBox);
-        let n2 = resolve_attr(node, AId::PreserveAspectRatio);
+        let n1 = resolve_attr::<svgtypes::ViewBox>(node, AId::ViewBox);
+        let n2 = resolve_attr::<svgtypes::AspectRatio>(node, AId::PreserveAspectRatio);
         n1.parse_viewbox().map(|vb| ViewBox {
             rect: vb,
             aspect: n2.attribute(AId::PreserveAspectRatio).unwrap_or_default(),
         })
     };
 
-    if resolve_attr(node, AId::ViewBox).viewbox_disables_rendering() {
+    if resolve_attr::<&str>(node, AId::ViewBox).viewbox_disables_rendering() {
         return None;
     }
 
     let units = convert_units(node, AId::PatternUnits, Units::ObjectBoundingBox);
     let content_units = convert_units(node, AId::PatternContentUnits, Units::UserSpaceOnUse);
 
-    if is_singular_transform(resolve_attr(node, AId::PatternTransform), AId::PatternTransform) {
+    if is_singular_transform(resolve_attr::<Transform>(node, AId::PatternTransform), AId::PatternTransform) {
         return None;
     }
-    let transform =
-        resolve_attr(node, AId::PatternTransform).resolve_transform(AId::PatternTransform, state);
+    let transform = resolve_attr::<Transform>(node, AId::PatternTransform)
+        .resolve_transform(AId::PatternTransform, state);
 
     let rect = NonZeroRect::from_xywh(
         resolve_number(node, AId::X, units, state, Length::zero()),
@@ -224,7 +225,6 @@ fn convert_pattern(
             return None;
         }
 
-        g.calculate_bounding_boxes();
         patt.root.children.push(Node::Group(Box::new(g)));
     } else {
         converter::convert_children(node_with_children, state, cache, &mut patt.root);
@@ -233,18 +233,25 @@ fn convert_pattern(
         }
     }
 
-    patt.root.calculate_bounding_boxes();
+    update_paint_servers(&mut patt.root, Transform::default(), None, None, cache);
 
     Some(ServerOrColor::Server(Paint::Pattern(Arc::new(patt))))
 }
 
+pub(crate) fn convert_color_interpolation(node: SvgNode) -> ColorInterpolation {
+    match node.find_attribute(AId::ColorInterpolation) {
+        Some("linearRGB") => ColorInterpolation::LinearRGB,
+        _ => ColorInterpolation::SRGB,
+    }
+}
+
 fn convert_spread_method(node: SvgNode) -> SpreadMethod {
-    let node = resolve_attr(node, AId::SpreadMethod);
+    let node = resolve_attr::<SpreadMethod>(node, AId::SpreadMethod);
     node.attribute(AId::SpreadMethod).unwrap_or_default()
 }
 
 pub(crate) fn convert_units(node: SvgNode, name: AId, def: Units) -> Units {
-    let node = resolve_attr(node, name);
+    let node = resolve_attr::<Units>(node, name);
     node.attribute(name).unwrap_or(def)
 }
 
@@ -311,21 +318,10 @@ fn convert_stops(grad: SvgNode) -> Vec<Stop> {
             prev_offset = Length::new_number(offset);
             let offset = crate::f32_bound(0.0, offset as f32, 1.0);
 
-            let (color, opacity) = match stop.attribute(AId::StopColor) {
-                Some("currentColor") => stop
-                    .find_attribute(AId::Color)
-                    .unwrap_or_else(svgtypes::Color::black),
-                Some(value) => {
-                    if let Ok(c) = svgtypes::Color::from_str(value) {
-                        c
-                    } else {
-                        log::warn!("Failed to parse stop-color value: '{}'.", value);
-                        svgtypes::Color::black()
-                    }
-                }
-                _ => svgtypes::Color::black(),
-            }
-            .split_alpha();
+            let (color, opacity) = stop
+                .attribute(AId::StopColor)
+                .unwrap_or_else(svgtypes::Color::black)
+                .split_alpha();
 
             let stop_opacity = stop
                 .attribute::<Opacity>(AId::StopOpacity)
@@ -427,24 +423,32 @@ pub(crate) fn resolve_number(
     state: &converter::State,
     def: Length,
 ) -> f32 {
-    resolve_attr(node, name).convert_length(name, units, state, def)
+    resolve_attr::<Length>(node, name).convert_length(name, units, state, def)
 }
 
-fn resolve_attr<'a, 'input: 'a>(node: SvgNode<'a, 'input>, name: AId) -> SvgNode<'a, 'input> {
-    if is_specified(node, name) {
+// An attribute with an invalid value counts as not specified, so it is resolved
+// from the template instead.
+fn resolve_attr<'a, 'input: 'a, T: FromValue<'a, 'input>>(
+    node: SvgNode<'a, 'input>,
+    name: AId,
+) -> SvgNode<'a, 'input> {
+    if node.try_attribute::<T>(name).is_some() {
         return node;
     }
 
     match node.tag_name().unwrap() {
-        EId::LinearGradient => resolve_lg_attr(node, name),
-        EId::RadialGradient => resolve_rg_attr(node, name),
-        EId::Pattern => resolve_pattern_attr(node, name),
-        EId::Filter => resolve_filter_attr(node, name),
+        EId::LinearGradient => resolve_lg_attr::<T>(node, name),
+        EId::RadialGradient => resolve_rg_attr::<T>(node, name),
+        EId::Pattern => resolve_pattern_attr::<T>(node, name),
+        EId::Filter => resolve_filter_attr::<T>(node, name),
         _ => node,
     }
 }
 
-fn resolve_lg_attr<'a, 'input: 'a>(node: SvgNode<'a, 'input>, name: AId) -> SvgNode<'a, 'input> {
+fn resolve_lg_attr<'a, 'input: 'a, T: FromValue<'a, 'input>>(
+    node: SvgNode<'a, 'input>,
+    name: AId,
+) -> SvgNode<'a, 'input> {
     for link in node.href_iter() {
         let tag_name = match link.tag_name() {
             Some(v) => v,
@@ -466,7 +470,7 @@ fn resolve_lg_attr<'a, 'input: 'a>(node: SvgNode<'a, 'input>, name: AId) -> SvgN
             | (AId::SpreadMethod, EId::RadialGradient)
             | (AId::GradientTransform, EId::LinearGradient)
             | (AId::GradientTransform, EId::RadialGradient) => {
-                if is_specified(link, name) {
+                if link.try_attribute::<T>(name).is_some() {
                     return link;
                 }
             }
@@ -477,7 +481,10 @@ fn resolve_lg_attr<'a, 'input: 'a>(node: SvgNode<'a, 'input>, name: AId) -> SvgN
     node
 }
 
-fn resolve_rg_attr<'a, 'input>(node: SvgNode<'a, 'input>, name: AId) -> SvgNode<'a, 'input> {
+fn resolve_rg_attr<'a, 'input: 'a, T: FromValue<'a, 'input>>(
+    node: SvgNode<'a, 'input>,
+    name: AId,
+) -> SvgNode<'a, 'input> {
     for link in node.href_iter() {
         let tag_name = match link.tag_name() {
             Some(v) => v,
@@ -501,7 +508,7 @@ fn resolve_rg_attr<'a, 'input>(node: SvgNode<'a, 'input>, name: AId) -> SvgNode<
             | (AId::SpreadMethod, EId::RadialGradient)
             | (AId::GradientTransform, EId::LinearGradient)
             | (AId::GradientTransform, EId::RadialGradient) => {
-                if is_specified(link, name) {
+                if link.try_attribute::<T>(name).is_some() {
                     return link;
                 }
             }
@@ -512,7 +519,7 @@ fn resolve_rg_attr<'a, 'input>(node: SvgNode<'a, 'input>, name: AId) -> SvgNode<
     node
 }
 
-fn resolve_pattern_attr<'a, 'input: 'a>(
+fn resolve_pattern_attr<'a, 'input: 'a, T: FromValue<'a, 'input>>(
     node: SvgNode<'a, 'input>,
     name: AId,
 ) -> SvgNode<'a, 'input> {
@@ -526,7 +533,7 @@ fn resolve_pattern_attr<'a, 'input: 'a>(
             break;
         }
 
-        if is_specified(link, name) {
+        if link.try_attribute::<T>(name).is_some() {
             return link;
         }
     }
@@ -534,7 +541,10 @@ fn resolve_pattern_attr<'a, 'input: 'a>(
     node
 }
 
-fn resolve_filter_attr<'a, 'input: 'a>(node: SvgNode<'a, 'input>, aid: AId) -> SvgNode<'a, 'input> {
+fn resolve_filter_attr<'a, 'input: 'a, T: FromValue<'a, 'input>>(
+    node: SvgNode<'a, 'input>,
+    aid: AId,
+) -> SvgNode<'a, 'input> {
     for link in node.href_iter() {
         let tag_name = match link.tag_name() {
             Some(v) => v,
@@ -545,7 +555,7 @@ fn resolve_filter_attr<'a, 'input: 'a>(node: SvgNode<'a, 'input>, aid: AId) -> S
             break;
         }
 
-        if link.has_attribute(aid) {
+        if link.try_attribute::<T>(aid).is_some() {
             return link;
         }
     }
@@ -575,17 +585,54 @@ pub fn update_paint_servers(
     text_bbox: Option<Rect>,
     cache: &mut Cache,
 ) {
-    for child in &mut group.children {
-        // Set context transform and bbox if applicable if the
-        // current group is a use node.
-        let (context_transform, context_bbox) = if group.is_context_element {
-            (group.abs_transform, Some(group.bounding_box))
+    // Set context transform and bbox if applicable if the
+    // current group is a use node.
+    let (context_transform, context_bbox) = if group.is_context_element {
+        let bbox = if uses_context_bbox(group) {
+            group.bounding_box()
         } else {
-            (context_transform, context_bbox)
+            None
         };
+        (group.abs_transform, bbox)
+    } else {
+        (context_transform, context_bbox)
+    };
 
+    for child in &mut group.children {
         node_to_user_coordinates(child, context_transform, context_bbox, text_bbox, cache);
     }
+}
+
+fn uses_context_bbox(group: &Group) -> bool {
+    let uses = |paint: &Paint, context_element: Option<ContextElement>| {
+        matches!(context_element, Some(ContextElement::UseNode)) && uses_object_bounding_box(paint)
+    };
+    let fill_uses = |fill: Option<&Fill>| fill.is_some_and(|f| uses(&f.paint, f.context_element));
+    let stroke_uses =
+        |stroke: Option<&Stroke>| stroke.is_some_and(|s| uses(&s.paint, s.context_element));
+    let decoration_uses = |style: Option<&TextDecorationStyle>| {
+        style.is_some_and(|s| fill_uses(s.fill.as_ref()) || stroke_uses(s.stroke.as_ref()))
+    };
+
+    group.children.iter().any(|node| match node {
+        // A nested `use` element is the context element of its own children.
+        Node::Group(g) => !g.is_context_element && uses_context_bbox(g),
+        Node::Path(path) => fill_uses(path.fill.as_ref()) || stroke_uses(path.stroke.as_ref()),
+        Node::Image(image) => {
+            matches!(&image.kind, ImageKind::SVG(tree) if uses_context_bbox(&tree.root))
+        }
+        Node::Text(text) => text
+            .chunks
+            .iter()
+            .flat_map(|chunk| &chunk.spans)
+            .any(|span| {
+                fill_uses(span.fill.as_ref())
+                    || stroke_uses(span.stroke.as_ref())
+                    || decoration_uses(span.decoration.underline.as_ref())
+                    || decoration_uses(span.decoration.overline.as_ref())
+                    || decoration_uses(span.decoration.line_through.as_ref())
+            }),
+    })
 }
 
 // When parsing clipPaths, masks and filters we already know group's bounding box.
@@ -604,53 +651,28 @@ fn node_to_user_coordinates(
 ) {
     match node {
         Node::Group(g) => {
-            // No need to check clip paths, because they cannot have paint servers.
-            if let Some(mask) = &mut g.mask {
-                if let Some(mask) = Arc::get_mut(mask) {
-                    update_paint_servers(
-                        &mut mask.root,
-                        context_transform,
-                        context_bbox,
-                        None,
-                        cache,
-                    );
-
-                    if let Some(sub_mask) = &mut mask.mask {
-                        if let Some(sub_mask) = Arc::get_mut(sub_mask) {
-                            update_paint_servers(
-                                &mut sub_mask.root,
-                                context_transform,
-                                context_bbox,
-                                None,
-                                cache,
-                            );
-                        }
-                    }
-                }
-            }
-
-            for filter in &mut g.filters {
-                if let Some(filter) = Arc::get_mut(filter) {
-                    for primitive in &mut filter.primitives {
-                        if let filter::Kind::Image(image) = &mut primitive.kind {
-                            update_paint_servers(
-                                &mut image.root,
-                                context_transform,
-                                context_bbox,
-                                None,
-                                cache,
-                            );
-                        }
-                    }
-                }
-            }
-
             update_paint_servers(g, context_transform, context_bbox, text_bbox, cache);
         }
         Node::Path(path) => {
             // Paths inside `Text::flattened` are special and must use text's bounding box
             // instead of their own.
-            let bbox = text_bbox.unwrap_or(path.bounding_box);
+            let uses_bbox = |paint: &Paint, context_element: Option<ContextElement>| {
+                !matches!(context_element, Some(ContextElement::UseNode))
+                    && uses_object_bounding_box(paint)
+            };
+            let fill_uses_bbox = path
+                .fill
+                .as_ref()
+                .is_some_and(|f| uses_bbox(&f.paint, f.context_element));
+            let stroke_uses_bbox = path
+                .stroke
+                .as_ref()
+                .is_some_and(|s| uses_bbox(&s.paint, s.context_element));
+            let bbox = if fill_uses_bbox || stroke_uses_bbox {
+                text_bbox.or_else(|| path.bounding_box())
+            } else {
+                None
+            };
 
             process_fill(
                 &mut path.fill,
@@ -678,7 +700,7 @@ fn node_to_user_coordinates(
             // By the SVG spec, `tspan` doesn't have a bbox and uses the parent `text` bbox.
             // Therefore we have to use text's bbox when converting tspan and flatted text
             // paint servers.
-            let bbox = text.bounding_box;
+            let bbox = Some(text.bounding_box);
 
             // We need to update three things:
             // 1. The fills/strokes of the original elements in the usvg tree.
@@ -767,7 +789,7 @@ fn node_to_user_coordinates(
                 &mut text.flattened,
                 context_transform,
                 context_bbox,
-                Some(bbox),
+                bbox,
                 cache,
             );
         }
@@ -779,7 +801,7 @@ fn process_fill(
     path_transform: Transform,
     context_transform: Transform,
     context_bbox: Option<Rect>,
-    bbox: Rect,
+    bbox: Option<Rect>,
     cache: &mut Cache,
 ) {
     let mut ok = false;
@@ -806,7 +828,7 @@ fn process_stroke(
     path_transform: Transform,
     context_transform: Transform,
     context_bbox: Option<Rect>,
-    bbox: Rect,
+    bbox: Option<Rect>,
     cache: &mut Cache,
 ) {
     let mut ok = false;
@@ -862,6 +884,7 @@ fn process_context_paint(
                     units: lg.units,
                     transform,
                     spread_method: lg.spread_method,
+                    color_interpolation: lg.color_interpolation,
                     stops: lg.stops.clone(),
                 },
             }));
@@ -880,6 +903,7 @@ fn process_context_paint(
                     units: rg.units,
                     transform,
                     spread_method: rg.spread_method,
+                    color_interpolation: rg.color_interpolation,
                     stops: rg.stops.clone(),
                 },
             }));
@@ -907,29 +931,17 @@ pub(crate) fn process_paint(
     context_transform: Transform,
     context_bbox: Option<Rect>,
     path_transform: Transform,
-    bbox: Rect,
+    bbox: Option<Rect>,
     cache: &mut Cache,
 ) -> bool {
-    if paint.units() == Units::ObjectBoundingBox
-        || paint.content_units() == Units::ObjectBoundingBox
-    {
-        let bbox = if has_context {
-            let Some(bbox) = context_bbox else {
-                return false;
-            };
-            bbox
-        } else {
-            bbox
+    if uses_object_bounding_box(paint) {
+        let bbox = if has_context { context_bbox } else { bbox };
+        let Some(bbox) = bbox else {
+            return false;
         };
 
         if paint.to_user_coordinates(bbox, cache).is_none() {
             return false;
-        }
-    }
-
-    if let Paint::Pattern(patt) = paint {
-        if let Some(patt) = Arc::get_mut(patt) {
-            update_paint_servers(&mut patt.root, Transform::default(), None, None, cache);
         }
     }
 
@@ -940,7 +952,15 @@ pub(crate) fn process_paint(
     true
 }
 
-fn process_text_decoration(style: &mut Option<TextDecorationStyle>, bbox: Rect, cache: &mut Cache) {
+fn uses_object_bounding_box(paint: &Paint) -> bool {
+    paint.units() == Units::ObjectBoundingBox || paint.content_units() == Units::ObjectBoundingBox
+}
+
+fn process_text_decoration(
+    style: &mut Option<TextDecorationStyle>,
+    bbox: Option<Rect>,
+    cache: &mut Cache,
+) {
     if let Some(style) = style.as_mut() {
         process_fill(
             &mut style.fill,
@@ -992,6 +1012,7 @@ impl Paint {
                             units: Units::UserSpaceOnUse,
                             transform,
                             spread_method: lg.spread_method,
+                            color_interpolation: lg.color_interpolation,
                             stops: lg.stops.clone(),
                         },
                     });
@@ -1015,6 +1036,7 @@ impl Paint {
                             units: Units::UserSpaceOnUse,
                             transform,
                             spread_method: rg.spread_method,
+                            color_interpolation: rg.color_interpolation,
                             stops: rg.stops.clone(),
                         },
                     });
@@ -1084,7 +1106,6 @@ fn push_pattern_transform(root: &mut Group, transform: Transform) {
     g.abs_transform = transform;
 
     root.children.push(Node::Group(Box::new(g)));
-    root.calculate_bounding_boxes();
 }
 
 impl Paint {
@@ -1107,27 +1128,14 @@ impl Paint {
     }
 }
 
-/// Whether `name` is specified on `node` for `href` inheritance. An empty
-/// `gradientTransform`/`patternTransform` doesn't stop the lookup (WPT
-/// pservers `*-transform-empty-attr`): SVG 2 §14.2.3 inherits only the
-/// attributes the referencing element "does not have defined".
-fn is_specified(node: SvgNode, name: AId) -> bool {
-    match name {
-        AId::GradientTransform | AId::PatternTransform => node
-            .attribute::<&str>(name)
-            .is_some_and(|v| !v.trim().is_empty()),
-        _ => node.has_attribute(name),
-    }
-}
-
-/// A paint server whose `gradientTransform`/`patternTransform` can't be
+/// KaminIDE patch: a paint server whose `gradientTransform`/`patternTransform` can't be
 /// inverted maps nothing onto the shape: the paint is invalid and the
 /// fallback colour applies (WPT pservers `gradient-transform-01/02`,
 /// `pattern-transform-02`; Blink layout_svg_resource_gradient.cc:127,
 /// layout_svg_resource_pattern.cc:170 build no shader then).
 fn is_singular_transform(node: SvgNode, name: AId) -> bool {
     node.attribute::<&str>(name)
-        .and_then(|v| svgtypes::Transform::from_str(v).ok())
+        .and_then(|v| v.parse::<svgtypes::Transform>().ok())
         .is_some_and(|t| {
             let det = t.a * t.d - t.b * t.c;
             !det.is_finite() || det == 0.0

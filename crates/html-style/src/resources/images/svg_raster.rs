@@ -42,27 +42,29 @@ impl RasterRequest {
 pub fn rasterize(
     markup: &str,
     request: RasterRequest,
-    fonts: Arc<usvg::fontdb::Database>,
+    fonts: &dyn usvg::FontResolver,
     load: &(dyn Fn(&str) -> Option<Arc<Vec<u8>>> + Send + Sync),
     allow_data: bool,
 ) -> Option<Arc<CpuRaster>> {
     let options = usvg::Options {
         root_opacity: request.root_paint.opacity(),
         root_background: request.root_paint == RootPaint::Svg,
-        fontdb: fonts,
-        use_href_resolver: Some(usvg::UseHrefResolver(Box::new(load))),
-        image_href_resolver: usvg::ImageHrefResolver {
-            resolve_data: Box::new(move |mime, bytes, opts| {
+        ..usvg::Options::default()
+    };
+    let decode = usvg::ImageHrefResolver::default_data_resolver;
+    let resolvers = usvg::Resolvers {
+        font: fonts,
+        use_href: Some(usvg::UseHrefResolver(Box::new(load))),
+        image_href: usvg::ImageHrefResolver {
+            resolve_data: Box::new(move |mime, bytes, opts, resolvers| {
                 allow_data
-                    .then(|| usvg::ImageHrefResolver::default_data_resolver()(mime, bytes, opts))
+                    .then(|| decode()(mime, bytes, opts, resolvers))
                     .flatten()
             }),
-            resolve_string: Box::new(move |href, opts| {
-                let bytes = load(href)?;
-                usvg::ImageHrefResolver::default_data_resolver()("text/plain", bytes, opts)
+            resolve_string: Box::new(move |href, opts, resolvers| {
+                decode()("text/plain", load(href)?, opts, resolvers)
             }),
         },
-        ..usvg::Options::default()
     };
     let (w, h) = (request.width, request.height);
     if w > 4096 || h > 4096 || request.pad > 4096 {
@@ -73,7 +75,7 @@ pub fn rasterize(
     let tree = {
         crate::work::add!(SvgParseCalls, 1);
         crate::work::time!(_svg_time, SvgParseNs);
-        usvg::Tree::from_str(markup, &options).ok()?
+        usvg::Tree::from_str(markup, &options, &resolvers).ok()?
     };
     let size = tree.size();
     {

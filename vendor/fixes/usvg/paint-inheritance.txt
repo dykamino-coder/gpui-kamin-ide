@@ -1,1 +1,1 @@
-Paint inheritance: empty gradient/pattern transforms preserve href inheritance; singular transforms use the fallback paint.
+Singular paint transforms: a gradientTransform or patternTransform that cannot be inverted makes the paint server invalid, so the fallback paint applies (SVG 2 section 14; Blink builds no shader).
