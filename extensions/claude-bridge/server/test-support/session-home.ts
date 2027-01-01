@@ -6,6 +6,7 @@ import { stopRecordedRelays } from './fake-relays'
 
 // ConPTY may briefly retain a handle after shutdown. Retry the whole fixture
 // asynchronously so close callbacks run and nested files share one budget.
+// EBADF: the home guard looked up a folder that went away meanwhile.
 export async function removeSessionHome(home: string): Promise<void> {
   if (
     path.dirname(home) !== path.resolve(tmpdir()) ||
@@ -21,7 +22,11 @@ export async function removeSessionHome(home: string): Promise<void> {
       return
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code
-      if (!code || !['EBUSY', 'EPERM', 'ENOTEMPTY', 'EACCES'].includes(code) || performance.now() + wait > deadline)
+      if (
+        !code ||
+        !['EBUSY', 'EPERM', 'ENOTEMPTY', 'EACCES', 'EBADF'].includes(code) ||
+        performance.now() + wait > deadline
+      )
         throw error
       await delay(wait)
     }
