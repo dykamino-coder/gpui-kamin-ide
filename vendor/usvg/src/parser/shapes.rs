@@ -173,16 +173,22 @@ fn convert_rect(node: SvgNode, state: &converter::State) -> Option<Arc<Path>> {
         builder.move_to(x + rx, y);
 
         builder.line_to(x + width - rx, y);
-        builder.arc_to(rx, ry, 0.0, false, true, x + width, y + ry);
+        quarter_to(&mut builder, x + width, y, x + width, y + ry);
 
         builder.line_to(x + width, y + height - ry);
-        builder.arc_to(rx, ry, 0.0, false, true, x + width - rx, y + height);
+        quarter_to(
+            &mut builder,
+            x + width,
+            y + height,
+            x + width - rx,
+            y + height,
+        );
 
         builder.line_to(x + rx, y + height);
-        builder.arc_to(rx, ry, 0.0, false, true, x, y + height - ry);
+        quarter_to(&mut builder, x, y + height, x, y + height - ry);
 
         builder.line_to(x, y + ry);
-        builder.arc_to(rx, ry, 0.0, false, true, x + rx, y);
+        quarter_to(&mut builder, x, y, x + rx, y);
 
         builder.close();
 
@@ -328,70 +334,80 @@ fn convert_ellipse(node: SvgNode, state: &converter::State) -> Option<Arc<Path>>
 }
 
 fn ellipse_to_path(cx: f32, cy: f32, rx: f32, ry: f32) -> Option<Arc<Path>> {
+    let (left, top, right, bottom) = (cx - rx, cy - ry, cx + rx, cy + ry);
     let mut builder = tiny_skia_path::PathBuilder::new();
-    builder.move_to(cx + rx, cy);
-    builder.arc_to(rx, ry, 0.0, false, true, cx, cy + ry);
-    builder.arc_to(rx, ry, 0.0, false, true, cx - rx, cy);
-    builder.arc_to(rx, ry, 0.0, false, true, cx, cy - ry);
-    builder.arc_to(rx, ry, 0.0, false, true, cx + rx, cy);
+    builder.move_to(right, cy);
+    quarter_to(&mut builder, right, bottom, cx, bottom);
+    quarter_to(&mut builder, left, bottom, left, cy);
+    quarter_to(&mut builder, left, top, cx, top);
+    quarter_to(&mut builder, right, top, right, cy);
     builder.close();
     builder.finish().map(Arc::new)
 }
 
-trait PathBuilderExt {
-    fn arc_to(
-        &mut self,
-        rx: f32,
-        ry: f32,
-        x_axis_rotation: f32,
-        large_arc: bool,
-        sweep: bool,
-        x: f32,
-        y: f32,
+/// A quarter of an axis-aligned ellipse from the last point to `(x, y)`, where the
+/// tangents of both ends meet at the corner.
+///
+/// KaminIDE patch: built from the corner, not from angles. The sine of a half turn is not
+/// quite zero, so an arc could reach a hair outside the canvas its shape only touches, and
+/// the rasterizer then cut that quarter along the edge with a coarser curve.
+fn quarter_to(
+    builder: &mut tiny_skia_path::PathBuilder,
+    corner_x: f32,
+    corner_y: f32,
+    x: f32,
+    y: f32,
+) {
+    // 4/3 * tan(90deg / 4)
+    const TANGENT: f32 = 0.552_284_8;
+    let Some(from) = builder.last_point() else {
+        return;
+    };
+    let toward = |start: f32, corner: f32| start + (corner - start) * TANGENT;
+    builder.cubic_to(
+        toward(from.x, corner_x),
+        toward(from.y, corner_y),
+        toward(x, corner_x),
+        toward(y, corner_y),
+        x,
+        y,
     );
 }
 
-impl PathBuilderExt for tiny_skia_path::PathBuilder {
-    fn arc_to(
-        &mut self,
-        rx: f32,
-        ry: f32,
-        x_axis_rotation: f32,
-        large_arc: bool,
-        sweep: bool,
-        x: f32,
-        y: f32,
-    ) {
-        let prev = match self.last_point() {
-            Some(v) => v,
-            None => return,
-        };
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-        let svg_arc = kurbo::SvgArc {
-            from: kurbo::Point::new(prev.x as f64, prev.y as f64),
-            to: kurbo::Point::new(x as f64, y as f64),
-            radii: kurbo::Vec2::new(rx as f64, ry as f64),
-            x_rotation: (x_axis_rotation as f64).to_radians(),
-            large_arc,
-            sweep,
-        };
+    #[test]
+    fn round_shapes_end_exactly_at_their_edges() {
+        for half in 1..=600 {
+            let (rx, ry) = (half as f32 * 0.5, half as f32 * 0.25);
+            let (width, height) = (rx * 2.0, ry * 2.0);
+            let ellipse = ellipse_to_path(rx, ry, rx, ry).unwrap();
+            let edges = ellipse.bounds();
+            assert_eq!(
+                (edges.left(), edges.top(), edges.right(), edges.bottom()),
+                (0.0, 0.0, width, height),
+                "ellipse {rx} {ry}"
+            );
+        }
+    }
 
-        match kurbo::Arc::from_svg_arc(&svg_arc) {
-            Some(arc) => {
-                arc.to_cubic_beziers(0.1, |p1, p2, p| {
-                    self.cubic_to(
-                        p1.x as f32,
-                        p1.y as f32,
-                        p2.x as f32,
-                        p2.y as f32,
-                        p.x as f32,
-                        p.y as f32,
-                    );
-                });
-            }
-            None => {
-                self.line_to(x, y);
-            }
+    #[test]
+    fn a_quarter_follows_the_circle() {
+        let mut builder = tiny_skia_path::PathBuilder::new();
+        builder.move_to(100.0, 0.0);
+        quarter_to(&mut builder, 100.0, 100.0, 0.0, 100.0);
+        let path = builder.finish().unwrap();
+        let [p0, p1, p2, p3] = [0, 1, 2, 3].map(|i| path.points()[i]);
+        for step in 0..=32 {
+            let t = step as f32 / 32.0;
+            let at = |a: f32, b: f32, c: f32, d: f32| {
+                let s = 1.0 - t;
+                s * s * s * a + 3.0 * s * s * t * b + 3.0 * s * t * t * c + t * t * t * d
+            };
+            let radius = at(p0.x, p1.x, p2.x, p3.x).hypot(at(p0.y, p1.y, p2.y, p3.y));
+            assert!((radius - 100.0).abs() < 0.03, "{t}: {radius}");
         }
     }
 }

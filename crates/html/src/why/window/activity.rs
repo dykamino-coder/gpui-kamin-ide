@@ -11,7 +11,7 @@ pub(super) struct Activity {
     process_inputs: [u64; 4],
     draws: u64,
     presentations: u64,
-    skips: [u64; 3],
+    skips: [u64; 5],
     reentrant: u64,
     lost: u64,
 }
@@ -44,6 +44,8 @@ impl Activity {
                     FrameSkipReason::NoRenderNeeded => 0,
                     FrameSkipReason::InactiveFrameRateLimit => 1,
                     FrameSkipReason::ThermalFrameRateLimit => 2,
+                    FrameSkipReason::LowPowerFrameRateLimit => 3,
+                    FrameSkipReason::AnimationFrameRateLimit => 4,
                 };
                 self.skips[reason] += 1;
             }
@@ -59,7 +61,7 @@ impl Activity {
             && self.process_inputs == [0; 4]
             && self.draws == 0
             && self.presentations == 0
-            && self.skips == [0; 3]
+            && self.skips == [0; 5]
             && self.reentrant == 0
             && self.lost == 0
     }
@@ -72,7 +74,8 @@ impl Activity {
             "platform_callbacks": self.callbacks, "draws": self.draws,
             "presentations": self.presentations, "frame_skips": self.skips.iter().sum::<u64>(),
             "frame_skip_reasons": {"no_render_needed": self.skips[0],
-                "inactive_frame_rate_limit": self.skips[1], "thermal_frame_rate_limit": self.skips[2]},
+                "inactive_frame_rate_limit": self.skips[1], "thermal_frame_rate_limit": self.skips[2],
+                "low_power_frame_rate_limit": self.skips[3], "animation_frame_rate_limit": self.skips[4]},
             "reentrant_callbacks": self.reentrant, "foreground_entries_lost": self.lost,
         })
     }
@@ -171,6 +174,16 @@ mod tests {
                 at: now,
                 reason: FrameSkipReason::ThermalFrameRateLimit,
             })),
+            Entry::Boundary(IntervalBoundary::FrameSkipped(FrameSkipped {
+                window_id: window,
+                at: now,
+                reason: FrameSkipReason::LowPowerFrameRateLimit,
+            })),
+            Entry::Boundary(IntervalBoundary::FrameSkipped(FrameSkipped {
+                window_id: window,
+                at: now,
+                reason: FrameSkipReason::AnimationFrameRateLimit,
+            })),
             Entry::ReentrantFrameSkipped {
                 window_id: window,
                 at: now,
@@ -188,10 +201,18 @@ mod tests {
         assert_eq!(result["platform_callbacks"], 1);
         assert_eq!(result["draws"], 1);
         assert_eq!(result["presentations"], 1);
-        assert_eq!(result["frame_skips"], 3);
+        assert_eq!(result["frame_skips"], 5);
         assert_eq!(result["frame_skip_reasons"]["no_render_needed"], 1);
         assert_eq!(result["frame_skip_reasons"]["inactive_frame_rate_limit"], 1);
         assert_eq!(result["frame_skip_reasons"]["thermal_frame_rate_limit"], 1);
+        assert_eq!(
+            result["frame_skip_reasons"]["low_power_frame_rate_limit"],
+            1
+        );
+        assert_eq!(
+            result["frame_skip_reasons"]["animation_frame_rate_limit"],
+            1
+        );
         assert_eq!(result["reentrant_callbacks"], 1);
         assert_eq!(result["foreground_entries_lost"], 2);
         assert!(!activity.quiet());
