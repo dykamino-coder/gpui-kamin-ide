@@ -1,9 +1,9 @@
+import { home } from './chat-home.test-support'
 import 'reflect-metadata'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, expect, it } from 'vitest'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { buildHandoff } from '../engine/handoff'
 import type { HandoffSource } from '../engine/handoff-source'
@@ -27,21 +27,9 @@ import { UnifiedLog } from './unified-log'
 // What a person says while Claude Code works is an attachment row of its journal.
 // The rows are those of Claude Code 2.1.354 with a picture pasted into its console.
 
-const holder = vi.hoisted(() => ({ dataDir: '' }))
-vi.mock('../stats/database/lifecycle', () => ({ getDataDir: () => holder.dataDir }))
-
-let home = ''
-beforeEach(() => {
-  home = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-mid-turn-'))
-  holder.dataDir = path.join(home, 'data')
-  vi.stubEnv('HOME', home)
-  vi.stubEnv('USERPROFILE', home)
-})
 afterEach(() => {
   resetManifestCacheForTests()
   UnifiedLog.resetForTests()
-  vi.unstubAllEnvs()
-  fs.rmSync(home, { recursive: true, force: true })
 })
 
 const SESSION = '76789c40-a857-4d52-8a58-68fa9cfda396'

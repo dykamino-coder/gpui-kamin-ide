@@ -8,16 +8,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { render } from 'preact'
 import { act } from 'preact/test-utils'
 
-const bridgeMock = vi.hoisted(() => ({
-  setLayout: vi.fn(),
-  onJsonlStatus: vi.fn(() => () => {}),
-  onOlderPage: vi.fn(() => () => {}),
-  requestJsonlReplay: vi.fn(),
-  loadOlderPage: vi.fn(),
-  reportBoundTab: vi.fn(),
-}))
-vi.mock('../../hooks/useBridge', () => ({ useBridge: () => bridgeMock }))
-
+import './host-history.test-support'
 import { JsonlViewer } from './JsonlViewer'
 import { appendJsonlEntries, forgetJsonlTab, jsonlEntriesByTab, prependJsonlEntries } from '../../signals/jsonl'
 import { activeTabId, tabs } from '../../signals/tabs'

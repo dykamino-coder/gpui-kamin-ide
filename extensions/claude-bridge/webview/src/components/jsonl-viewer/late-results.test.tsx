@@ -1,21 +1,12 @@
 // @vitest-environment jsdom
 // A call's result arrives after the row that shows the call: every row built
 // from results has to show it at once, without a click or a remount.
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it } from 'vitest'
 import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import { storage } from '@bridge/storage'
 
-const bridgeMock = vi.hoisted(() => ({
-  setLayout: vi.fn(),
-  onJsonlStatus: vi.fn(() => () => {}),
-  onOlderPage: vi.fn(() => () => {}),
-  requestJsonlReplay: vi.fn(),
-  requestOlderPage: vi.fn(),
-  reportBoundTab: vi.fn(),
-}))
-vi.mock('../../hooks/useBridge', () => ({ useBridge: () => bridgeMock }))
-
+import './host-history.test-support'
 import { JsonlViewer } from './JsonlViewer'
 import { ownResults } from './row-results'
 import { activeTabId, tabs } from '../../signals/tabs'

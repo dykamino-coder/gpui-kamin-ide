@@ -1,80 +1,9 @@
-// Подставной PTY: проверяем владельцев слушателей и отложенной работы без CLI.
-import 'reflect-metadata'
-import { EventEmitter } from 'node:events'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { fixture } from './silent-pty.test-support'
+import { expect, it, vi } from 'vitest'
 import { attachOutputDebounce, attachStartupAutoResponder } from './session-io'
 import { sessions, reattachSession, finalizeSessionTeardown } from './session-core'
 
-function fixture() {
-  const data = new Set<(data: string) => void>()
-  const exits = new Set<() => void>()
-  const socket = () =>
-    Object.assign(new EventEmitter(), { readyState: 1, bufferedAmount: 0, send: vi.fn(), _socket: new EventEmitter() })
-  const pty = {
-    cols: 120,
-    rows: 40,
-    write: vi.fn(),
-    pause: vi.fn(),
-    resume: vi.fn(),
-    resize: vi.fn(function (cols: number, rows: number) {
-      pty.cols = cols
-      pty.rows = rows
-    }),
-    onData(cb: (data: string) => void) {
-      data.add(cb)
-      return {
-        dispose() {
-          data.delete(cb)
-        },
-      }
-    },
-    onExit(cb: () => void) {
-      exits.add(cb)
-      return {
-        dispose() {
-          exits.delete(cb)
-        },
-      }
-    },
-  }
-  const session: any = {
-    id: 'work-test',
-    pty,
-    state: 'running',
-    engine: 'claude',
-    ws: socket(),
-    createdAt: new Date(),
-    lastActivityAt: new Date(),
-    outputBuffer: [],
-    outputBufferBytes: 0,
-    pendingElicitations: new Map(),
-    childSessions: [],
-    settingsDir: '',
-    cliConversationId: null,
-  }
-  return {
-    session,
-    pty,
-    socket,
-    data,
-    exits,
-    emit(text: string) {
-      for (const cb of [...data]) cb(text)
-    },
-    exit() {
-      session.state = 'exited'
-      for (const cb of [...exits]) cb()
-    },
-  }
-}
-beforeEach(() => vi.useFakeTimers())
-afterEach(() => {
-  sessions.clear()
-  vi.clearAllTimers()
-  vi.useRealTimers()
-})
-
-it.each(['claude', 'codex', 'antigravity'])(
+it.each(['claude', 'codex', 'antigravity'] as const)(
   'coalesces %s reconnect repaint work without repeated shrinking',
   (engine) => {
     const f = fixture()
@@ -105,7 +34,7 @@ it('does not resize a replacement PTY through an old repaint callback', () => {
   const f = fixture(),
     replacement = fixture()
   reattachSession(f.session, f.socket() as never)
-  f.session.pty = replacement.pty
+  f.session.pty = replacement.session.pty
   vi.advanceTimersByTime(150)
   expect(replacement.pty.resize).not.toHaveBeenCalled()
   expect(f.exits.size).toBe(0)

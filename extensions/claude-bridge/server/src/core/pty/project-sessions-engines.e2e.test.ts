@@ -2,131 +2,10 @@
 // Bridge session WebSocket, the real MCP HTTP handler, fake Claude CLI and fake
 // Codex. Both suites use the same session client.
 // Only identity (token lookup) and DuckDB are stubbed; HOME is a temp dir.
-import 'reflect-metadata'
+import { claudeMonitor, newRuntime, port, rebind, runtimeMod, say, state } from './session-codex-fixture.test-support'
 import fs from 'node:fs'
-import { removeSessionHome } from '../../../test-support/session-home'
-import path from 'node:path'
-import { fileURLToPath } from 'node:url'
-import type { AddressInfo } from 'node:net'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Client, type Frame, text } from '../../../test-support/session-client'
-
-const state = vi.hoisted(() => {
-  const nodeOs = require('node:os') as typeof import('node:os')
-  const nodePath = require('node:path') as typeof import('node:path')
-  const nodeFs = require('node:fs') as typeof import('node:fs')
-  const home = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), 'codex-e2e-'))
-  return {
-    home,
-    agentSettings: new Map<string, string>(),
-    sessionTokens: [] as unknown[][],
-  }
-})
-
-vi.mock('os', async (original) => {
-  const real = await original<typeof import('os')>()
-  return { ...real, default: { ...real, homedir: () => state.home }, homedir: () => state.home }
-})
-vi.mock('node:os', async (original) => {
-  const real = await original<typeof import('node:os')>()
-  return { ...real, default: { ...real, homedir: () => state.home }, homedir: () => state.home }
-})
-vi.mock('../auth/tokens', () => ({
-  resolveToken: async (token: string) =>
-    token === 'tok-a'
-      ? { userName: 'alice', tokenId: 'tid-a' }
-      : token === 'tok-b'
-        ? { userName: 'bob', tokenId: 'tid-b' }
-        : null,
-}))
-vi.mock('../stats/database/lifecycle', () => ({
-  getDataDir: () => require('node:path').join(state.home, 'data'),
-  getDb: async () => ({
-    run: async (sql: string, params: unknown[] = []) => {
-      if (sql.includes('INSERT INTO user_agent_settings')) state.agentSettings.set(String(params[0]), String(params[1]))
-      if (sql.includes('INSERT INTO session_tokens')) state.sessionTokens.push(params)
-    },
-    runAndReadAll: async (sql: string, params: unknown[] = []) => ({
-      getRowObjects: () =>
-        sql.includes('user_agent_settings') && state.agentSettings.has(String(params[0]))
-          ? [{ default_engine: state.agentSettings.get(String(params[0])) }]
-          : [],
-    }),
-  }),
-}))
-vi.mock('../stats/database/write-lock', () => ({ withStatsWrite: async (fn: () => Promise<unknown>) => fn() }))
-
-const FAKE_CODEX = fileURLToPath(new URL('../../../test-support/fake-codex.mjs', import.meta.url))
-
-let port = 0
-let server: import('node:http').Server
-let runtimeMod: typeof import('../codex/codex-runtime')
-let configMod: typeof import('../config')
-let app: import('hono').Hono
-// Scripted `claude auth status`: tests here never spawn the real Claude CLI.
-let claudeMonitor: import('../engine/engine-auth').ClaudeAuthMonitor
-
-function newRuntime(
-  extraEnv: Record<string, string> = {},
-  restartPolicy?: import('../codex/codex-restart-history').RestartPolicy,
-) {
-  return new runtimeMod.CodexRuntime({
-    restartPolicy,
-    home: path.join(state.home, 'codex-home'),
-    command: { command: process.execPath, args: [FAKE_CODEX] },
-    env: { PATH: process.env.PATH ?? '', SystemRoot: process.env.SystemRoot ?? '' },
-    extraEnv: { FAKE_CODEX_LOGGED_IN: '1', FAKE_CODEX_LOGIN_DELAY_MS: '50', ...extraEnv },
-  })
-}
-
-async function say(client: Client, message: string, submissionId: string) {
-  const from = client.frames.length
-  client.send({ type: 'session:submitText', data: message, submissionId })
-  const receipt = await client.next((f) => f.type === 'session:submission' && f.id === submissionId, 10_000, from)
-  return receipt
-}
-
-beforeAll(async () => {
-  configMod = await import('../config')
-  runtimeMod = await import('../codex/codex-runtime')
-  runtimeMod.setCodexRuntimeForTests(newRuntime())
-  const engineAuthMod = await import('../engine/engine-auth')
-  const { eventBus } = await import('../events/bus')
-  claudeMonitor = new engineAuthMod.ClaudeAuthMonitor({
-    probe: async () => ({ loggedIn: false }),
-    onChange: (loggedIn) => eventBus.emit('claude:account-updated', { engine: 'claude', loggedIn }),
-  })
-  claudeMonitor.record({ loggedIn: false })
-  engineAuthMod.setClaudeAuthForTests(claudeMonitor)
-  const { Hono } = await import('hono')
-  const { serve } = await import('@hono/node-server')
-  const { handleMcpRequest, handleMcpGet, handleMcpDelete } = await import('./mcp-http-handler')
-  const { attachSessionWebSocket } = await import('./session-ws')
-  const { installUpgradeHandler } = await import('../server/ws')
-  const { registerCodexAccountRoutes } = await import('../dashboard/controllers/codex-account')
-  app = new Hono()
-  app.post('/mcp/:sessionId', handleMcpRequest)
-  app.get('/mcp/:sessionId', handleMcpGet)
-  app.delete('/mcp/:sessionId', handleMcpDelete)
-  registerCodexAccountRoutes(app, () => runtimeMod.codexRuntime())
-  // CLI lifecycle hooks (prompt readiness of the fake Claude), as in production.
-  app.route('/', (await import('../hooks/routes')).createHooksRoutes())
-  server = await new Promise((resolve) => {
-    const s = serve({ fetch: app.fetch, port: 0, hostname: '127.0.0.1' }, () => resolve(s as never))
-  })
-  port = (server.address() as AddressInfo).port
-  configMod.config.port = port
-  attachSessionWebSocket(server as never)
-  installUpgradeHandler(server as never)
-}, 30_000)
-
-afterAll(async () => {
-  const { shutdownAll } = await import('./session-core')
-  await shutdownAll()
-  await runtimeMod.shutdownCodexRuntime()
-  await new Promise((r) => server.close(r))
-  await removeSessionHome(state.home)
-}, 30_000)
 
 // ── D1: chats of this folder and token, readable from both engines ─────────
 describe('project session tools for Claude and ChatGPT chats', () => {
@@ -296,19 +175,9 @@ describe('project session tools for Claude and ChatGPT chats', () => {
     }
     await shutdownAll()
     await runtimeMod.shutdownCodexRuntime()
-    await new Promise<void>((resolve) => server.close(() => resolve()))
     runtimeMod.setCodexRuntimeForTests(newRuntime())
     resetManifestCacheForTests()
-    const { serve } = await import('@hono/node-server')
-    const { attachSessionWebSocket } = await import('./session-ws')
-    const { installUpgradeHandler } = await import('../server/ws')
-    server = await new Promise((resolve) => {
-      const s = serve({ fetch: app.fetch, port: 0, hostname: '127.0.0.1' }, () => resolve(s as never))
-    })
-    port = (server.address() as AddressInfo).port
-    configMod.config.port = port
-    attachSessionWebSocket(server as never)
-    installUpgradeHandler(server as never)
+    await rebind()
     expect(getAllSessions()).toHaveLength(0)
   }
 

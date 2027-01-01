@@ -1,78 +1,7 @@
-// Подставной PTY: проверяем владельцев слушателей и отложенной работы без CLI.
-import 'reflect-metadata'
-import { EventEmitter } from 'node:events'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { fixture } from './silent-pty.test-support'
+import { expect, it, vi } from 'vitest'
 import { attachOutputDebounce, attachStartupAutoResponder } from './session-io'
 import { sessions, finalizeSessionTeardown } from './session-core'
-
-function fixture() {
-  const data = new Set<(data: string) => void>()
-  const exits = new Set<() => void>()
-  const socket = () =>
-    Object.assign(new EventEmitter(), { readyState: 1, bufferedAmount: 0, send: vi.fn(), _socket: new EventEmitter() })
-  const pty = {
-    cols: 120,
-    rows: 40,
-    write: vi.fn(),
-    pause: vi.fn(),
-    resume: vi.fn(),
-    resize: vi.fn(function (cols: number, rows: number) {
-      pty.cols = cols
-      pty.rows = rows
-    }),
-    onData(cb: (data: string) => void) {
-      data.add(cb)
-      return {
-        dispose() {
-          data.delete(cb)
-        },
-      }
-    },
-    onExit(cb: () => void) {
-      exits.add(cb)
-      return {
-        dispose() {
-          exits.delete(cb)
-        },
-      }
-    },
-  }
-  const session: any = {
-    id: 'work-test',
-    pty,
-    state: 'running',
-    engine: 'claude',
-    ws: socket(),
-    createdAt: new Date(),
-    lastActivityAt: new Date(),
-    outputBuffer: [],
-    outputBufferBytes: 0,
-    pendingElicitations: new Map(),
-    childSessions: [],
-    settingsDir: '',
-    cliConversationId: null,
-  }
-  return {
-    session,
-    pty,
-    socket,
-    data,
-    exits,
-    emit(text: string) {
-      for (const cb of [...data]) cb(text)
-    },
-    exit() {
-      session.state = 'exited'
-      for (const cb of [...exits]) cb()
-    },
-  }
-}
-beforeEach(() => vi.useFakeTimers())
-afterEach(() => {
-  sessions.clear()
-  vi.clearAllTimers()
-  vi.useRealTimers()
-})
 
 it('releases the startup data listener at its deadline', () => {
   const f = fixture()
@@ -108,7 +37,7 @@ it('releases startup work when output ownership ends without PTY exit', () => {
   attachStartupAutoResponder(f.session)
   attachOutputDebounce(f.session)
   f.emit('Enter to confirm')
-  f.session.outputDebounce.dispose()
+  f.session.outputDebounce!.dispose()
   expect(f.data.size).toBe(0)
   expect(f.exits.size).toBe(0)
   expect(vi.getTimerCount()).toBe(0)
@@ -160,7 +89,7 @@ it('does not send old startup input into a replacement PTY', () => {
     replacement = fixture()
   attachStartupAutoResponder(f.session)
   f.emit('Enter to confirm')
-  f.session.pty = replacement.pty
+  f.session.pty = replacement.session.pty
   vi.advanceTimersByTime(200)
   expect(replacement.pty.write).not.toHaveBeenCalled()
   expect([f.data.size, f.exits.size, vi.getTimerCount()]).toEqual([0, 0, 0])

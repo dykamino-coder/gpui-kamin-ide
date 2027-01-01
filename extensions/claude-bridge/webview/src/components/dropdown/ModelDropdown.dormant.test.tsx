@@ -1,40 +1,9 @@
 // A dormant chat (reopened, its CLI not started) has no connection to report its
 // model, so its tab carries none. The selector must still show the model the
 // chat's own history last answered on, not the engine's default for new chats.
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { VNode } from 'preact'
+import { beforeEach, describe, expect, it } from 'vitest'
 
-const f = vi.hoisted(() => ({
-  state: [] as unknown[],
-  cursor: 0,
-  bridge: {
-    changeModel: vi.fn(),
-    requestEngineModels: vi.fn(),
-    requestCodexModels: vi.fn(),
-    setDefaultEngine: vi.fn(),
-    newAgentSession: vi.fn(),
-    getConfig: vi.fn(),
-    openExternal: vi.fn(),
-  },
-}))
-vi.mock('preact/hooks', () => ({
-  useState: (initial: unknown) => {
-    const i = f.cursor++
-    if (!(i in f.state)) f.state[i] = initial
-    return [
-      f.state[i],
-      (value: unknown) => {
-        f.state[i] = value
-      },
-    ]
-  },
-  useEffect: () => {},
-  useLayoutEffect: () => {},
-  useRef: () => ({ current: null }),
-}))
-vi.mock('../../hooks/useBridge', () => ({ useBridge: () => f.bridge }))
-
-import { ModelDropdown } from './ModelDropdown'
+import { render } from './model-menu.test-support'
 import { activeTabId, tabs } from '../../signals/tabs'
 import { jsonlEntriesByTab } from '../../signals/jsonl'
 import { engineCatalogs, engines, lastModelNames } from '../../signals/agent'
@@ -45,9 +14,7 @@ function label(tab: Partial<TabInfo>, entries: unknown[]): string {
   tabs.value = [{ id: 't1', status: 'disconnected', ...tab } as unknown as TabInfo]
   activeTabId.value = 't1'
   jsonlEntriesByTab.value = new Map([['t1', entries as JsonlEntryData[]]])
-  f.cursor = 0
-  const node = ModelDropdown() as VNode<any>
-  return node.props.trigger.props.label
+  return render().props.trigger.props.label
 }
 
 const answer = (model: string) => ({
@@ -57,7 +24,6 @@ const answer = (model: string) => ({
 })
 
 beforeEach(() => {
-  f.state = []
   engines.value = KNOWN_ENGINES
   engineCatalogs.value = {}
   lastModelNames.value = {}

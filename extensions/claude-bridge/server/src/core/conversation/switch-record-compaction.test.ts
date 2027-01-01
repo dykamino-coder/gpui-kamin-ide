@@ -1,102 +1,34 @@
+import { home } from './chat-home.test-support'
+import { claudeTextOf, readAgyStepTexts, row } from './switched-chat.test-support'
 import 'reflect-metadata'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
-import Database from 'better-sqlite3'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { computeProjectSlug } from './native-paths'
 
-const holder = vi.hoisted(() => ({ dataDir: '' }))
-vi.mock('../stats/database/lifecycle', () => ({ getDataDir: () => holder.dataDir }))
-vi.mock('../conversation/media', () => ({ nativeMedia: async (items: readonly LogItem[]) => items }))
-
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
-import { wire } from '../../../test-support/native-format-map/protobuf'
 import { buildHandoff } from '../engine/handoff'
-import { resetDigestsForTests } from '../engine/transcript-digest'
 import { readHeldNotices } from '../pty/claude-held-notices'
 import { claudeContinuation } from '../pty/claude-journal'
 import { codexItems } from '../pty/codex-continuation'
 import { antigravityContinuation } from '../pty/antigravity-journal'
-import { antigravityDatabase } from '../pty/antigravity-database'
 import { prepareDelivery } from './prepare-delivery'
 import { commitSwitch } from './switch-commit'
 import { deliverSwitchTail } from './switch-tail'
 import { planSwitch } from './switch-plan'
 import { unifiedLogPath } from './conversation-ref'
 import type { SwitchDriver } from './switch-types'
-import { resetManifestCacheForTests } from './manifest'
 import { buildSwitchEntry } from './switch-record'
-import { UnifiedLog } from './unified-log'
 import { readLogEntries, type LogItem } from './log-read'
-
-let tmp = ''
-let envBefore: { HOME?: string; USERPROFILE?: string } = {}
-
-beforeEach(() => {
-  tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-switch-comp-'))
-  holder.dataDir = path.join(tmp, 'data')
-  envBefore = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE }
-  process.env.HOME = tmp
-  process.env.USERPROFILE = tmp
-  vi.stubEnv('BRIDGE_ANTIGRAVITY_HOME', tmp)
-})
-
-afterEach(() => {
-  vi.unstubAllEnvs()
-  resetDigestsForTests()
-  resetManifestCacheForTests()
-  UnifiedLog.resetForTests()
-  for (const k of ['HOME', 'USERPROFILE'] as const) {
-    if (envBefore[k] === undefined) delete process.env[k]
-    else process.env[k] = envBefore[k]
-  }
-  fs.rmSync(tmp, { recursive: true, force: true })
-})
 
 const ts = (m: number) => `2026-12-05T10:${String(m).padStart(2, '0')}:00.000Z`
 
-function row(uuid: string, role: 'user' | 'assistant', text: string, extra: Record<string, unknown> = {}): JsonlEntry {
-  const { model, ...rest } = extra
-  return {
-    type: role,
-    uuid,
-    parentUuid: null,
-    timestamp: ts(1),
-    message: { role, content: text, ...(model ? { model } : {}) },
-    ...rest,
-  } as JsonlEntry
-}
-
-function readAgyStepTexts(nativeId: string): string[] {
-  const db = new Database(antigravityDatabase(nativeId)!, { readonly: true })
-  try {
-    const rows = db.prepare('SELECT step_type, step_payload FROM steps ORDER BY idx').all() as Array<{
-      step_type: number
-      step_payload: Buffer
-    }>
-    return rows.map((r) => {
-      const body = wire(r.step_payload).find((f) => f.number === (r.step_type === 14 ? 19 : 20))?.value as
-        Buffer | undefined
-      const text = body ? wire(body).find((f) => f.number === (r.step_type === 14 ? 2 : 1))?.value : undefined
-      return Buffer.isBuffer(text) ? text.toString('utf8') : ''
-    })
-  } finally {
-    db.close()
-  }
-}
-
-function claudeTextOf(entry: JsonlEntry): string {
-  const c = entry.message?.content
-  return typeof c === 'string' ? c : (c?.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('\n') ?? '')
-}
-
 describe('consecutive switches and compaction preservation', () => {
   it('delivers consecutive switches without intervening turns across Claude -> Antigravity -> ChatGPT -> Claude', async () => {
-    const sessionsDir = path.join(tmp, 'sessions')
+    const sessionsDir = path.join(home, 'sessions')
     const claudeDir = path.join(sessionsDir, 'seg-claude')
     const claudeId = '00000000-0000-4000-8000-0000000000aa'
-    const slug = path.join(tmp, '.claude', 'projects', computeProjectSlug(claudeDir))
+    const slug = path.join(home, '.claude', 'projects', computeProjectSlug(claudeDir))
     fs.mkdirSync(slug, { recursive: true })
     fs.writeFileSync(
       path.join(slug, `${claudeId}.jsonl`),

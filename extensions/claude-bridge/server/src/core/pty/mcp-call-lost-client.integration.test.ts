@@ -3,6 +3,7 @@
 // not stay RUNNING when its KaminIDE app is killed. Real HTTP handler, real
 // pending-call bookkeeping, real command reports from the client library;
 // each "app" is a socket plus its own client process instance.
+import { mock } from './mcp-without-cli.test-support'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
 import os from 'node:os'
@@ -10,34 +11,6 @@ import path from 'node:path'
 import { Hono } from 'hono'
 import type { PtySession } from '../types/pty'
 import { MODERN_MCP } from './mcp-modern'
-
-const mock = vi.hoisted(() => ({
-  home: '',
-  sessions: [] as PtySession[],
-  call: vi.fn(),
-}))
-vi.mock('node:os', async (original) => ({
-  default: { ...(await original<typeof import('node:os')>()), homedir: () => mock.home },
-}))
-vi.mock('./session-manager', () => ({
-  getSession: (id: string) => mock.sessions.find((s) => s.id === id),
-  sendMcpCall: mock.call,
-}))
-// This fixture owns synthetic sessions without a CLI. Keep the real MCP HTTP
-// handler, delivery and cancellation, but don't start the three engine runtimes.
-vi.mock('./session-core', () => ({
-  get sessions() {
-    return new Map(mock.sessions.map((s) => [s.id, s]))
-  },
-}))
-vi.mock('./engine-drivers', () => ({ engineDriver: () => ({ id: 'claude' }) }))
-vi.mock('./session-ws-sockets', () => ({ getSessionWs: vi.fn() }))
-vi.mock('./session-io', () => ({
-  sendToClient: (ws: App['ws'], frame: Frame) => ws.readyState === 1 && (ws.frames.push(frame), true),
-  WS_SEND_MAX_BUFFER: 16 * 1024 * 1024,
-}))
-vi.mock('../logging', () => ({ debugLog: vi.fn(), warnLog: vi.fn(), errorLog: vi.fn(), infoLog: vi.fn() }))
-vi.mock('../events/bus', () => ({ eventBus: { emit: vi.fn() } }))
 
 type Frame = { type: string; requestId?: string; toolName?: string }
 type Snapshot = (
@@ -147,6 +120,7 @@ beforeAll(async () => {
     lastActivityAt: new Date(),
   } as unknown as PtySession
   mock.sessions = [session]
+  mock.send.mockImplementation((ws: App['ws'], frame: Frame) => ws.readyState === 1 && (ws.frames.push(frame), true))
   mock.call.mockImplementation(
     (_id: string, tool: string, input: Record<string, unknown>, signal?: AbortSignal, requestId?: string) =>
       calls.sendMcpCall(session, tool, input, signal, requestId),

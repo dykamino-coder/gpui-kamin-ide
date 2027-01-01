@@ -1,16 +1,15 @@
 import assert from 'node:assert/strict'
 import { once, EventEmitter } from 'node:events'
 import fs from 'node:fs'
-import { createServer } from 'node:http'
-import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { WebSocket, WebSocketServer } from 'ws'
+import { WebSocket } from 'ws'
 import type { SubmissionReceipt } from '@kamin/bridge-submissions'
 import { assertProcessStopped, deadline, externalMcp } from './fixtures/external-mcp.js'
 import { assertTodoApproval } from './fixtures/runtime-todos.js'
 import { assertPermissionHook } from './fixtures/runtime-permission-hook.js'
 import { assertFileTools } from './fixtures/runtime-files.js'
+import { runtimeHost, signIn } from './fixtures/runtime-host.js'
 import { assertConfigReplies, startRuntimeProcess } from './fixtures/runtime-process.js'
 import { assertTitleRegeneration, assertToolDeclaration, waitFrame as wait } from './fixtures/runtime-protocol.js'
 
@@ -18,27 +17,7 @@ import { assertTitleRegeneration, assertToolDeclaration, waitFrame as wait } fro
 // real. This is deliberately not live Claude/Podman/browser acceptance.
 for (const lifecycle of ['shutdown', 'disconnect then shutdown', 'tab close then shutdown', 'detach then shutdown']) {
 test(`real BridgeHost pins identity, runs tools and ${lifecycle} cancels owned work`, async t => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridgeweb-runtime-'))
-  const home = path.join(root, 'home')
-  const tmp = path.join(root, 'tmp')
-  fs.mkdirSync(home)
-  fs.mkdirSync(tmp)
-  const cleanup: Array<() => void | Promise<void>> = []
-  t.after(async () => {
-    for (const close of cleanup.reverse()) await close()
-    assert.equal(path.dirname(root), fs.realpathSync(os.tmpdir()))
-    assert.ok(path.basename(root).startsWith('bridgeweb-runtime-'))
-    fs.rmSync(root, { recursive: true, force: true })
-  })
-  const http = createServer((request, response) => {
-    request.resume()
-    response.setHeader('Content-Type', 'application/json')
-    response.end('{"ok":true}')
-  })
-  const upstream = new WebSocketServer({ server: http })
-  await new Promise<void>(resolve => http.listen(0, '127.0.0.1', resolve))
-  const address = http.address() as { port: number }
-  const upstreamUrl = `ws://127.0.0.1:${address.port}`
+  const { root, home, tmp, cleanup, upstream, upstreamUrl } = await runtimeHost(t, 'runtime')
   const upstreamEvents = new EventEmitter()
   const upstreamFrames: any[] = []
   let peer: WebSocket
@@ -55,15 +34,9 @@ test(`real BridgeHost pins identity, runs tools and ${lifecycle} cancels owned w
       if (frame.type === 'mcp:response' || frame.type === 'mcp:denied') socket.send(JSON.stringify({ type: 'mcp:result-ack', sessionId: 'fixture-session', requestId: frame.requestId, accepted: true }))
     })
   })
-  cleanup.push(async () => {
-    for (const socket of upstream.clients) socket.terminate()
-    await new Promise<void>(resolve => upstream.close(() => resolve()))
-    await new Promise<void>(resolve => http.close(() => resolve()))
-  })
   const { child, exited, ready, runtimeOutput } = await startRuntimeProcess(root, tmp, home, upstreamUrl, cleanup)
-  const login = await fetch(`${ready.origin}/auth/login`, { method: 'POST', headers: { Origin: ready.origin, 'Content-Type': 'application/json' }, body: JSON.stringify({ token: 'synthetic-workspace-token' }) })
-  const cookie = login.headers.get('set-cookie')!.split(';')[0]
-  const connect = () => new WebSocket(ready.origin.replace('http:', 'ws:') + '/bridge', { headers: { Origin: ready.origin, Cookie: cookie } })
+  const headers = await signIn(ready.origin)
+  const connect = () => new WebSocket(ready.origin.replace('http:', 'ws:') + '/bridge', { headers })
   let a = connect()
   const b = connect()
   const framesA: any[] = [], framesB: any[] = []

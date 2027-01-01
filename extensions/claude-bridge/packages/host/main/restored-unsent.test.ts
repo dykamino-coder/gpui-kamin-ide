@@ -13,6 +13,7 @@ import type { QueueEntry } from '@kamin/bridge-submissions'
 // in a row the user can merely dismiss.
 
 import { pageHostOf } from '../bridge-host.test-support'
+import { holdNextSync } from '../held-file.test-support'
 const events = vi.hoisted(() => [] as string[])
 vi.mock('vscode', () => ({}))
 const handlers = vi.hoisted(() => new Map<string, (...args: unknown[]) => unknown>())
@@ -187,25 +188,11 @@ async function heldSend(fail = false) {
   const host = pageHostOf({ tabs: { getConnection: () => ({}) } })
   host.file({ submissions: run.submissions, drafts: run.drafts })
   const a = host.attach(), b = host.attach()
-  const open = fs.promises.open
-  let enter!: () => void, release!: () => void
-  const entered = new Promise<void>(r => { enter = r })
-  const held = new Promise<void>(r => { release = r })
-  const spy = vi.spyOn(fs.promises, 'open').mockImplementationOnce(async (...args) => {
-    const handle = await open(...args)
-    const sync = handle.sync.bind(handle)
-    handle.sync = async () => {
-      enter()
-      await held
-      if (fail) throw new Error('disk full')
-      await sync()
-    }
-    return handle
-  })
+  const disk = holdNextSync(fail)
   const first = a.say({ kind: 'send', channel: 'pty-submit-text', args: [TAB, 'first', 'm1'] })
-  await entered
-  spy.mockRestore()
-  return { ...host, b, first, release }
+  await disk.waiting
+  disk.restore()
+  return { ...host, b, first, release: disk.release }
 }
 
 it.each([false, true])('orders both pages behind the send until fsync settles, failure=%s', async fail => {

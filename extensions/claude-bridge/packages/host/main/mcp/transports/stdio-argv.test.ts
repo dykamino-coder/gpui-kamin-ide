@@ -1,12 +1,10 @@
 // INC-2026-0112: exercise argv through the real MCP transport and child, not
 // just the options passed to a mocked spawn.
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
-import { once } from 'node:events'
-import { afterEach, expect, it } from 'vitest'
+import { expect, it } from 'vitest'
 import type { ExternalMcpServerConfig } from '../../../shared/types'
-import type { McpServerState, TransportContext } from './context'
+import { connecting, tempDir } from './connecting.test-support'
 import { connectStdio } from './stdio'
 
 const SERVER = `
@@ -22,24 +20,10 @@ rl.on('line', (line) => {
 rl.on('close', () => process.exit(0))
 `
 
-const directories: string[] = []
-const states: McpServerState[] = []
 const ARGS = ['two words', '', 'quote"inside', 'trailing\\', 'a&b|c<d>e', '(paren)^caret', '%MCP_ARG_MARKER%', '!bang!', 'кириллица']
 
-afterEach(async () => {
-  await Promise.all(states.splice(0).map(async (state) => {
-    const proc = state.process
-    if (!proc || proc.exitCode !== null) return
-    const closed = once(proc, 'close').catch(() => {})
-    proc.stdin?.end()
-    await closed
-  }))
-  for (const directory of directories.splice(0)) fs.rmSync(directory, { recursive: true, force: true })
-})
-
 function fixture(): { directory: string; executable: string; script: string } {
-  const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'stdio argv & (fixture) %MCP_ARG_MARKER%-')))
-  directories.push(directory)
+  const directory = tempDir('stdio argv & (fixture) %MCP_ARG_MARKER%-')
   const executable = path.join(directory, process.platform === 'win32' ? 'node & (fixture).exe' : 'node & (fixture)')
   fs.copyFileSync(process.execPath, executable)
   fs.chmodSync(executable, 0o755)
@@ -49,22 +33,8 @@ function fixture(): { directory: string; executable: string; script: string } {
 }
 
 async function received(command: string, args: string[], extra: Partial<ExternalMcpServerConfig> = {}): Promise<string[]> {
-  const config = { id: `argv-${states.length}`, name: 'argv', type: 'stdio', command, args, enabled: true, ...extra }
-  const state = {
-    config, status: 'connecting', tools: [], toolSchemas: new Map(), resources: [], resourceTemplates: [], prompts: [],
-    capabilities: {}, pendingRequests: new Map(), nextRequestId: 1, inputBuffer: '', testLog: [],
-  } as unknown as McpServerState
-  states.push(state)
-  const ctx = {
-    servers: new Map([[config.id, state]]),
-    appendLog: () => {}, notifyChanged: () => {}, onToolsChanged: null,
-    handleServerMessage: (_id: string, msg: { id: number }) => {
-      const pending = state.pendingRequests.get(msg.id)
-      state.pendingRequests.delete(msg.id)
-      pending?.resolve(msg)
-    },
-  } as unknown as TransportContext
-  await connectStdio(ctx, config.id)
+  const { ctx, state } = connecting({ name: 'argv', type: 'stdio', command, args, ...extra })
+  await connectStdio(ctx, 's')
   return JSON.parse(state.toolSchemas.get('argv')!.description!)
 }
 

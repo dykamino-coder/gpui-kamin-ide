@@ -1,73 +1,29 @@
 // AGENTS.md sync: Bridge reproduces Claude CLI's default instruction rule
 // (`claude-md-or-agents-md`, CLI 2.1.277+) because the CLI's cwd is the
 // session settingsDir, whose Bridge-written CLAUDE.md always exists.
-import 'reflect-metadata'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { folders, settingsDir, tempDir, write } from './settings-folders.test-support'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import fs from 'fs'
 import path from 'path'
-
-const syncRoots = vi.hoisted(() => ({
-  home: '/tmp/bridge-agents-home-unset',
-  user: '/tmp/bridge-agents-user-unset',
-  project: '/tmp/bridge-agents-project-unset',
-}))
-
-vi.mock('os', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('os')>()
-  const mocked = { ...actual, homedir: () => syncRoots.home }
-  return { ...mocked, default: mocked }
-})
-
-vi.mock('../sync/storage', () => ({
-  getUserSyncDir: () => syncRoots.user,
-  getProjectSyncDir: () => syncRoots.project,
-}))
 
 import { invalidateRules } from '../sync/rule-index'
 import { applySyncData, pickInstructionFile, settingsDenyRules, writeSessionClaudeMd } from './session-settings'
 import { BRIDGE_DEFAULT_CLAUDE_MD } from './bridge-default-claude-md'
 import { BRIDGE_ONLY_MCP_TOOLS, getDisallowedBuiltinTools } from './session-env'
 
-const tempDirs: string[] = []
-
-function tempDir(): string {
-  const dir = fs.mkdtempSync(path.join(process.getBuiltinModule('os').tmpdir(), 'bridge-agents-md-'))
-  tempDirs.push(dir)
-  return dir
-}
-
-function write(root: string, rel: string, content: string): void {
-  const target = path.join(root, rel)
-  fs.mkdirSync(path.dirname(target), { recursive: true })
-  fs.writeFileSync(target, content, 'utf-8')
-}
-
 const read = (root: string, rel: string) => fs.readFileSync(path.join(root, rel), 'utf-8')
 const exists = (root: string, rel: string) => fs.existsSync(path.join(root, rel))
 
-let settingsDir: string
-
-beforeEach(() => {
-  const root = tempDir()
-  syncRoots.home = path.join(root, 'home')
-  syncRoots.user = path.join(root, 'user')
-  syncRoots.project = path.join(root, 'project')
-  settingsDir = path.join(root, 'session')
-  write(settingsDir, 'CLAUDE.md', '# Bridge session\n')
-})
-
-afterEach(() => {
-  invalidateRules(syncRoots.user)
-  for (const dir of tempDirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true })
-})
+beforeEach(() => write(settingsDir, 'CLAUDE.md', '# Bridge session\n'))
+afterEach(() => invalidateRules(folders.user))
 
 describe('AGENTS.md sync', () => {
   it('replaces synced text that has top-level headings of its own', () => {
-    write(syncRoots.user, 'CLAUDE.md', '# Mine\n\nold user rule')
-    write(syncRoots.project, 'CLAUDE.md', '# Project\n\nold project rule')
+    write(folders.user, 'CLAUDE.md', '# Mine\n\nold user rule')
+    write(folders.project, 'CLAUDE.md', '# Project\n\nold project rule')
     applySyncData(settingsDir, '0123456789abcdef', '/work')
-    write(syncRoots.user, 'CLAUDE.md', '# Mine\n\nnew user rule')
-    write(syncRoots.project, 'CLAUDE.md', '# Project\n\nnew project rule')
+    write(folders.user, 'CLAUDE.md', '# Mine\n\nnew user rule')
+    write(folders.project, 'CLAUDE.md', '# Project\n\nnew project rule')
     applySyncData(settingsDir, '0123456789abcdef', '/work')
     expect(read(settingsDir, 'CLAUDE.md')).toBe(
       '# Bridge session\n\n# User Instructions (synced)\n\n# Mine\n\nnew user rule\n\n# Project Instructions (synced)\n\n# Project\n\nnew project rule\n',
@@ -75,21 +31,21 @@ describe('AGENTS.md sync', () => {
   })
 
   it('tells Claude of the rules that come with the files they are for', () => {
-    write(syncRoots.user, 'rules/py.md', '---\npaths: "**/*.py"\n---\nUse tabs')
+    write(folders.user, 'rules/py.md', '---\npaths: "**/*.py"\n---\nUse tabs')
     applySyncData(settingsDir, '0123456789abcdef', '/work')
     const session = read(settingsDir, 'CLAUDE.md')
     expect(session).toContain('# Rules for certain files (synced)')
     expect(session).toContain('- user, rules/py.md: `**/*.py`')
     expect(session).not.toContain('Use tabs')
-    fs.rmSync(path.join(syncRoots.user, 'rules'), { recursive: true })
-    invalidateRules(syncRoots.user) // This fixture removes files outside the publication transaction.
+    fs.rmSync(path.join(folders.user, 'rules'), { recursive: true })
+    invalidateRules(folders.user) // This fixture removes files outside the publication transaction.
     applySyncData(settingsDir, '0123456789abcdef', '/work')
     expect(read(settingsDir, 'CLAUDE.md')).toBe('# Bridge session\n')
   })
 
   it('installs one full standing prompt even without a user working directory', () => {
     writeSessionClaudeMd(settingsDir)
-    write(syncRoots.user, 'CLAUDE.md', 'user-rule')
+    write(folders.user, 'CLAUDE.md', 'user-rule')
     applySyncData(settingsDir, '0123456789abcdef', undefined)
     applySyncData(settingsDir, '0123456789abcdef', undefined)
     const session = read(settingsDir, 'CLAUDE.md')
@@ -99,15 +55,15 @@ describe('AGENTS.md sync', () => {
   })
 
   it('leaves the global CLAUDE.md of the home alone', () => {
-    write(syncRoots.home, '.claude/CLAUDE.md', 'my own rules\n')
-    write(syncRoots.user, 'CLAUDE.md', 'user-rule')
+    write(folders.home, '.claude/CLAUDE.md', 'my own rules\n')
+    write(folders.user, 'CLAUDE.md', 'user-rule')
     applySyncData(settingsDir, '0123456789abcdef', undefined)
-    expect(read(syncRoots.home, '.claude/CLAUDE.md')).toBe('my own rules\n')
+    expect(read(folders.home, '.claude/CLAUDE.md')).toBe('my own rules\n')
   })
 
   it('uses project AGENTS.md pair in the CLAUDE.md slots when the project has no CLAUDE.md', () => {
-    write(syncRoots.project, 'AGENTS.md', 'agents-root-rule\n')
-    write(syncRoots.project, '.claude/AGENTS.md', 'agents-dot-rule\n')
+    write(folders.project, 'AGENTS.md', 'agents-root-rule\n')
+    write(folders.project, '.claude/AGENTS.md', 'agents-dot-rule\n')
 
     applySyncData(settingsDir, '0123456789abcdef', '/repo')
 
@@ -120,9 +76,9 @@ describe('AGENTS.md sync', () => {
   })
 
   it('keeps both when the project has CLAUDE.md: CLAUDE.md feeds instructions, AGENTS.md is mirrored raw', () => {
-    write(syncRoots.project, 'CLAUDE.md', 'claude-root-rule\n')
-    write(syncRoots.project, 'AGENTS.md', 'agents-root-rule\n')
-    write(syncRoots.project, '.claude/AGENTS.md', 'agents-dot-rule\n')
+    write(folders.project, 'CLAUDE.md', 'claude-root-rule\n')
+    write(folders.project, 'AGENTS.md', 'agents-root-rule\n')
+    write(folders.project, '.claude/AGENTS.md', 'agents-dot-rule\n')
 
     applySyncData(settingsDir, '0123456789abcdef', '/repo')
 
@@ -135,8 +91,8 @@ describe('AGENTS.md sync', () => {
   })
 
   it("a project .claude/CLAUDE.md alone also counts as the project's own CLAUDE.md", () => {
-    write(syncRoots.project, '.claude/CLAUDE.md', 'dot-claude-rule\n')
-    write(syncRoots.project, 'AGENTS.md', 'agents-root-rule\n')
+    write(folders.project, '.claude/CLAUDE.md', 'dot-claude-rule\n')
+    write(folders.project, 'AGENTS.md', 'agents-root-rule\n')
 
     applySyncData(settingsDir, '0123456789abcdef', '/repo')
 
@@ -146,10 +102,10 @@ describe('AGENTS.md sync', () => {
   })
 
   it('re-apply is idempotent and drops stale raw mirrors after AGENTS.md is removed', () => {
-    write(syncRoots.project, 'CLAUDE.md', 'claude-root-rule\n')
-    write(syncRoots.project, 'AGENTS.md', 'agents-root-rule\n')
+    write(folders.project, 'CLAUDE.md', 'claude-root-rule\n')
+    write(folders.project, 'AGENTS.md', 'agents-root-rule\n')
     applySyncData(settingsDir, '0123456789abcdef', '/repo')
-    fs.rmSync(path.join(syncRoots.project, 'AGENTS.md'))
+    fs.rmSync(path.join(folders.project, 'AGENTS.md'))
     applySyncData(settingsDir, '0123456789abcdef', '/repo')
 
     expect(exists(settingsDir, 'AGENTS.md')).toBe(false)
@@ -157,11 +113,11 @@ describe('AGENTS.md sync', () => {
   })
 
   it('user-level AGENTS.md is used only without a user CLAUDE.md', () => {
-    write(syncRoots.user, 'AGENTS.md', 'user-agents-rule\n')
+    write(folders.user, 'AGENTS.md', 'user-agents-rule\n')
     applySyncData(settingsDir, '0123456789abcdef', undefined)
     expect(read(settingsDir, 'CLAUDE.md')).toContain('# User Instructions (synced)\n\nuser-agents-rule')
 
-    write(syncRoots.user, 'CLAUDE.md', 'user-claude-rule\n')
+    write(folders.user, 'CLAUDE.md', 'user-claude-rule\n')
     applySyncData(settingsDir, '0123456789abcdef', undefined)
     const session = read(settingsDir, 'CLAUDE.md')
     expect(session).toContain('user-claude-rule')

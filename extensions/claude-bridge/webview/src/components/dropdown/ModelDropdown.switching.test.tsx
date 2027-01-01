@@ -1,33 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { VNode } from 'preact'
 
-const f = vi.hoisted(() => ({
-  state: [] as unknown[],
-  cursor: 0,
-  bridge: {
-    changeModel: vi.fn(),
-    requestEngineModels: vi.fn(),
-    requestCodexModels: vi.fn(),
-    setDefaultEngine: vi.fn(),
-    newAgentSession: vi.fn(),
-    getConfig: vi.fn(),
-    openExternal: vi.fn(),
-  },
-}))
-vi.mock('preact/hooks', () => ({
-  useState: (initial: unknown) => {
-    const i = f.cursor++
-    if (!(i in f.state)) f.state[i] = initial
-    return [f.state[i], (value: unknown) => { f.state[i] = value }]
-  },
-  useEffect: (effect: () => void) => { effect() },
-  useLayoutEffect: () => {},
-  useRef: () => ({ current: null }),
-}))
-vi.mock('../../hooks/useBridge', () => ({ useBridge: () => f.bridge }))
-
-import { ModelDropdown } from './ModelDropdown'
-import { DropdownOption } from './DropdownOption'
+import { f, options, render, walk } from './model-menu.test-support'
 import { activeTabId, tabs } from '../../signals/tabs'
 import { catalogsLoading, engineCatalogs, engines, receiveEngineModels } from '../../signals/agent'
 import { chatEngine, engineSwitchByTab, engineSwitchSettledBy, endEngineSwitch, installEngineSwitch, SWITCH_NO_ANSWER_MS } from '../../signals/engine-switch'
@@ -36,22 +10,6 @@ import { tabActivity } from '../../signals/ui'
 import { pickSettled, pickWaits } from '../../signals/waiting-pick'
 import { KNOWN_ENGINES, type TabInfo } from '@kamin/bridge-contracts/types'
 
-function render(): VNode<any> {
-  f.cursor = 0
-  return ModelDropdown() as VNode<any>
-}
-function walk(node: unknown, visit: (v: VNode<any>) => void): void {
-  if (Array.isArray(node)) return node.forEach(n => walk(n, visit))
-  if (!node || typeof node !== 'object') return
-  const v = node as VNode<any>
-  visit(v)
-  walk(v.props?.children, visit)
-}
-const options = (node: unknown) => {
-  const found: Array<{ name: string; disabled?: boolean; onClick: () => void }> = []
-  walk(node, v => { if (v.type === DropdownOption) found.push(v.props) })
-  return found
-}
 const trigger = (node: VNode<any>) => node.props.trigger.props as { label: string; owner: string | null; secondaryLabel: string | null; icon: VNode<any> }
 const status = (node: VNode<any>): string | undefined => {
   let found: string | undefined
@@ -76,7 +34,6 @@ function events() {
 describe('engine switch feedback in the model selector', () => {
   let uninstall = () => {}
   beforeEach(() => {
-    f.state = []
     for (const fn of Object.values(f.bridge)) fn.mockReset()
     engines.value = KNOWN_ENGINES
     engineCatalogs.value = {}

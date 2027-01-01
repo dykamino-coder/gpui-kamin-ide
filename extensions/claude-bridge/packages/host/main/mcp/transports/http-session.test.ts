@@ -9,7 +9,8 @@ import { createServer, type IncomingHttpHeaders, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MCP_HANDSHAKE_REVISIONS, mcpRevisionAtLeast, type McpHandshakeRevision } from '@kamin/bridge-contracts/mcp-revisions'
-import type { McpServerState, TransportContext } from './context'
+import { connecting } from './connecting.test-support'
+import type { McpServerState } from './context'
 
 vi.mock('../oauth-store', () => ({ loadTokens: () => null }))
 const { connectHttp, callHttpTool } = await import('./http')
@@ -104,20 +105,11 @@ async function fixture(revision: McpHandshakeRevision, options: { expireOnce?: b
   })
   await new Promise<void>((resolve) => server!.listen(0, '127.0.0.1', resolve))
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp`
-  const state = {
-    config: { id: 'remote', name: 'fixture', type: 'http', url, enabled: true },
-    status: 'connecting', tools: [], toolSchemas: new Map(), resources: [], resourceTemplates: [], prompts: [],
-    capabilities: {}, pendingRequests: new Map(), nextRequestId: 1, inputBuffer: '', testLog: [],
-  } as unknown as McpServerState
   const notifications: string[] = []
-  const ctx = {
-    servers: new Map([['remote', state]]),
-    appendLog: () => {},
-    notifyChanged: () => {},
-    onToolsChanged: null,
+  const { ctx, state } = connecting({ id: 'remote', type: 'http', url }, {
     buildHttpHeaders: async () => ({}),
     handleServerMessage: (_id: string, msg: { method?: string }) => { if (msg.method) notifications.push(msg.method) },
-  } as unknown as TransportContext
+  })
   return { ctx, state, seen, notifications }
 }
 

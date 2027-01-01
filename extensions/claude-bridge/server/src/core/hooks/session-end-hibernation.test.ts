@@ -1,10 +1,10 @@
+import { runningSession } from '../pty/running-session.test-support'
 import 'reflect-metadata'
 import { EventEmitter } from 'node:events'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import { destroySession, finalizeSessionTeardown, hibernateSession, sessions } from '../pty/session-core'
 import { rejectAllPending } from '../pty/session-mcp-call'
-import type { PtySession } from '../types/pty'
 import { clearHookNotices } from './hook-notices'
 import { handleLocalHookResponse } from './dispatcher'
 import { clearSession, listSession, registerSessionHooks } from './registry'
@@ -26,39 +26,7 @@ const HOOKS: HookSettings = {
 }
 
 function seed(id: string, engine: AgentEngineId, ws = new FakeSocket()) {
-  const session = {
-    id,
-    engine,
-    pty: { kill: vi.fn(), pid: 1 },
-    ws,
-    userName: 'tester',
-    tokenId: 'token-1',
-    settingsDir: '',
-    cwd: '/work',
-    state: 'running',
-    createdAt: new Date(),
-    lastActivityAt: new Date(),
-    mcpCallCount: 0,
-    inputCount: 0,
-    userMessages: 0,
-    assistantMessages: 0,
-    contextTokens: 0,
-    totalTokens: 0,
-    mcpLog: [],
-    mcpInitialized: true,
-    mcpLastError: null,
-    mcpToken: 'mcp-secret',
-    outputBuffer: [],
-    outputBufferBytes: 0,
-    lastResizeAt: 0,
-    consoleShrunk: false,
-    registeredTools: [],
-    registeredResources: [],
-    registeredResourceTemplates: [],
-    registeredPrompts: [],
-    cliConversationId: null,
-    childSessions: [],
-  } as unknown as PtySession
+  const session = runningSession(id, { engine, ws, cwd: '/work' })
   sessions.set(id, session)
   const reg = [...registerSessionHooks(id, HOOKS, { kind: 'user', client: true }).values()][0]!
   if (engine === 'codex') {

@@ -2,17 +2,11 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { afterEach, expect, it } from 'vitest'
-import type { McpServerState, TransportContext } from './transports/context'
+import { expect, it } from 'vitest'
+import { connecting, tempDir } from './transports/connecting.test-support'
 import { connectStdio } from './transports/stdio'
 import { beginStart, failStart, reachStage, startReport } from './start-report'
 
-const directories: string[] = []
-const states: McpServerState[] = []
-afterEach(() => {
-  for (const state of states.splice(0)) state.process?.kill()
-  for (const directory of directories.splice(0)) fs.rmSync(directory, { recursive: true, force: true })
-})
 
 const ANSWERS = `
 const rl = require('node:readline').createInterface({ input: process.stdin })
@@ -29,25 +23,11 @@ const SECRET = 'SYNTHETIC-ENV-SECRET-4410'
 
 /** Connects a server the way the manager does (start, connect, fail) and returns its report. */
 async function start(command: string, script?: string) {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mcp-start-'))
-  directories.push(directory)
-  const file = path.join(directory, 'server.cjs')
+  const file = path.join(tempDir('mcp-start-'), 'server.cjs')
   if (script) fs.writeFileSync(file, script)
-  const state = {
-    config: { id: 'k', name: 'kaiten', type: 'stdio', command, args: script ? [file] : [], env: { TOKEN: SECRET }, enabled: true, pluginId: 'kaiten@corp' },
-    status: 'connecting', tools: [], toolSchemas: new Map(), resources: [], resourceTemplates: [], prompts: [],
-    capabilities: {}, pendingRequests: new Map(), nextRequestId: 1, inputBuffer: '', testLog: [],
-  } as unknown as McpServerState
-  states.push(state)
-  const ctx = {
-    servers: new Map([['k', state]]),
-    appendLog: () => {}, notifyChanged: () => {}, onToolsChanged: null,
-    handleServerMessage: (_id: string, msg: { id: number }) => {
-      const pending = state.pendingRequests.get(msg.id)
-      state.pendingRequests.delete(msg.id)
-      pending?.resolve(msg)
-    },
-  } as unknown as TransportContext
+  const { ctx, state } = connecting({
+    id: 'k', name: 'kaiten', type: 'stdio', command, args: script ? [file] : [], env: { TOKEN: SECRET }, pluginId: 'kaiten@corp',
+  })
   beginStart(state)
   try {
     await connectStdio(ctx, 'k')

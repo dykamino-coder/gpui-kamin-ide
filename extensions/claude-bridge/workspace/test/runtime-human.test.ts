@@ -1,46 +1,14 @@
 import assert from 'node:assert/strict'
-import { once, EventEmitter } from 'node:events'
-import fs from 'node:fs'
-import { createServer } from 'node:http'
-import os from 'node:os'
-import path from 'node:path'
 import { test } from 'node:test'
-import { WebSocket, WebSocketServer } from 'ws'
+import { WebSocket } from 'ws'
+import { openPage, runtimeHost, signIn } from './fixtures/runtime-host.js'
 import { startRuntimeProcess } from './fixtures/runtime-process.js'
 import { waitFrame } from './fixtures/runtime-protocol.js'
 
 for (const human of [false, true]) test(`browser → workspace → host ${human ? 'human wait' : 'individual release'} preserves its peer`, async t => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridgeweb-human-'))
-  const home = path.join(root, 'home'), tmp = path.join(root, 'tmp')
-  for (const directory of [home, tmp]) fs.mkdirSync(directory)
-  const cleanup: Array<() => void | Promise<void>> = []
-  t.after(async () => {
-    for (const close of cleanup.reverse()) await close()
-    assert.equal(path.dirname(root), fs.realpathSync(os.tmpdir()))
-    assert.ok(path.basename(root).startsWith('bridgeweb-human-'))
-    fs.rmSync(root, { recursive: true, force: true })
-  })
-  const http = createServer((_request, response) => response.end('{}'))
-  const upstream = new WebSocketServer({ server: http })
-  await new Promise<void>(resolve => http.listen(0, '127.0.0.1', resolve))
-  cleanup.push(async () => {
-    for (const socket of upstream.clients) socket.terminate()
-    await new Promise<void>(resolve => upstream.close(() => resolve()))
-    await new Promise<void>(resolve => http.close(() => resolve()))
-  })
-  const { ready, child, exited } = await startRuntimeProcess(root, tmp, home,
-    `ws://127.0.0.1:${(http.address() as { port: number }).port}`, cleanup, { mode: 'browser' })
-  const login = await fetch(`${ready.origin}/auth/login`, { method: 'POST', headers: {
-    Origin: ready.origin, 'Content-Type': 'application/json',
-  }, body: JSON.stringify({ token: 'synthetic-workspace-token' }) })
-  assert.equal(login.status, 200)
-  const page = new WebSocket(ready.origin.replace('http:', 'ws:') + '/bridge', { headers: {
-    Origin: ready.origin, Cookie: login.headers.get('set-cookie')!.split(';')[0],
-  } })
-  cleanup.push(() => page.terminate())
-  const frames: any[] = [], events = new EventEmitter()
-  page.on('message', raw => { frames.push(JSON.parse(raw.toString())); events.emit('frame') })
-  await once(page, 'open')
+  const { root, home, tmp, cleanup, upstreamUrl } = await runtimeHost(t, 'human')
+  const { ready, child, exited } = await startRuntimeProcess(root, tmp, home, upstreamUrl, cleanup, { mode: 'browser' })
+  const { page, frames, events } = await openPage(await signIn(ready.origin), cleanup)
   const send = (frame: unknown) => page.send(JSON.stringify(frame))
   const generation = 'human-route'
   const ids = Array.from({ length: 32 }, (_, index) => index + 1)

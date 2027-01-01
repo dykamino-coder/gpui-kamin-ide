@@ -5,6 +5,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { afterAll, expect, it, vi } from 'vitest'
 import { state, port, createChat, say, claudeMonitor } from './session-codex-fixture.test-support'
+import { signInToAntigravity } from './session-test-server.test-support'
 import { Client, text } from '../../../test-support/session-client'
 
 vi.stubEnv('BRIDGE_SYNC_BASE', path.join(state.home, 'startup-sync'))
@@ -16,11 +17,7 @@ vi.mock('../engine/engine-enablement', async (original) => ({
   ...(await original<typeof import('../engine/engine-enablement')>()),
   engineEnabled: () => true,
 }))
-const agyHome = path.join(state.home, 'antigravity-home')
-vi.stubEnv('BRIDGE_ANTIGRAVITY_HOME', agyHome)
-const token = path.join(agyHome, '.gemini', 'antigravity-cli', 'antigravity-oauth-token')
-fs.mkdirSync(path.dirname(token), { recursive: true })
-fs.writeFileSync(token, 'fake-token')
+signInToAntigravity()
 afterAll(() => {
   vi.unstubAllEnvs()
 })

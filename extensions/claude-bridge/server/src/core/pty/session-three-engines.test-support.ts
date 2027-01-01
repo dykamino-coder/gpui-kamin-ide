@@ -2,10 +2,9 @@
 // fakes in place of the CLIs (fake-claude.mjs under BRIDGE_DEV_FAKE_CLI,
 // fake-codex.mjs behind the codex runtime, fake-antigravity.mjs under
 // BRIDGE_ANTIGRAVITY_HOME), and what each engine itself knows of the chat.
-import { listen, shutdown, state } from './session-test-server.test-support'
+import { listen, shutdown, signInToAll } from './session-test-server.test-support'
 import fs from 'node:fs'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, expect, vi } from 'vitest'
 import { Client, type Frame, text } from '../../../test-support/session-client'
 
@@ -16,7 +15,6 @@ vi.mock('../engine/engine-enablement', async (original) => ({
   engineEnabled: (engine: string) => !switchedOff.has(engine),
 }))
 
-const FAKE_CODEX = fileURLToPath(new URL('../../../test-support/fake-codex.mjs', import.meta.url))
 type Engine = 'claude' | 'codex' | 'antigravity'
 type Entry = ReturnType<Client['entries']>[number]
 const MODEL: Record<Engine, string> = {
@@ -58,28 +56,7 @@ let runtimeMod: typeof import('../codex/codex-runtime')
 let claudeSignedIn: import('../engine/engine-auth').ClaudeAuthMonitor
 
 beforeAll(async () => {
-  vi.stubEnv('NODE_ENV', 'test')
-  vi.stubEnv('BRIDGE_DEV_FAKE_CLI', '1')
-  vi.stubEnv('BRIDGE_FAKE_CLI_HOME', state.home)
-  vi.stubEnv('BRIDGE_ANTIGRAVITY_HOME', path.join(state.home, 'antigravity-home'))
-  vi.stubEnv('BRIDGE_SYNC_BASE', path.join(state.home, 'sync'))
-  // Signed in to all three (invented token content).
-  const token = path.join(state.home, 'antigravity-home', '.gemini', 'antigravity-cli', 'antigravity-oauth-token')
-  fs.mkdirSync(path.dirname(token), { recursive: true })
-  fs.writeFileSync(token, 'fake-token')
-  runtimeMod = await import('../codex/codex-runtime')
-  runtimeMod.setCodexRuntimeForTests(
-    new runtimeMod.CodexRuntime({
-      home: path.join(state.home, 'codex-home'),
-      command: { command: process.execPath, args: [FAKE_CODEX] },
-      env: { PATH: process.env.PATH ?? '', SystemRoot: process.env.SystemRoot ?? '' },
-      extraEnv: { FAKE_CODEX_LOGGED_IN: '1', FAKE_CODEX_LOGIN_DELAY_MS: '50' },
-    }),
-  )
-  const engineAuth = await import('../engine/engine-auth')
-  claudeSignedIn = new engineAuth.ClaudeAuthMonitor({ probe: async () => ({ loggedIn: true }), onChange: () => {} })
-  claudeSignedIn.record({ loggedIn: true })
-  engineAuth.setClaudeAuthForTests(claudeSignedIn)
+  ;({ runtime: runtimeMod, claude: claudeSignedIn } = await signInToAll())
   ;({ server, port } = await listen(async (app) => {
     app.route('/', (await import('../sync/routes')).createSyncRoutes())
   }))

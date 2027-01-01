@@ -27,6 +27,29 @@ beforeEach(() => {
   modCapabilities.value = new Map()
 })
 afterEach(() => vi.restoreAllMocks())
+/** The chat's transcript is this one prompt. */
+function transcript(uuid: string, _ord: number, content: string): void {
+  jsonlEntriesByTab.value = new Map([['tab', [{ type: 'user', uuid, _ord, message: { role: 'user', content } }]]])
+}
+
+/** A `/compact` the CLI turned down, and how its sender's page holds it. */
+function refusedCompact(id: string, snapshot: boolean) {
+  const refusal = {
+    id,
+    text: '/compact',
+    state: 'cancelled' as const,
+    rejected: true,
+    snapshot,
+    warning: 'Nothing to compact',
+  }
+  const shown = () =>
+    submissions
+      .peek()
+      .get('tab')
+      ?.find((item) => item.id === id)
+  return { refusal, shown }
+}
+
 describe('submission transcript identity', () => {
   it.each([true, false].flatMap((local) => [true, false].map((snapshot) => ({ local, snapshot }))))(
     'browser draft and notification share the live outcome decision: %j',
@@ -57,19 +80,7 @@ describe('submission transcript identity', () => {
         ready: () => true,
       })
       const id = local ? optimisticSubmission('tab', '/compact') : 'observer'
-      const refusal = {
-        id,
-        text: '/compact',
-        state: 'cancelled' as const,
-        rejected: true,
-        snapshot,
-        warning: 'Nothing to compact',
-      }
-      const shown = () =>
-        submissions
-          .peek()
-          .get('tab')
-          ?.find((item) => item.id === id)
+      const { refusal, shown } = refusedCompact(id, snapshot)
       expect(shouldToastDelivery(refusal, shown())).toBe(local && !snapshot)
       receiveSubmission('tab', refusal)
       await editing
@@ -253,19 +264,7 @@ describe('submission transcript identity', () => {
     ({ local, snapshot }) => {
       storage.removeItem('input-draft:tab')
       const id = local ? optimisticSubmission('tab', '/compact') : 'other-client'
-      const refusal = {
-        id,
-        text: '/compact',
-        state: 'cancelled' as const,
-        rejected: true,
-        snapshot,
-        warning: 'Nothing to compact',
-      }
-      const shown = () =>
-        submissions
-          .peek()
-          .get('tab')
-          ?.find((item) => item.id === id)
+      const { refusal, shown } = refusedCompact(id, snapshot)
       expect(shouldToastDelivery(refusal, shown())).toBe(local && !snapshot)
       receiveSubmission('tab', refusal)
       expect(storage.getItem('input-draft:tab')).toBe(local && !snapshot ? '/compact' : null)
@@ -506,19 +505,7 @@ describe('submission transcript identity', () => {
     receiveSubmission('tab', receipt)
     expect(localQueue.value.get('tab')?.map((item) => item.id)).toEqual(['fallback'])
     expect(pendingSubmissionRows([], submissions.value.get('tab')!)).toEqual([])
-    jsonlEntriesByTab.value = new Map([
-      [
-        'tab',
-        [
-          {
-            type: 'user',
-            uuid: 'accepted',
-            _ord: 1,
-            message: { role: 'user', content: 'queued message' },
-          },
-        ],
-      ],
-    ])
+    transcript('accepted', 1, 'queued message')
     reconcileQueueWithEntries('tab')
     expect(localQueue.value.has('tab')).toBe(false)
     receiveSubmission('tab', receipt)
@@ -526,19 +513,7 @@ describe('submission transcript identity', () => {
   })
 
   it('drops a /resume queue item on its server completion receipt, though the view moved to another transcript', () => {
-    jsonlEntriesByTab.value = new Map([
-      [
-        'tab',
-        [
-          {
-            type: 'user',
-            uuid: 'old',
-            _ord: 40,
-            message: { role: 'user', content: 'before clear' },
-          },
-        ],
-      ],
-    ])
+    transcript('old', 40, 'before clear')
     const id = 'resume-1'
     const text = '/resume 0b6e1f1c-5a8a-4c4e-9d43-3f6a3c1f2b10'
     receiveSubmission('tab', {
@@ -550,19 +525,7 @@ describe('submission transcript identity', () => {
     })
     expect(localQueue.value.get('tab')?.map((item) => item.id)).toEqual([id])
     // The resumed transcript: older rows, below the old watermark, no /resume row.
-    jsonlEntriesByTab.value = new Map([
-      [
-        'tab',
-        [
-          {
-            type: 'user',
-            uuid: 'resumed',
-            _ord: 3,
-            message: { role: 'user', content: 'hello one' },
-          },
-        ],
-      ],
-    ])
+    transcript('resumed', 3, 'hello one')
     reconcileQueueWithEntries('tab')
     expect(localQueue.value.get('tab')?.map((item) => item.id)).toEqual([id])
     receiveSubmission('tab', {
@@ -597,19 +560,7 @@ describe('submission transcript identity', () => {
   })
 
   it('restores the host cursor and leaves acceptance to the host', () => {
-    jsonlEntriesByTab.value = new Map([
-      [
-        'tab',
-        [
-          {
-            type: 'user',
-            uuid: 'accepted',
-            _ord: 11,
-            message: { role: 'user', content: 'queued message' },
-          },
-        ],
-      ],
-    ])
+    transcript('accepted', 11, 'queued message')
     receiveSubmission('tab', {
       id: 'fallback',
       text: 'queued message',
@@ -631,19 +582,7 @@ describe('submission transcript identity', () => {
   })
 
   it('does not reuse a consumed host row for the next identical pending message', () => {
-    jsonlEntriesByTab.value = new Map([
-      [
-        'tab',
-        [
-          {
-            type: 'user',
-            uuid: 'accepted',
-            _ord: 11,
-            message: { role: 'user', content: 'same queued message' },
-          },
-        ],
-      ],
-    ])
+    transcript('accepted', 11, 'same queued message')
     receiveSubmission('tab', {
       id: 'first',
       text: 'same queued message',

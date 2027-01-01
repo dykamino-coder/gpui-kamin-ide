@@ -5,9 +5,8 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import https from 'node:https'
-import { webcrypto } from 'node:crypto'
-import * as x509 from '@peculiar/x509'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { listen, privateCa } from '../proxy/private-ca.test-support'
 import { mintLeafCert } from '../proxy/leaf-cert'
 import { probeCodexNetwork } from './network-probe'
 
@@ -19,46 +18,15 @@ const HOST = 'chatgpt.probe.test'
 const BLOCKED = 'blocked.probe.test'
 const AUTH = `Basic ${Buffer.from('acc:pw').toString('base64')}`
 
-async function privateCa(): Promise<{ certPem: string; keyPem: string }> {
-  ;(x509 as unknown as { cryptoProvider: { set: (p: unknown) => void } }).cryptoProvider.set(webcrypto)
-  const alg = {
-    name: 'RSASSA-PKCS1-v1_5',
-    modulusLength: 2048,
-    publicExponent: new Uint8Array([1, 0, 1]),
-    hash: 'SHA-256',
-  }
-  const keys = (await webcrypto.subtle.generateKey(alg, true, ['sign', 'verify'])) as CryptoKeyPair
-  const cert = await x509.X509CertificateGenerator.createSelfSigned({
-    serialNumber: '01',
-    name: 'CN=Corp Intercept CA',
-    notBefore: new Date(Date.now() - 86_400_000),
-    notAfter: new Date(Date.now() + 86_400_000),
-    signingAlgorithm: alg,
-    keys,
-    extensions: [
-      new x509.BasicConstraintsExtension(true, undefined, true),
-      new x509.KeyUsagesExtension(x509.KeyUsageFlags.keyCertSign | x509.KeyUsageFlags.digitalSignature, true),
-    ],
-  })
-  const pkcs8 = Buffer.from(await webcrypto.subtle.exportKey('pkcs8', keys.privateKey)).toString('base64')
-  return { certPem: cert.toString('pem'), keyPem: `-----BEGIN PRIVATE KEY-----\n${pkcs8}\n-----END PRIVATE KEY-----\n` }
-}
-
 let dir: string
 let caFile: string
 let origin: https.Server
 let proxy: http.Server
 let proxyPort: number
 
-function listen(server: net.Server): Promise<number> {
-  return new Promise((resolve) =>
-    server.listen(0, '127.0.0.1', () => resolve((server.address() as net.AddressInfo).port)),
-  )
-}
-
 beforeAll(async () => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-net-probe-'))
-  const ca = await privateCa()
+  const ca = await privateCa('Corp Intercept CA')
   caFile = path.join(dir, 'corp-ca.pem')
   fs.writeFileSync(caFile, ca.certPem)
   const leaf = await mintLeafCert(HOST, { ...ca, certPath: '', keyPath: '' })

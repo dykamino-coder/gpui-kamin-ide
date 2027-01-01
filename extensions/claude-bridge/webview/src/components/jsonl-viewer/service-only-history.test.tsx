@@ -1,20 +1,10 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import { storage } from '@bridge/storage'
 
-const bridgeMock = vi.hoisted(() => ({
-  setLayout: vi.fn(),
-  onJsonlStatus: vi.fn(() => () => {}),
-  onOlderPage: vi.fn(() => () => {}),
-  requestJsonlReplay: vi.fn(),
-  requestOlderPage: vi.fn(),
-  reportBoundTab: vi.fn(),
-}))
-
-vi.mock('../../hooks/useBridge', () => ({ useBridge: () => bridgeMock }))
-
+import './host-history.test-support'
 import { showSystemLines } from '../../signals/turn-steps'
 import { JsonlViewer } from './JsonlViewer'
 import { activeTabId, tabs } from '../../signals/tabs'

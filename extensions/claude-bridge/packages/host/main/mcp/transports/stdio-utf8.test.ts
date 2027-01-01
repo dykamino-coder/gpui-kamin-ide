@@ -1,10 +1,9 @@
 // A JSON-RPC frame whose UTF-8 bytes arrive split inside a character must
 // decode intact: per-chunk decoding turned Cyrillic into U+FFFD.
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
-import { afterEach, expect, it } from 'vitest'
-import type { McpServerState, TransportContext } from './context'
+import { expect, it } from 'vitest'
+import { connecting, tempDir } from './connecting.test-support'
 import { beginStart, failStart, startReport } from '../start-report'
 import { connectStdio, stdioJsonRpc } from './stdio'
 
@@ -33,13 +32,6 @@ rl.on('line', (line) => {
 })
 `
 
-const directories: string[] = []
-const states: McpServerState[] = []
-afterEach(() => {
-  for (const state of states.splice(0)) state.process?.kill()
-  for (const directory of directories.splice(0)) fs.rmSync(directory, { recursive: true, force: true })
-})
-
 interface Peer {
   fileName: string
   command: string
@@ -49,39 +41,9 @@ interface Peer {
 const NODE_PEER: Peer = { fileName: 'server.cjs', command: process.execPath, args: (script) => [script] }
 
 async function fixture(scriptText: string, peer: Peer = NODE_PEER) {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'stdio-utf8-'))
-  directories.push(directory)
-  const script = path.join(directory, peer.fileName)
+  const script = path.join(tempDir('stdio-utf8-'), peer.fileName)
   fs.writeFileSync(script, scriptText)
-  const state = {
-    config: { id: 's', name: 's', type: 'stdio', command: peer.command, args: peer.args(script), enabled: true },
-    status: 'connecting',
-    tools: [],
-    toolSchemas: new Map(),
-    resources: [],
-    resourceTemplates: [],
-    prompts: [],
-    capabilities: {},
-    pendingRequests: new Map(),
-    nextRequestId: 1,
-    inputBuffer: '',
-    testLog: [],
-  } as unknown as McpServerState
-  states.push(state)
-  const logs: string[] = []
-  const ctx = {
-    servers: new Map([['s', state]]),
-    appendLog: (_id: string, _level: string, msg: string) => logs.push(msg),
-    notifyChanged: () => {},
-    onToolsChanged: null,
-    handleServerMessage: (_id: string, msg: { id: number }) => {
-      const pending = state.pendingRequests.get(msg.id)
-      state.pendingRequests.delete(msg.id)
-      pending?.resolve(msg)
-    },
-  } as unknown as TransportContext
-
-  return { ctx, state, logs }
+  return connecting({ name: 's', type: 'stdio', command: peer.command, args: peer.args(script) })
 }
 
 it('decodes a JSON-RPC frame split inside a multi-byte character', async () => {
