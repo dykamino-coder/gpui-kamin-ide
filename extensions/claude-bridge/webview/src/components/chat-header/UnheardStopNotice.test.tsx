@@ -74,6 +74,8 @@ it('a stop that was lost with its connection is told of once the agent is seen w
   expect(said()).toBe('')
   link('connected')
   expect(said()).toContain('The connection was lost when you stopped the agent, and it is still working.')
+  // In a narrow chat they go below the words together.
+  expect([...root.querySelectorAll('[data-unheard-stop] > div > button')].map((b) => b.textContent)).toEqual(['Stop', 'Dismiss'])
   words('one two three')
   expect(shown()).toContain('one two three')
   act(() => (root.querySelector('button') as HTMLButtonElement).click())

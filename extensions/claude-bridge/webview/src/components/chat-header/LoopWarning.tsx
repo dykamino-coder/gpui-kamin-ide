@@ -55,17 +55,19 @@ export function LoopWarning({ bridge, tabId, connected, working }: Props) {
   return (
     <div class={styles.notice} role="status" aria-live="polite">
       <span>{text} You can interrupt if it seems stuck.</span>
-      <Button variant="danger"
-        onClick={() => {
-          dismiss()
-          stopTurn(bridge, tabId)
-        }}
-      >
-        Interrupt
-      </Button>
-      <Button variant="ghost" aria-label="Dismiss loop notice for this turn" onClick={dismiss}>
-        Dismiss
-      </Button>
+      <div>
+        <Button variant="danger"
+          onClick={() => {
+            dismiss()
+            stopTurn(bridge, tabId)
+          }}
+        >
+          Interrupt
+        </Button>
+        <Button variant="ghost" aria-label="Dismiss loop notice for this turn" onClick={dismiss}>
+          Dismiss
+        </Button>
+      </div>
     </div>
   )
 }
