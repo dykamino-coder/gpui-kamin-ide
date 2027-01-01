@@ -1053,6 +1053,21 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
         reversed: Point { x: flow.width, y: flow.height },
         padding,
     };
+    // KaminIDE patch: the tracks bound the content of a scroll container even without an item, so
+    // its end padding follows them as it follows the margin box of every item.
+    #[cfg(feature = "content_size")]
+    if is_scroll_container {
+        if flow.width {
+            item_overflow_rect.left -= padding.left;
+        } else {
+            item_overflow_rect.right += padding.right;
+        }
+        if flow.height {
+            item_overflow_rect.top -= padding.top;
+        } else {
+            item_overflow_rect.bottom += padding.bottom;
+        }
+    }
 
     // Position in-flow children (stored in items vector)
     let mut baseline_x_items: Vec<(u16, Line<Option<f32>>)> = Vec::new();
