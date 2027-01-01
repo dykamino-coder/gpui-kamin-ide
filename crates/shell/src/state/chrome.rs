@@ -36,7 +36,7 @@ impl RootView {
                 zen,
                 zen_wanted: self.zen_wanted(),
                 zen_console: self.zen.console,
-                switch_width: self.zen.switch.show(zen, window, cx),
+                switch_out: self.zen.switch.show(self.zen_wanted(), window, cx),
                 layout_popover_open: self.layout_popover,
                 style_open: self.style_window,
                 tx: self.tx.clone(),

@@ -1,11 +1,12 @@
 //! The button of the Zen mode: an enso, the circle of one brush stroke. The
 //! stroke is drawn when the mode is switched on.
 
-use crate::colors::rgba;
+use crate::colors::{rgba, tint};
 use crate::events::ZenEvent;
 use crate::host_link::ShellEvent;
 use crate::ui::follow::Follow;
 use crate::ui::icon::ui_icon;
+use crate::ui::motion::blend;
 use crate::ui::motion::glide::Strip;
 use crate::ui::titlebar_buttons::strip_button;
 use gpui::prelude::*;
@@ -20,23 +21,24 @@ use std::time::Instant;
 
 const ICON: f32 = 18.0;
 const DRAWN_IN: f32 = 0.46;
+/// Two signs as wide as the other buttons of the row.
+pub(super) const SWITCH_W: f32 = 2.0 * m::ICON_BUTTON_TITLEBAR;
 
 /// One of the row at the right of the strip; `strip` is their common highlight.
-/// The mode is on: the button is filled. `named`: there is room for the word.
-pub(crate) fn zen_button(
-    on: bool,
-    entering: bool,
+/// The mode is on: the button is filled. `out`: how far the switch beside it has
+/// come; the fill and the corners between them go with it. `named`: there is
+/// room for the word.
+fn zen_button(
+    (on, out): (bool, f32),
     named: bool,
     tx: &Sender<ShellEvent>,
     strip: Strip,
     p: &Palette,
 ) -> AnyElement {
     const ID: &str = "zen-toggle";
-    let (ink, bright) = if on {
-        (rgba(p.pill_ink), rgba(p.pill_ink))
-    } else {
-        (rgba(p.text_secondary), rgba(p.text_primary))
-    };
+    let (filled, pill_ink) = (rgba(p.pill), rgba(p.pill_ink));
+    let ink = blend(rgba(p.text_secondary), pill_ink, out);
+    let bright = blend(rgba(p.text_primary), pill_ink, out);
     let tip = if on {
         "Back to the panels"
     } else {
@@ -56,13 +58,15 @@ pub(crate) fn zen_button(
             let _ = tx.try_send(ShellEvent::Chosen(press));
         }
     };
-    let filled = on.then(|| rgba(p.pill));
+    let filled = (on || out > 0.0).then(|| tint(filled, filled.a * out));
+    let inner = px(m::RADIUS_ITEM * (1.0 - out));
     let button = strip_button(ID, tip, named, filled, Some(strip), p, toggle)
+        .rounded_l(inner)
         .child(if on {
             // On restore the Chat/Console switch is already open.
             let begin = move || Enso {
                 ink,
-                since: (entering && !crate::ui::motion::at_once()).then(Instant::now),
+                since: (out < 1.0 && !crate::ui::motion::at_once()).then(Instant::now),
             };
             let same = move |enso: &mut Enso| enso.ink = ink;
             crate::ui::ticking::alone("zen-enso", begin, same)
@@ -88,73 +92,119 @@ pub(crate) fn zen_button(
         .into_any_element()
 }
 
-/// Both positions share the same track as the Style switch. Reserve its whole
-/// width even in the middle of a glide, collapsing only when leaving Zen.
-pub(super) fn switch(state: &crate::ui::titlebar::TitlebarState, p: &Palette) -> AnyElement {
-    use crate::probe::registry::probe_area;
-    use crate::ui::activate::Activate;
-    use crate::ui::pane;
-
-    const TRACK: Strip = pane::switch_strip("zen-view");
-    let named = state.room.zen_labels();
-    let (chat, console) = if named { (76.0, 94.0) } else { (36.0, 36.0) };
-    let choice = |console, id: &'static str, icon, name: &'static str, width| {
-        let tx = state.tx.clone();
-        let selected = state.zen_console == console;
-        let tip = if console {
-            "Show all consoles"
-        } else {
-            "Show all chats"
-        };
-        let bright = rgba(p.text_primary);
-        let ink = if selected { bright } else { rgba(p.text_muted) };
-        pane::switch_cell(TRACK, id.into(), selected, p)
-            .relative()
-            .occlude()
-            .w(px(width))
-            .px(px(0.0))
-            .gap(px(m::SPACE_1))
-            .justify_center()
-            .child(probe_area(id))
-            .child(ui_icon(icon, 15.0).text_color(ink))
-            .when(named, |cell| {
-                cell.child(TRACK.label(id.into(), name.into(), bright))
-            })
-            .tooltip(crate::ui::tooltip::tooltip(tip))
-            .on_press(move |window, cx| {
-                let show = ShellEvent::Zen(ZenEvent::Console(console));
-                if selected {
-                    // It shows nothing new and takes the keyboard from nobody.
-                    crate::web::keep_page_keys(window);
-                    let _ = tx.try_send(show);
-                    return;
-                }
-                // What is typed from now on is for the line this shows.
-                let press = crate::web::held::expect();
-                crate::web::give_back_keys(window, cx);
-                let _ = tx.try_send(show);
-                let _ = tx.try_send(ShellEvent::Chosen(press));
-            })
-    };
+/// The button of the mode and the switch between its two views are one block. The
+/// switch slides out of the button to the left and goes back into it. It hangs on
+/// the button and takes no room in the row, whose buttons stay where they are; the
+/// tabs make way for it (`switch_room`).
+pub(super) fn zen_block(
+    state: &crate::ui::titlebar::TitlebarState,
+    strip: Strip,
+    p: &Palette,
+) -> AnyElement {
+    let out = state.switch_out;
+    let switch = (out > 0.0).then(|| {
+        let raise = rgba(p.raise);
+        // One outline for both: between them there is no corner and no gap.
+        let ground = div()
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .left(px(-out * SWITCH_W))
+            .right_0()
+            .rounded(px(m::RADIUS_ITEM))
+            .bg(tint(raise, raise.a * out));
+        let views = div()
+            .absolute()
+            .top_0()
+            .left(px((1.0 - out) * SWITCH_W))
+            .w(px(SWITCH_W))
+            .h_full()
+            .flex()
+            .child(view(state, false, p))
+            .child(view(state, true, p));
+        let place = div()
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .left(px(-SWITCH_W))
+            .w(px(SWITCH_W))
+            .when(out < 1.0, |place| place.overflow_hidden())
+            .child(views);
+        [ground, place]
+    });
     div()
-        .flex()
-        .min_w(px(0.0))
-        .justify_end()
-        .overflow_hidden()
-        .mr(px(m::SPACE_2 * state.switch_width))
-        .w(px(
-            (chat + console + 2.0 * pane::SWITCH_INSET) * state.switch_width
+        .relative()
+        .flex_shrink_0()
+        .children(switch.into_iter().flatten())
+        .child(zen_button(
+            (state.zen_wanted, out),
+            state.named_tools,
+            &state.tx,
+            strip,
+            p,
         ))
-        .opacity(state.switch_width)
-        .child(
-            pane::switch(TRACK, p)
-                .bg(rgba(p.glass.track))
-                .child(choice(false, "zen-chat", "message-square", "Chat", chat))
-                .child(choice(true, "zen-console", "terminal", "Console", console))
-                .child(TRACK.layer()),
-        )
         .into_any_element()
 }
+
+/// What the tabs leave free for the switch, in whole points.
+pub(super) fn switch_room(out: f32) -> f32 {
+    (SWITCH_W * out).ceil()
+}
+
+/// Chat or Console: a sign, the words are in its tooltip.
+fn view(state: &crate::ui::titlebar::TitlebarState, console: bool, p: &Palette) -> AnyElement {
+    use crate::probe::registry::probe_area;
+    use crate::ui::activate::Activate;
+    use crate::ui::focus_ring::FocusRing;
+
+    let (id, icon, tip) = if console {
+        ("zen-console", "terminal", "Show all consoles")
+    } else {
+        ("zen-chat", "message-square", "Show all chats")
+    };
+    let tx = state.tx.clone();
+    let selected = state.zen_console == console;
+    let bright = rgba(p.text_primary);
+    let ink = if selected { bright } else { rgba(p.text_muted) };
+    div()
+        .id(id)
+        .group(id)
+        .relative()
+        .occlude()
+        .flex()
+        .flex_shrink_0()
+        .items_center()
+        .justify_center()
+        .w(px(m::ICON_BUTTON_TITLEBAR))
+        .h_full()
+        .cursor_pointer()
+        .when(!console, |end| end.rounded_l(px(m::RADIUS_ITEM)))
+        .when(selected, |view| view.bg(rgba(p.bg_surface_hover)))
+        .child(probe_area(id))
+        .child(
+            ui_icon(icon, 16.0)
+                .text_color(ink)
+                .group_hover(id, move |s| s.text_color(bright)),
+        )
+        .focus_ring(id, m::RADIUS_ITEM, rgba(p.accent_primary))
+        .tooltip(crate::ui::tooltip::tooltip(tip))
+        .on_press(move |window, cx| {
+            let show = ShellEvent::Zen(ZenEvent::Console(console));
+            if selected {
+                // It shows nothing new and takes the keyboard from nobody.
+                crate::web::keep_page_keys(window);
+                let _ = tx.try_send(show);
+                return;
+            }
+            // What is typed from now on is for the line this shows.
+            let press = crate::web::held::expect();
+            crate::web::give_back_keys(window, cx);
+            let _ = tx.try_send(show);
+            let _ = tx.try_send(ShellEvent::Chosen(press));
+        })
+        .into_any_element()
+}
+
 struct Enso {
     ink: Rgba,
     /// Being drawn since then.
