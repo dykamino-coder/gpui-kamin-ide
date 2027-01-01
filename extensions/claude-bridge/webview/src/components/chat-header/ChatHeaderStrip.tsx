@@ -1,8 +1,7 @@
 import { canShowTurnActivity } from '../../signals/turn-activity'
 import type { JSX } from 'preact'
 import { useBridge } from '../../hooks/useBridge'
-import { isBrowserHost } from '../../lib/webview-api'
-import { sessionNames } from '../../signals/session-names'
+import { chatName } from '../../signals/session-names'
 import { tabs, activeTabId } from '../../signals/tabs'
 import { ConnectionStatusBadge } from './ConnectionStatusBadge'
 import { lostLink } from '../../signals/lost-link'
@@ -32,12 +31,7 @@ export function ChatHeaderStrip(): JSX.Element | null {
   const retryReason = status !== 'connecting' && lost?.to !== 'server' ? undefined
     : activeTab?.refusal === 'session-limit' ? 'Session limit'
     : activeTab?.transportFailure ? shortFailureLabel(activeTab.transportFailure) : undefined
-  // `sessionTitle` is the CLI's auto-generated topic ("Fix auth bug") and only
-  // shows up a turn or two in; until then name the session by its folder. A page
-  // with a chat of its own says what the tab of the chat says, and so does the
-  // browser client, which draws that tab itself.
-  const sessionName = isBrowserHost() ? sessionNames.value.get(tabId)
-    : activeTab?.name || activeTab?.sessionTitle || activeTab?.folderName || activeTab?.label
+  const sessionName = activeTab && chatName(activeTab)
 
   return (
     // The row stands in the head of the panel, beside the tabs of the program,

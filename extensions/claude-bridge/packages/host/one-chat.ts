@@ -76,14 +76,9 @@ export function refusedToChat(page: Page, channel: string | undefined): { ok: tr
 
 /** The page shows this chat now: its session has got another tab. */
 export function tellChat(host: Pick<PageHost, 'getTabManager' | 'sendTo'>, view: vscode.Webview, page: OneChat): void {
-  tellName(host, view, page)
-  void host.sendTo(view, pageEventFrame('tab:switched', page.chat() ?? null) as HostFrame)
-}
-
-/** The list as it is, with the name the program gives the chat now. */
-export function tellName(host: Pick<PageHost, 'getTabManager' | 'sendTo'>, view: vscode.Webview, page: OneChat): void {
   const { tabs, revision, generation } = host.getTabManager().tabListSnapshot()
   void host.sendTo(view, pageEventFrame('tab:list-changed', only(tabs, page) as typeof tabs, revision, generation) as HostFrame)
+  void host.sendTo(view, pageEventFrame('tab:switched', page.chat() ?? null) as HostFrame)
 }
 
 const place = (page: OneChat) => ({ name: page.name?.() ?? '', front: page.front?.() ?? true })
@@ -95,6 +90,6 @@ export function tellPlace(host: Pick<PageHost, 'sendTo'>, view: vscode.Webview, 
 }
 
 function only(list: unknown, page: OneChat): Listed[] {
-  const [chat, name] = [page.chat(), page.name?.()]
-  return Array.isArray(list) ? (list as Listed[]).filter(({ id }) => id === chat).map(tab => name ? { ...tab, name } : tab) : []
+  const chat = page.chat()
+  return Array.isArray(list) ? (list as Listed[]).filter(({ id }) => id === chat) : []
 }

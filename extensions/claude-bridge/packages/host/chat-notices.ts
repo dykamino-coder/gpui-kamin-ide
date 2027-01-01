@@ -36,12 +36,12 @@ const WORDS: Readonly<Partial<Record<string, (card: Card, chat: string) => [titl
  *  and takes what it is sent. Such a page draws the cards of the active chat at
  *  once, also while the history of that chat is still on its way.
  *  `open`: the cards without an answer. */
-export function chatNotices(tabs: Pick<TabManager, 'hooks' | 'getActiveTabId' | 'getTab'> & { acts: Pick<TabManager['acts'], 'markAsking' | 'isBeside'> },
+export function chatNotices(tabs: Pick<TabManager, 'hooks' | 'getActiveTabId' | 'getTab'> & Partial<Pick<TabManager, 'nativeName'>> & { acts: Pick<TabManager['acts'], 'markAsking' | 'isBeside'> },
   pageVisible: () => boolean, open: () => readonly QuestionFrame[]) {
   const onScreen = (tabId: string) => tabs.acts.isBeside(tabId) || (tabs.getActiveTabId() === tabId && pageVisible())
   const nameOf = (tabId: string, otherwise = 'Session') => {
     const tab = tabs.getTab(tabId)
-    return tab?.sessionTitle || tab?.label || otherwise
+    return tabs.nativeName?.(tabId) || tab?.sessionTitle || tab?.label || otherwise
   }
   /** The open cards that were seen, by the tab their notice belongs to. */
   const known = new Map<string, { tabId: string; requestId: string }>()

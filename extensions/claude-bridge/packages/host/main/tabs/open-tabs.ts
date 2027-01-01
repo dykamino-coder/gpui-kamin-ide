@@ -11,6 +11,8 @@ type Selection = { session?: string; choice: number }
 
 export class OpenTabs {
   nativeSessions?: ReadonlyMap<string, string>
+  /** What the program calls each of its sessions. */
+  nativeNames?: () => ReadonlyMap<string, string>
   readonly byId = new Map<string, Tab>()
   activeId: string | null = null
   // Monotonic switch sequence. Every `tab:switched` carries the seq at which it
@@ -113,13 +115,19 @@ export class OpenTabs {
     this.announce()
   }
 
+  /** The tab as the views are told of it: with its session in the program and the name that has there. */
+  info(tab: Tab, names = this.nativeNames?.()): TabInfo {
+    const info = tabInfo(tab)
+    const session = this.nativeSessions?.get(tab.id)
+    if (session) info.nativeSessionId = session
+    const name = session && names?.get(session)
+    if (name) info.name = name
+    return info
+  }
+
   list(): TabInfo[] {
-    return Array.from(this.byId.values(), tab => {
-      const info = tabInfo(tab)
-      const session = this.nativeSessions?.get(tab.id)
-      if (session) info.nativeSessionId = session
-      return info
-    })
+    const names = this.nativeNames?.()
+    return Array.from(this.byId.values(), tab => this.info(tab, names))
   }
 
   /** The whole list with its revision (tab:list-snapshot). */
