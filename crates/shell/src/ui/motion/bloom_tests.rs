@@ -117,6 +117,29 @@ fn its_shadow_lies_around_what_is_seen() {
     assert!(covers.left() <= ink.left() && covers.bottom() >= ink.bottom());
 }
 
+/// Its area is three times that of a menu.
+#[test]
+fn a_shadow_that_is_not_seen_yet_takes_no_area() {
+    let bloom = Bloom::new(16.0);
+    let shadow = Shown {
+        bloom: bloom.clone(),
+        part: Part::Shadow,
+        footprint: Default::default(),
+    };
+    let covered = |x: f32| {
+        *bloom.state.borrow_mut() = opening(x);
+        let ink = bloom.state.borrow().at.scale(1.0);
+        shadow.reach(ink.dilate(ScaledPixels(60.0)));
+        let (frame, _) = shadow.clip().unwrap();
+        frame.size.width.0 * frame.size.height.0
+    };
+    for x in [0.0, 0.2, 0.44] {
+        assert_eq!(covered(x), 0.0);
+    }
+    assert!(covered(0.6) > 0.0);
+    assert_eq!(covered(1.0), 420.0 * 320.0);
+}
+
 #[test]
 fn opening_is_visible_on_the_first_paint_and_layout_cannot_step_it_twice() {
     let mut state = opening(0.0);

@@ -23,16 +23,22 @@ impl RootView {
                 .is_none_or(|(shown, _)| shown != text)
     }
 
+    /// The place is that of the first report: the tooltip does not run after the
+    /// pointer.
+    pub(crate) fn show_tooltip(
+        &mut self,
+        text: gpui::SharedString,
+        spot: crate::ui::tooltip::Spot,
+    ) {
+        if self.shows_new_tooltip(&text) {
+            self.tooltip_live = Some((text, spot));
+        }
+    }
+
     /// Оверлеи: палитра, quick-open, quick-pick, модалки, тосты, тултипы.
     pub(crate) fn apply_overlays(&mut self, event: ShellEvent, cx: &mut Context<Self>) {
         match event {
-            ShellEvent::TooltipShow(text, spot) => {
-                // Позиция фиксируется ПРИ ПОКАЗЕ (иначе бегает за мышью);
-                // повторные show того же текста позицию не двигают
-                if self.shows_new_tooltip(&text) {
-                    self.tooltip_live = Some((text.into(), spot));
-                }
-            }
+            ShellEvent::TooltipShow(text, spot) => self.show_tooltip(text.into(), spot),
             ShellEvent::TooltipHide => {
                 self.tooltip_live = None;
             }

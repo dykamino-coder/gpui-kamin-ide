@@ -5,6 +5,15 @@ use gpui::{App, Bounds, LiveEffect, LiveSample, ScaledPixels, TransformationMatr
 use std::cell::RefCell;
 use std::rc::Rc;
 
+/// How far a window has opened when its shadow comes. Under a smaller part it is
+/// hardly seen and costs as much as the window itself.
+const SHADE_FROM: f32 = 0.45;
+
+/// The share of the shadow at `x` of the opening.
+fn shade(x: f32) -> f32 {
+    ((x - SHADE_FROM) / (1.0 - SHADE_FROM)).clamp(0.0, 1.0)
+}
+
 pub(super) struct Shown {
     pub(super) bloom: Bloom,
     pub(super) part: Part,
@@ -49,7 +58,7 @@ impl LiveEffect for Shown {
                 // Once the content is opaque the backdrop can be reused.
                 // Growing the shadow must not invalidate the entire screen.
                 Part::Content | Part::Veil => (x * 3.0).min(1.0),
-                Part::Shadow => x,
+                Part::Shadow => shade(x),
             },
             transform: self.transform(),
             running: false,
@@ -72,6 +81,12 @@ impl LiveEffect for Shown {
 
     fn clip(&self) -> Option<(Bounds<ScaledPixels>, ScaledPixels)> {
         if self.part == Part::Shadow {
+            let state = self.bloom.state.borrow();
+            if shade(state.x.at) == 0.0 {
+                // Nothing of the window is painted again for it.
+                let nowhere = Bounds::new(state.centre().scale(state.scale), Default::default());
+                return Some((nowhere, ScaledPixels(0.0)));
+            }
             return self.footprint.clip(self.transform());
         }
         if self.part != Part::Content {

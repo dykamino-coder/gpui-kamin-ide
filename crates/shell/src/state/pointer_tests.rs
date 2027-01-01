@@ -1,8 +1,9 @@
 //! What the mouse leaves behind: a tooltip that rests, a click on a busy window.
-use super::tree_command_tests::fixture;
+use super::tree_command_tests::{Panel, fixture};
 use crate::activity::PanelSlot;
 use crate::events::EdEvent;
 use crate::host_link::ShellEvent;
+use crate::state::model::RootView;
 use crate::ui::focus_ring;
 use gpui::{MouseButton, TestAppContext, VisualTestContext, point, px};
 
@@ -29,6 +30,30 @@ fn a_tooltip_that_reports_itself_again_asks_for_no_frame(cx: &mut TestAppContext
     assert!(!report(cx, Some("one")));
     cx.simulate_mouse_move(point(px(30.), px(10.)), None, Default::default());
     assert!(report(cx, Some("one")));
+}
+
+/// No frame is drawn only to tell the window what the next one has to show.
+#[gpui::test]
+fn the_window_has_the_tooltip_as_soon_as_gpui_builds_it(cx: &mut TestAppContext) {
+    let _scope = focus_ring::test_scope::isolate(cx);
+    let (root, _, cx) = fixture(cx);
+    let build = crate::ui::tooltip::tooltip("Refresh");
+    cx.update(|window, cx| {
+        let (tx, _rx) = smol::channel::unbounded();
+        let whole = window.replace_root(cx, |_, cx| RootView::initial_state(tx, cx));
+        let mut built = |blocked| {
+            whole.update(cx, |view, _| {
+                view.tooltip_live = None;
+                view.popovers.tooltip_blocked_at = blocked;
+            });
+            let _ = build(window, cx);
+            let shown = whole.read(cx).tooltip_live.as_ref();
+            shown.map(|(text, _)| text.to_string())
+        };
+        assert_eq!(built(None).as_deref(), Some("Refresh"));
+        assert_eq!(built(Some((0., 0.))), None, "a press keeps it away");
+        window.replace_root(cx, |_, _| Panel(root));
+    });
 }
 
 /// The button is released before the window has read the press.
