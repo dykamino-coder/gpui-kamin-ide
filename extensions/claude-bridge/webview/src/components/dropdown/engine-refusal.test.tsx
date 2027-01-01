@@ -5,7 +5,7 @@ import { act } from 'preact/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
 import { KNOWN_ENGINES, type KaminBridgeApi, type TabInfo } from '@kamin/bridge-contracts/types'
 import { engineAuth, engineCatalogs, receiveAgentPreferences, receiveEngineModels, releaseCatalogs, catalogsLoading } from '../../signals/agent'
-import { activeEngineRefusal, engineRefusal } from '../../signals/engine-refusal'
+import { activeEngineRefusal, engineRefusal, startRefusal } from '../../signals/engine-refusal'
 import { activeTabId, tabs } from '../../signals/tabs'
 import { setTabHibernation } from '../../signals/ui'
 import { useEngineCatalogs } from './useEngineCatalogs'
@@ -101,4 +101,59 @@ it('checks an asleep history without starting it, then clears the notice on enab
   preferences(true)
   expect(root.textContent).toBe('')
   expect(retryStoredConversation).not.toHaveBeenCalled()
+})
+
+const signedOut = (engine: string) => ({ loggedIn: false, engineRefusal: 'sign-in' as const, reason: engine + ' is not signed in on this Bridge server.' })
+const auth = (codex: object) => act(() => receiveAgentPreferences({ auth: { claude: { loggedIn: true, reason: null }, codex } } as never))
+
+it('says the same in every chat of a signed-out engine, whatever state the chat is in', () => {
+  const states: Partial<TabInfo>[] = [
+    { status: 'connected' }, { status: 'connecting' }, { status: 'error' }, { status: 'disconnected', dormant: true },
+    { status: 'disconnected', manuallyDisconnected: true },
+  ]
+  const said = () => states.map(state => engineRefusal({ id: 'a', engine: 'codex', error: stopped.error, ...state } as TabInfo)?.message)
+  auth(signedOut('ChatGPT'))
+  expect(said()).toEqual(states.map(() => 'ChatGPT is signed out.'))
+  expect(engineRefusal({ id: 'b', engine: 'claude', status: 'connected' } as TabInfo)).toBeNull()
+  // A running chat is refused its messages, not its console.
+  expect(startRefusal({ id: 'a', engine: 'codex', status: 'connected' } as TabInfo)).toBeNull()
+  auth({ loggedIn: true, reason: null })
+  expect(engineRefusal({ id: 'a', engine: 'codex', status: 'connected' } as TabInfo)).toBeNull()
+})
+
+it('a running chat goes on while its engine is disabled for new ones or the server is away', () => {
+  const running = { id: 'a', engine: 'codex', status: 'connected' } as TabInfo
+  auth({ loggedIn: false, engineRefusal: 'disabled', reason: 'ChatGPT is disabled by the administrator.' })
+  expect(engineRefusal(running)).toBeNull()
+  auth(signedOut('ChatGPT'))
+  expect(engineRefusal({ ...running, transportFailure: 'refused' } as TabInfo)).toBeNull()
+  engineAuth.value = null
+  expect(engineRefusal(running)).toBeNull()
+})
+
+it.each([
+  ['a restored chat', { status: 'disconnected', dormant: true }],
+  ['a disconnected chat', { status: 'disconnected', manuallyDisconnected: true }],
+  ['a running chat', { status: 'connected' }],
+] as const)('%s drops the notice by itself once the engine is signed in, without a new start', (_name, state) => {
+  vi.useFakeTimers()
+  show({ id: 'a', engine: 'codex', ...state } as TabInfo)
+  auth(signedOut('ChatGPT'))
+  expect(root.textContent).toContain('signed out')
+  act(() => receiveEngineModels({ engine: 'codex', models: [] }))
+  requestEngineModels.mockClear()
+  act(() => { vi.advanceTimersByTime(30_000) })
+  expect(requestEngineModels).toHaveBeenCalledWith('a', 'codex', true)
+  auth({ loggedIn: true, reason: null })
+  expect(root.textContent).toBe('')
+  expect(retryStoredConversation).not.toHaveBeenCalled()
+  act(() => receiveEngineModels({ engine: 'codex', models: [] }))
+  requestEngineModels.mockClear()
+  act(() => { vi.advanceTimersByTime(90_000) })
+  expect(requestEngineModels).not.toHaveBeenCalled()
+})
+
+it('a restored chat learns the sign-in state before anything is typed in it', () => {
+  show({ id: 'a', engine: 'codex', status: 'disconnected', dormant: true } as TabInfo)
+  expect(requestEngineModels).toHaveBeenCalledWith('a', 'codex', true)
 })

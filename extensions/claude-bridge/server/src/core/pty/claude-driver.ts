@@ -13,6 +13,7 @@ import { changeClaudeSettings } from './claude-turn'
 import { currentAccountLimits } from './account-limits'
 import type { EngineDriver } from './engine-driver'
 import { claudeReattached } from './engine-reattached'
+import { claudeRequestFailed } from '../engine/engine-auth'
 import { interruptSessionToolCalls } from './mcp-foreground-calls'
 import { nativePermissionModes } from './native-permission-modes'
 import { sessionCliControl } from './session-cli-control'
@@ -38,6 +39,7 @@ const CLAUDE_TURN_COMMANDS: ReadonlySet<string> = new Set(
 export const claudeDriver: EngineDriver = {
   id: 'claude',
   reattached: claudeReattached,
+  requestFailed: (error) => claudeRequestFailed(error),
   firstPrompt: null, // its hand-off is bounded by the delivery receipt (cli-submissions.ts)
   modelSwitch: claudeModelSwitch,
   permissionModes: nativePermissionModes,

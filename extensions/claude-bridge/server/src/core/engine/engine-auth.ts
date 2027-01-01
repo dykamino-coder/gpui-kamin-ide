@@ -170,6 +170,14 @@ export function claudeAuth(): ClaudeAuthMonitor {
   return shared
 }
 
+/** The CLI was refused mid-chat: an expired sign-in changes no file, so nothing else tells the other chats. */
+export function claudeRequestFailed(error: string): void {
+  if (error === 'authentication_failed')
+    void claudeAuth()
+      .status({ fresh: true })
+      .catch(() => undefined)
+}
+
 /** Tests install their own monitor (a scripted `claude auth status`). */
 export function setClaudeAuthForTests(monitor: ClaudeAuthMonitor | null): void {
   shared = monitor

@@ -37,17 +37,19 @@ export function useEngineCatalogs(
       if (ask(id, preferences)) preferences = false
     }
   }, [tabId, tabConnected, listsEngines, engines.map(info => info.id).join(), lost.join()])
-  // У отказанного чата нет своего сокета с обновлениями входа. Проверяем
-  // только видимый чат и пробуем запуск один раз после смены состояния.
+  // У отказанного и у спящего чата нет своего сокета с обновлениями входа.
+  // Проверяем только видимый чат. Упавший запуск пробуем один раз после смены
+  // состояния, остальным достаточно самого состояния.
   const refusal = activeEngineRefusal.value
   const tab = tabs.value.find(t => t.id === tabId)
   const failed = tab?.status === 'error'
   const asleep = tab && tabConnected && tabHibernation.value.get(tab.id) === 'asleep'
+  const idle = asleep || tab?.dormant || tab?.manuallyDisconnected
   const engine = tab?.engine ?? LEGACY_ENGINE
   // После отказа администратором сервер может оставить только историю
   // на открытом сокете, без исходного agent:preferences.
-  const watch = listsEngines !== false && (failed ? !!refusal && refusal.kind !== 'limit'
-    : asleep && (!!refusal || !engineAuth.value?.[engine]))
+  const watch = listsEngines !== false && ((!!refusal && (asleep || refusal.kind !== 'limit'))
+    || (!!idle && !engineAuth.value?.[engine]))
   useLayoutEffect(() => {
     if (!tabId || !watch) return
     let blocked = engineAuth.peek()?.[engine]?.loggedIn !== true

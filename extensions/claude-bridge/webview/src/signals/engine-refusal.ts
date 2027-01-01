@@ -65,10 +65,26 @@ export function menuRefusal(engine: AgentEngine): EngineRefusal | null {
   return list?.error && !list.noReply ? refusal(engine, 'unavailable', list.error) : null
 }
 
+/** Чат не запущен, и запустить его движок сейчас нельзя. */
+export function startRefusal(tab: TabInfo | undefined): EngineRefusal | null {
+  return tab && !runs(tab) ? refusalOf(tab) : null
+}
+
+/** То же и для запущенного чата, если на сервере нет входа: новое сообщение
+ *  движок не примет. Текущий ответ, остановка и консоль при этом работают.
+ *  Отключённый движок и лимит запущенному чату не мешают. */
 export function engineRefusal(tab: TabInfo | undefined): EngineRefusal | null {
-  if (!tab || tab.resumeNotFound || waitingForSessionSlot(tab) || tab.transportFailure) return null
+  if (!tab || !runs(tab)) return startRefusal(tab)
+  const signedOut = engineAuth.value?.[tab.engine ?? LEGACY_ENGINE]?.loggedIn === false ? refusalOf(tab) : null
+  return signedOut?.kind === 'sign-in' ? signedOut : null
+}
+
+const runs = (tab: TabInfo): boolean =>
+  tab.status !== 'error' && !tab.dormant && tabHibernation.value.get(tab.id) !== 'asleep' && tab.status !== 'connecting'
+
+function refusalOf(tab: TabInfo): EngineRefusal | null {
+  if (tab.resumeNotFound || waitingForSessionSlot(tab) || tab.transportFailure) return null
   const failed = tab.status === 'error'
-  if (!failed && !tab.dormant && tabHibernation.value.get(tab.id) !== 'asleep' && tab.status !== 'connecting') return null
   const engine = tab.engine ?? LEGACY_ENGINE
   if (failed && tab.engineRefusal) return refusal(engine, tab.engineRefusal, tab.error || shortReason[tab.engineRefusal])
   if (failed && tab.error) {

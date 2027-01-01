@@ -9,7 +9,7 @@ const f = vi.hoisted(() => ({
   port: undefined as InputDraftPort | undefined,
   storage: new Map<string, string>(),
   persist: vi.fn(), sent: vi.fn(), selection: vi.fn(), stop: vi.fn(),
-  bridge: { retryStoredConversation: vi.fn(), openExternal: vi.fn(), getConfig: async () => ({ serverUrl: 'wss://bridge.example.test/ws/session' }), listSkills: async () => [] },
+  bridge: { retryStoredConversation: vi.fn(), requestEngineModels: vi.fn(), openExternal: vi.fn(), getConfig: async () => ({ serverUrl: 'wss://bridge.example.test/ws/session' }), listSkills: async () => [] },
 }))
 vi.mock('../../lib/storage', () => ({ storage: { batch: (apply: () => void) => apply(),
   getItem: (key: string) => f.storage.get(key) ?? null,
@@ -35,6 +35,7 @@ vi.mock('./ActiveFileStatusBar', () => ({ ActiveFileStatusBar: () => null }))
 import { InputBar } from './InputBar'
 import { NavigationPanel } from '../jsonl-viewer/NavigationPanel'
 import type { NavigationPanel as Panel } from '@kamin/bridge-submissions/navigation'
+import { engineAuth } from '../../signals/agent'
 import { activeTabId, tabs } from '../../signals/tabs'
 import { tabPromptReady } from '../../signals/connection'
 import { boundTabId } from '../../signals/session-binding'
@@ -266,4 +267,27 @@ it('B7 restores native text and reports corrupt attachment cache', async () => {
     expect(pendingAttachments.peek()).toEqual([])
     expect(warning).toHaveBeenCalled()
   } finally { warning.mockRestore() }
+})
+
+it('a running chat of a signed-out engine keeps its Stop and its draft, and sends nothing', async () => {
+  const id = activeTabId.peek()!
+  tabPromptReady.value = new Map([[id, false]])
+  engineAuth.value = { claude: { loggedIn: false, engineRefusal: 'sign-in', reason: 'Claude is not signed in.' } } as never
+  try {
+    f.bridge.retryStoredConversation.mockClear()
+    await mount()
+    expect(root.querySelector('.engine-refusal')!.textContent).toContain('Claude is signed out')
+    root.querySelector<HTMLButtonElement>('.send-btn-stop')!.click()
+    expect(f.stop).toHaveBeenCalled()
+    await act(() => { tabPromptReady.value = new Map([[id, true]]) })
+    await type('keep this')
+    await enter()
+    expect(f.sent).not.toHaveBeenCalled()
+    root.querySelector<HTMLButtonElement>('.engine-retry')!.click()
+    expect(f.bridge.requestEngineModels).toHaveBeenCalledWith(id, 'claude', true)
+    expect(f.bridge.retryStoredConversation).not.toHaveBeenCalled()
+    await act(() => { engineAuth.value = { claude: { loggedIn: true, reason: null } } as never })
+    expect(root.querySelector('.engine-refusal')).toBeNull()
+    expect(field().value).toBe('keep this')
+  } finally { engineAuth.value = null }
 })
