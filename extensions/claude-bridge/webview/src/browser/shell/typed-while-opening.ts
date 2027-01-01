@@ -7,6 +7,8 @@ import { insertTyped } from '../../lib/typed-text'
 import { activeTabId } from '../../signals/tabs'
 
 const FIELDS = 'input,textarea,select,[contenteditable=true]'
+/** The chat's own tries to take the keyboard are over by then (useAutoFocusOnTabSwitch). */
+const SETTLED_MS = 600
 const fieldOf = (target: EventTarget | null): Element | null => target instanceof Element ? target.closest(FIELDS) : null
 
 // The palette still covers the chat when it gives the keyboard back.
@@ -25,13 +27,23 @@ export function keepTyped(): (chat?: string) => void {
     if (to && text) returnToDraft(to, crypto.randomUUID(), { text, attachments: [] })
     text = ''
   }
+  let settled: ReturnType<typeof setTimeout> | undefined
   const end = (): void => {
     over = true
+    clearTimeout(settled)
     document.removeEventListener('keydown', key, true)
     document.removeEventListener('focusin', focused, true)
     document.removeEventListener('pointerdown', pressed, true)
   }
+  /** A window over the page, the folder to choose for one, or what stands in the panels. */
+  function elsewhere(target: EventTarget | null): boolean {
+    const modal = document.querySelector('[aria-modal=true]')
+    if (modal && !modal.contains(opener)) return true
+    return target !== opener && !isWriter(target) && target instanceof Element &&
+      !!target.closest('[role=dialog],dialog,.ws-work-area')
+  }
   function key(event: KeyboardEvent): void {
+    if (elsewhere(event.target)) return
     const field = fieldOf(event.target)
     // The palette has done its work, and gives the keyboard back to the chat that is being left.
     if (field && field !== opener && !(isWriter(field) && activeTabId.peek() === from)) return
@@ -62,7 +74,11 @@ export function keepTyped(): (chat?: string) => void {
     if (!opened) end()
     // The chat on the screen was chosen again, or has its keyboard already.
     else if (opened === from) { end(); resumeChat() }
-    else if (!over) return
+    else if (!over) {
+      // A card, another panel or the list may stand where the field would be.
+      settled = setTimeout(() => { end(); put(opened) }, SETTLED_MS)
+      return
+    }
     put(opened ?? activeTabId.peek())
   }
 }

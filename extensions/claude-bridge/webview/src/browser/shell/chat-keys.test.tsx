@@ -120,3 +120,36 @@ it('the text is not lost when the person goes on elsewhere or the chat does not 
   await act(async () => opened(null))
   expect(restored.mock.calls.slice(1).map(([to, , draft]) => [to, draft.text])).toEqual([['c', 'ab']])
 })
+
+it('a window that is open over the page keeps its keys', async () => {
+  await act(async () => root.querySelector<HTMLElement>('[aria-label="New session"]')!.click())
+  type('ab')
+  const folders = document.createElement('div')
+  folders.innerHTML = '<div role="dialog" aria-modal="true"><button>docs</button></div>'
+  document.body.append(folders)
+  const row = folders.querySelector('button')!
+  row.focus()
+  for (const at of [row, document.body]) for (const key of ['d', ' ', 'Enter', 'Backspace'])
+    expect(at.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))).toBe(true)
+  folders.remove()
+  await shown('c')
+  expect(field().value).toBe('ab')
+})
+
+it('the letters are in the draft, and the keys are free, when the chat opens without taking the keyboard', async () => {
+  vi.useFakeTimers()
+  try {
+    const button = root.querySelector<HTMLElement>('[aria-label="New session"]')!
+    button.focus()
+    await act(async () => button.click())
+    type('ab')
+    tabs.value = [...tabs.value, chat('c')]
+    await act(async () => opened('c'))
+    type('c')
+    expect(restored).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(600)
+    expect(restored.mock.calls.map(([to, , draft]) => [to, draft.text])).toEqual([['c', 'abc']])
+    expect(button.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', bubbles: true, cancelable: true }))).toBe(true)
+    expect(vi.getTimerCount()).toBe(0)
+  } finally { vi.useRealTimers() }
+})
