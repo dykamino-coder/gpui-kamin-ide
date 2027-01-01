@@ -83,6 +83,7 @@ export class ChatHistoryStore {
     (p) => emitPageEvent(this.window.webContents, 'jsonl:download-progress', this.tabId, p),
   )
   mirror: TranscriptMirror | null = null
+  rowless: TranscriptMirror | null = null // the copy, if nothing in it is a row of the chat
   mirrorHead: string | null = null
   // A new file or conversation invalidates every page cursor, even on views that missed the reset.
   historyId = newId()

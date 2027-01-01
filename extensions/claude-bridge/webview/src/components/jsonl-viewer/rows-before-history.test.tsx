@@ -8,6 +8,7 @@ import { bridge, hostSays } from './host-history.test-support'
 import { root, TAB } from './paged-chat.test-support'
 import { JsonlViewer } from './JsonlViewer'
 import { activeTabId } from '../../signals/tabs'
+import { submissions } from '../../signals/submissions'
 import { appendJsonlEntries, forgetJsonlTab } from '../../signals/jsonl'
 
 const QUIET = 'No messages yet.'
@@ -34,12 +35,47 @@ it.each([
 })
 
 it('waits for the copy of this computer when the server has nothing newer', () => {
-  hostSays(TAB, { status: 'watching', replayComplete: true, copyHoldsMore: true })
+  hostSays(TAB, { status: 'watching', replayComplete: true, copyEnd: 50 })
   expect(root.textContent).toContain('Loading conversation')
   comes(question)
   expect(root.textContent).toContain('the question')
   hostSays(TAB, { status: 'watching', replayComplete: true })
   expect(root.textContent).toContain('the question')
+})
+
+it('does not show what the server added before the copy of this computer is here', () => {
+  const answer = { type: 'assistant', uuid: 'e', _pos: 50, message: { role: 'assistant', content: [{ type: 'text', text: 'the newest line' }] } }
+  const notice = { type: 'system', subtype: 'turn_interrupted', level: 'error', uuid: 'n', content: 'The app was closed.' }
+  hostSays(TAB, { status: 'watching', replayComplete: false })
+  hostSays(TAB, { status: 'watching', copyEnd: 50 })
+  comes(notice, answer)
+  expect(root.textContent).toContain('Loading conversation')
+  hostSays(TAB, { status: 'watching', replayComplete: true, copyEnd: 50 })
+  expect(root.textContent).toContain('Loading conversation')
+  expect(root.textContent).not.toContain('the newest line')
+  comes(question)
+  expect(root.textContent).toContain('the question')
+  expect(root.textContent).toContain('the newest line')
+})
+
+it('shows it alone when the copy is late', () => {
+  hostSays(TAB, { status: 'watching', copyEnd: 30 })
+  comes(question)
+  hostSays(TAB, { status: 'watching', replayComplete: true, copyEnd: 30 })
+  expect(root.textContent).not.toContain('the question')
+  act(() => { vi.advanceTimersByTime(3_000) })
+  expect(root.textContent).toContain('the question')
+})
+
+it('keeps an old unconfirmed message for its place in the history', () => {
+  const sent = { id: 'm', text: 'an old message', state: 'unknown', timestamp: new Date(Date.now() - 76_000_000).toISOString() }
+  act(() => { submissions.value = new Map([[TAB, [sent] as never]]) })
+  hostSays(TAB, { status: 'watching', replayComplete: true, copyEnd: 50 })
+  expect(root.textContent).toContain('Loading conversation')
+  expect(root.textContent).not.toContain('an old message')
+  comes(question)
+  expect(root.textContent).toContain('the question')
+  act(() => { submissions.value = new Map() })
 })
 
 it('calls it empty once the whole history has come', () => {

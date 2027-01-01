@@ -27,6 +27,24 @@ export function openingTab(tab: string, waiting: boolean): void {
   openingTabs.value = next
 }
 
+/** Where the copy on this computer ends, for a chat whose server sends only
+ *  what follows: alone those rows are not the chat. */
+export const copyEnds = signal<ReadonlyMap<string, number>>(new Map())
+
+export function setCopyEnd(tab: string, end?: number): void {
+  if (copyEnds.peek().get(tab) === end) return
+  const next = new Map(copyEnds.peek())
+  if (end === undefined) next.delete(tab)
+  else next.set(tab, end)
+  copyEnds.value = next
+}
+
+/** The rows of the copy are still being read for this page. */
+export function copyComes(tab: string, rows: readonly { _pos?: number | undefined }[]): boolean {
+  const end = copyEnds.value.get(tab)
+  return end !== undefined && !rows.some((row) => row._pos !== undefined && row._pos < end)
+}
+
 /** Old-server fallback. A checked prefix can be skipped in the usage
  * calculation until a replay, eviction, or the loss of another page. */
 export const noUsageBefore = signal<ReadonlyMap<string, number>>(new Map())

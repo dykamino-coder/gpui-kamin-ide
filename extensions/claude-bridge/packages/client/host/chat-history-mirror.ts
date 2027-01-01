@@ -23,6 +23,7 @@ export async function replayFromMirror(this: ChatHistoryStore, maxRecords = MIRR
   const cursor = await mirror.readCursor()
   if (!cursor || stale() || this.memoryReaches(cursor.pos)) return 0
   const records = await mirror.readTail(maxRecords, isChatStoredEntry)
+  this.rowless = records.length ? null : mirror
   if (!records.length || stale() || this.memoryReaches(cursor.pos)) return 0
   this.todos.restoreMirror(records as SentRecord[])
   if (to) to('jsonl-entries', this.tabId, records)
@@ -35,10 +36,10 @@ export function memoryReaches(this: ChatHistoryStore, copyEnd: number): boolean 
     isChatStoredEntry(entry as { type?: unknown }) && typeof entry._pos === 'number' && entry._pos < copyEnd)
 }
 
-/** The copy on this computer has rows of the chat that memory lacks: the server sent only what follows it. */
-export function copyHoldsMore(history: ChatHistoryStore): boolean {
-  const end = history.mirror?.end
-  return end !== undefined && !history.memoryReaches(end)
+/** Where the copy on this computer ends, if it has rows of the chat that memory lacks: the server sends only what follows. */
+export function copyEnd(history: ChatHistoryStore): number | undefined {
+  const { mirror } = history
+  return mirror?.end === undefined || mirror === history.rowless || history.memoryReaches(mirror.end) ? undefined : mirror.end
 }
 
 export function ensureMirror(this: ChatHistoryStore): void {
