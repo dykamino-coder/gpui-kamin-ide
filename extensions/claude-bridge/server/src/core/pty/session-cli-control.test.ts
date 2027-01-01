@@ -17,7 +17,12 @@ vi.mock('./antigravity-catalog', async (original) => ({
 import { engineDrivers } from './engine-drivers'
 import { replaySubmissionReceipts } from './submission-receipts'
 import startup from './__fixtures__/claude-w19-startup.json'
-import { refuseTerminalCommand, settleTerminalCommand, trackTerminalCommand } from './terminal-command-receipts'
+import {
+  cancelTerminalCommand,
+  refuseTerminalCommand,
+  settleTerminalCommand,
+  trackTerminalCommand,
+} from './terminal-command-receipts'
 
 function fixture() {
   const frames: any[] = []
@@ -103,7 +108,7 @@ describe('interactive CLI control', () => {
       screen.dispose()
     }
   })
-  it.each(['queued', 'read', 'committed', 'refused'] as const)(
+  it.each(['queued', 'read', 'committed', 'refused', 'cancelled'] as const)(
     'replays one authoritative %s receipt per request on every reconnect',
     (outcome) => {
       const f = fixture()
@@ -119,7 +124,8 @@ describe('interactive CLI control', () => {
         } else {
           trackTerminalCommand(f.session, id, '/compact', Date.now())
           if (outcome === 'committed') settleTerminalCommand(f.session, 'compact', 'native-conversation')
-          else refuseTerminalCommand(f.session, 'compact', 'Nothing to compact yet', id)
+          else if (outcome === 'refused') refuseTerminalCommand(f.session, 'compact', 'Nothing to compact yet', id)
+          else cancelTerminalCommand(f.session, 'compact', id)
         }
         const receipt = f.frames.findLast((frame) => frame.id === id)
         expect(receipt).toBeDefined()

@@ -1,6 +1,6 @@
 // SessionLink on its own: the parts a host relies on beyond BridgeSession.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { RECONNECT_FIRST_MS, SessionLink, sessionEndpoint, UNREACHED_MAX_MS, webSocketFactory, type LinkHost, type WebSocketLike } from '../host.js'
+import { RECONNECT_FIRST_MS, SessionLink, sessionEndpoint, webSocketFactory, type LinkHost, type WebSocketLike } from '../host.js'
 import { fakeSockets, type FakeSocket } from './fake-socket.js'
 
 beforeEach(() => vi.useFakeTimers())
@@ -54,26 +54,6 @@ it('a released socket is no longer heard, and teardown never reconnects', () => 
   expect(calls.at(-1)).toBe('opened')
   vi.advanceTimersByTime(60_000)
   expect(net.sockets).toHaveLength(2)
-})
-
-it('a server that is not there is tried every few seconds; one that closes what it opened gets longer pauses', () => {
-  const { link: l, net } = link()
-  const pauses = (opens: boolean) => {
-    l.retry.reset()
-    let longest = 0
-    for (let i = 0; i < 12; i++) {
-      l.connect('ws://x/ws/session')
-      if (opens) net.latest().open()
-      net.latest().drop()
-      const from = Date.now()
-      l.scheduleReconnect()
-      vi.advanceTimersToNextTimer()
-      longest = Math.max(longest, Date.now() - from)
-    }
-    return longest
-  }
-  expect(pauses(false)).toBeLessThanOrEqual(UNREACHED_MAX_MS)
-  expect(pauses(true)).toBeGreaterThan(UNREACHED_MAX_MS * 2)
 })
 
 it('a closed socket is no longer heard', () => {

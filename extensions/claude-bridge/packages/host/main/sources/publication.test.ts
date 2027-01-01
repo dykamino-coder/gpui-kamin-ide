@@ -2,7 +2,6 @@ import fs from 'node:fs'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { takeListed, testHome } from './home.test-support'
 import { listSource } from './transfer'
-import { heldOnce } from '../../held-file.test-support'
 
 const { at, put, text, json } = testHome()
 beforeEach(() => { vi.stubEnv('CLAUDE_CONFIG_DIR', '') })
@@ -170,24 +169,4 @@ it('finishes setup after a failed registry rollback without replacing the regist
   expect(after.state).toBe('same')
   expect(after.partial).toBeUndefined()
   expect(after.settingsOnly).toBeUndefined()
-})
-
-const rule = '---\ntrigger: always_on\n---\nBe kind.\n'
-
-it.each([
-  ['a folder', 'claude', 'skill/review', '.claude/skills/review/SKILL.md', '.kbridge/skills/review/SKILL.md'],
-  ['a rule', 'antigravity', 'rule/tone.md', '.gemini/config/rules/tone.md', '.kbridge/rules/tone.md'],
-] as const)('brings %s that a scanner holds for a moment', async (_, source, key, from, to) => {
-  put(from, rule)
-  const held = heldOnce('rename', target => target.startsWith(at('.kbridge')))
-  expect(await takeListed(source, [key])).toMatchObject({ brought: [key], failed: [] })
-  expect(held()).toBeGreaterThan(0)
-  expect(text(to)).toContain('Be kind.')
-})
-
-it('leaves nothing beside the place of a rule that could not be put there', async () => {
-  put('.gemini/config/rules/tone.md', rule)
-  refuseWrites(file => file === at('.kbridge/rules/tone.md'))
-  expect((await takeListed('antigravity', ['rule/tone.md'])).failed).toMatchObject([{ error: 'The disk is full.' }])
-  expect(fs.readdirSync(at('.kbridge/rules'))).toEqual([])
 })

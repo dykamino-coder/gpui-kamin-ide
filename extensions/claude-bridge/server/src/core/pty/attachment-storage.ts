@@ -1,10 +1,10 @@
+import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import type { AttachmentKind } from '@kamin/bridge-submissions'
 import { warnLog } from '../logging'
 import { uploadDirectory, uploadRoots } from './session-uploads'
-import { replaceFileAsync } from '../utils/replace-file'
 
 const directory = (root: string) => path.join(uploadDirectory(root), 'rows')
 type DisplayReceipt = AttachmentKind[] | 'maintenance'
@@ -27,7 +27,13 @@ async function publish(root: string, file: string, receipt: DisplayReceipt) {
     })
     if (!(await fsp.lstat(dir)).isDirectory()) throw new Error('Invalid upload directory')
   }
-  await replaceFileAsync(file, JSON.stringify(receipt))
+  const temporary = path.join(directory(root), randomUUID() + '.tmp')
+  try {
+    await fsp.writeFile(temporary, JSON.stringify(receipt), { mode: 0o600, flag: 'wx' })
+    await fsp.rename(temporary, file)
+  } finally {
+    await fsp.rm(temporary, { force: true })
+  }
 }
 
 /** Visible immediately. Only in-flight publications hold the receipt in RAM. */

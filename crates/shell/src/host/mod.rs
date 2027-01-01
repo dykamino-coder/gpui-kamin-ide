@@ -54,7 +54,7 @@ mod webview_connection_claim_tests;
 #[cfg(test)]
 mod webview_owner_tests;
 #[cfg(test)]
-pub(crate) mod webview_protocol_tests;
+mod webview_protocol_tests;
 #[cfg(test)]
 mod webview_revision_tests;
 #[cfg(test)]

@@ -18,6 +18,7 @@ export type { WebviewRole } from "@kamin/bridge-host/bridge-host"
 const REPLAYABLE_CHANNELS = new Set<string>(["pty-submit-text", "workspace:draft:update"])
 
 type KaminHostOptions = Omit<BridgeHostOptions, 'hostTraits' | 'ownMachine' | 'defaultProfile' | 'prepareConfig'> & {
+  onOpenChat?: () => void
   onOpenPermissionConsole?: (tabId: string) => void
   onRegenerateTitle?: (tabId: string) => void
   /** How far the things of another program are on their way. */
@@ -31,7 +32,7 @@ export class BridgeHost extends BridgeHostCore {
   private readonly onTransfer: ((at: SourceProgress) => void) | undefined
 
   constructor(context: vscode.ExtensionContext, opts: KaminHostOptions = {}) {
-    const { onOpenPermissionConsole, onRegenerateTitle, onTransfer, hostTraits, ...core } = opts
+    const { onOpenChat, onOpenPermissionConsole, onRegenerateTitle, onTransfer, hostTraits, ...core } = opts
     const defaultProfile = (context as vscode.ExtensionContext & { kaminProfile?: { isDefault: boolean } }).kaminProfile?.isDefault ?? false
     super(context, {
       ...core, hostTraits: hostTraits ?? USER_MACHINE_TRAITS, ownMachine: !hostTraits, defaultProfile,
@@ -46,6 +47,7 @@ export class BridgeHost extends BridgeHostCore {
     if (onOpenPermissionConsole) ipcMain.on("bridge:open-console", (_event, id: string) => {
       if (id === tabs.getActiveTabId() && tabs.getConnection(id)?.hasConsole()) onOpenPermissionConsole(id)
     })
+    if (onOpenChat) ipcMain.on("bridge:open-chat", () => onOpenChat())
   }
 
   override broadcast(channel: string, ...args: unknown[]): void {

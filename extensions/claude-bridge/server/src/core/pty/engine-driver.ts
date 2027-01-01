@@ -79,8 +79,6 @@ export interface EngineDriver {
   readonly terminalCommands?: Readonly<Record<string, 'resume' | 'clear' | 'compact' | 'rewind'>>
   /** Commands the CLI runs at once while a turn goes on; it keeps every other one until the turn ends. */
   readonly turnCommands?: ReadonlySet<string>
-  /** The command whose answer the CLI shows in a panel and stores nowhere (side-question.ts). */
-  readonly sideCommand?: string
   /** With no argument these commands open a picker, without a completion event. */
   readonly terminalCommandRequiresArgument?: readonly string[]
   /** A fresh ready prompt without a completion closes these commands as refused. */

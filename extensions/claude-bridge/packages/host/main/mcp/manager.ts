@@ -10,6 +10,8 @@ import type {
   ExternalMcpServerInfo,
   McpPromptInfo,
   McpResourceInfo,
+  McpResourceTemplateInfo,
+  McpServerStart,
 } from '../../shared/types'
 import { CatalogPublication } from './catalog-publication'
 import { dispatchRpcRequest } from './connection-lifecycle'
@@ -23,6 +25,7 @@ import type { ExternalContentCatalog } from './content-catalog'
 import { FolderCatalog, readCatalogs, type CatalogLookup } from './folder-catalog'
 import { LazyTools } from './lazy-tools'
 import * as oauthBridge from './oauth-bridge'
+import type { OAuthServerMetadata } from './oauth-flow'
 import type { StoredTokens } from './oauth-store'
 import { migrateLegacyConnectors, saveConnector } from './own-connectors'
 import { ProjectConsent, awaitsConsent } from './project-consent'
@@ -173,6 +176,11 @@ export class McpServerManager {
     return this.catalog(folder).schemas
   }
 
+  /** How far each connector of the view got in starting. */
+  getStartReports(folder?: string): McpServerStart[] {
+    return this.catalog(folder).servers
+  }
+
   /** Flatten external MCP resources/prompts into the bridge's single MCP
    * server namespace while retaining enough routing metadata for read/get. */
   getExternalContentCatalog(folder?: string): ExternalContentCatalog {
@@ -197,6 +205,11 @@ export class McpServerManager {
   /** Get the resources advertised by a connected server. */
   getResources(id: string): McpResourceInfo[] {
     return this.servers.get(id)?.resources ?? []
+  }
+
+  /** Get the resource templates advertised by a connected server. */
+  getResourceTemplates(id: string): McpResourceTemplateInfo[] {
+    return this.servers.get(id)?.resourceTemplates ?? []
   }
 
   /** Get the prompts advertised by a connected server. */
@@ -314,6 +327,11 @@ export class McpServerManager {
   /** Check whether a server currently has valid-looking stored tokens. */
   hasOAuthTokens(id: string): boolean {
     return oauthBridge.hasOAuthTokensFor(this.servers.get(id))
+  }
+
+  /** The authorization server metadata of a configured server. */
+  getOAuthMetadata(id: string): Promise<OAuthServerMetadata | null> {
+    return oauthBridge.getOAuthMetadataFor(this.servers.get(id))
   }
 
   // ─── Test log: ./test-log.ts ────────────────────────

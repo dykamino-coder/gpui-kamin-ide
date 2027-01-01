@@ -55,6 +55,8 @@
   --code-number: #b3480f;
 
   --overlay-modal: rgba(40, 40, 50, 0.2);
+  --overlay-soft: rgba(40, 40, 50, 0.14);
+  --overlay-deep: rgba(40, 40, 50, 0.3);
   --shadow-pop: 0 24px 60px -16px rgba(30, 30, 40, 0.34), 0 4px 14px rgba(30, 30, 40, 0.12);
   --shadow-mini: 0 2px 8px rgba(30, 30, 40, 0.12);
 }

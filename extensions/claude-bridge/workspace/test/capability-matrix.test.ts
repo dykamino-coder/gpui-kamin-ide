@@ -22,7 +22,7 @@ test('every API member, channel, forwarding site and client tool handler has an 
   for (const row of matrix.rows.filter(row => /^(invoke|send|event):(file-viewer:|file-tree:|pty:|shells:list)/.test(row.id))) {
     assert.equal(row.status, 'supported-in-browser-host', row.id)
   }
-  for (const id of ['api:openFolder', 'invoke:get-editor-selection', 'event:editor-selection']) {
+  for (const id of ['api:openInVscode', 'invoke:get-editor-selection', 'event:editor-selection', 'send:vscode:open']) {
     assert.equal(rows.get(id)?.reason, 'KaminIDE host feature, not Bridge')
   }
   for (const id of ['send:workspace:terminal-sync', 'event:workspace:terminal-state', 'event:workspace:terminal-removed']) {
@@ -50,7 +50,7 @@ test('mapping validation rejects stale rows, missing reasons, changed handlers a
     assert.throws(() => assertCapabilityMatrix(inventory, copy), message)
   }
   mutate(copy => { copy.rows.push({ ...copy.rows[0], id: 'api:stale' }) }, /Unmapped\/stale/)
-  mutate(copy => { delete copy.rows.find(row => row.id === 'api:openFolder')!.reason }, /Missing exclusion reason/)
+  mutate(copy => { delete copy.rows.find(row => row.id === 'api:openInVscode')!.reason }, /Missing exclusion reason/)
   mutate(copy => { copy.rows.find(row => row.id === 'tool:Read')!.handler = 'writeFile' }, /Changed tool handler/)
   mutate(copy => { copy.rows.find(row => row.id === 'api:getConfig')!.routes = ['invoke:write-clipboard'] }, /Changed API routes/)
   mutate(copy => { delete copy.rows.find(row => row.id === 'tool:preview_mount')!.requires }, /Missing provider prerequisite/)

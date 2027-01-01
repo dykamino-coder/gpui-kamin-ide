@@ -13,7 +13,7 @@ vi.mock('../logging', () => ({ debugLog: vi.fn(), warnLog: vi.fn(), errorLog: vi
 
 import { handleMcpRequest } from './mcp-http-handler'
 import { MCP_TOOLS } from '@kamin/bridge-contracts/mcp-tools'
-import { mcpToolsFor, normalizeHostDeclaration, type HostDeclaration } from './host-declaration'
+import { mcpToolsFor, normalizeHostDeclaration, sameHostDeclaration, type HostDeclaration } from './host-declaration'
 import { mcpInstructions } from './mcp-instructions'
 import { BRIDGE_DEFAULT_CLAUDE_MD, bridgeClaudeMd } from './bridge-default-claude-md'
 import { buildSystemPrompt } from './system-prompt'
@@ -70,13 +70,18 @@ beforeEach(() => {
   mocks.call.mockResolvedValue('ordinary result')
 })
 
-describe('completion protocol of a declaration', () => {
-  it('is kept only as the number the host declares', () => {
+describe('declaration comparison', () => {
+  it('compares declarations by content', () => {
+    expect(sameHostDeclaration(undefined, undefined)).toBe(true)
     const current = normalizeHostDeclaration({ ...linuxNoPwsh, taskCompletionProtocol: 1 })
     expect(current?.taskCompletionProtocol).toBe(1)
+    expect(sameHostDeclaration(linuxNoPwsh, current)).toBe(false)
     expect(
       normalizeHostDeclaration({ ...linuxNoPwsh, taskCompletionProtocol: '1' })?.taskCompletionProtocol,
     ).toBeUndefined()
+    expect(sameHostDeclaration(linuxNoPwsh, undefined)).toBe(false)
+    expect(sameHostDeclaration(linuxNoPwsh, declare(without('PowerShell'), 'linux', 'the workspace host'))).toBe(true)
+    expect(sameHostDeclaration(linuxNoPwsh, windows)).toBe(false)
   })
 })
 

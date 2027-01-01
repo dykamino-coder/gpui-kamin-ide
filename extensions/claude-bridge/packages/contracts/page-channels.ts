@@ -160,6 +160,7 @@ export const SEND = {
   reportRendererSample: 'diag:renderer-sample',
   respondMcp: 'mcp-respond',
   denyMcp: 'mcp-deny',
+  openInVscode: 'vscode:open',
   // Route notifications to KaminIDE's SHARED notification UI (host-side).
   showNotification: 'show-notification',
   // Панель Tools → чат: раскрыть применения тула фуллскрином.
@@ -214,6 +215,7 @@ export const SEND = {
   fileTreeWatch: 'file-tree:watch',
   fileTreeUnwatch: 'file-tree:unwatch',
   // VSIX-only: sidebar asks the extension to reveal the center chat panel.
+  openChat: 'bridge:open-chat',
   // VSIX-only: chat header asks the CLI to regenerate this session's AI title.
   regenerateTitle: 'bridge:regenerate-title',
 } as const satisfies ChannelMap

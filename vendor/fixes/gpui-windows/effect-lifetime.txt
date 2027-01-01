@@ -1,2 +1,1 @@
 Effect lifetime: complete scenes, including kept frames, retain only their needed scratch and immutable mask uploads; embedded captures have independent scratch. Mask uploads are reported as GPU owners and scenes with more than 64 masks reuse their uploads without a count cliff.
-At rest (Platform::on_idle) every window also drops the scratch that only the making of a frame needs (stage, backdrop copies, blur cascade), each as large as the window, and trims the driver (IDXGIDevice3::Trim). The images of the groups stay, so a kept frame needs none of it.

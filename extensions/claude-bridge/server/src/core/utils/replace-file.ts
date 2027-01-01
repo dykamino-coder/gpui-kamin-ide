@@ -13,15 +13,3 @@ export function replaceFile(file: string, content: string, mode = 0o600): void {
     throw error
   }
 }
-
-/** The same without holding the event loop: for what is large or written often. */
-export async function replaceFileAsync(file: string, content: string, mode = 0o600): Promise<void> {
-  const next = `${file}.${randomUUID()}.tmp`
-  try {
-    await fs.promises.writeFile(next, content, { mode, flag: 'wx' })
-    await fs.promises.rename(next, file)
-  } catch (error) {
-    await fs.promises.rm(next, { force: true })
-    throw error
-  }
-}

@@ -72,14 +72,13 @@ impl Search {
                 s.fif_busy.then_some((s.fif_gen, FIF_DEBOUNCE_MS))
             }
             Self::Symbols => {
+                s.ws_query_len = query.chars().count();
                 s.ws_gen = s.ws_gen.wrapping_add(1);
                 s.ws_active = 0;
-                if query.is_empty() {
+                if s.ws_query_len == 0 {
                     s.ws_results.clear();
-                    s.ws_says = None;
                     return None;
                 }
-                s.ws_says = Some("Searching…");
                 Some((s.ws_gen, WS_DEBOUNCE_MS))
             }
         }
@@ -128,7 +127,7 @@ mod tests {
 
     #[gpui::test]
     fn reopening_symbol_search_retires_the_timer_and_late_reply(cx: &mut gpui::TestAppContext) {
-        use crate::ui::workspace_symbols::{NOBODY_KNOWS, SymbolHit};
+        use crate::ui::workspace_symbols::SymbolHit;
 
         cx.update(gpui_component::init);
         let (tx, _rx) = smol::channel::unbounded();
@@ -139,7 +138,7 @@ mod tests {
             r.apply(ShellEvent::CloseWorkspaceSymbols, cx);
             r.apply(ShellEvent::ToggleWorkspaceSymbols, cx);
             assert!(r.sov.ws_open);
-            assert_eq!(r.sov.ws_says, None);
+            assert_eq!(r.sov.ws_query_len, 0);
             assert_ne!(r.sov.ws_gen, old);
 
             let hit = SymbolHit {
@@ -150,23 +149,13 @@ mod tests {
                 line: None,
             };
             r.apply(
-                ShellEvent::WorkspaceSymbolsResults(old, Ok(vec![hit.clone()])),
+                ShellEvent::WorkspaceSymbolsResults(old, vec![hit.clone()]),
                 cx,
             );
             assert!(r.sov.ws_results.is_empty());
             let (new, _) = Search::Symbols.begin(&mut r.sov, "日本").unwrap();
-            assert_eq!(r.sov.ws_says, Some("Searching…"));
-            r.apply(ShellEvent::WorkspaceSymbolsResults(new, Ok(vec![hit])), cx);
+            r.apply(ShellEvent::WorkspaceSymbolsResults(new, vec![hit]), cx);
             assert_eq!(r.sov.ws_results.len(), 1);
-            for (answer, says) in [
-                (Ok(Vec::new()), "No symbols"),
-                (Err(NOBODY_KNOWS), NOBODY_KNOWS),
-            ] {
-                let (asked, _) = Search::Symbols.begin(&mut r.sov, "a").unwrap();
-                r.apply(ShellEvent::WorkspaceSymbolsResults(asked, answer), cx);
-                assert!(r.sov.ws_results.is_empty());
-                assert_eq!(r.sov.ws_says, Some(says));
-            }
         });
     }
 }

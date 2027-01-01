@@ -2,7 +2,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
-import { retryHeld } from '@kamin/bridge-client/node'
+import { retryHeld } from './move-folder.js'
 import { enqueueState, jsonChunks, replaceFile, syncParent } from './state-writer.js'
 import type { WorkspaceDraft } from '@kamin/bridge-contracts/workspace-draft'
 

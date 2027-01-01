@@ -13,12 +13,7 @@ test("production profile reports an export used only by a test and ratchets new 
   const cwd = mkdtempSync(path.join(tmpdir(), "bridge-knip-"));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   mkdirSync(path.join(cwd, "src"));
-  // Bridge's packages name `node --test` in a script; Knip's Node plugin would
-  // then take every test for an entry and find nothing dead behind it.
-  writeFileSync(
-    path.join(cwd, "package.json"),
-    '{"type":"module","scripts":{"test:smoke":"node --test"}}',
-  );
+  writeFileSync(path.join(cwd, "package.json"), '{"type":"module"}');
   writeFileSync(
     path.join(cwd, "knip.json"),
     JSON.stringify({
@@ -26,7 +21,6 @@ test("production profile reports an export used only by a test and ratchets new 
       project: ["src/**/*.ts", "!**/*.test.ts"],
       include: ["files", "exports", "types", "duplicates"],
       vitest: false,
-      node: false,
     }),
   );
   writeFileSync(

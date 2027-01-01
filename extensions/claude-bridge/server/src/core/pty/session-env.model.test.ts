@@ -4,7 +4,7 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { buildClaudeArgs, buildSessionEnv, claudeEffortLine, modelForResume } from './session-env'
-import { lastModelEntryFromJsonlTail } from './session-resume-helpers'
+import { lastModelFromJsonlTail } from './session-resume-helpers'
 import type { SessionConfig } from '../types/pty'
 
 const session = (model?: string): SessionConfig => ({ cwd: '/repo', model }) as SessionConfig
@@ -118,7 +118,7 @@ describe('Claude CLI model selection', () => {
         transcript,
         [line('assistant', 'claude-opus-5'), line('user'), line('assistant', '<synthetic>'), ''].join('\n'),
       )
-      expect(lastModelEntryFromJsonlTail(transcript)?.model).toBe('claude-opus-5')
+      expect(lastModelFromJsonlTail(transcript)).toBe('claude-opus-5')
     } finally {
       fs.rmSync(dir, { recursive: true, force: true })
     }

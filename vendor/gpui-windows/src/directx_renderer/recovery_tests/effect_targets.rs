@@ -227,27 +227,3 @@ fn removing_each_effect_kind_drops_its_scratch_without_changing_the_next_frame()
     let line = take(&r);
     assert!(line.contains("mask_upload_create=0 mask_upload_alloc_bytes=0 effect_target_drop=0 effect_target_release_bytes=0"), "{line}");
 }
-
-/// Only the images a kept frame shows outlive the idle period, and the frame
-/// after it is the same as before.
-#[test]
-fn an_idle_window_releases_its_scratch_and_draws_the_same_again() {
-    for group_tiles in [false, true] {
-        let device = DirectXDevices::with_instrumentation(crate::GpuAdapterPreference::Default, Default::default()).unwrap();
-        let mut r = offscreen(&device, W, H);
-        r.group_tiles = group_tiles;
-        let shown = scene(6, 3., 1, true);
-        let expected = r.render_to_image(&shown, WindowBackgroundAppearance::Transparent).unwrap();
-        let before = effect_bytes(&r);
-        r.release_scratch();
-        assert!(r.blur.stage.is_none() && r.blur.level_backdrop.is_none() && r.blur.copy.is_none());
-        assert!(!r.blur.groups.is_empty(), "the images of the groups stay");
-        assert!(effect_bytes(&r) + u64::from(W * H * 4) <= before);
-        assert_eq!(r.render_to_image(&shown, WindowBackgroundAppearance::Transparent).unwrap(), expected);
-        let other = scene(5, 0., 0, true);
-        let again = r.render_to_image(&other, WindowBackgroundAppearance::Transparent).unwrap();
-        let mut fresh = offscreen(&device, W, H);
-        fresh.group_tiles = group_tiles;
-        assert_eq!(again, fresh.render_to_image(&other, WindowBackgroundAppearance::Transparent).unwrap());
-    }
-}

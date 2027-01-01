@@ -6,7 +6,6 @@ import type { AttachmentReader } from '../conversation/media'
 import { imageMime } from '../conversation/media'
 import { MAX_IMAGE_BYTES } from './codex-media'
 import { textInput, type UserInput } from './protocol'
-import { keepLatest } from '@kamin/bridge-contracts/keep-latest'
 
 type Image = Extract<UserInput, { type: 'image' }>
 export type CodexPrompt = string | (() => Promise<UserInput[]>)
@@ -32,12 +31,11 @@ export class CodexUploads {
         images.push({ type: 'image', url: `data:${mime};base64,${data}` })
       }
       if (id) {
-        keepLatest(
-          this.echoes,
+        this.echoes.set(
           id,
           images.map((image) => digest(image.url)),
-          256,
         )
+        if (this.echoes.size > 256) this.echoes.delete(this.echoes.keys().next().value!)
       }
       return [...textInput(text), ...images]
     }

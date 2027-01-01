@@ -3,7 +3,7 @@
 #[test]
 fn fractional_pattern_translation_preserves_subpixel_edges() {
     for svg in [include_str!("fixtures/fractional-x.svg"), include_str!("fixtures/fractional-y.svg")] {
-        let tree = usvg::Tree::from_str(svg, &usvg::Options::default()).unwrap();
+        let tree = usvg::Tree::from_str(svg, &usvg::Options::default(), &usvg::Resolvers::default()).unwrap();
         let mut pixmap = tiny_skia::Pixmap::new(24, 24).unwrap();
         crate::render(&tree, tiny_skia::Transform::identity(), &mut pixmap.as_mut());
         let p = pixmap.pixel(4, 4).unwrap();
@@ -31,7 +31,7 @@ fn device_translation_and_integer_alignment_are_preserved() {
     ] {
         let svg = svg.replace("translate(0.5 0)", "translate(0 0)")
             .replace("translate(0 0.5)", "translate(0 0)");
-        let tree = usvg::Tree::from_str(&svg, &usvg::Options::default()).unwrap();
+        let tree = usvg::Tree::from_str(&svg, &usvg::Options::default(), &usvg::Resolvers::default()).unwrap();
         let mut pixmap = tiny_skia::Pixmap::new(24, 24).unwrap();
         crate::render(&tree, tiny_skia::Transform::identity(), &mut pixmap.as_mut());
         assert_eq!(pixmap.pixel(4, 4).unwrap().blue(), 255);

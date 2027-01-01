@@ -47,14 +47,12 @@ export function SubmissionBadge({ entry }: { entry: JsonlEntryData }): JSX.Eleme
   // A free agent takes a queued message at once: that is on its way too.
   const passing = (item.state === 'sending' || item.state === 'fallback' || (queued && !stays && !item.warning)) && !cutIn && !item.dialogEpoch && item.localResponse === undefined
   const words = queueLabels()
-  // An answer of the model, not of a command: it has a name of its own and no kind.
-  const aside = item.localResponseKind ? undefined : item.localResponseTitle
   const held = !!lostLink.value && !item.committed && (queued || item.state === 'sending' || item.state === 'fallback') && item.localResponse === undefined
   const queue = submissions.value.get(tabId)?.filter(i => !i.committed && (i.state === 'queued' || i.state === 'native')) ?? []
   const position = queue.findIndex(i => i.id === item.id) + 1
   const label =
     item.localResponse !== undefined
-      ? aside ?? 'Local'
+      ? 'Local'
       : held
         ? words.noConnection
       : cutIn
@@ -71,7 +69,7 @@ export function SubmissionBadge({ entry }: { entry: JsonlEntryData }): JSX.Eleme
   const explanation = held ? words.noConnectionHint :
     warning ||
     (item.localResponse !== undefined
-      ? aside ? 'Asked beside the conversation: the agent does not keep it.' : 'Local CLI information; no model turn was started.'
+      ? 'Local CLI information; no model turn was started.'
       : cutIn
         ? words.cutInHint
       : read

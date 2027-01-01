@@ -44,11 +44,11 @@ describe('Antigravity permission modes, launch flags and native data', { timeout
     await expect
       .poll(() => cli.messages.some((m) => m.type === 'mcp:call' && m.toolName === 'Read'), { timeout: 60_000 })
       .toBe(true)
-    const { sessionToolAccess } = await import('./mcp-session-catalog')
-    expect(sessionToolAccess(cli.session, 'Read')).toBe('read')
-    expect(sessionToolAccess(cli.session, 'Bash')).toBe('write')
+    const { sessionToolReadOnly } = await import('./mcp-session-catalog')
+    expect(sessionToolReadOnly(cli.session, 'Read')).toBe(true)
+    expect(sessionToolReadOnly(cli.session, 'Bash')).toBe(false)
     // An external tool carries no read-only annotation: plan refuses it.
-    expect(sessionToolAccess(cli.session, 'ClientLookup')).toBe('write')
+    expect(sessionToolReadOnly(cli.session, 'ClientLookup')).toBe(false)
     // agy records each request as its "/plan" command; the chat shows the user's text.
     const users = () =>
       fs.existsSync(cli.projection())

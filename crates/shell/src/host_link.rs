@@ -66,10 +66,6 @@ pub fn client() -> Option<Arc<WsClient>> {
 
 /// Текущее соединение вместе с его поколением.
 pub(crate) fn current_link() -> Option<Link> {
-    #[cfg(test)]
-    if crate::host::view_resolution::has_no_host() {
-        return None;
-    }
     client_slot().lock().unwrap().clone()
 }
 

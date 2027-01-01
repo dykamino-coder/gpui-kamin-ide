@@ -18,7 +18,7 @@ import { streamDelta, streamEntry } from './stream-delivery'
 import { bindRequest, questionAtDispatch, userText, type Origin } from './interrupted-preview'
 import { sendToClient } from './session-io'
 import { startupStep } from './session-startup'
-import { sessionCliControl } from './cli-control-registry'
+import { lastOutcomes } from './submission-receipts'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.pty.claude-live-stream')
 /** Between two whole copies of one answer for an old client. */
@@ -59,7 +59,7 @@ export class LiveAnswerFrames {
       if (this.isCurrent()) streamDelta(this.session(), delta)
     },
     onMessagesRequest: (side) => {
-      if (side) return (last) => this.aside(last)
+      if (side) return (last) => ({ ...this.answer({ reason: 'request-not-inspected' }), asked: this.askedAside(last) })
       const origin = questionAtDispatch(this.session())
       if ('reason' in origin) return this.answer(origin)
       return (last) => this.answer(bindRequest(origin, last))
@@ -79,10 +79,14 @@ export class LiveAnswerFrames {
     }
   }
 
-  /** What the CLI asks for itself. An answer to the chat's own side question goes to its receipt. */
-  private aside(message: unknown): Pick<NativeMitmOptions, 'onSnapshot' | 'onEntryUpdate'> {
-    const onEntryUpdate = sessionCliControl(this.session())?.dialog.side.answer(userText(message))
-    return onEntryUpdate ? { onSnapshot() {}, onEntryUpdate } : this.answer({ reason: 'request-not-inspected' })
+  /** The chat's own `/btw`: the CLI stores neither the question nor the answer,
+   *  so this copy is the only one the chat gets. */
+  private askedAside(message: unknown): boolean {
+    const question = userText(message)?.trim()
+    if (!question) return false
+    return lastOutcomes(this.session()).some(
+      ({ text, state, rejected }) => !rejected && state !== 'queued' && text?.trim() === `/btw ${question}`,
+    )
   }
 
   private isCurrent(): boolean {

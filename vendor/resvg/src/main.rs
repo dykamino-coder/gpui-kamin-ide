@@ -598,6 +598,7 @@ fn parse_args() -> Result<Args, String> {
         default_size,
         max_depth: DEFAULT_MAX_DEPTH,
         style_sheet,
+        ..usvg::Options::default()
     };
 
     Ok(Args {

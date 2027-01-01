@@ -450,3 +450,12 @@ button.turn-steps-summary:enabled:hover .turn-steps-note,
 
 /* ─── Viewer states ──────────────────────────── */
 @keyframes spin { to { transform: rotate(360deg); } }
+
+.tab-terminal {
+  position: absolute;
+  inset: 0;
+  padding: var(--space-1);
+  display: none;
+}
+.tab-terminal.active { display: block; }
+.tab-terminal .xterm { height: 100%; }

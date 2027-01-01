@@ -71,22 +71,6 @@ it('the server of a chat is lost for this chat only, through all attempts to con
   expect(lostLink.value).toBeUndefined()
 })
 
-it('the attempts to connect, with all they report in between, are one break', () => {
-  const since = Date.now()
-  for (let attempt = 1; attempt < 5; attempt++) {
-    for (const more of [
-      { status: 'connecting', retryAttempt: attempt }, { status: 'connecting' },
-      { status: 'error', transportFailure: 'reset' }, { status: 'disconnected', transportFailure: 'reset' },
-    ] as Partial<TabInfo>[]) {
-      tabs.value = [tab(more)]
-      vi.advanceTimersByTime(200)
-    }
-  }
-  expect(lostLink.value).toEqual({ to: 'server', since })
-  tabs.value = [tab({ status: 'connecting', retryAttempt: 5, refusal: 'session-limit' })]
-  expect(lostLink.value).toBeUndefined()
-})
-
 it('a chat that starts, or was disconnected by the person, has not lost anything', () => {
   for (const status of ['connecting', 'disconnected'] as const) {
     tabs.value = [tab({ status, ...(status === 'disconnected' ? { transportFailure: 'refused' } : {}) })]

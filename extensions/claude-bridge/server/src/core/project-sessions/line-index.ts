@@ -19,7 +19,6 @@ import { DIGEST_STRIDE } from '../engine/digest-records'
 import { sidecarOf } from '../engine/digest-sidecar'
 import { digestOf } from '../engine/transcript-digest'
 import { CHUNK_BYTES, MAX_LINE_BYTES, readWindow, type Line } from './line-reader'
-import { keepLatest } from '@kamin/bridge-contracts/keep-latest'
 
 export const STRIDE = DIGEST_STRIDE
 const SCAN_CHUNK = 1024 * 1024
@@ -78,7 +77,9 @@ export async function lineIndex(file: string, fh: fsp.FileHandle, signal?: Abort
     const idx = await scan
     // An append or replacement may have started a newer scan in the meantime.
     if (pending.get(file)?.scan === scan && idx.size === st.size) {
-      keepLatest(cache, file, idx, CACHE_LIMIT)
+      cache.delete(file)
+      cache.set(file, idx)
+      if (cache.size > CACHE_LIMIT) cache.delete(cache.keys().next().value!)
     }
     signal?.throwIfAborted()
     return idx

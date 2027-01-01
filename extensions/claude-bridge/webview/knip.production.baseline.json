@@ -4,15 +4,5 @@
   "[\"package.json\",\"devDependencies\",\"@rspack/plugin-react-refresh\"]",
   "[\"package.json\",\"devDependencies\",\"webpack-dev-server\"]",
   "[\"src/browser/browser-renderer.tsx\",\"exports\",\"mount\"]",
-  "[\"src/browser/terminal-query-guards.ts\",\"files\"]",
-  "[\"src/browser/workspace-terminal.ts\",\"files\"]",
-  "[\"src/components/agent-tiles/agents-panel-fixture.ts\",\"files\"]",
-  "[\"src/components/jsonl-viewer/chat-window-diag.ts\",\"exports\",\"resetChatWindowDiag\"]",
-  "[\"src/lib/draft-owner.ts\",\"exports\",\"draftValue\"]",
-  "[\"src/lib/first-screen.ts\",\"exports\",\"resetFirstScreen\"]",
-  "[\"src/signals/queue.ts\",\"exports\",\"consumedRowCount\"]",
-  "[\"src/signals/render-models.ts\",\"exports\",\"dropToolResults\"]",
-  "[\"src/signals/render-models.ts\",\"exports\",\"getToolResults\"]",
-  "[\"src/signals/tab-connection-reconcile.ts\",\"exports\",\"resetConnectionReconciliation\"]",
-  "[\"src/signals/tool-usage.ts\",\"exports\",\"toolUsageSeenCount\"]"
+  "[\"src/components/agent-tiles/agents-panel-fixture.ts\",\"files\"]"
 ]

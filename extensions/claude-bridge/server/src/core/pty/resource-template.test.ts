@@ -3,9 +3,7 @@ import { matchesResourceTemplate } from './resource-template'
 
 describe('matchesResourceTemplate', () => {
   it('matches expanded templates without interpreting or rewriting their values', () => {
-    expect(matchesResourceTemplate('repo://{owner}/{name}/file/{path}', 'repo://openai/codex/file/src/main.ts')).toBe(
-      true,
-    )
+    expect(matchesResourceTemplate('repo://{owner}/{name}/file/{path}', 'repo://openai/codex/file/src/main.ts')).toBe(true)
     expect(matchesResourceTemplate('search://items{?query,limit}', 'search://items?query=hooks&limit=5')).toBe(true)
     expect(matchesResourceTemplate('repo://{owner}/{name}', 'other://openai/codex')).toBe(false)
   })

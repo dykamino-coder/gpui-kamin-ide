@@ -8,7 +8,6 @@
 import { fileSize } from '../utils/file-state'
 import fs from 'node:fs'
 import { LedgerPages } from './antigravity-ledger-pages'
-import { keepLatest } from '@kamin/bridge-contracts/keep-latest'
 
 export type StepRecord = {
   digest: string
@@ -112,7 +111,9 @@ export class StepLedger {
     this.pages.add(index, offset, this.end)
     this.onDisk++
     this.lastIndex = Math.max(this.lastIndex, index)
-    keepLatest(this.window, index, record, WINDOW)
+    this.window.delete(index)
+    this.window.set(index, record)
+    if (this.window.size > WINDOW) this.window.delete(this.window.keys().next().value!)
   }
 
   get(index: number): StepRecord | undefined {

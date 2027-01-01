@@ -6,7 +6,6 @@ import { copyBounded } from '../utils/bounded-copy'
 import { warnLog } from '../logging'
 import type { ArchiveMeta } from './transcript-archive'
 import { looksResumable } from './transcript-probe'
-import { keepLatest } from '@kamin/bridge-contracts/keep-latest'
 
 function validLength(meta: ArchiveMeta) {
   return Number.isSafeInteger(meta.bytes) && meta.bytes > 0
@@ -17,7 +16,9 @@ const checks = new Map<string, string>()
 const identity = (s: Stats, m: ArchiveMeta) => [s.dev, s.ino, s.size, s.mtimeMs, s.ctimeMs, m.bytes, m.sha256].join(':')
 export function rememberVerified(file: string, meta: ArchiveMeta, stat: Stats) {
   if (!meta.sha256 || stat.size < meta.bytes) return
-  keepLatest(checks, file, identity(stat, meta), 512)
+  checks.delete(file)
+  checks.set(file, identity(stat, meta))
+  if (checks.size > 512) checks.delete(checks.keys().next().value!)
 }
 
 export async function verifiedPrefix(file: string, meta: ArchiveMeta, stat: Stats): Promise<boolean> {

@@ -43,7 +43,7 @@ pub(crate) use shutdown::WindowLifetime;
 use crate::*;
 use gpui::*;
 
-pub(crate) struct TrackedWindow {
+struct TrackedWindow {
     handle: SafeHwnd,
     frame_signal: Arc<PlatformFrameSignal>,
     frame_demand: Arc<FrameDemand>,
@@ -51,7 +51,7 @@ pub(crate) struct TrackedWindow {
 }
 
 impl TrackedWindow {
-    pub(crate) fn as_raw(&self) -> HWND {
+    fn as_raw(&self) -> HWND {
         self.handle.as_raw()
     }
 }
@@ -556,7 +556,7 @@ fn encode_restart_arguments(arguments: &[OsString]) -> OsString {
 
 impl Platform for WindowsPlatform {
     fn on_idle(&self, delay: std::time::Duration, callback: fn()) {
-        crate::idle::on_idle(delay, callback, self.raw_window_handles.clone());
+        crate::idle::on_idle(delay, callback);
     }
 
     fn frame_drawn(&self) {

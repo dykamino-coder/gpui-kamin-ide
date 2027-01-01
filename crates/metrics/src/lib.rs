@@ -111,8 +111,9 @@ pub fn chat_indent(gap: f32) -> f32 {
 }
 pub const SIDEBAR_ROW_RADIUS: f32 = RADIUS_ITEM;
 
-// ── Сплиты/клампы (plan/30) ───────────────────────
+// ── Сплиты/клампы (constants.ts, plan/30) ───────────────────────
 pub const PANEL_MIN_SIZE: f32 = 100.0;
+pub const MAIN_SPLIT_DEFAULT: f32 = 0.7;
 pub const MAIN_SPLIT_MIN: f32 = 0.2;
 pub const MAIN_SPLIT_MAX: f32 = 0.85;
 pub const RIGHT_SPLIT_DEFAULT: f32 = 0.55;

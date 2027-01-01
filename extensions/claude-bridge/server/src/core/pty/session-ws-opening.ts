@@ -16,9 +16,8 @@ import type { SessionConfig } from '../types/pty'
 import type { ResumeSettings } from './engine-driver'
 import { registeredTimers } from '../utils/registered-timers'
 import { publishOpeningWindow } from './sleep-window'
-import { within } from '@kamin/bridge-contracts/within'
 
-const timers = registeredTimers('core.pty.session-ws-opening')
+const { clearTimeout, setTimeout } = registeredTimers('core.pty.session-ws-opening')
 
 // Bound both paths below the client's 25 s establishment timeout.
 const CONFIG_WAIT_MS = 15_000
@@ -58,9 +57,9 @@ export class ConfigMailbox {
       }
     const id = randomUUID()
     const result = await new Promise<ConfigResult | undefined>((resolve) => {
-      const timer = timers.setTimeout(() => finish(), CONFIG_WAIT_MS)
+      const timer = setTimeout(() => finish(), CONFIG_WAIT_MS)
       const finish = (value?: ConfigResult) => {
-        timers.clearTimeout(timer)
+        clearTimeout(timer)
         this.attach = undefined
         resolve(value)
       }
@@ -93,10 +92,10 @@ export class ConfigMailbox {
     this.result = null
     if (result) return Promise.resolve(result)
     return new Promise((resolve) => {
-      const timer = timers.setTimeout(() => finish(), CONFIG_WAIT_MS)
+      const timer = setTimeout(() => finish(), CONFIG_WAIT_MS)
       timer.unref()
       const finish = (value?: ConfigResult) => {
-        timers.clearTimeout(timer)
+        clearTimeout(timer)
         if (this.waiter === finish) this.waiter = null
         resolve(value)
       }
@@ -135,7 +134,10 @@ export function configPendingOpening(options: {
   let preview: HistoryPreview | undefined
   let resting = !!options.asleep
   const shown = async () => {
-    if (preview) await within(preview.done, PREVIEW_WAIT_MS, undefined, timers)
+    if (!preview) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    await Promise.race([preview.done, new Promise<void>((resolve) => (timer = setTimeout(resolve, PREVIEW_WAIT_MS)))])
+    clearTimeout(timer)
   }
   return {
     placed(placement) {
