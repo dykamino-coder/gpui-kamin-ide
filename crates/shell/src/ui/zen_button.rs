@@ -48,15 +48,10 @@ fn zen_button(
     let toggle = move |window: &mut Window, cx: &mut App| {
         // The old page is about to leave. Let the window take keystrokes
         // even before the canvas has handled this choice.
-        let press = (!on).then(|| {
-            let press = crate::web::held::expect();
-            crate::web::give_back_keys(window, cx);
-            press
-        });
+        let press = crate::web::held::expect();
+        crate::web::give_back_keys(window, cx);
         let _ = tx.try_send(ShellEvent::Zen(ZenEvent::Toggle));
-        if let Some(press) = press {
-            let _ = tx.try_send(ShellEvent::Chosen(press));
-        }
+        let _ = tx.try_send(ShellEvent::Chosen(press));
     };
     let filled = (on || out > 0.0).then(|| tint(filled, filled.a * out));
     let inner = px(m::RADIUS_ITEM * (1.0 - out));

@@ -9,7 +9,7 @@ use crate::ui::pane::{self, BUTTON};
 use crate::ui::session_tabs::{TabNames, ordered_chips};
 use crate::web::page_head;
 use gpui::prelude::*;
-use gpui::{AnyElement, Rgba, SharedString, canvas, div, px};
+use gpui::{AnyElement, App, Rgba, SharedString, Window, canvas, div, px};
 use kamin_model::Session;
 use kamin_theme::Palette;
 
@@ -59,11 +59,13 @@ impl RootView {
             |_, _, _, _| {},
         );
         let (tx, id) = (self.tx.clone(), session.id.clone());
-        let alone = move || {
-            let _ = tx.try_send(ShellEvent::Zen(ZenEvent::Alone(id.clone())));
+        let alone = move |window: &mut Window, cx: &mut App| {
+            let event = ShellEvent::Zen(ZenEvent::Alone(id.clone()));
+            crate::ui::sessions::choose::choose(&tx, &id, event, window, cx);
         };
         let (tx, id) = (self.tx.clone(), session.id.clone());
-        let close = move || crate::ui::tabs::chip_action::put_to_sleep(&tx, &id);
+        let close =
+            move |_: &mut Window, _: &mut App| crate::ui::tabs::chip_action::put_to_sleep(&tx, &id);
         let buttons = div()
             .id(SharedString::from(format!("zen-head-{}", session.id)))
             .absolute()
@@ -107,10 +109,10 @@ fn head_button(
     id: String,
     icon: &str,
     tip: &'static str,
-    act: impl Fn() + 'static,
+    act: impl Fn(&mut Window, &mut App) + 'static,
     p: &Palette,
 ) -> gpui::Div {
-    let button = pane::button(id, icon, tip, BUTTON, pane::Face::Plain, p, move |_| act());
+    let button = pane::action(id, icon, tip, BUTTON, pane::Face::Plain, p, act);
     div().occlude().child(button) // under it is the page
 }
 

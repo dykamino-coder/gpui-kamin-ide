@@ -18,13 +18,16 @@ pub(super) const GAP: f32 = 9.0;
 pub(crate) const RESERVED: f32 = SIDE + GAP;
 
 /// The chat leaves the open ones and the memory.
+/// What is typed from now on is for the chat that takes its place.
 pub(crate) fn put_to_sleep(tx: &Tx, id: &str) {
+    let press = crate::web::held::expect();
     let _ = tx.try_send(ShellEvent::LocalSessionClosed(id.to_owned()));
     let _ = tx.try_send(ShellEvent::HostRpc(
         "kamin:sessions:deactivate",
         vec![serde_json::json!(id)],
         None,
     ));
+    let _ = tx.try_send(ShellEvent::Chosen(press));
 }
 
 /// A tab and its overflow row perform the exact same operation.
