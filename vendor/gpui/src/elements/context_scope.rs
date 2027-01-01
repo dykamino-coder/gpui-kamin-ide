@@ -1,7 +1,7 @@
 //! Контекст хозяина сохраняет layout identity и метаданные ребёнка.
 
 use crate::{
-    AnyElement, App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, 
+    AnyElement, App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId,
     LayoutId, Pixels, Window,
 };
 use std::any::Any;
@@ -87,4 +87,3 @@ impl Element for ContextScope {
         self.child.paint(window, cx);
     }
 }
-
