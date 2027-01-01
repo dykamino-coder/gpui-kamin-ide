@@ -187,14 +187,14 @@ export function foldTurnSteps(rows: readonly ChatRow[], options: FoldOptions): {
   const recorded = options.pauses ?? workPauses(rows)
   const pauses = options.cards?.spans.length
     ? { ...recorded, spans: [...recorded.spans, ...options.cards.spans.map(([a, b]): [number, number] => [a, b])] } : recorded
-  // A queued follow-up is visible, but the engine is still on the preceding turn.
+  // A queued follow-up is visible, but the engine is still on the preceding turn, unless all before it are notices of no turn (`/clear`).
   let liveEnd = rows.length
   while (liveEnd && rows[liveEnd - 1]!.submissionId) liveEnd--
   for (let from = 0, to = 1; from < rows.length; from = to++) {
     while (to < rows.length && !starts[to]) to++
     const started = starts[from]!
-    const running = options.working && to === liveEnd
     const turnRows = rows.slice(from, to)
+    const running = options.working && to === liveEnd && (to === rows.length || isPromptRow(rows[from]!) || !serviceCounts(turnRows).noticesOnly)
     const fold = () => foldTurn(turnRows, from, started, running, pauses, options)
     const turn = running ? fold() : foldSettled(turnRows, from, started, pauses, options, fold)
     for (const row of turn.out) out.push(row)

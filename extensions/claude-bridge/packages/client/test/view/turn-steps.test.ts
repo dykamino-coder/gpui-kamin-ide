@@ -128,3 +128,19 @@ describe('turn steps fold', () => {
     expect(fold._turnSteps.startMs).toBe(Date.parse(at(1)))
   })
 })
+
+describe('a message sent after notices of no turn', () => {
+  const notice: ChatRow = { type: 'system', subtype: 'informational', uuid: 'cleared', timestamp: at(0), content: 'Cleared' }
+  const sent: ChatRow = { ...prompt('sent', 1), submissionId: 'sent' }
+  const live = (rows: ChatRow[]) => foldTurnSteps(rows, { working: true }).rows.filter(isTurnSteps).map((fold) => fold._turnSteps.running)
+
+  it('is what the agent works on: the status does not go up to the notices of `/clear`', () => {
+    expect(live([notice, sent])).toEqual([false])
+  })
+
+  it('waits behind a turn that is going on, also one that has only notices yet', () => {
+    expect(live([prompt('p', 0), notice, sent])).toEqual([true])
+    expect(live([think('thought', 0), sent])).toEqual([true])
+    expect(live([notice])).toEqual([true])
+  })
+})
