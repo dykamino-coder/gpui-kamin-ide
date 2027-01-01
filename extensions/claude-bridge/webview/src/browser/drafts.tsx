@@ -1,5 +1,5 @@
 // The native and browser pages bind the same SDK to their host transport.
-import type { ComponentChildren } from 'preact'
+import { withFolders } from '../components/common/FolderName'
 import { Button } from '../components/ui/Button'
 import { computed, signal } from '@preact/signals'
 import { invShown, sub } from '../lib/bridge-transport'
@@ -218,16 +218,6 @@ export const draftProgress = computed(() => {
 
 /** Nothing stands in the open chat's feed yet. */
 const feedEmpty = computed(() => !jsonlEntriesByTab.value.get(activeTabId.value ?? '')?.length)
-
-/** A folder is called by its name, as its chat is; the whole path is one hover away. */
-function withFolders(text: string, folders: readonly string[]): ComponentChildren {
-  // A folder can lie in another one the text names too: the longer path is taken first.
-  const folder = [...folders].sort((a, b) => b.length - a.length).find(path => text.includes(path))
-  if (!folder) return text
-  const at = text.indexOf(folder)
-  return <>{withFolders(text.slice(0, at), folders)}<span class="ws-draft-folder" data-tooltip={folder}>{folder.split(/[\\/]/).filter(Boolean).at(-1) ?? folder}</span>
-    {withFolders(text.slice(at + folder.length), folders)}</>
-}
 
 /** One notice per tab. A return reason stays visible alongside a conflict or failed save. */
 export function DraftNotice() {

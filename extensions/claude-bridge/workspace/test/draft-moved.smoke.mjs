@@ -81,3 +81,30 @@ for (const [width, left] of [[1400, 'open'], [390, 'open'], [1400, 'behind anoth
     }
   })
 }
+
+test('a folder removed under an open chat is told of while the next message is written, and no longer once it is back', { timeout: 60000 }, async t => {
+  const fixture = await previewFixture(t, { conversations: true })
+  const shop = fixture.root + '/shop'
+  fs.mkdirSync(shop)
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 1400, height: 760 } })
+  page.setDefaultTimeout(15000)
+  await fixture.openPage(page)
+  await page.getByText('New session (folder…)').first().click()
+  await page.getByLabel('Absolute container directory').fill(shop)
+  await page.getByRole('button', { name: 'Select', exact: true }).click()
+  await page.locator('#prompt-input').waitFor()
+  const notice = page.locator('[data-folder-notice]')
+  await page.waitForTimeout(500)
+  assert.equal(await notice.count(), 0)
+  fs.rmSync(shop, { recursive: true })
+  await page.locator('#prompt-input').fill(TEXT)
+  await notice.waitFor()
+  assert.match(await notice.innerText(), /^The folder shop is gone\./)
+  // Nothing is held back: the message goes.
+  await page.keyboard.press('Enter')
+  await fixture.wait(frame => frame.type === 'session:submitText' && frame.data.includes(TEXT))
+  fs.mkdirSync(shop)
+  await notice.waitFor({ state: 'detached' })
+})

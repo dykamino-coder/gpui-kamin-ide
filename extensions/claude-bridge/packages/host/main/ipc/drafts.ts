@@ -119,7 +119,7 @@ export function registerDraftsIPC(ctx: DraftsIpcContext): NativeDrafts {
     const tab = String(id), store = drafts(), key = chats.key(tab)
     const read = () => {
       if (store !== drafts() || key !== chats.key(tab)) throw new Error('The chat changed while reading its draft')
-      void notices.tell(tab)
+      notices.tell(tab)
       return refusals.tell(key, store.get(key))
     }
     const wait = busy(tab)

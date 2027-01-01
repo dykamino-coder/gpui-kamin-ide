@@ -150,7 +150,7 @@ body {
   bottom: 100%;
   left: var(--chat-pad-x);
 }
-.ws-draft-folder { text-decoration: underline dotted; text-underline-offset: 3px; }
+.folder-name { text-decoration: underline dotted; text-underline-offset: 3px; }
 .ws-draft-status > div { display: flex; flex-wrap: wrap; gap: 6px 8px; }
 .ws-draft-status i { color: var(--accent-yellow); margin-top: 3px; }
 .ws-draft-status > span {
