@@ -20,8 +20,8 @@ export class CliActivity {
     private readonly delivery: { mod: boolean; queue: boolean },
   ) {}
 
-  /** `answering`: the CLI writes the answer to a side question in the panel that is open. */
-  publish(submissions: CliSubmissions | undefined, answering = false): void {
+  /** `own`: the panel that is open is a side question's, which Bridge closes itself. */
+  publish(submissions: CliSubmissions | undefined, own = false): void {
     const { session, state, delivery } = this
     inputActivity(session)
     sessionPolicyChanged(session.id)
@@ -43,7 +43,7 @@ export class CliActivity {
       sessionId: session.id,
       hookDriven: true,
       isWorking: isWorking && !maintenanceLine(session, turnOpen),
-      waiting: waiting && !answering,
+      waiting: waiting && !own,
       // The chat queue accepts the first message while the terminal guard still waits for a composer.
       promptReady: promptReady || (delivery.queue && screen === 'busy' && state.pristinePrompt()),
       rawTitle: '',

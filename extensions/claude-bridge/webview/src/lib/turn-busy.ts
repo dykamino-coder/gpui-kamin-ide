@@ -21,6 +21,11 @@ export function submissionInFlight(items: readonly Submission[] | undefined): bo
   )
 }
 
+/** The CLI answers a side question: no turn of the chat, yet work that Stop ends. */
+export function sideAnswerComing(items: readonly Submission[] | undefined): boolean {
+  return !!items?.some((item) => item.localResponse !== undefined && item.state === 'sending')
+}
+
 /** A tab without a live connection has no turn to stop; otherwise a prompt not
  *  known to be ready, an engine reporting work, or a message still on its way
  *  is a running turn. */
@@ -37,10 +42,11 @@ export function turnBusyFrom(
 
 export function turnBusy(tabId: string | null | undefined): boolean {
   if (!tabId) return false
+  const sent = submissions.value.get(tabId)
   return turnBusyFrom(
     tabs.value.find((tab) => tab.id === tabId)?.status,
     tabPromptReady.value.get(tabId),
     tabWorking.value.get(tabId),
-    submissionInFlight(submissions.value.get(tabId)),
+    submissionInFlight(sent) || sideAnswerComing(sent),
   )
 }

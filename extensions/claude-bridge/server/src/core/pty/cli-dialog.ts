@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { PtySession } from '../types/pty'
+import type { ProgramStatus } from './program-status'
 import { getSessionInputSnapshot } from './session-input-coordinator'
 import { sendToClient, writeInputToSession } from './session-io'
 import { SideQuestion } from './side-question'
@@ -10,6 +11,8 @@ import { SideQuestion } from './side-question'
 export class CliDialog {
   private readonly id = randomUUID()
   private revision = 0
+  /** The key on its way is Bridge's, not one typed in the console. */
+  private keying = false
   readonly side: SideQuestion
 
   constructor(
@@ -24,7 +27,10 @@ export class CliDialog {
       idle: () => shown().idle,
       working: () => shown().working,
       close: () => this.close(),
-      changed,
+      changed: () => {
+        refresh()
+        changed()
+      },
     })
   }
 
@@ -35,16 +41,23 @@ export class CliDialog {
   /** The person typed in the console. */
   typed(): void {
     this.changed()
-    this.side.forget()
+    if (!this.keying) this.side.forget()
   }
 
   /** A dialog the CLI reported (OSC blocked) or a panel its screen shows while
    *  nothing of Bridge's is typing: a menu its own paste opened (completion of
-   *  a command) or its own preparation's panel is not the user's to close. */
-  epoch(): string | undefined {
+   *  a command) or its own preparation's panel is not the user's to close.
+   *  `told`: what the chat may say of it, and a side question's panel it may not. */
+  epoch(told = false): string | undefined {
+    if (told && this.side.own) return undefined
     const { blocked, panel } = this.shown()
     const open = blocked || (panel && !getSessionInputSnapshot(this.session).activeKind)
     return open ? `${this.id}:${this.revision}` : undefined
+  }
+
+  /** The CLI's status for a message that waits: `side` is a dialog Bridge closes itself. */
+  status(osc: ProgramStatus | undefined): ProgramStatus | 'side' | undefined {
+    return osc === 'blocked' && this.side.own ? 'side' : osc
   }
 
   private inputFree(): boolean {
@@ -58,9 +71,18 @@ export class CliDialog {
    *  left the dialog open and the chat busy. */
   close(): boolean {
     if (this.epoch() === undefined || !this.inputFree()) return false
-    if (!writeInputToSession(this.session, '\x1b')) return false
-    this.refresh()
-    return true
+    this.keying = true
+    const written = writeInputToSession(this.session, '\x1b')
+    this.keying = false
+    if (written) this.refresh()
+    return written
+  }
+
+  /** ... from the person, who may end a side question with it. */
+  stop(): boolean {
+    const closed = this.close()
+    if (closed) this.side.stopped()
+    return closed
   }
 
   /** The close button of a waiting message. */

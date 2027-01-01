@@ -11,6 +11,8 @@ interface Frame {
   committed?: boolean
   localResponse?: string
   waiting?: boolean
+  warning?: string
+  dialogEpoch?: string
 }
 
 let control: SessionCliControl
@@ -52,6 +54,8 @@ afterEach(() => {
 
 const row = () => frames.filter((frame) => frame.id === 'q').at(-1)
 const waiting = () => frames.filter((frame) => frame.type === 'session:activity').at(-1)?.waiting
+/** Whether the chat was ever told that its CLI waits for the person. */
+const everWaited = () => frames.some((frame) => frame.type === 'session:activity' && frame.waiting)
 const said = (text: string, streaming = false) =>
   ({ __streaming: streaming, message: { content: [{ type: 'text', text }] } }) as unknown as SynthAssistantEntry
 function ask(text = '/btw what is this') {
@@ -86,6 +90,47 @@ it('a panel over a running turn is closed when the turn has ended: until then it
   expect(write).not.toHaveBeenCalled()
   mod.onTurn(null)
   expect(write.mock.calls).toEqual([['\x1b']])
+})
+
+it('the panel is never told as a wait for the person: not while it closes, and not over a running turn', () => {
+  ask()
+  control.dialog.side.answer('what is this')!(said('A test'))
+  // The CLI draws its panel a moment longer, and its turn goes on for as long as it takes.
+  control.replay()
+  vi.advanceTimersByTime(200)
+  control.replay()
+  mod.onInputState('ready')
+  mod.onTurn('turn')
+  control.submit('/btw and this', 'r')
+  control.dialog.side.begin({ id: 'r', userText: '/btw and this', createdAt: 2 })
+  mod.onInputState('dialog')
+  control.dialog.side.answer('and this')!(said('More'))
+  control.submit('after it', 'next')
+  vi.advanceTimersByTime(60_000)
+  control.replay()
+  const next = frames.filter((frame) => frame.id === 'next')
+  expect(next.at(-1)).toMatchObject({ state: 'queued' })
+  expect(next.filter((frame) => frame.dialogEpoch || frame.warning?.includes('your action'))).toEqual([])
+  mod.onTurn(null)
+  mod.onInputState('ready')
+  expect(everWaited()).toBe(false)
+})
+
+it('a panel that does not close is told of', () => {
+  ask()
+  control.dialog.side.answer('what is this')!(said('A test'))
+  expect(everWaited()).toBe(false)
+  vi.advanceTimersByTime(2_000)
+  expect(waiting()).toBe(true)
+  expect(write.mock.calls).toEqual([['\x1b']])
+})
+
+it('Stop ends a side question that has no answer yet', () => {
+  ask()
+  expect(control.closeIdleDialog()).toBe(true)
+  expect(row()).toMatchObject({ state: 'read', localResponse: 'Stopped before the answer.' })
+  mod.onInputState('ready')
+  expect(everWaited()).toBe(false)
 })
 
 it('a panel that the person uses in the console is left alone', () => {

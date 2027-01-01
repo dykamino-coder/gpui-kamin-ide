@@ -35,7 +35,8 @@ export class SubmissionQueue {
     readonly session: PtySession,
     readonly mod: SubmissionTransport,
     readonly busy: () => boolean,
-    readonly dialogEpoch: () => string | undefined,
+    /** The dialog that covers the prompt; `told`: none that Bridge closes itself. */
+    readonly dialogEpoch: (told?: boolean) => string | undefined,
     /** Something changed that may let the next message go. */
     readonly changed: () => void,
   ) {
@@ -95,7 +96,7 @@ export class SubmissionQueue {
   }
 
   waiting(warning?: string): void {
-    const epoch = this.dialogEpoch()
+    const epoch = this.dialogEpoch(true)
     for (const item of this.handed) {
       if (final(item) || (item.warning === warning && item.dialogEpoch === epoch)) continue
       item.warning = warning
@@ -107,7 +108,7 @@ export class SubmissionQueue {
   refreshDialog(warning?: string): void {
     for (const item of this.items.values()) {
       if (final(item)) continue
-      const epoch = this.dialogEpoch()
+      const epoch = this.dialogEpoch(true)
       const previousEpoch = item.dialogEpoch
       item.dialogEpoch = epoch
       const actions = submissionActions(this.session, item, this.mod, this.busy(), !this.mayJoin())

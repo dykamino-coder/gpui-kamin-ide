@@ -15,7 +15,10 @@ const REQUEST_MS = 10_000
 const ANSWER_MS = 90_000
 /** Between two copies of an answer that is being written. */
 const COPY_MS = 100
+/** A panel that is still there so long after its answer is the person's to close. */
+const CLOSE_MS = 2_000
 const IN_CONSOLE = 'The answer is in the console.'
+const STOPPED = 'Stopped before the answer.'
 
 interface Asked {
   id: string
@@ -34,7 +37,9 @@ interface Panel {
 }
 
 export class SideQuestion {
-  private stage?: 'asked' | 'answered'
+  /** `closing`: Escape is on its way, the CLI still draws the panel. */
+  private stage?: 'asked' | 'answered' | 'closing'
+  private overdue = false
   private item?: Asked & { question: string; text: string }
   private timer?: NodeJS.Timeout
 
@@ -43,9 +48,9 @@ export class SideQuestion {
     private readonly panel: Panel,
   ) {}
 
-  /** The panel holds the prompt for the model, not for the person. */
-  get answering(): boolean {
-    return this.stage === 'asked'
+  /** The panel is Bridge's own business until it is gone: nothing waits for the person. */
+  get own(): boolean {
+    return this.stage !== undefined
   }
 
   /** The CLI took this command. True: it is a side question, told from here on. */
@@ -56,6 +61,7 @@ export class SideQuestion {
     if (!question?.trim() || !engine || engineDriver(engine).sideCommand !== name?.toLowerCase()) return false
     this.item = { ...item, question: question.trim(), text: '' }
     this.stage = 'asked'
+    this.overdue = false
     this.wait(REQUEST_MS)
     this.tell(this.item, '', false)
     return true
@@ -80,13 +86,28 @@ export class SideQuestion {
 
   /** Closes the panel of an answer that is in the chat, as soon as no turn runs. */
   settle(): void {
-    if (this.stage !== 'answered' || this.panel.working()) return
+    if (!this.stage || this.stage === 'asked' || this.panel.working()) return
     if (!this.panel.open()) {
-      if (this.panel.idle()) this.stage = undefined
-      return
+      if (this.stage === 'answered' && !this.panel.idle()) return
+      clearTimeout(this.timer)
+      this.stage = undefined
+    } else if (this.stage === 'answered') {
+      if (this.panel.close()) this.closing()
+      else if (!this.overdue) this.wait(CLOSE_MS)
+      this.overdue = true
     }
-    this.stage = undefined
-    if (!this.panel.close()) this.stage = 'answered'
+  }
+
+  /** The person's Stop closed the panel. */
+  stopped(): void {
+    if (!this.stage) return
+    this.closing()
+    this.end(STOPPED)
+  }
+
+  private closing(): void {
+    this.stage = 'closing'
+    this.wait(CLOSE_MS)
   }
 
   /** The person took the console: what is open there is theirs. */
@@ -103,12 +124,16 @@ export class SideQuestion {
 
   private finish(answered: boolean): void {
     clearTimeout(this.timer)
-    const { item } = this
-    this.item = undefined
     this.stage = answered ? 'answered' : undefined
-    if (item) this.tell(item, item.text || IN_CONSOLE, true)
+    this.end(IN_CONSOLE)
     this.settle()
     this.panel.changed()
+  }
+
+  private end(unanswered: string): void {
+    const { item } = this
+    this.item = undefined
+    if (item) this.tell(item, item.text || unanswered, true)
   }
 
   private tell({ id, userText, createdAt }: Asked, localResponse: string, done: boolean): void {

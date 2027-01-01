@@ -102,7 +102,8 @@ export function pendingSubmissionRows(
         ? { submissionAfterOrd: item.afterOrd ?? -1 } : {}),
       ...(item.state === 'uncertain' ? { unconfirmedSubmission: true } : {}),
     })
-    if (item.localResponse !== undefined) {
+    // Nothing of an answer that is still to come: an empty row reads as a notice.
+    if (item.localResponse || (item.localResponse !== undefined && item.state !== 'sending')) {
       result.push({
         type: 'assistant',
         engine: item.engine,
