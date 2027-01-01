@@ -49,13 +49,12 @@ it.each([0, 1])('the actual answer adapter opts in with protocol %i', (protocol)
   expect(prose(visible(file))).toBe('wholereply to ONE')
 })
 
-it.each(['late-id', 'big', 'broken', 'rewrite', 'renamed', 'after', 'after-id'])(
+it.each(['late-id', 'big', 'rewrite', 'renamed', 'after', 'after-id'])(
   'keeps only the base notice and replay: %s',
   async (mode) => {
     const { file, s } = start()
     const replace = () => fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('ONE', 'TWO'))
     if (mode === 'late-id') fs.appendFileSync(file, line(reply('old', 'q', 'reply')) + line(prompt('q2', 'old', 'TWO')))
-    if (mode === 'broken') fs.writeFileSync(file, '{bad}\n' + fs.readFileSync(file, 'utf8'))
     const uuid = mode === 'late-id' ? 'q2' : 'q'
     const text = mode === 'late-id' ? 'TWO' : 'ONE'
     publishSubmission(s, { id: 'submission', text, state: 'read', uuid, createdAt: 1 })
@@ -85,7 +84,7 @@ it.each(['late-id', 'big', 'broken', 'rewrite', 'renamed', 'after', 'after-id'])
     if (mode === 'after') replace()
     if (mode === 'after-id')
       fs.appendFileSync(file, line(prompt('r', 'q', 'TWO')) + line(reply('r2', 'r', 'NEW', 'end_turn')))
-    if (mode === 'late-id' || mode === 'broken') await repairJsonlTail(file)
+    if (mode === 'late-id') await repairJsonlTail(file)
     expect(prose(visible(file))).not.toContain('reply to ONE')
     expect(visible(file).find((row) => row.subtype === 'turn_interrupted')?.retry?.text).toBe(text)
   },

@@ -1,22 +1,22 @@
 import fs from 'node:fs'
-import { isUtf8 } from 'node:buffer'
 import { hash } from 'node:crypto'
-import { isInterruptUserEntry, isPromptRow, type ChatRow } from '@kamin/bridge-client/chat-view'
+import type { ChatRow } from '@kamin/bridge-client/chat-view'
 import { infoLog, warnLog } from '../logging'
 import { lifecycleLog } from '../logging/lifecycle'
 import type { PreviewReason } from '../logging/lifecycle-events'
-import { offChain } from '../conversation/log-read'
 import { readRange, withLog } from '../conversation/log-lines'
 import type { PtySession } from '../types/pty'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
-import { matchesPrefix, placeholder, ResumedPrefix, type Prefix } from './interrupted-prefix'
+import { askedAt, readTurn } from './interrupted-turn'
 
-const LIMIT = 16 * 1024 * 1024
-type Proof = Prefix & { key: string; resumed?: Prefix }
+/** The end of the journal that must be the same when the turn is cut. */
 const TAIL = 256 * 1024
-type Dispatch = Proof & { file: string; stamp: string; sentAt: number }
+/** The question's row as it was at the cut. A notice of an earlier version has a
+ *  digest of the whole journal instead: its question is known by the id. */
+type Proof = { question?: string }
+type Dispatch = { file: string; key: string; stamp: string; size: number; digest: string; sentAt: number }
 type Refusal = { reason: PreviewReason }
-type Question = Dispatch & { matches(text: string, retry?: boolean): boolean }
+type Question = Dispatch & { matches(text: string): boolean }
 export type Origin = Question | Refusal
 type Preview = NonNullable<ChatRow['interruptedPreview']>
 type Saved = JsonlEntry & { proof?: Proof; interruptedPreview?: Preview }
@@ -77,7 +77,6 @@ export function questionAtDispatch(session: PtySession): Dispatch | Refusal {
     return withLog(file, (fd) => {
       const stat = fs.fstatSync(fd, { bigint: true })
       const size = Number(stat.size)
-      if (size > LIMIT) return { reason: 'journal-size' }
       const from = Math.max(0, size - TAIL)
       const tail = readRange(fd, from, size)
       if (tail.length !== size - from || (size && tail.at(-1) !== 10)) return { reason: 'unfinished-journal' }
@@ -95,116 +94,57 @@ export function bindRequest(origin: Dispatch | Refusal, message: unknown): Origi
   const plain = withoutReminders(sent)
   return {
     ...origin,
-    matches(text, retry = false) {
-      // Only strip the outgoing wrapper. For rejection also consider
-      // literal copies of a wrapped question in earlier turns.
-      return sent === text || plain === text || (retry && plain === withoutReminders(text))
-    },
+    // Only strip the outgoing wrapper: a question can quote one.
+    matches: (text) => sent === text || plain === text,
   }
 }
 
 type Held = Question & Omit<Preview, 'question'> & { streamParent?: string | null; closed?: ReadonlySet<string> }
 
-// Find one exact request in the journal, or locate the proven UUID on
-// replay. A newly flushed question must have existed when the call left.
-// Never step over another human question to find a match in the append.
-function checkTurn(
-  bytes: Buffer,
-  target: Preview | Held,
-  resumed?: ResumedPrefix,
-): { question: string } | PreviewReason {
-  const held = 'matches' in target ? target : undefined
-  const chain = new Set<string>()
-  const questions = new Set<string>()
-  let question: string | undefined
-  let nextTurn = false
-  for (let start = 0, end; start < bytes.length; start = end) {
-    end = bytes.indexOf(10, start) + 1
-    const line = bytes.toString('utf8', start, end)
-    if (!line.trim()) continue
-    const row: ChatRow = JSON.parse(line)
-    if (!row?.type) return 'invalid-row'
-    resumed?.observe(row, start, end)
-    if (row.message?.id === target.id) return 'answer-id-present'
-    if (question && row.uuid === question) return 'invalid-question'
-    const prompt = isPromptRow(row)
-    if (prompt && row.uuid) {
-      if (questions.has(row.uuid)) return 'invalid-question'
-      questions.add(row.uuid)
-    }
-    if (!question) {
-      if ('question' in target) {
-        if (row.uuid !== target.question) continue
-      } else {
-        // A prior cut already owns this question, even if its words recur.
-        // Never skip a prompt that arrived after this request left.
-        if (end <= target.size && row.uuid && target.closed?.has(row.uuid)) continue
-        const text = row.type === 'user' && userText(row.message)
-        if (!text || !target.matches(text)) {
-          if (text && target.matches(text, true)) return 'ambiguous-question'
-          if (start >= target.size && prompt) return 'new-question'
-          continue
-        }
-        if (start >= target.size && !(Date.parse(row.timestamp ?? '') < target.sentAt)) return 'late-question'
-      }
-      if (!prompt || !row.uuid || row.type !== 'user' || row.isSidechain || isInterruptUserEntry(row))
-        return 'invalid-question'
-      question = row.uuid
-      chain.add(question)
-      continue
-    }
-    if (nextTurn) continue
-    if (prompt) {
-      if (held) return 'new-question'
-      nextTurn = true
-    } else if (row.type === 'assistant' && !placeholder(row)) return 'assistant-present'
-    else if (held && row.uuid && !offChain(row)) {
-      if (!row.parentUuid || !chain.has(row.parentUuid) || chain.has(row.uuid)) return 'unrelated-row'
-      chain.add(row.uuid)
-    }
-  }
-  if (!question) return 'request-mismatch'
-  if (held?.streamParent && !chain.has(held.streamParent)) return 'unrelated-stream'
-  return { question }
-}
+// A resume links rows anew when it drops a placeholder above them.
+const digestOf = (row: ChatRow) => hash('sha256', JSON.stringify({ ...row, parentUuid: undefined }))
 
-// At shutdown prove that the read tail is intact and seal the whole prefix.
-// Later turns can follow that prefix, but an official answer id wins anywhere.
-function verify(
+/** `check` on the open journal, if it stays the same meanwhile. */
+function onJournal<T>(
   file: string,
-  target: Held | Preview,
-  saved?: Proof,
-): { question: string; proof: Proof } | PreviewReason {
+  check: (fd: number, stat: fs.BigIntStats, end: number) => T | PreviewReason,
+): T | PreviewReason {
   try {
     return withLog(file, (fd) => {
       const stat = fs.fstatSync(fd, { bigint: true })
-      const key = identity(stat)
-      const end = Number(stat.size)
-      const held = 'matches' in target ? target : undefined
-      const expected = saved ?? held!
-      const { size } = expected
-      if ((!held && !size) || (held && size > end) || end > LIMIT || !target.id) return 'journal-or-preview-size'
-      if (held && (key !== expected.key || (end === size && stamp(stat) !== held.stamp))) return 'journal-changed'
-      const bytes = readRange(fd, 0, end)
-      if (bytes.length !== end || bytes.at(-1) !== 10 || !isUtf8(bytes)) return 'unfinished-journal'
-      const start = held ? Math.max(0, size - TAIL) : 0
-      // Save requires the original file. Replay can follow an atomic replacement
-      // only if a complete sealed prefix, including the question, still matches.
-      const intact = matchesPrefix(bytes, expected, start)
-      const compare = intact ? undefined : saved?.resumed
-      if (!intact && (!compare || !(compare.size > 0))) return 'journal-rewritten'
-      const resumed = held || compare ? new ResumedPrefix(bytes, compare?.size) : undefined
-      const turn = checkTurn(bytes, target, resumed)
-      const normalized = resumed?.finish()
-      if (compare && (normalized?.size !== compare.size || normalized.digest !== compare.digest))
-        return 'journal-rewritten'
-      if (typeof turn === 'string') return turn
-      if (stamp(stat) !== stamp(fs.fstatSync(fd, { bigint: true }))) return 'journal-changing'
-      return { ...turn, proof: saved ?? { key, size: end, digest: hash('sha256', bytes), resumed: normalized } }
+      const result = check(fd, stat, Number(stat.size))
+      if (typeof result !== 'string' && stamp(stat) !== stamp(fs.fstatSync(fd, { bigint: true })))
+        return 'journal-changing'
+      return result
     })
   } catch {
     return 'journal-unreadable'
   }
+}
+
+/** The question the cut words answer, in the journal their request was sent from. */
+function askedFor(held: Held): ChatRow | PreviewReason {
+  return onJournal(held.file, (fd, stat, end) => {
+    const { size } = held
+    if (!held.id || size > end) return 'journal-changed'
+    if (identity(stat) !== held.key || (end === size && stamp(stat) !== held.stamp)) return 'journal-changed'
+    const tail = readRange(fd, Math.max(0, size - TAIL), size)
+    if (hash('sha256', tail) !== held.digest) return 'journal-rewritten'
+    // An id that was there as the request left is another answer's.
+    if (tail.includes(JSON.stringify(held.id))) return 'answer-id-present'
+    const at = askedAt(fd, size, end)
+    if (typeof at === 'string') return at
+    const since = at >= size
+    const asked = (row: ChatRow) => {
+      const words = row.type === 'user' && userText(row.message)
+      if (row.uuid && held.closed?.has(row.uuid)) return 'request-mismatch'
+      if (!words || !held.matches(words)) return since ? 'new-question' : 'request-mismatch'
+      if (!since) return
+      if (tail.includes(`"uuid":${JSON.stringify(row.uuid)}`)) return 'invalid-question'
+      return Date.parse(row.timestamp ?? '') < held.sentAt ? undefined : 'late-question'
+    }
+    return readTurn(fd, at, end, held.id, asked, held)
+  })
 }
 
 export function declineWords(sessionId: string, reason: PreviewReason): undefined {
@@ -215,20 +155,31 @@ export function declineWords(sessionId: string, reason: PreviewReason): undefine
 export function saveWords(file: string, sessionId: string, held?: Held) {
   if (!held) return
   if (held.file !== file) return declineWords(sessionId, 'journal-switched')
-  const result = verify(file, held)
-  if (typeof result === 'string') return declineWords(sessionId, result)
+  const question = askedFor(held)
+  if (typeof question === 'string') return declineWords(sessionId, question)
   const { text, id, engine } = held
-  return { proof: result.proof, interruptedPreview: { question: result.question, text, id, engine } }
+  const proof: Proof = { question: digestOf(question) }
+  return { proof, interruptedPreview: { question: question.uuid!, text, id, engine } }
 }
 
-export function displayedNotice(file: string, saved: Saved): JsonlEntry {
+/** A saved notice as the chat shows it: with the words while nothing has answered
+ *  the question, whose row starts at `at`. */
+export function displayedNotice(file: string, saved: Saved, at: number | undefined): JsonlEntry {
   const { proof, interruptedPreview, ...base } = saved
   if (!interruptedPreview) return base
   const result = !proof
     ? 'missing-proof'
     : saved.parentUuid !== interruptedPreview.question
       ? 'wrong-parent'
-      : verify(file, interruptedPreview, proof)
+      : at === undefined
+        ? 'invalid-question'
+        : onJournal(file, (fd, _stat, end) =>
+            readTurn(fd, at, end, interruptedPreview.id, (row) =>
+              row.uuid !== interruptedPreview.question || (proof.question && proof.question !== digestOf(row))
+                ? 'journal-rewritten'
+                : undefined,
+            ),
+          )
   if (typeof result !== 'string') return { ...base, interruptedPreview } as Saved
   lifecycleLog('interrupted_preview_hidden', { sessionId: saved.sessionId, reason: result })
   const log = result === 'answer-id-present' || result === 'assistant-present' ? infoLog : warnLog

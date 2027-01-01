@@ -17,6 +17,7 @@ import { lastUuidIn, visitLinesBackwards } from '../conversation/log-read'
 import { warnLog } from '../logging'
 import { lifecycleLog } from '../logging/lifecycle'
 import { readHistoryPage } from './jsonl-page'
+import type { Tagged } from './jsonl-replay'
 import { declineWords, displayedNotice, saveWords } from './interrupted-preview'
 import { hasNativeStream, holdInterruptedWords } from './stream-delivery'
 import { sessionWork } from './session-work'
@@ -87,7 +88,7 @@ export function withBridgeNotices(transcript: string, entries: readonly JsonlEnt
       entry,
       ...notices
         .filter((notice) => notice.parentUuid && notice.parentUuid === entry.uuid)
-        .map((row) => displayedNotice(transcript, row)),
+        .map((row) => displayedNotice(transcript, row, (entry as Tagged)._pos)),
     )
   }
   return out
@@ -98,10 +99,11 @@ export function withBridgeNotices(transcript: string, entries: readonly JsonlEnt
 export async function noticesBefore(transcript: string, pos: number): Promise<JsonlEntry[]> {
   const notices = noticesOf(transcript)
   if (!notices.length) return []
-  const held = new Set((await readHistoryPage(transcript, pos)).records.map((row) => row.uuid))
-  return notices
-    .filter((notice) => notice.parentUuid && held.has(notice.parentUuid))
-    .map((row) => displayedNotice(transcript, row))
+  const held = new Map((await readHistoryPage(transcript, pos)).records.map((row) => [row.uuid, (row as Tagged)._pos!]))
+  return notices.flatMap((notice) => {
+    const at = notice.parentUuid ? held.get(notice.parentUuid) : undefined
+    return at === undefined ? [] : [displayedNotice(transcript, notice, at)]
+  })
 }
 
 /** Called before a session is stopped. For one in a turn (or one whose agents work in the background): the
