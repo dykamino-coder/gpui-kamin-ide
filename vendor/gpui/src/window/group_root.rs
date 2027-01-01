@@ -58,8 +58,7 @@ impl Window {
             damage
         };
         if let Some(rect) = damage {
-            let old = layer.0.damage.get();
-            layer.0.damage.set(Some(old.map_or(rect, |d| d.union(&rect))));
+            layer.0.damage.borrow_mut().add_bounds(rect);
         }
         crate::scene::layer_counters::BOXES_RERECORDED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         Some(())

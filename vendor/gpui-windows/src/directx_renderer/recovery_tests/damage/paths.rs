@@ -6,7 +6,7 @@ use super::*;
 use gpui::{Path, Pixels, px};
 
 /// A closed shape with a curved edge, `side` pixels wide, at (`x`, `y`).
-fn shape(x: f32, y: f32, side: f32, order: u32, color: Hsla) -> Path<ScaledPixels> {
+pub(super) fn shape(x: f32, y: f32, side: f32, order: u32, color: Hsla) -> Path<ScaledPixels> {
     let at = |dx: f32, dy: f32| point(px(x + dx), px(y + dy));
     let mut p = Path::<Pixels>::new(at(0., 0.));
     p.line_to(at(side, 0.));

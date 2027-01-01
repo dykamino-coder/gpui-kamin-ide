@@ -5,8 +5,8 @@
 //! place before and after. The image of a group that only composites otherwise
 //! is the one the renderer holds.
 
-use super::{Area, DamageIndex, FULL, KIND_SHIFT, SceneDamage, entry_area};
-use crate::{Bounds, Hsla, Scene, ScaledPixels};
+use super::{Area, DamageIndex, DamageRegion, FULL, KIND_SHIFT, entry_area};
+use crate::{Bounds, Hsla, ScaledPixels, Scene};
 
 /// What a live group showed before it was sampled again.
 pub(crate) struct LiveMark {
@@ -67,7 +67,7 @@ impl Scene {
     /// The live groups were sampled again: this scene is now frame `id`, which
     /// differs from the frame it was under the groups that changed. Whether one did.
     pub(crate) fn note_live_frame(&mut self, before: Vec<LiveMark>, id: u64) -> bool {
-        let mut damage = SceneDamage::Unchanged;
+        let mut region = DamageRegion::unchanged();
         let mut base: Vec<u32> = (1..=self.groups.len() as u32).collect();
         let (w, h) = self.book.index.size.unwrap_or_default();
         let mut changed = false;
@@ -77,7 +77,14 @@ impl Scene {
                 continue;
             }
             changed = true;
-            damage = damage.union(within(united(old.area, new.area), w, h));
+            // KaminIDE patch: The previous and current positions can be far apart.
+            for area in [old.area, new.area] {
+                if area.iter().any(|v| v.is_nan()) {
+                    region = DamageRegion::Unknown;
+                } else if let DamageRegion::Known(set) = &mut region {
+                    set.add_within(area, (w, h));
+                }
+            }
             // The quad is drawn anew, and every group it is drawn into; a
             // composite is no pixel of its own group's image.
             let mut drawn = if matches!(new.shows, Shows::Quad(..)) { Some(old.group) } else { self.outer_group(old.group) };
@@ -88,7 +95,7 @@ impl Scene {
         }
         if changed {
             let index = &mut self.book.index;
-            (index.base, index.id, index.damage) = (index.id, id, damage);
+            (index.base, index.id, index.region) = (index.id, id, region);
             index.group_base = base;
             (index.shift, index.shift_miss, index.shift_stats) = (None, None, None);
             index.moved_live = true;
@@ -109,16 +116,4 @@ impl Scene {
 
 fn united(a: Area, b: Area) -> Area {
     [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]
-}
-
-fn within(a: Area, w: u32, h: u32) -> SceneDamage {
-    if a.iter().any(|v| v.is_nan()) {
-        return SceneDamage::Unknown;
-    }
-    let (x, y) = (a[0].floor().clamp(0., w as f32) as u32, a[1].floor().clamp(0., h as f32) as u32);
-    let (x1, y1) = (a[2].ceil().clamp(0., w as f32) as u32, a[3].ceil().clamp(0., h as f32) as u32);
-    if x1 <= x || y1 <= y {
-        return SceneDamage::Unchanged;
-    }
-    SceneDamage::Rect { x, y, width: x1 - x, height: y1 - y }
 }
