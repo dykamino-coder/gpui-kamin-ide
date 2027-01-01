@@ -63,7 +63,7 @@ impl Budget {
 
     pub(super) fn parse_tree<'a>(&mut self, xml: &roxmltree::Document<'a>) -> Option<Document<'a>> {
         let limit = std::mem::take(&mut self.nodes_left);
-        let doc = super::super::parse_with_limit(xml, None, true, limit, None).ok()?;
+        let doc = super::super::parse(xml, None, crate::DEFAULT_MAX_DEPTH, true, limit, None).ok()?;
         self.nodes_left = limit.checked_sub(doc.nodes.len())?;
         Some(doc)
     }

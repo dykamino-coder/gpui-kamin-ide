@@ -73,7 +73,7 @@ impl Tree {
             masks: Vec::new(),
             filters: Vec::new(),
             #[cfg(feature = "text")]
-            fontdb: Arc::new(fontdb::Database::new()),
+            fonts: Default::default(),
         };
         tree.root = container(root, &mut tree)?;
         Some(tree)
@@ -87,7 +87,6 @@ fn container(source: PathGroup, tree: &mut Tree) -> Option<Group> {
     root.children.push(Node::Group(Box::new(build_group(
         source, Transform::default(), tree,
     )?)));
-    root.calculate_bounding_boxes();
     Some(root)
 }
 
@@ -120,12 +119,11 @@ fn build_group(source: PathGroup, parent: Transform, tree: &mut Tree) -> Option<
                     linejoin: LineJoin::Miter,
                     context_element: None,
                 });
-                if let Some(path) = Path::new(
-                    String::new(), true, fill, stroke, PaintOrder::default(),
+                let path = Path::new(
+                    Box::default(), true, fill, stroke, PaintOrder::default(),
                     ShapeRendering::default(), shape.data, group.abs_transform,
-                ) {
-                    group.children.push(Node::Path(Box::new(path)));
-                }
+                );
+                group.children.push(Node::Path(Box::new(path)));
             }
         }
     }
@@ -136,6 +134,7 @@ fn build_group(source: PathGroup, parent: Transform, tree: &mut Tree) -> Option<
             id: NonEmptyString::new(format!("path-mask-{}", tree.masks.len()))?,
             rect,
             kind: MaskType::Luminance,
+            color_interpolation: ColorInterpolation::SRGB,
             mask: None,
             root,
         });
@@ -152,26 +151,25 @@ fn build_group(source: PathGroup, parent: Transform, tree: &mut Tree) -> Option<
         tree.clip_paths.push(clip);
     }
     if source.blur > 0.0 {
-        let sigma = PositiveF32::new(source.blur)?;
+        let region = filtra_types::Rect::new(0.0, 0.0, tree.size.width(), tree.size.height());
+        let blur = filtra_types::GaussianBlur {
+            std_dev_x: source.blur,
+            std_dev_y: source.blur,
+            ..Default::default()
+        };
+        let mut blurred = filtra_types::Filter::new(region);
+        // A node works in linear RGB unless told otherwise.
+        blurred.push(filtra_types::Node::new(
+            filtra_types::Primitive::GaussianBlur(blur),
+            [filtra_types::Input::SourceGraphic],
+        ));
         let filter = Arc::new(filter::Filter {
             id: NonEmptyString::new(format!("path-blur-{}", tree.filters.len()))?,
-            rect,
-            primitives: vec![filter::Primitive {
-                rect,
-                color_interpolation: filter::ColorInterpolation::LinearRGB,
-                result: String::new(),
-                kind: filter::Kind::GaussianBlur(filter::GaussianBlur {
-                    input: filter::Input::SourceGraphic,
-                    std_dev_x: sigma,
-                    std_dev_y: sigma,
-                }),
-            }],
+            filter: blurred,
         });
         group.filters.push(filter.clone());
         tree.filters.push(filter);
     }
-    // Empty groups retain the same harmless dummy bounds as the parser.
-    group.calculate_bounding_boxes();
     Some(group)
 }
 

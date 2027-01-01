@@ -1,1 +1,1 @@
-Resource cycles: traverse the cross-resource graph, use chains and gradient href chains; discard closing edges instead of recursing indefinitely.
+Use chains: the recursion check of `use` follows references of any length, also through imported documents; the closing edge is dropped.

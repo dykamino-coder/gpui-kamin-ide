@@ -5,7 +5,7 @@ fn render(markup: &str, request: RasterRequest) -> Arc<CpuRaster> {
     rasterize(
         markup,
         request,
-        Arc::new(usvg::fontdb::Database::new()),
+        &usvg::FontdbResolver::default(),
         &|_| None,
         true,
     )

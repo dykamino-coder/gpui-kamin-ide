@@ -8,7 +8,7 @@ use crate::resources::images::{
     types::CpuRaster,
 };
 use crate::resources::loader::{ResourceUrl, Revision, fetch};
-use resvg::usvg::fontdb::Database;
+use resvg::usvg::{FontdbResolver, fontdb::Database};
 use std::sync::{Arc, Mutex};
 mod identity;
 use identity::Identity;
@@ -33,8 +33,23 @@ type SourceKey = (Identity, RasterRequest);
 type RasterKey = (Identity, RasterRequest, Vec<ExternalResource>);
 type BytesKey = (ResourceUrl, Revision);
 
+/// The document's fonts and the one resolver every raster of it shares.
+struct Fonts {
+    db: Arc<Database>,
+    resolver: FontdbResolver,
+}
+impl Fonts {
+    fn new(db: Arc<Database>) -> Arc<Self> {
+        let of = db.clone();
+        Arc::new(Self {
+            db,
+            resolver: FontdbResolver::new(move || of),
+        })
+    }
+}
+
 pub(super) struct Rasters {
-    fonts: Arc<Database>,
+    fonts: Arc<Fonts>,
     identities: BoundedCache<String, Identity>,
     cache: BoundedCache<RasterKey, Option<Arc<CpuRaster>>>,
     external: BoundedCache<BytesKey, Option<Arc<Vec<u8>>>>,
@@ -44,7 +59,7 @@ impl Default for Rasters {
     fn default() -> Self {
         // The markup API starts with no fonts; the document owner opts in.
         Self {
-            fonts: Arc::new(Database::new()),
+            fonts: Fonts::new(Arc::default()),
             identities: BoundedCache::new(4 * MIB, |id: &Identity| id.markup.len())
                 .with_key_weight(String::len),
             cache: BoundedCache::new(128 * MIB, optional_bytes).with_key_weight(|k: &RasterKey| {
@@ -118,9 +133,9 @@ impl ImageStore {
         }
     }
     pub fn set_svg_fonts(&mut self, fonts: Arc<Database>) {
-        if !Arc::ptr_eq(&self.rasters.fonts, &fonts) {
+        if !Arc::ptr_eq(&self.rasters.fonts.db, &fonts) {
             self.rasters = Arc::new(Rasters {
-                fonts,
+                fonts: Fonts::new(fonts),
                 ..Rasters::default()
             });
             self.revision += 1;
@@ -166,7 +181,7 @@ impl ImageStore {
         let raster = svg_raster::rasterize(
             &source.0.markup,
             request,
-            self.rasters.fonts.clone(),
+            &self.rasters.fonts.resolver,
             &load,
             self.policy.data,
         );

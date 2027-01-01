@@ -1,37 +1,29 @@
 // Copyright 2018 the Resvg Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-use std::collections::{HashMap, HashSet};
-use std::hash::{Hash, Hasher};
+use std::collections::HashMap;
 use std::str::FromStr;
 use std::sync::Arc;
 
-#[cfg(feature = "text")]
-use crate::{FontVariation, GlyphId};
-#[cfg(feature = "text")]
-use fontdb::Database;
-#[cfg(feature = "text")]
-use fontdb::ID;
 use svgtypes::{Length, LengthUnit as Unit, PaintOrderKind, TransformOrigin};
 use tiny_skia_path::PathBuilder;
 
 use super::svgtree::{self, AId, EId, FromValue, SvgNode};
 use super::units::{self, convert_length};
-use super::{Error, Options, marker};
-#[cfg(feature = "text")]
-use crate::flatten::BitmapImage;
+use super::{Error, Options, Resolvers, marker};
 use crate::parser::paint_server::process_paint;
-#[cfg(feature = "text")]
-use crate::text::flatten::DatabaseExt;
 use crate::*;
 
 #[derive(Clone)]
 pub struct State<'a> {
     pub(crate) parent_clip_path: Option<SvgNode<'a, 'a>>,
-    pub(crate) parent_markers: Vec<SvgNode<'a, 'a>>,
+    pub(crate) inside_marker: bool,
     /// Stores the resolved fill and stroke of a use node
     /// or a path element (for markers)
     pub(crate) context_element: Option<(Option<Fill>, Option<Stroke>)>,
+    /// The transform and bounding box of the path element whose markers
+    /// are being converted.
+    pub(crate) context_path: Option<(Transform, Option<NonZeroRect>)>,
     pub(crate) fe_image_link: bool,
     /// A viewBox of the parent SVG element.
     pub(crate) view_box: NonZeroRect,
@@ -39,87 +31,50 @@ pub struct State<'a> {
     /// Used only during nested `svg` size resolving.
     /// Width and height can be set independently.
     pub(crate) use_size: (Option<f32>, Option<f32>),
-    pub(crate) opt: &'a Options<'a>,
+    pub(crate) opt: &'a Options,
+    pub(crate) resolvers: &'a Resolvers<'a>,
 }
 
-#[derive(Clone)]
-pub struct Cache {
-    /// This fontdb is initialized from [`Options::fontdb`] and then populated
-    /// over the course of conversion.
+pub struct Cache<'a> {
     #[cfg(feature = "text")]
-    pub fontdb: Arc<Database>,
-
-    #[cfg(feature = "text")]
-    cache_outline: HashMap<(ID, GlyphId, Vec<FontVariation>), Option<tiny_skia_path::Path>>,
-    #[cfg(feature = "text")]
-    cache_colr: HashMap<(ID, GlyphId, Vec<FontVariation>), Option<Tree>>,
-    #[cfg(feature = "text")]
-    cache_svg: HashMap<(ID, GlyphId), Option<Node>>,
-    #[cfg(feature = "text")]
-    cache_raster: HashMap<(ID, GlyphId), Option<BitmapImage>>,
-    #[cfg(feature = "text")]
-    cache_has_opsz: HashMap<ID, bool>,
+    pub(crate) fonts: crate::text::cache::FontCache,
 
     pub clip_paths: HashMap<String, Arc<ClipPath>>,
     pub masks: HashMap<String, Arc<Mask>>,
     pub filters: HashMap<String, Arc<filter::Filter>>,
     pub paint: HashMap<String, Paint>,
 
+    /// Generated IDs must not collide with the IDs of this document's elements.
+    svg_doc: &'a svgtree::Document<'a>,
+
     // used for ID generation
-    all_ids: HashSet<u64>,
     linear_gradient_index: usize,
     radial_gradient_index: usize,
     pattern_index: usize,
     clip_path_index: usize,
+    text_path_index: usize,
     mask_index: usize,
     filter_index: usize,
     image_index: usize,
 }
 
-macro_rules! font_lookup {
-    ($method_name:ident, $cache_map:ident, $font_variant:ident, $return_type:ty) => {
-        #[cfg(feature = "text")]
-        pub(crate) fn $method_name(&mut self, font: ID, glyph: GlyphId) -> Option<$return_type> {
-            let key = (font, glyph);
-            match self.$cache_map.get(&key) {
-                Some(cache_hit) => cache_hit.clone(),
-                None => {
-                    let lookup = self.fontdb.$font_variant(font, glyph);
-                    self.$cache_map.insert(key, lookup.clone());
-                    lookup
-                }
-            }
-        }
-    };
-}
-
-impl Cache {
-    pub(crate) fn new(#[cfg(feature = "text")] fontdb: Arc<Database>) -> Self {
+impl<'a> Cache<'a> {
+    pub(crate) fn new(svg_doc: &'a svgtree::Document<'a>) -> Self {
         Self {
             #[cfg(feature = "text")]
-            fontdb,
-
-            #[cfg(feature = "text")]
-            cache_outline: HashMap::new(),
-            #[cfg(feature = "text")]
-            cache_colr: HashMap::new(),
-            #[cfg(feature = "text")]
-            cache_svg: HashMap::new(),
-            #[cfg(feature = "text")]
-            cache_raster: HashMap::new(),
-            #[cfg(feature = "text")]
-            cache_has_opsz: HashMap::new(),
+            fonts: crate::text::cache::FontCache::default(),
 
             clip_paths: HashMap::new(),
             masks: HashMap::new(),
             filters: HashMap::new(),
             paint: HashMap::new(),
 
-            all_ids: HashSet::new(),
+            svg_doc,
             linear_gradient_index: 0,
             radial_gradient_index: 0,
             pattern_index: 0,
             clip_path_index: 0,
+            text_path_index: 0,
             mask_index: 0,
             filter_index: 0,
             image_index: 0,
@@ -131,8 +86,7 @@ impl Cache {
         loop {
             self.linear_gradient_index += 1;
             let new_id = format!("linearGradient{}", self.linear_gradient_index);
-            let new_hash = string_hash(&new_id);
-            if !self.all_ids.contains(&new_hash) {
+            if self.svg_doc.element_by_id(&new_id).is_none() {
                 return NonEmptyString::new(new_id).unwrap();
             }
         }
@@ -142,8 +96,7 @@ impl Cache {
         loop {
             self.radial_gradient_index += 1;
             let new_id = format!("radialGradient{}", self.radial_gradient_index);
-            let new_hash = string_hash(&new_id);
-            if !self.all_ids.contains(&new_hash) {
+            if self.svg_doc.element_by_id(&new_id).is_none() {
                 return NonEmptyString::new(new_id).unwrap();
             }
         }
@@ -153,8 +106,7 @@ impl Cache {
         loop {
             self.pattern_index += 1;
             let new_id = format!("pattern{}", self.pattern_index);
-            let new_hash = string_hash(&new_id);
-            if !self.all_ids.contains(&new_hash) {
+            if self.svg_doc.element_by_id(&new_id).is_none() {
                 return NonEmptyString::new(new_id).unwrap();
             }
         }
@@ -164,8 +116,17 @@ impl Cache {
         loop {
             self.clip_path_index += 1;
             let new_id = format!("clipPath{}", self.clip_path_index);
-            let new_hash = string_hash(&new_id);
-            if !self.all_ids.contains(&new_hash) {
+            if self.svg_doc.element_by_id(&new_id).is_none() {
+                return NonEmptyString::new(new_id).unwrap();
+            }
+        }
+    }
+
+    pub(crate) fn gen_text_path_id(&mut self) -> NonEmptyString {
+        loop {
+            self.text_path_index += 1;
+            let new_id = format!("textPathPath{}", self.text_path_index);
+            if self.svg_doc.element_by_id(&new_id).is_none() {
                 return NonEmptyString::new(new_id).unwrap();
             }
         }
@@ -175,8 +136,7 @@ impl Cache {
         loop {
             self.mask_index += 1;
             let new_id = format!("mask{}", self.mask_index);
-            let new_hash = string_hash(&new_id);
-            if !self.all_ids.contains(&new_hash) {
+            if self.svg_doc.element_by_id(&new_id).is_none() {
                 return NonEmptyString::new(new_id).unwrap();
             }
         }
@@ -186,8 +146,7 @@ impl Cache {
         loop {
             self.filter_index += 1;
             let new_id = format!("filter{}", self.filter_index);
-            let new_hash = string_hash(&new_id);
-            if !self.all_ids.contains(&new_hash) {
+            if self.svg_doc.element_by_id(&new_id).is_none() {
                 return NonEmptyString::new(new_id).unwrap();
             }
         }
@@ -197,68 +156,11 @@ impl Cache {
         loop {
             self.image_index += 1;
             let new_id = format!("image{}", self.image_index);
-            let new_hash = string_hash(&new_id);
-            if !self.all_ids.contains(&new_hash) {
+            if self.svg_doc.element_by_id(&new_id).is_none() {
                 return NonEmptyString::new(new_id).unwrap();
             }
         }
     }
-
-    font_lookup!(fontdb_svg, cache_svg, svg, Node);
-    font_lookup!(fontdb_raster, cache_raster, raster, BitmapImage);
-
-    #[cfg(feature = "text")]
-    pub(crate) fn fontdb_outline(
-        &mut self,
-        font: ID,
-        glyph: GlyphId,
-        variations: &[FontVariation],
-    ) -> Option<tiny_skia_path::Path> {
-        let key = (font, glyph, variations.to_vec());
-        match self.cache_outline.get(&key) {
-            Some(cache_hit) => cache_hit.clone(),
-            None => {
-                let lookup = self.fontdb.outline(font, glyph, variations);
-                self.cache_outline.insert(key, lookup.clone());
-                lookup
-            }
-        }
-    }
-
-    #[cfg(feature = "text")]
-    pub(crate) fn fontdb_colr(
-        &mut self,
-        font: ID,
-        glyph: GlyphId,
-        variations: &[FontVariation],
-    ) -> Option<Tree> {
-        let key = (font, glyph, variations.to_vec());
-        match self.cache_colr.get(&key) {
-            Some(cache_hit) => cache_hit.clone(),
-            None => {
-                let lookup = self.fontdb.colr(font, glyph, variations);
-                self.cache_colr.insert(key, lookup.clone());
-                lookup
-            }
-        }
-    }
-
-    #[cfg(feature = "text")]
-    pub(crate) fn has_opsz_axis(&mut self, font: ID) -> bool {
-        if let Some(&cached) = self.cache_has_opsz.get(&font) {
-            return cached;
-        }
-        let has_opsz = self.fontdb.has_opsz_axis(font);
-        self.cache_has_opsz.insert(font, has_opsz);
-        has_opsz
-    }
-}
-
-// TODO: is there a simpler way?
-fn string_hash(s: &str) -> u64 {
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    s.hash(&mut h);
-    h.finish()
 }
 
 impl<'a, 'input: 'a> SvgNode<'a, 'input> {
@@ -395,9 +297,13 @@ impl SvgColorExt for svgtypes::Color {
 ///
 /// - If `Document` doesn't have an SVG node - returns an empty tree.
 /// - If `Document` doesn't have a valid size - returns `Error::InvalidSize`.
-pub(crate) fn convert_doc(svg_doc: &svgtree::Document, opt: &Options) -> Result<Tree, Error> {
+pub(crate) fn convert_doc(
+    svg_doc: &svgtree::Document,
+    opt: &Options,
+    resolvers: &Resolvers,
+) -> Result<Tree, Error> {
     let svg = svg_doc.root_element();
-    let (size, restore_viewbox) = resolve_svg_size(&svg, opt);
+    let (size, restore_viewbox) = resolve_svg_size(&svg, opt, resolvers);
     let size = size?;
     let view_box = ViewBox {
         rect: svg
@@ -424,7 +330,7 @@ pub(crate) fn convert_doc(svg_doc: &svgtree::Document, opt: &Options) -> Result<
         masks: Vec::new(),
         filters: Vec::new(),
         #[cfg(feature = "text")]
-        fontdb: opt.fontdb.clone(),
+        fonts: Default::default(),
     };
 
     if !svg.is_visible_element(opt) {
@@ -434,36 +340,16 @@ pub(crate) fn convert_doc(svg_doc: &svgtree::Document, opt: &Options) -> Result<
     let state = State {
         parent_clip_path: None,
         context_element: None,
-        parent_markers: Vec::new(),
+        context_path: None,
+        inside_marker: false,
         fe_image_link: false,
         view_box: view_box.rect,
         use_size: (None, None),
         opt,
+        resolvers,
     };
 
-    let mut cache = Cache::new(
-        #[cfg(feature = "text")]
-        opt.fontdb.clone(),
-    );
-
-    for node in svg_doc.descendants() {
-        if let Some(tag) = node.tag_name() {
-            if matches!(
-                tag,
-                EId::ClipPath
-                    | EId::Filter
-                    | EId::LinearGradient
-                    | EId::Mask
-                    | EId::Pattern
-                    | EId::RadialGradient
-                    | EId::Image
-            ) {
-                if !node.element_id().is_empty() {
-                    cache.all_ids.insert(string_hash(node.element_id()));
-                }
-            }
-        }
-    }
+    let mut cache = Cache::new(svg_doc);
 
     // The root transform wraps the viewBox mapping, so its origin is resolved
     // against the viewport rather than the viewBox.
@@ -489,7 +375,6 @@ pub(crate) fn convert_doc(svg_doc: &svgtree::Document, opt: &Options) -> Result<
         g.transform = root_ts;
         g.abs_transform = root_ts;
         convert_children(svg_doc.root(), &state, &mut cache, &mut g);
-        g.calculate_bounding_boxes();
         tree.root.children.push(Node::Group(Box::new(g)));
     }
 
@@ -510,13 +395,9 @@ pub(crate) fn convert_doc(svg_doc: &svgtree::Document, opt: &Options) -> Result<
     tree.root.collect_clip_paths(&mut tree.clip_paths);
     tree.root.collect_masks(&mut tree.masks);
     tree.root.collect_filters(&mut tree.filters);
-    tree.root.calculate_bounding_boxes();
-
-    // The fontdb might have been mutated and we want to apply these changes to
-    // the tree's fontdb.
     #[cfg(feature = "text")]
     {
-        tree.fontdb = cache.fontdb;
+        tree.fonts = cache.fonts.into_used_fonts();
     }
 
     if restore_viewbox {
@@ -539,21 +420,27 @@ fn background_path(background_color: svgtypes::Color, area: Rect) -> Option<Path
         ..Default::default()
     };
 
-    let mut path = Path::new_simple(Arc::new(path))?;
+    let mut path = Path::new_simple(Arc::new(path));
     path.fill = Some(fill);
 
     Some(path)
 }
 
-fn resolve_svg_size(svg: &SvgNode, opt: &Options) -> (Result<Size, Error>, bool) {
+fn resolve_svg_size(
+    svg: &SvgNode,
+    opt: &Options,
+    resolvers: &Resolvers,
+) -> (Result<Size, Error>, bool) {
     let mut state = State {
         parent_clip_path: None,
         context_element: None,
-        parent_markers: Vec::new(),
+        context_path: None,
+        inside_marker: false,
         fe_image_link: false,
         view_box: NonZeroRect::from_xywh(0.0, 0.0, 100.0, 100.0).unwrap(),
         use_size: (None, None),
         opt,
+        resolvers,
     };
 
     let def = Length::new(100.0, Unit::Percent);
@@ -623,8 +510,11 @@ fn resolve_svg_size(svg: &SvgNode, opt: &Options) -> (Result<Size, Error>, bool)
 ///
 /// Simply iterates over all nodes and calculates a bounding box.
 fn calculate_svg_bbox(tree: &mut Tree) {
-    let bbox = tree.root.abs_bounding_box();
-    if let Some(size) = Size::from_wh(bbox.right(), bbox.bottom()) {
+    let size = tree
+        .root
+        .abs_bounding_box()
+        .and_then(|bbox| Size::from_wh(bbox.right(), bbox.bottom()));
+    if let Some(size) = size {
         tree.size = size;
     }
 }
@@ -868,14 +758,13 @@ pub(crate) fn convert_group(
 
     // Nodes generated by markers must not have an ID. Otherwise we would have duplicates.
     let is_g_or_use = matches!(node.tag_name(), Some(EId::G) | Some(EId::Use));
-    let id = if is_g_or_use && state.parent_markers.is_empty() {
+    let id = if is_g_or_use && !state.inside_marker {
         node.element_id().to_string()
     } else {
         String::new()
     };
 
     let abs_transform = parent.abs_transform.pre_concat(transform);
-    let dummy = Rect::from_xywh(0.0, 0.0, 0.0, 0.0).unwrap();
     let mut g = Group {
         id,
         transform,
@@ -887,26 +776,21 @@ pub(crate) fn convert_group(
         mask: None,
         filters: Vec::new(),
         is_context_element: false,
-        bounding_box: dummy,
-        abs_bounding_box: dummy,
-        stroke_bounding_box: dummy,
-        abs_stroke_bounding_box: dummy,
-        layer_bounding_box: NonZeroRect::from_xywh(0.0, 0.0, 1.0, 1.0).unwrap(),
-        abs_layer_bounding_box: NonZeroRect::from_xywh(0.0, 0.0, 1.0, 1.0).unwrap(),
-        children: Vec::new(),
+        ..Group::empty()
     };
     collect_children(cache, &mut g);
 
-    // We need to know group's bounding box before converting
-    // clipPaths, masks and filters.
-    let object_bbox = g.calculate_object_bbox();
+    let object_bbox = || g.bounding_box().and_then(|r| r.to_non_zero_rect());
 
     // `mask` and `filter` cannot be set on `clipPath` children.
     // But `clip-path` can.
 
     let mut clip_path = None;
-    if let Some(link) = node.attribute::<SvgNode>(AId::ClipPath) {
-        clip_path = super::clippath::convert(link, state, object_bbox, cache);
+    if let Some(link) = node
+        .attribute::<SvgNode>(AId::ClipPath)
+        .filter(|link| link.tag_name() == Some(EId::ClipPath))
+    {
+        clip_path = super::clippath::convert(link, state, &object_bbox, cache);
         if clip_path.is_none() {
             return None;
         }
@@ -915,7 +799,7 @@ pub(crate) fn convert_group(
     let mut mask = None;
     if state.parent_clip_path.is_none() {
         if let Some(link) = node.attribute::<SvgNode>(AId::Mask) {
-            mask = super::mask::convert(link, state, object_bbox, cache);
+            mask = super::mask::convert(link, state, &object_bbox, cache);
             if mask.is_none() {
                 return None;
             }
@@ -928,7 +812,7 @@ pub(crate) fn convert_group(
             if node.attribute(AId::Filter) == Some("none") {
                 // Do nothing.
             } else if node.has_attribute(AId::Filter) {
-                if let Ok(f) = super::filter::convert(node, state, object_bbox, cache) {
+                if let Ok(f) = super::filter::convert(node, state, object_bbox(), cache) {
                     filters = f;
                 } else {
                     // A filter that not a link or a filter with a link to a non existing element.
@@ -970,9 +854,6 @@ pub(crate) fn convert_group(
     g.mask = mask;
     g.filters = filters;
 
-    // Must be called after we set Group::filters
-    g.calculate_bounding_boxes();
-
     Some(g)
 }
 
@@ -988,13 +869,14 @@ fn convert_path(
         return;
     }
 
+    let visibility: Visibility = node.find_attribute(AId::Visibility).unwrap_or_default();
+    if state.parent_clip_path.is_some() && visibility != Visibility::Visible {
+        return;
+    }
+
     let has_bbox = tiny_skia_path.bounds().width() > 0.0 && tiny_skia_path.bounds().height() > 0.0;
     let mut fill = super::style::resolve_fill(node, has_bbox, state, cache);
     let mut stroke = super::style::resolve_stroke(node, has_bbox, state, cache);
-    if let Some(stroke) = stroke.as_mut() {
-        scale_dashes_to_path_length(node, &tiny_skia_path, stroke);
-    }
-    let visibility: Visibility = node.find_attribute(AId::Visibility).unwrap_or_default();
     let mut visible = visibility == Visibility::Visible;
     let rendering_mode: ShapeRendering = node
         .find_attribute(AId::ShapeRendering)
@@ -1013,8 +895,8 @@ fn convert_path(
     }
 
     if let Some(fill) = fill.as_mut() {
-        if let Some(ContextElement::PathNode(context_transform, context_bbox)) =
-            fill.context_element
+        if let (Some(ContextElement::PathNode), Some((context_transform, context_bbox))) =
+            (fill.context_element, state.context_path)
         {
             process_paint(
                 &mut fill.paint,
@@ -1022,7 +904,7 @@ fn convert_path(
                 context_transform,
                 context_bbox.map(|r| r.to_rect()),
                 path_transform,
-                tiny_skia_path.bounds(),
+                Some(tiny_skia_path.bounds()),
                 cache,
             );
             fill.context_element = None;
@@ -1030,8 +912,9 @@ fn convert_path(
     }
 
     if let Some(stroke) = stroke.as_mut() {
-        if let Some(ContextElement::PathNode(context_transform, context_bbox)) =
-            stroke.context_element
+        super::style::calibrate_path_dashes(node, &tiny_skia_path, stroke);
+        if let (Some(ContextElement::PathNode), Some((context_transform, context_bbox))) =
+            (stroke.context_element, state.context_path)
         {
             process_paint(
                 &mut stroke.paint,
@@ -1039,7 +922,7 @@ fn convert_path(
                 context_transform,
                 context_bbox.map(|r| r.to_rect()),
                 path_transform,
-                tiny_skia_path.bounds(),
+                Some(tiny_skia_path.bounds()),
                 cache,
             );
             stroke.context_element = None;
@@ -1060,16 +943,17 @@ fn convert_path(
             .and_then(|r| r.to_non_zero_rect());
 
         let fill = fill.clone().map(|mut f| {
-            f.context_element = Some(ContextElement::PathNode(path_transform, bbox));
+            f.context_element = Some(ContextElement::PathNode);
             f
         });
 
         let stroke = stroke.clone().map(|mut s| {
-            s.context_element = Some(ContextElement::PathNode(path_transform, bbox));
+            s.context_element = Some(ContextElement::PathNode);
             s
         });
 
         marker_state.context_element = Some((fill, stroke));
+        marker_state.context_path = Some((path_transform, bbox));
 
         marker::convert(
             node,
@@ -1078,15 +962,14 @@ fn convert_path(
             cache,
             &mut marker_group,
         );
-        marker_group.calculate_bounding_boxes();
         marker = Some(marker_group);
     }
 
     // Nodes generated by markers must not have an ID. Otherwise we would have duplicates.
-    let id = if state.parent_markers.is_empty() {
-        node.element_id().to_string()
+    let id = if !state.inside_marker {
+        node.element_id().into()
     } else {
-        String::new()
+        Box::default()
     };
 
     let path = Path::new(
@@ -1099,11 +982,6 @@ fn convert_path(
         tiny_skia_path,
         path_transform,
     );
-
-    let path = match path {
-        Some(v) => v,
-        None => return,
-    };
 
     match (raw_paint_order.order, marker) {
         ([PaintOrderKind::Markers, _, _], Some(markers_node)) => {
@@ -1129,7 +1007,7 @@ fn append_single_paint_path(paint_order_kind: PaintOrderKind, path: &Path, paren
             if path.fill.is_some() {
                 let mut fill_path = path.clone();
                 fill_path.stroke = None;
-                fill_path.id = String::new();
+                fill_path.id = Box::default();
                 parent.children.push(Node::Path(Box::new(fill_path)));
             }
         }
@@ -1137,7 +1015,7 @@ fn append_single_paint_path(paint_order_kind: PaintOrderKind, path: &Path, paren
             if path.stroke.is_some() {
                 let mut stroke_path = path.clone();
                 stroke_path.fill = None;
-                stroke_path.id = String::new();
+                stroke_path.id = Box::default();
                 parent.children.push(Node::Path(Box::new(stroke_path)));
             }
         }
@@ -1196,33 +1074,4 @@ impl SvgNode<'_, '_> {
 
         transform
     }
-}
-
-/// `pathLength` (SVG 2 §9.2 "The 'pathLength' attribute"): the author's
-/// path length rescales the dash distances by `computed / author` length,
-/// as Blink `SVGGeometryElement::PathLengthScaleFactor`. A zero author
-/// length is an infinite factor: every positive dash covers the whole path,
-/// so a pattern starting with a positive dash strokes solid.
-fn scale_dashes_to_path_length(node: SvgNode, path: &tiny_skia_path::Path, stroke: &mut Stroke) {
-    let Some(author) = node.attribute::<f32>(AId::PathLength) else {
-        return;
-    };
-    if !author.is_finite() || author < 0.0 || stroke.dasharray.is_none() {
-        return;
-    }
-    let computed = super::text::path_length_with(path, 0.01);
-    if computed <= 0.0 {
-        return;
-    }
-    if author == 0.0 {
-        if stroke.dasharray.as_ref().is_some_and(|d| d[0] > 0.0) {
-            stroke.dasharray = None;
-        }
-        return;
-    }
-    let k = (computed / author as f64) as f32;
-    if let Some(d) = stroke.dasharray.as_mut() {
-        d.iter_mut().for_each(|v| *v *= k);
-    }
-    stroke.dashoffset *= k;
 }

@@ -90,7 +90,12 @@ pub fn warm_all(window: &mut gpui::Window) {
 }
 
 fn rasterize(bytes: &[u8], light: bool) -> Option<Arc<RenderImage>> {
-    let tree = usvg::Tree::from_data(bytes, &usvg::Options::default()).ok()?;
+    let tree = usvg::Tree::from_data(
+        bytes,
+        &usvg::Options::default(),
+        &usvg::Resolvers::default(),
+    )
+    .ok()?;
     let mut pixmap = resvg::tiny_skia::Pixmap::new(SIZE, SIZE)?;
     let size = tree.size();
     let scale = (SIZE as f32 / size.width()).min(SIZE as f32 / size.height());
