@@ -24,6 +24,7 @@ use crate::host_link::ShellEvent;
 use crate::root::RootView;
 use crate::web::held;
 use arrivals::Arrival;
+pub(super) use arrivals::PATIENCE;
 use gpui::{Context, ScrollHandle, point, px};
 use hold::{Held, Slides};
 use places::Place;

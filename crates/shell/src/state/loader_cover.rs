@@ -2,6 +2,9 @@
 //! announced; a longer one has one sign until its end; what is there then is
 //! shown at once, without a sign fading over it.
 
+use super::zen::PATIENCE;
+use crate::host::webview_documents::CHAT_VIEW_ID;
+use crate::root::RootView;
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -17,7 +20,9 @@ pub(super) enum CoverFrame {
 }
 
 /// The choice of a chat: when it began and when the page had the chat. The chat
-/// before stays on the screen for `quiet`.
+/// before stays on the screen for `quiet`, unless the window has only an `old`
+/// picture of the page: that one is never shown, and not waited for longer than
+/// for a page of the canvas.
 ///
 /// Молча снимать шторку по сроку нельзя: это открыло бы содержимое, которое чат
 /// так и не подтвердил, — прежнюю сессию под новой подсветкой. Поэтому по сроку
@@ -26,11 +31,32 @@ pub(super) fn cover_step(
     cover: Option<(Instant, Option<Instant>)>,
     timeout: Duration,
     quiet: Duration,
+    old: bool,
 ) -> CoverFrame {
-    match cover {
-        Some((began, None)) if began.elapsed() >= timeout => CoverFrame::Failed,
-        Some((began, None)) if began.elapsed() >= quiet => CoverFrame::Shown,
+    let Some((began, there)) = cover else {
+        return CoverFrame::Hidden;
+    };
+    let old = old && there.is_none_or(|at| at.elapsed() < PATIENCE);
+    match there {
+        None if began.elapsed() >= timeout => CoverFrame::Failed,
+        Some(_) if !old => CoverFrame::Hidden,
+        _ if began.elapsed() >= quiet => CoverFrame::Shown,
+        _ if old => CoverFrame::Quiet,
         _ => CoverFrame::Hidden,
+    }
+}
+
+impl RootView {
+    /// Срок по этапу (`chat_switch_retry.rs`): 2,5 с до принятия переключения,
+    /// дольше — пока страница догоняет принятое.
+    pub(super) fn chat_cover_frame(&self) -> CoverFrame {
+        let quiet = if self.cover_skip_grace {
+            Duration::ZERO
+        } else {
+            kamin_metrics::WAIT_QUIET
+        };
+        let old = crate::web::outdated::shows_old(CHAT_VIEW_ID);
+        cover_step(self.chat_cover, self.cover_timeout(), quiet, old)
     }
 }
 
@@ -43,7 +69,24 @@ mod cover_tests {
     fn step(age_ms: u64, there: bool, quiet: Duration) -> CoverFrame {
         let began = Instant::now() - Duration::from_millis(age_ms);
         let cover = Some((began, there.then(Instant::now)));
-        super::cover_step(cover, Duration::from_millis(2500), quiet)
+        super::cover_step(cover, Duration::from_millis(2500), quiet, false)
+    }
+
+    #[test]
+    fn a_picture_from_before_is_never_shown() {
+        let ago = |ms| Instant::now() - Duration::from_millis(ms);
+        let step = |began, there: Option<u64>| {
+            let cover = Some((ago(began), there.map(ago)));
+            super::cover_step(cover, Duration::from_millis(2500), QUIET, true)
+        };
+        assert_eq!(step(0, None), CoverFrame::Quiet, "a short wait has no sign");
+        assert_eq!(step(1000, None), CoverFrame::Shown);
+        assert_eq!(step(3000, None), CoverFrame::Failed);
+        // The page has the chat, and the window not yet its new picture.
+        assert_eq!(step(100, Some(50)), CoverFrame::Quiet);
+        assert_eq!(step(1000, Some(900)), CoverFrame::Shown);
+        // A page that never says so is not covered for ever.
+        assert_eq!(step(3000, Some(2000)), CoverFrame::Hidden);
     }
 
     #[test]

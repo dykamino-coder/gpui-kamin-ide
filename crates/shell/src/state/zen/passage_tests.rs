@@ -5,6 +5,7 @@ use crate::events::ZenEvent;
 use crate::host::webview_documents::{CHAT_VIEW_ID, chat_view_of};
 use crate::host_link::ShellEvent;
 use crate::root::RootView;
+use crate::state::loader_cover::CoverFrame;
 use crate::web::{held, outdated};
 use gpui::{AppContext as _, Entity, TestAppContext};
 
@@ -118,5 +119,22 @@ fn the_way_back_waits_for_the_panel_of_the_chat(cx: &mut TestAppContext) {
         root.change_zen(ZenEvent::Current(CHAT_VIEW_ID.into()), cx);
         assert!(!root.zen_shown());
         assert_eq!(root.active_session().map(String::as_str), Some("passage-h"));
+        // And a late one stands under its cover.
+        root.change_zen(ZenEvent::Toggle, cx);
+        outdated::missed(CHAT_VIEW_ID, 8);
+        root.change_zen(ZenEvent::Toggle, cx);
+    });
+    cx.executor().advance_clock(LIMIT);
+    cx.run_until_parked();
+    root.update(cx, |root, cx| {
+        assert!(!root.zen_shown());
+        assert_eq!(root.chat_cover_frame(), CoverFrame::Quiet);
+        // The page had this chat all along, its picture is still the old one.
+        let now = std::time::Instant::now();
+        root.chat_cover = Some((now, Some(now)));
+        assert_eq!(root.chat_cover_frame(), CoverFrame::Quiet);
+        assert!(outdated::current(CHAT_VIEW_ID, 8));
+        root.change_zen(ZenEvent::Current(CHAT_VIEW_ID.into()), cx);
+        assert_eq!(root.chat_cover_frame(), CoverFrame::Hidden);
     });
 }
