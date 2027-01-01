@@ -75,8 +75,18 @@ export function selectChatTab(bridge: Pick<KaminBridgeApi, 'switchTab'>, id: str
 }
 
 type Receipt = { choice?: number; request?: string }
+// При создании хост сообщает о переключении до ответа на запрос. Браузер
+// подтвердит выбор отдельно, если человек за это время не выбрал другой чат.
+const openingTabs = new Set<string>()
+export function beginTabOpen() {
+  const tabId = mintTabId()
+  openingTabs.add(tabId)
+  return { tabId, done: () => openingTabs.delete(tabId) }
+}
+
 /** Only the answer to this action settles it. Older peers echo only the tab. */
 export function applyTabSwitch(tabId: string | null, seq?: number, generation = 0, receipt?: Receipt): boolean {
+  if (tabId && openingTabs.has(tabId) && !receipt?.request && !receipt?.choice) return false
   const pick = generation > order.generation ? null : pendingPick.peek()
   if (receipt?.choice) {
     if (receipt.choice < latestChoice) return false

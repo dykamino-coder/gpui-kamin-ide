@@ -9,6 +9,7 @@ import type { Panel } from '@kamin/bridge-contracts/workspace-shell'
 import { Mark } from '../components/common/Mark'
 import { ChatRoot } from '../roots/ChatRoot'
 import { WorkspaceWelcome } from './shell/WorkspaceWelcome'
+import { OpeningDrafts } from './shell/OpeningDrafts'
 import { WorkspaceConsole, useSettingsPanels } from './shell/DeferredPanels'
 import { AgentsPanel, type AgentSection } from './shell/AgentsPanel'
 import { CommandPalette, type WorkspaceCommand } from './shell/CommandPalette'
@@ -99,7 +100,10 @@ export function WorkspaceShell({ signOut }: { signOut: () => void }) {
     ] : []),
   ]
   return <div id="app-wrapper" class={compact ? 'ws-shell ws-compact' : 'ws-shell'} style={{ '--ws-sidebar-width': `${state.sidebarWidth}px` }}>
-    <div class="ws-notices" aria-live="polite">{toasts.value.map(notice => <div role="status" key={notice.id}>{notice.engine && <><EngineIcon engine={notice.engine} />{' '}</>}<strong>{notice.title}</strong><p>{notice.message}</p><Button size="icon" variant="ghost" aria-label="Dismiss notification" onClick={() => dismissToast(notice.id)}><i class="fas fa-xmark" /></Button></div>)}</div>
+    <div class="ws-notices" aria-live="polite">
+      <OpeningDrafts />
+      {toasts.value.map(notice => <div role="status" key={notice.id}>{notice.engine && <><EngineIcon engine={notice.engine} />{' '}</>}<strong>{notice.title}</strong><p>{notice.message}</p><Button size="icon" variant="ghost" aria-label="Dismiss notification" onClick={() => dismissToast(notice.id)}><i class="fas fa-xmark" /></Button></div>)}
+    </div>
     <header class="ws-topbar">
       <div class="ws-logo" title="KBridge"><Mark size={32} /></div>
       <div class="ws-chat-strip">

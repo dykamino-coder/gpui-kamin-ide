@@ -1,84 +1,113 @@
-//! A chat that is not open yet is opened by the host: until then the keyboard
-//! is on the button that was pressed. What the person types meanwhile is for
-//! that chat, and stands in its field before the first letter that goes there itself.
+//! Клавиатурой владеет только последнее открытие. Более ранние запросы
+//! сохраняют свой текст до ответа хоста, даже если их поля не появятся.
+import { signal } from '@preact/signals'
 import { chatWriter, letter, resumeChat } from '../../lib/chat-focus'
 import { returnToDraft } from '../../lib/draft-owner'
+import { draftTab } from '../../lib/input-draft-port'
 import { insertTyped } from '../../lib/typed-text'
 import { activeTabId } from '../../signals/tabs'
 
 const FIELDS = 'input,textarea,select,[contenteditable=true]'
-/** The chat's own tries to take the keyboard are over by then (useAutoFocusOnTabSwitch). */
+// Последняя попытка useAutoFocusOnTabSwitch происходит через 500 мс.
 const SETTLED_MS = 600
 const fieldOf = (target: EventTarget | null): Element | null => target instanceof Element ? target.closest(FIELDS) : null
-
-// The palette still covers the chat when it gives the keyboard back.
 const isWriter = (target: EventTarget | null): boolean =>
   target instanceof Element && (target.id === 'prompt-input' || target === chatWriter())
 
-/** Call with the press. The answer takes the chat that has opened; without one
- * the text goes to the chat on the screen. */
-export function keepTyped(): (chat?: string) => void {
-  const from = activeTabId.peek()
+type Unopened = { target: string; text: string }
+export const unopened = signal<Unopened[]>([])
+export function discardUnopened(draft: Unopened): void {
+  unopened.value = unopened.peek().filter(item => item !== draft)
+}
+
+let release: (() => void) | undefined
+export function leaveOpening(): void { release?.() }
+
+export function keepTyped(destination: string) {
+  leaveOpening()
   const opener = document.activeElement
+  const from = activeTabId.peek()
   let text = ''
   let chat: string | undefined
-  let over = false
-  const put = (to: string | null | undefined): void => {
-    if (to && text) returnToDraft(to, crypto.randomUUID(), { text, attachments: [] })
-    text = ''
-  }
   let settled: ReturnType<typeof setTimeout> | undefined
-  const end = (): void => {
-    over = true
-    clearTimeout(settled)
-    document.removeEventListener('keydown', key, true)
-    document.removeEventListener('focusin', focused, true)
-    document.removeEventListener('pointerdown', pressed, true)
+
+  // Повтор забирает один черновик и только для того же действия и проекта.
+  function claim(target: string): void {
+    destination = target
+    const draft = unopened.peek().find(item => item.target === target)
+    if (!draft) return
+    text = draft.text + text
+    discardUnopened(draft)
   }
-  /** A window over the page, the folder to choose for one, or what stands in the panels. */
+
+  function end(): void {
+    if (release === end) {
+      release = undefined
+      clearTimeout(settled)
+      document.removeEventListener('keydown', key, true)
+      document.removeEventListener('focusin', focused, true)
+      document.removeEventListener('pointerdown', pressed, true)
+    }
+    if (chat && text) {
+      returnToDraft(chat, crypto.randomUUID(), { text, attachments: [] })
+      text = ''
+    }
+  }
+
   function elsewhere(target: EventTarget | null): boolean {
     const modal = document.querySelector('[aria-modal=true]')
     if (modal && !modal.contains(opener)) return true
     return target !== opener && !isWriter(target) && target instanceof Element &&
       !!target.closest('[role=dialog],dialog,.ws-work-area')
   }
+
   function key(event: KeyboardEvent): void {
     if (elsewhere(event.target)) return
     const field = fieldOf(event.target)
-    // The palette has done its work, and gives the keyboard back to the chat that is being left.
-    if (field && field !== opener && !(isWriter(field) && activeTabId.peek() === from)) return
+    if (field && field !== opener && !isWriter(field)) return
+    // Команда или уведомление тоже могут переключить чат без нажатия на вкладку.
+    if (field && isWriter(field) && activeTabId.peek() !== (chat ?? from)) { end(); return }
     if (letter(event) && event.key.length === 1 && (text || event.key !== ' ')) text += event.key
-    else if (text && event.key === 'Backspace') text = text.slice(0, -1)
-    // The button must not be pressed again by the text, nor the text be sent unseen.
-    else if (!text || event.key !== 'Enter') return
+    else if (event.key === 'Backspace') text = text.slice(0, -1)
+    else if (event.key !== 'Enter') return
     event.preventDefault()
     event.stopPropagation()
   }
-  function focused({ target }: Event): void {
-    if (!isWriter(target) || activeTabId.peek() === from) return
+
+  // Фокус сам по себе не определяет адресата. Он может опередить ответ,
+  // а при смене вкладки прежний обработчик поля ещё может быть подключён.
+  function deliver(target: EventTarget | null): void {
+    if (!chat || chat !== activeTabId.peek() || !isWriter(target)) return
+    if (target instanceof HTMLTextAreaElement && target.id === 'prompt-input') {
+      if (draftTab.has(target) && draftTab.get(target) !== chat) return
+      if (text && insertTyped(target, text)) text = ''
+    }
     end()
-    if (text && target instanceof HTMLTextAreaElement && target.id === 'prompt-input' && insertTyped(target, text)) text = ''
-    put(activeTabId.peek())
   }
-  /** The person goes on in another field. The chat gets its text when it is there. */
+  function focused({ target }: Event): void { deliver(target) }
   function pressed({ target }: Event): void {
-    if (!fieldOf(target)?.matches(':not([role=dialog] *)')) return
-    end()
-    if (chat) put(chat)
+    if (target instanceof Element && target.closest('.ws-session-open,.ws-session-tab')) end()
+    else if (fieldOf(target)?.matches(':not([role=dialog] *)')) end()
   }
+
+  claim(destination)
+  release = end
   document.addEventListener('keydown', key, true)
   document.addEventListener('focusin', focused, true)
   document.addEventListener('pointerdown', pressed, true)
-  return (opened) => {
-    chat = opened
-    if (!opened) end()
-    // The chat on the screen was chosen again, or has its keyboard already.
-    else if (opened === from) { end(); resumeChat() }
-    else if (!over) {
-      // A card, another panel or the list may stand where the field would be.
-      settled = setTimeout(() => { end(); put(opened) }, SETTLED_MS)
-      return
-    }
-    put(opened ?? activeTabId.peek())
+  return {
+    claim,
+    finish(opened: string | undefined, alreadyActive: boolean) {
+      chat = opened
+      if (!chat) {
+        end()
+        if (text) unopened.value = [...unopened.peek(), { target: destination, text }]
+        return
+      }
+      if (release !== end || chat !== activeTabId.peek()) { end(); return }
+      if (alreadyActive) deliver(document.activeElement)
+      if (release === end && chat === from) { end(); resumeChat(); return }
+      if (release === end) settled = setTimeout(end, SETTLED_MS)
+    },
   }
 }
