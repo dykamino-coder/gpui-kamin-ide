@@ -9,7 +9,7 @@ pub(crate) mod tree;
 
 pub(crate) use fit::{FitTabs, Unused, fit_tabs};
 pub(crate) use over::over_page;
-pub(crate) use switch::{SWITCH_INSET, switch, switch_cell, switch_item, switch_strip};
+pub(crate) use switch::{switch, switch_item, switch_strip};
 pub(crate) use tab::{
     TAB_GAP, bare_width, close, label, named_width, pinned, tab, tab_strip, tab_width, tabs,
     unsaved,

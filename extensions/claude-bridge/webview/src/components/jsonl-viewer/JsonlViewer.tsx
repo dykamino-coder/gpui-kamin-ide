@@ -41,7 +41,7 @@ import { useFilledViewport } from './useFilledViewport'
 import { useNearRows } from './useNearRows'
 import { pageRange, useOlderPages } from './useOlderPages'
 import { useRestingTail } from './useRestingTail'
-import { openingTabs } from '../../signals/tab-load'
+import { copyComes, openingTabs } from '../../signals/tab-load'
 import { FeedFrame, QuietWait, useOldFrame } from './open-frame'
 import { railState } from './rail-groups'
 import { useShownChat } from './useShownChat'
@@ -72,7 +72,9 @@ export function JsonlViewer(): JSX.Element {
   // inputs stay the same keeps the closures of an old render. So no closure of
   // this component may use a list of rows: it would hold the whole history the
   // reader once scrolled through (INC-2026-0177).
-  const opening = !!currentTabId && openingTabs.value.has(currentTabId)
+  const copyAwaited = !!currentTabId && copyComes(currentTabId, getJsonlEntries(currentTabId))
+  const copyLate = useLongWait(copyAwaited && currentTabId, HISTORY_LATE_MS)
+  const opening = !!currentTabId && (openingTabs.value.has(currentTabId) || (copyAwaited && !copyLate))
   const currentEntries = currentTabId && !opening ? getJsonlEntries(currentTabId) : NO_ROWS
   const held = currentEntries.length
   // While the first rows are prepared behind the cover, the screen has none.

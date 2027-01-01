@@ -89,6 +89,7 @@ pub(crate) fn tabs_slot(
         .min_w(px(0.))
         .h_full()
         .px(px(if state.room.full() { m::SPACE_2 } else { 0.0 }))
+        .mr(px(crate::ui::zen_button::switch_room(state.switch_out)))
         .children(tabs)
         .text_color(rgba(p.text_muted))
         .into_any_element()

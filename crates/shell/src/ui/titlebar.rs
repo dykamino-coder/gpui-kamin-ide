@@ -40,10 +40,6 @@ impl Room {
     pub(crate) fn full(self) -> bool {
         self.0 >= MIN_STRIP + 7.0 * m::ICON_BUTTON_TITLEBAR
     }
-
-    pub(super) fn zen_labels(self) -> bool {
-        self.0 >= MIN_STRIP + 13.0 * m::ICON_BUTTON_TITLEBAR
-    }
 }
 
 pub struct TitlebarState {
@@ -60,7 +56,8 @@ pub struct TitlebarState {
     /// Or are on their way there.
     pub zen_wanted: bool,
     pub zen_console: bool,
-    pub switch_width: f32,
+    /// How far the switch of Zen has come out of its button, 0 to 1.
+    pub switch_out: f32,
     pub tx: smol::channel::Sender<crate::host_link::ShellEvent>,
 }
 
@@ -118,20 +115,7 @@ pub fn titlebar(
         .child(probe_area("titlebar"))
         .child(crate::ui::tabs::chip_style::TABS.ground())
         .child(crate::ui::titlebar_content::left_cluster(p, &state))
-        // Keep the fractional width of the folding switch out of the layout
-        // of the caption buttons, including at fractional display scales.
-        .child(
-            div()
-                .flex()
-                .flex_1()
-                .min_w(px(0.0))
-                .h_full()
-                .items_center()
-                .child(crate::ui::titlebar_content::tabs_slot(p, &state, tabs))
-                .when(state.switch_width > 0.0, |row| {
-                    row.child(crate::ui::zen_button::switch(&state, p))
-                }),
-        )
+        .child(crate::ui::titlebar_content::tabs_slot(p, &state, tabs))
         .child(crate::ui::tabs::chip_style::TABS.layer())
         .child(crate::ui::titlebar_right::right_cluster(p, &state, window))
 }
@@ -146,7 +130,10 @@ mod tests {
             let room = Room::new(viewport, Some(800.0));
             assert!(room.0 >= MIN_STRIP - 0.01);
             assert!(!room.tools());
-            assert!(Room::new(viewport, None).tools());
+            let zen = Room::new(viewport, None);
+            assert!(zen.tools(), "the way back at {percent} %");
+            let taken = 3.0 * m::ICON_BUTTON_TITLEBAR + crate::ui::zen_button::SWITCH_W;
+            assert!(zen.0 >= MIN_STRIP + taken, "the switch at {percent} %");
         }
         assert_eq!(sidebar_width(1600.0, 300.0), 300.0);
     }

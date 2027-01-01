@@ -4,6 +4,7 @@ use super::head::{BUTTONS, ring};
 use super::hold::Held;
 use super::order::ordered;
 use super::places::{Place, places};
+use super::tint_line::tint_line;
 use crate::activity::DynView;
 use crate::host::webview_documents::chat_view_of;
 use crate::root::RootView;
@@ -199,9 +200,11 @@ impl RootView {
         let page = div()
             .relative()
             .size_full()
+            .children(tint_line(session, active, p))
             .children(page)
             .when(veil > 0.0, |chat| {
-                chat.child(super::stay::cover(session.name.clone(), veil, p))
+                let line = tint_line(session, active, p);
+                chat.child(super::stay::cover(session.name.clone(), line, veil, p))
             })
             .into_any_element();
         let (id, of) = (session.id.clone(), view.clone());
@@ -237,7 +240,7 @@ impl RootView {
             .on_scroll_wheel(|_, _, cx| cx.stop_propagation())
             .child(crate::ui::card::chat(
                 p,
-                ring(session, active, p),
+                ring(active, p),
                 (loose, at.x > 0.0),
                 page,
             ))

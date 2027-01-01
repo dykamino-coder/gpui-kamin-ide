@@ -7,7 +7,7 @@ import { clearRefillDebt, getJsonlEntries, tabNeedsRefill } from '../../signals/
 import { setReplayProgress } from '../../signals/replay-progress'
 import { markOpen } from '../../signals/open-timeline'
 import { isClosedTab } from '../../signals/tab-connection-reconcile'
-import { completedReplays, earlierPrompts, clearTabLoad, failTabLoad, OFFLINE_HISTORY_REASON, openingTab, openingTabs, setPartialHistory, setUsageStart, tabLoadFailures, UNKNOWN_TAB_REASON, UNREAD_HISTORY_REASON } from '../../signals/tab-load'
+import { completedReplays, copyComes, earlierPrompts, clearTabLoad, failTabLoad, OFFLINE_HISTORY_REASON, openingTab, openingTabs, setCopyEnd, setPartialHistory, setUsageStart, tabLoadFailures, UNKNOWN_TAB_REASON, UNREAD_HISTORY_REASON } from '../../signals/tab-load'
 import { startReplayDue, takeStartReplay } from '../../lib/start-state'
 import { firstScreenShown } from '../../lib/first-screen'
 
@@ -31,6 +31,8 @@ export function useJsonlReplay(
           const pending = status.replayComplete === false && !status.compacted && !status.historyOffline
           openingTab(tabId, pending && (openingTabs.peek().has(tabId) || (!!status.opening && !getJsonlEntries(tabId).length)))
         }
+        // The page's own replay begins without it, and its rows are all there are.
+        if (status?.copyEnd !== undefined || status?.replayComplete !== undefined || status?.historyOffline || status?.compacted) setCopyEnd(tabId, status.copyEnd)
         if (status?.compacted || status?.replayComplete === false || status?.historyOffline) completedReplays.delete(tabId)
         markOpen(tabId, 'replay-status')
         const p = status?.replayProgress
@@ -59,8 +61,8 @@ export function useJsonlReplay(
           return
         }
         if (!status?.replayComplete) return
-        // The rows of the copy are still being read for this page, which has asked for them.
-        if (status.copyHoldsMore && !getJsonlEntries(tabId).length) return
+        // This page has asked for the rows of the copy.
+        if (copyComes(tabId, getJsonlEntries(tabId))) return
         markOpen(tabId, 'replay-complete')
         // "Nothing will come" for a tab the host does not hold is a failure to
         // show, not an empty conversation.

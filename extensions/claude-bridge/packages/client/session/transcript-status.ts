@@ -17,9 +17,10 @@ export interface JsonlStatus {
   /** True when all historical JSONL entries have been sent (replay phase is done).
    * Renderer can now distinguish historical agents from live ones. */
   replayComplete?: boolean
-  /** With replayComplete: the server sent what follows the copy on this
-   *  computer. The rows of the copy come with the answer to a page's request. */
-  copyHoldsMore?: boolean
+  /** Before the rows of a replay and with its end: the server sends what
+   *  follows this offset, the end of the copy on this computer. The rows of
+   *  the copy come with the answer to a page's request. */
+  copyEnd?: number
   /** A complete local replay follows in several frames. Draw it as one. */
   opening?: boolean
   /** Agent replay events from before a verified opening window. */

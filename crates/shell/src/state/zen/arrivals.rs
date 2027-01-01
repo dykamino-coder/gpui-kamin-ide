@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 /// A page can fail to announce itself. Hand the wait back to its normal
 /// panel after this, or sooner if its document has already loaded.
 const OPEN_LIMIT: Duration = Duration::from_secs(8);
-pub(super) const PATIENCE: Duration = Duration::from_millis(1500);
+pub(in crate::state) const PATIENCE: Duration = Duration::from_millis(1500);
 // Nine simultaneous first layouts blocked a renderer for hundreds of
 // milliseconds on software rendering. Three keep the pipeline occupied.
 const PARALLEL: usize = 3;

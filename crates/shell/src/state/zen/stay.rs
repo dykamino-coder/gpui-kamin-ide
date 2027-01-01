@@ -162,12 +162,19 @@ impl RootView {
     }
 }
 
-/// Stands on one chat until it is there: its name is where the page has it.
-pub(super) fn cover(name: String, opacity: f32, p: &'static Palette) -> AnyElement {
+/// Stands on one chat until it is there: its name and the `line` of its colour
+/// are where the page has them.
+pub(super) fn cover(
+    name: String,
+    line: Option<AnyElement>,
+    opacity: f32,
+    p: &'static Palette,
+) -> AnyElement {
     crate::ui::webview_body::panel_overlay()
         .rounded(px(kamin_metrics::panel_body_radius()))
         .opacity(opacity)
         .child(crate::backdrop::panel_ground(p))
+        .children(line)
         .child(
             div()
                 .relative()

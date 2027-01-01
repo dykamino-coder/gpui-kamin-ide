@@ -7,7 +7,7 @@ use gpui::prelude::*;
 use gpui::{Div, SharedString, div, px};
 use kamin_theme::Palette;
 
-pub(crate) const SWITCH_INSET: f32 = 2.0;
+const SWITCH_INSET: f32 = 2.0;
 const EDGE: f32 = 9.0;
 const KNOB: f32 = EDGE - SWITCH_INSET;
 
@@ -42,8 +42,8 @@ pub(crate) fn switch_item(
     switch_cell(strip, id.clone(), on, p).child(strip.label(id, text.into(), rgba(p.text_primary)))
 }
 
-/// A segment with custom content, such as a sign and an optional label.
-pub(crate) fn switch_cell(
+/// Its ground and edges without the words.
+fn switch_cell(
     strip: Strip,
     id: SharedString,
     on: bool,
