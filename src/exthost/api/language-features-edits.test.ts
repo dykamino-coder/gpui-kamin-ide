@@ -65,7 +65,7 @@ describe("LanguageFeatures — rename / code actions / semantic tokens (B6l–B6
       provideWorkspaceSymbols: (q) => [new SymbolInformation(`sym:${q}`, SymbolKind.Function, "Mod", new Location(URI.file("/t/a.ts"), new Range(1, 0, 1, 4)))],
     })
     const syms = await lf.provideWorkspaceSymbols("foo")
-    expect(syms[0]).toMatchObject({ name: "sym:foo", kind: SymbolKind.Function, containerName: "Mod", range: { startLine: 1, startChar: 0, endLine: 1, endChar: 4 } })
-    expect(syms[0]?.uri.replace(/\\/g, "/")).toContain("a.ts")
+    expect(syms?.[0]).toMatchObject({ name: "sym:foo", kind: SymbolKind.Function, containerName: "Mod", range: { startLine: 1, startChar: 0, endLine: 1, endChar: 4 } })
+    expect(syms?.[0]?.uri.replace(/\\/g, "/")).toContain("a.ts")
   })
 })
