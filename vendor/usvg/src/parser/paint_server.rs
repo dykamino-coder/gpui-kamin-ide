@@ -432,7 +432,7 @@ fn resolve_attr<'a, 'input: 'a, T: FromValue<'a, 'input>>(
     node: SvgNode<'a, 'input>,
     name: AId,
 ) -> SvgNode<'a, 'input> {
-    if node.try_attribute::<T>(name).is_some() {
+    if is_specified::<T>(node, name) {
         return node;
     }
 
@@ -470,7 +470,7 @@ fn resolve_lg_attr<'a, 'input: 'a, T: FromValue<'a, 'input>>(
             | (AId::SpreadMethod, EId::RadialGradient)
             | (AId::GradientTransform, EId::LinearGradient)
             | (AId::GradientTransform, EId::RadialGradient) => {
-                if link.try_attribute::<T>(name).is_some() {
+                if is_specified::<T>(link, name) {
                     return link;
                 }
             }
@@ -508,7 +508,7 @@ fn resolve_rg_attr<'a, 'input: 'a, T: FromValue<'a, 'input>>(
             | (AId::SpreadMethod, EId::RadialGradient)
             | (AId::GradientTransform, EId::LinearGradient)
             | (AId::GradientTransform, EId::RadialGradient) => {
-                if link.try_attribute::<T>(name).is_some() {
+                if is_specified::<T>(link, name) {
                     return link;
                 }
             }
@@ -533,7 +533,7 @@ fn resolve_pattern_attr<'a, 'input: 'a, T: FromValue<'a, 'input>>(
             break;
         }
 
-        if link.try_attribute::<T>(name).is_some() {
+        if is_specified::<T>(link, name) {
             return link;
         }
     }
@@ -1126,6 +1126,21 @@ impl Paint {
             _ => Units::UserSpaceOnUse,
         }
     }
+}
+
+/// KaminIDE patch: whether `name` is specified on `node` for `href` inheritance. An empty
+/// `gradientTransform`/`patternTransform` doesn't stop the lookup (WPT
+/// pservers `*-transform-empty-attr`): SVG 2 §14.2.3 inherits only the
+/// attributes the referencing element "does not have defined".
+fn is_specified<'a, 'input: 'a, T: FromValue<'a, 'input>>(
+    node: SvgNode<'a, 'input>,
+    name: AId,
+) -> bool {
+    let empty_transform = matches!(name, AId::GradientTransform | AId::PatternTransform)
+        && node
+            .attribute::<&str>(name)
+            .is_none_or(|v| v.trim().is_empty());
+    !empty_transform && node.try_attribute::<T>(name).is_some()
 }
 
 /// KaminIDE patch: a paint server whose `gradientTransform`/`patternTransform` can't be
