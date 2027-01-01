@@ -3,7 +3,7 @@
 // a page reload mid-turn no readiness is reported yet, and controls with
 // defaults of their own would disagree.
 import { tabPromptReady } from '../signals/connection'
-import { tabWorking } from '../signals/ui'
+import { tabWorking, unconfirmedWork } from '../signals/ui'
 import { linkLost } from '../signals/lost-link'
 import { tabs } from '../signals/tabs'
 import { submissions, type Submission } from '../signals/submissions'
@@ -42,8 +42,8 @@ export function turnBusyFrom(
 }
 
 export function turnBusy(tabId: string | null | undefined): boolean {
-  // A Stop that cannot get through is not offered.
-  if (!tabId || linkLost(tabId)) return false
+  // No Stop that cannot get through, and none for a turn that may have ended.
+  if (!tabId || linkLost(tabId) || unconfirmedWork.value.has(tabId)) return false
   const sent = submissions.value.get(tabId)
   return turnBusyFrom(
     tabs.value.find((tab) => tab.id === tabId)?.status,

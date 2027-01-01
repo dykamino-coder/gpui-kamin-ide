@@ -7,7 +7,9 @@ import { createActivity, listenToActivity } from '../../hooks/bridge-listeners/a
 import { workspaceOnline } from '../../signals/connection'
 import { applyStreamingEntry, getJsonlEntries } from '../../signals/jsonl'
 import { workspaceLink } from '../../signals/lost-link'
-import { tabs } from '../../signals/tabs'
+import { activeTabId, tabs } from '../../signals/tabs'
+import { canShowTurnActivity } from '../../signals/turn-activity'
+import { turnBusy } from '../../lib/turn-busy'
 import { forgetTabSignals } from '../../signals/tab-lifetime'
 import { useTabSend } from '../input-bar/useTabSend'
 import { UnheardStopNotice } from './UnheardStopNotice'
@@ -33,6 +35,7 @@ const shown = () => JSON.stringify(getJsonlEntries('t'))
 
 beforeEach(() => {
   interruptSession.mockClear()
+  activeTabId.value = 't'
   link('connected')
   works(true)
   act(() => render(<Page />, root))
@@ -78,6 +81,18 @@ it('a stop that was lost with its connection is told of once the agent is seen w
   expect(said()).toBe('')
   works(false)
   expect(said()).toBe('')
+})
+
+it('nothing of a turn is claimed while its server has not said whether it runs', () => {
+  act(press)
+  link('connecting')
+  act(() => hear('t', { hookDriven: true, isWorking: true, promptReady: false, unconfirmed: true }))
+  link('connected')
+  expect([turnBusy('t'), canShowTurnActivity.value, said()]).toEqual([false, false, ''])
+  works(false) // it arrived
+  expect([turnBusy('t'), canShowTurnActivity.value, said()]).toEqual([false, true, ''])
+  works(true)
+  expect([turnBusy('t'), canShowTurnActivity.value, said()]).toEqual([true, true, ''])
 })
 
 it('the same when the page lost its workspace, and pressed while it was away', () => {

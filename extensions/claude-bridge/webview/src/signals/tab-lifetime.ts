@@ -11,7 +11,7 @@ import { pickSettled } from './waiting-pick'
 import { cliLinks } from './cli-link'
 import { forgetStop } from './unheard-stop'
 import { setTabCost, setTabUsage } from './session-usage'
-import { pendingPlugins, pickedEffortByTab, tabActivity, tabHibernation, tabWaiting } from './ui'
+import { pendingPlugins, pickedEffortByTab, tabActivity, tabHibernation, tabWaiting, unconfirmedWork } from './ui'
 
 /** Only a closed tab loses this state. Reconnects and history eviction keep it. */
 export function forgetTabSignals(id: string): void {
@@ -34,6 +34,7 @@ export function forgetTabSignals(id: string): void {
     removeTabValue(tabWaiting, id)
     removeTabValue(tabHibernation, id)
     removeTabValue(pendingPlugins, id)
+    removeTabValue(unconfirmedWork, id)
     removeTabValue(cliLinks, id)
     forgetStop(id)
   })

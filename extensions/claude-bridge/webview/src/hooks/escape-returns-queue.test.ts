@@ -18,6 +18,7 @@ vi.mock('../signals/tabs', () => ({ activeTabId: f.active, tabs: f.tabs }))
 vi.mock('../signals/connection', () => ({ tabPromptReady: f.ready }))
 vi.mock('../signals/ui', () => ({
   tabWaiting: { value: new Map() },
+  unconfirmedWork: { value: new Map() },
   tabActivity: f.activity,
   tabWorking: { get value() { return new Map([...f.activity.value].map(([id, a]) => [id, a.isWorking])) } },
 }))
