@@ -34,7 +34,7 @@ import { SESSION_LIMIT_NOTICE, waitingForSessionSlot } from '../../lib/session-a
 import { UsageLimitsRow } from './UsageLimitsRow'
 import { useTabSend } from './useTabSend'
 import { useHeldSend, type HeldSend } from './use-held-send'
-import { HELD_SEND_NOTICE, NOT_CONNECTED_WARNING, sendGate } from './send-gate'
+import { HELD_SEND_NOTICE, NOT_CONNECTED_WARNING, refusesSend, sendGate } from './send-gate'
 import { showToast } from '../../signals/toasts'
 import { sendSizeRefusal } from '../../lib/send-size'
 import { useAutoFocusOnTabSwitch } from './useAutoFocusOnTabSwitch'
@@ -96,8 +96,6 @@ export function InputBar({ children }: { children?: ComponentChildren } = {}): J
   const waking = tab?.dormant === true
   const manual = tab?.manuallyDisconnected === true
   const gate = sendGate(connStatus, isNotReady, waking || manual)
-  // Looks unavailable only where Send does not take the message. A held one goes by itself.
-  const cannotSend = gate === 'not-connected' || !!refusal || !!tab?.resumeNotFound
   const wake = useMemo(() => ({ requested: false }), [tabId, waking])
   function wakeDormant() {
     if (!waking || !tabId || wake.requested) return
@@ -271,7 +269,7 @@ export function InputBar({ children }: { children?: ComponentChildren } = {}): J
 
   return (
     <div
-      class={`input-bar${cannotSend && sendMode !== 'stop' ? ' disabled' : ''}`}
+      class={`input-bar${refusesSend(gate, refusal, tab) && sendMode !== 'stop' ? ' disabled' : ''}`}
       id="input-bar"
       title={isNotReady && sendMode !== 'stop' ? 'Loading the session…' : undefined}
     >
