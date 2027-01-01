@@ -15,7 +15,7 @@ vi.mock('../../lib/storage', () => ({ storage: { batch: (apply: () => void) => a
   setItem: (key: string, value: string) => { disk.storage.set(key, value); disk.persist(key, value) },
   removeItem: (key: string) => disk.storage.delete(key),
 } }))
-vi.mock('../../lib/input-draft-port', () => ({ inputDraftPort: () => disk.port }))
+vi.mock('../../lib/input-draft-port', async original => ({ ...await original<object>(), inputDraftPort: () => disk.port }))
 vi.mock('./useAutoFocusOnTabSwitch', () => ({ useAutoFocusOnTabSwitch() {} }))
 vi.mock('./useAppendToInputBridge', () => ({ useAppendToInputBridge() {} }))
 

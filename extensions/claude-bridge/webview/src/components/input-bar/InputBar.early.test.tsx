@@ -8,7 +8,7 @@ import type { WorkspaceDraft } from '@kamin/bridge-contracts/workspace-draft'
 
 const draft = vi.hoisted(() => ({ port: undefined as InputDraftPort | undefined }))
 vi.mock('../../lib/storage', () => ({ storage: { batch: (apply: () => void) => apply(), getItem: () => null, setItem() {}, removeItem() {} } }))
-vi.mock('../../lib/input-draft-port', () => ({ inputDraftPort: () => draft.port }))
+vi.mock('../../lib/input-draft-port', async original => ({ ...await original<object>(), inputDraftPort: () => draft.port }))
 vi.mock('./useAutoFocusOnTabSwitch', () => ({ useAutoFocusOnTabSwitch() {} }))
 vi.mock('./useAppendToInputBridge', () => ({ useAppendToInputBridge() {} }))
 
