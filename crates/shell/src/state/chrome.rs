@@ -34,6 +34,7 @@ impl RootView {
                 room,
                 named_tools: panels.full(),
                 zen,
+                zen_wanted: self.zen_wanted(),
                 zen_console: self.zen.console,
                 switch_width: self.zen.switch.show(zen, window, cx),
                 layout_popover_open: self.layout_popover,

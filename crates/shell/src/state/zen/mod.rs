@@ -10,6 +10,7 @@ mod head;
 mod hold;
 mod lane;
 mod order;
+mod passage;
 mod places;
 mod rename;
 mod reveal;
@@ -35,6 +36,7 @@ pub(crate) struct Zen {
     pub on: bool,
     pub console: bool,
     pub switch: crate::ui::motion::layout::Fold,
+    passage: Option<passage::Passage>,
     scroll: ScrollHandle,
     /// The sessions in the order the person gave them.
     order: Vec<String>,
@@ -115,11 +117,8 @@ impl RootView {
             ZenEvent::Toggle => {
                 // By what is on the screen: Customize covers a mode that is on,
                 // and without an open chat there is none to come to.
-                let on = !self.zen_shown() && self.has_open_chat();
-                if on {
-                    self.cz.customize_open = false;
-                }
-                self.set_zen(on, cx);
+                let on = !self.zen_wanted() && self.has_open_chat();
+                self.zen_goes(on, None, cx);
             }
             ZenEvent::Console(console) => {
                 if !self.zen_shown() || self.zen.console == console {
@@ -174,12 +173,8 @@ impl RootView {
                     self.zen.there.insert(view, page);
                 }
             }
-            ZenEvent::Alone(id) => {
-                self.set_zen(false, cx);
-                if self.active_session() != Some(&id) {
-                    self.apply_sessions(ShellEvent::ActivateSession(id), cx);
-                }
-            }
+            ZenEvent::Current(view) => self.zen_page_is_current(&view, cx),
+            ZenEvent::Alone(id) => self.zen_goes(false, Some(id), cx),
         }
     }
 

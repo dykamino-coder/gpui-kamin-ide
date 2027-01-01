@@ -250,6 +250,13 @@
       },function(e){console.warn('KaminIDE ACK batch failed',batch.length,e)})
       .then(function(){acking=false;flushAcks()});
   }
+  // The host has given the page all it missed while hidden. The second frame from
+  // now follows the one with that on it: only then is the picture a new one.
+  function current(mark){
+    requestAnimationFrame(function(){requestAnimationFrame(function(){
+      fetch('/__ipc',{method:'POST',body:JSON.stringify({__kaminCurrent:mark,__view:V,document:d})}).catch(function(){});
+    })});
+  }
   function matches(e){return target&&e.owner===target.owner&&e.document===target.document}
   function D(e){
     // Once reverse delivery has failed, reject BEFORE any extension listener can run.
@@ -274,7 +281,9 @@
       var args=e.msg.args;
       selected=args&&args[3]&&args[3].session?args:null;
     }
-    window.dispatchEvent(new MessageEvent('message',{data:e.msg}));ack(e,true);
+    if(e.msg&&typeof e.msg.__kaminCurrent==='number')current(e.msg.__kaminCurrent);
+    else window.dispatchEvent(new MessageEvent('message',{data:e.msg}));
+    ack(e,true);
   }
   if(!ready){document.addEventListener('DOMContentLoaded',function(){
     ready=true;signalReady();var batch=q;q=[];qBytes=0;for(var j=0;j<batch.length;j++)D(batch[j]);

@@ -121,4 +121,5 @@ pub fn ensure_html_view(view_id: &str) {
 pub(super) fn forget(id: &str) {
     HIDDEN_AT.lock().unwrap().remove(id);
     page_head::foot::forget(id);
+    outdated::forget(id);
 }

@@ -3,7 +3,7 @@
 
 use super::Zen;
 use crate::host::webview_documents::{chat_view_of, has_html};
-use crate::web::PanelLoad;
+use crate::web::{PanelLoad, outdated};
 use std::time::{Duration, Instant};
 
 /// A page can fail to announce itself. Hand the wait back to its normal
@@ -59,6 +59,11 @@ impl Arrival {
 }
 
 impl Zen {
+    /// Its chat stands on the page, and the picture is not from before.
+    fn is_here(&self, view: &str) -> bool {
+        self.there.contains_key(view) && !outdated::shows_old(view)
+    }
+
     pub(super) fn resume_arrivals(&mut self) {
         self.late
             .retain(|id, _| crate::web::panel_load(id) != PanelLoad::Untracked);
@@ -79,10 +84,10 @@ impl Zen {
 
     // A scroll, resize or drag can bring in another screen before the first
     // three pages have answered. Count those starts even beyond the edge.
-    fn queue_visible(&mut self, now: Instant, phase: impl Fn(&str) -> PanelLoad) {
+    pub(super) fn queue_visible(&mut self, now: Instant, phase: impl Fn(&str) -> PanelLoad) {
         self.late.retain(|id, slot| {
             self.seen.contains(id)
-                || (slot.busy(now, self.there.contains_key(id))
+                || (slot.busy(now, self.there.contains_key(id) && !outdated::shows_old(id))
                     && phase(id) != PanelLoad::Untracked)
         });
         for view in &self.seen {
@@ -92,7 +97,7 @@ impl Zen {
             if load == PanelLoad::Untracked {
                 self.there.remove(view);
             }
-            if !self.there.contains_key(view) && !self.late.contains_key(view) {
+            if !self.is_here(view) && !self.late.contains_key(view) {
                 let running = load != PanelLoad::Untracked;
                 self.late
                     .insert(view.clone(), Arrival::new(running.then_some(now)));
@@ -109,7 +114,7 @@ impl Zen {
         let opening = self
             .late
             .iter()
-            .filter(|(id, slot)| slot.busy(now, self.there.contains_key(*id)))
+            .filter(|(id, slot)| slot.busy(now, self.is_here(id)))
             .count();
         let mut free = PARALLEL.saturating_sub(opening);
         if free == 0 {
@@ -142,13 +147,14 @@ impl Zen {
     }
 
     pub(super) fn veil(&mut self, view: &str, now: Instant) -> f32 {
+        let here = self.is_here(view);
         let Some(wait) = self.late.get_mut(view) else {
             return 0.0;
         };
         let phase = crate::web::panel_load(view);
-        let there = self.there.contains_key(view) || phase == PanelLoad::Failed;
+        let there = here || phase == PanelLoad::Failed;
         let remaining = wait.veil(now, there, phase == PanelLoad::Ready && has_html(view));
-        if remaining == 0.0 && self.there.contains_key(view) {
+        if remaining == 0.0 && here {
             self.late.remove(view);
         }
         remaining

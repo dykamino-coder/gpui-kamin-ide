@@ -223,8 +223,8 @@ export class SessionsBridge {
   }
 
   /** The revealed views that missed session frames while hidden. */
-  resyncActive(views: readonly vscode.Webview[]): void {
-    if (!this.disposed) this.resync.request(views)
+  resyncActive(views: readonly vscode.Webview[], shown = false): void {
+    if (!this.disposed) this.resync.request(views, shown)
   }
 
   /** Drop the kamin↔tab mapping (+ hook-driven flag) for a tab we just tore

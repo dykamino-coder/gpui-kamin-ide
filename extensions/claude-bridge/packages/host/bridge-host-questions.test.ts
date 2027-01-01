@@ -164,7 +164,7 @@ it('a question sent while the chat was hidden is caught up when it is shown', as
   expect(f.seen).toEqual([])
   expect(f.host.openQuestions().map(frame => frame.channel)).toEqual(['ask-user-question'])
   f.host.setWebviewVisible(f.view, true)
-  expect(resync, 'the missed card makes the page stale').toHaveBeenCalledExactlyOnceWith([f.view])
+  expect(resync, 'the missed card makes the page stale').toHaveBeenCalledExactlyOnceWith([f.view], true)
 })
 
 it('a replay of one tab (tab switch) does not resend the questions', async () => {

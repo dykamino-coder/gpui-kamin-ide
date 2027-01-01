@@ -111,6 +111,13 @@ declare module "kaminide" {
     readonly onDidDispose: Event<"closed" | "disposed" | "unshown">
     show(size: ModalSize): void
   }
+  /** API 2.7.0+. What the program adds to the `webview` of a view whose page lives on
+   *  while it is hidden. Set `outdated` when the page is not given something it would
+   *  show, and clear it after posting what the page missed: shown again, the page comes
+   *  on the screen with the new picture, not with the one from before. */
+  export interface KaminWebview extends Webview {
+    outdated?: boolean
+  }
   export interface WindowApi {
     showTransientMessage(message: string, options?: TransientMessageOptions, ...items: string[]): Promise<string | undefined>
     /** API 2.2.0+ — feature-detect. */

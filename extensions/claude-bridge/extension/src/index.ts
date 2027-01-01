@@ -181,7 +181,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     return vscode.window.registerWebviewViewProvider(viewId, provider, { webviewOptions: { retainContextWhenHidden: true } })
   }
   const chatViews = new ChatViews(host, sessionsBridge, (viewId, sessionId) => registerView(viewId, "chat.html", "chat", sessionId))
-  host.setResyncHandler(views => sessionsBridge.resyncActive(views))
+  host.setResyncHandler((views, shown) => sessionsBridge.resyncActive(views, shown))
   context.subscriptions.push(chatViews, registerView(CHAT_VIEW_ID, "chat.html", "chat"))
   // Tools panels consume the session stream too and also drop posts while hidden,
   // so each gets the same resync-on-reveal as chat.

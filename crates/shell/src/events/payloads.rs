@@ -59,6 +59,8 @@ pub enum ZenEvent {
     /// The chat of this page is there: nothing on it is loading.
     /// Its page, and the document that says so.
     Stands(String, u64),
+    /// This page has drawn what it missed while nobody saw it.
+    Current(String),
     /// Only this chat, in the usual layout.
     Alone(String),
 }
