@@ -1,0 +1,1 @@
+Carry separate rectangles through the retained canvas, each flip buffer and Present1 so distant edits skip the intervening pixels. Keep pending copies until the present succeeds. At 85% coverage use a full redraw or copy to avoid multiple passes over nearly the whole frame.

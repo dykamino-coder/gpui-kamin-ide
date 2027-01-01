@@ -86,3 +86,38 @@ fn a_replayed_frame_whose_groups_paint_the_same_images_is_damaged_where_its_laye
 fn a_group_that_paints_another_image_leaves_the_layer_damage_unknown() {
     assert_eq!(replayed(&layer(), group(blue())), SceneDamage::Unknown);
 }
+
+// KaminIDE patch: One write changes both fills of the same layer owner.
+#[test]
+fn one_layer_write_preserves_both_fractional_areas_on_replay() {
+    let mut scene = Scene::default();
+    let mut bindings = Vec::new();
+    for (i, x) in [62.5, 318.75].into_iter().enumerate() {
+        scene.insert_primitive(quad(rect(x, 63.25, 10., 9.), red()));
+        bindings.push(Binding {
+            owner: 7,
+            value: LayerValue::Background,
+            quad: i as u32,
+            op: (scene.paint_operations.len() - 1) as u32,
+            opacity: 1.,
+        });
+    }
+    let layer = LayerHandle::new(SceneLayer::finish(scene, bindings, Vec::new()));
+    let mut old = Scene::default();
+    old.insert_layer(&layer, rect(0., 0., W as f32, H as f32));
+    old.finish();
+    old.note_frame_damage(&Scene::default(), 1, (W, H));
+    old.release_layers();
+    layer.set_background(7, red(), blue()).unwrap();
+    let mut next = Scene::default();
+    next.replay(0..old.paint_operations.len(), &old);
+    next.finish();
+    next.note_damage(&old);
+    next.note_frame_damage(&old, 2, (W, H));
+    let crate::DamageRegion::Known(set) = next.frame_region() else {
+        panic!("expected known layer damage");
+    };
+    let mut areas = set.pixels();
+    areas.sort();
+    assert_eq!(areas, [[62, 63, 11, 10], [318, 63, 11, 10]]);
+}

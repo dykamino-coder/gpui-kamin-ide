@@ -18,7 +18,7 @@ pub(super) fn log_damage(scene: &Scene, index: &DamageIndex, previous: &Scene) {
     log::debug!(
         target: "gpui::frame",
         "damage {:?} frame {} base {} size {:?} backdrop {}/{}",
-        index.damage,
+        index.region.envelope(),
         index.id,
         index.base,
         index.size,
