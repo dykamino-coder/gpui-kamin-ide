@@ -21,7 +21,7 @@ it.each(["false", "reject", "throw"])("retries a current marker after %s without
 
 it("a disposed page cancels retries and ignores late refusals", async () => {
   for (const during of [true, false]) {
-    const post = vi.fn(async () => false)
+    const post = vi.fn(() => Promise.resolve(false))
     const page = new Outdated(vi.fn(), post)
     page.set(true)
     page.set(false)
@@ -34,7 +34,7 @@ it("a disposed page cancels retries and ignores late refusals", async () => {
 })
 
 it("another false after refusal retries immediately, never twice in flight", async () => {
-  const post = vi.fn(async () => false)
+  const post = vi.fn(() => Promise.resolve(false))
   const page = new Outdated(vi.fn(), post)
   page.set(true)
   page.set(false)
@@ -56,13 +56,13 @@ for (const first of [0, 1]) for (const old of [true, false]) for (const newest o
     const page = new Outdated(mark => marks.push(mark), post)
     for (let i = 0; i < 2; i++) { page.set(true); page.set(false) }
     for (const i of [first, 1 - first]) {
-      replies[i]!(i === 0 ? old : newest)
+      replies[i]?.(i === 0 ? old : newest)
       await Promise.resolve()
     }
     await vi.advanceTimersByTimeAsync(500)
     expect(marks).toEqual([1, 2])
     expect(post.mock.calls).toEqual((newest ? [1, 2] : [1, 2, 2]).map(__kaminCurrent => [{ __kaminCurrent }]))
-    if (!newest) replies[2]!(true)
+    if (!newest) replies[2]?.(true)
     await vi.advanceTimersByTimeAsync(1000)
     expect(vi.getTimerCount()).toBe(0)
   })

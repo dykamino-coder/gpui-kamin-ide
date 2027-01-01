@@ -66,5 +66,8 @@ export function keptAnswers(tokenId: string, names: Names): readonly PublishedSu
 /** What a new session of the chat begins with. */
 export const takenAnswers = (session: Chat): Map<string, Asked> =>
   new Map(
-    keptAnswers(session.tokenId, chatNames(session)).map((receipt) => [receipt.id, { text: receipt.text ?? '', receipt }]),
+    keptAnswers(session.tokenId, chatNames(session)).map((receipt) => [
+      receipt.id,
+      { text: receipt.text ?? '', receipt },
+    ]),
   )
