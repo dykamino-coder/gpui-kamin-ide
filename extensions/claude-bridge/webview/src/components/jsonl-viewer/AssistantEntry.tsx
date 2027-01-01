@@ -4,7 +4,8 @@ import { hasCliXmlTags } from './cli-xml'
 import type { JSX } from 'preact'
 import type { JsonlEntryData, ContentBlock } from '../../types/jsonl'
 import { getAgentColor } from '../../utils/agent-color'
-import { activeSessionTitle, activeTabId } from '../../signals/tabs'
+import { activeSessionTitle } from '../../signals/tabs'
+import { useChatTab } from './chat-tab'
 import { displayedMessage } from '../../signals/message-display'
 import { serverPathVisible } from '../../signals/ui'
 import { OpenTerminalButton } from '../ui/OpenTerminalButton'
@@ -35,9 +36,10 @@ function assistantText(content: ContentBlock[] | string | undefined): string {
 }
 
 export function AssistantEntry({ entry: row, toolResults }: AssistantEntryProps): JSX.Element | null {
+  const tabId = useChatTab()
   // A live stream can hold the start of Bridge's hidden history block (an
   // answer that quotes its prompt) long before the closing tag arrives.
-  const entry = row.__streaming === undefined ? displayedMessage(activeTabId.value, row) : streamingView(row)
+  const entry = row.__streaming === undefined ? displayedMessage(tabId, row) : streamingView(row)
   const usage = entry.usage || entry.message?.usage
   const content = entry.message?.content
 

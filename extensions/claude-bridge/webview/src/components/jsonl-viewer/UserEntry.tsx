@@ -11,7 +11,7 @@ import { MessageActions } from './MessageActions'
 import { GoalResultBlock, parseGoalResult } from './GoalResultBlock'
 import { ToolResultBlock } from './ToolResultBlock'
 import { BoundedUserText } from './BoundedUserText'
-import { activeTabId } from '../../signals/tabs'
+import { useChatTab } from './chat-tab'
 import { fileName } from '../../lib/file-name'
 
 interface EditorContext {
@@ -51,6 +51,7 @@ function rangeLabel(r: EditorContext['selectedRange']): string {
 }
 
 export function UserEntry({ entry }: { entry: JsonlEntryData }): JSX.Element | null {
+  const tabId = useChatTab()
   const content = entry.message?.content
   let rawText = ''
   let mediaBlocks: ContentBlock[] = []
@@ -146,7 +147,7 @@ export function UserEntry({ entry }: { entry: JsonlEntryData }): JSX.Element | n
         <div class="user-message-body">
           {!entry.submissionId && displayText.length <= 16_000 && hasCliXmlTags(displayText)
             ? <CliXmlContent text={displayText} />
-            : <BoundedUserText text={displayText} stateKey={`${activeTabId.value}:${entry.submissionId ?? entry.uuid ?? entry.timestamp ?? displayText.slice(0, 100)}`} />}
+            : <BoundedUserText text={displayText} stateKey={`${tabId}:${entry.submissionId ?? entry.uuid ?? entry.timestamp ?? displayText.slice(0, 100)}`} />}
         </div>
       )}
       </div>

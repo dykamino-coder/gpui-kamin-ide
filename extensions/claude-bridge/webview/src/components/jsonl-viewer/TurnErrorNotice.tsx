@@ -6,7 +6,7 @@ import type { JsonlEntryData } from '../../types/jsonl'
 import { useBridge } from '../../hooks/useBridge'
 import { chatMovedOn, offeredRetry, retryTurn } from '../../lib/turn-retry'
 import { dashboardUrl } from '../../signals/agent'
-import { activeTabId } from '../../signals/tabs'
+import { useChatTab } from './chat-tab'
 import { modelMenuRequest } from '../../signals/ui'
 import { JsonlTimestamp } from './JsonlTimestamp'
 import './turn-error.css'
@@ -49,7 +49,7 @@ export function TurnErrorNotice({ entry, text }: { entry: JsonlEntryData; text: 
   const kind = notice?.kind
   const limit = kind === 'rate_limit'
   const action = notice?.action ?? 'retry'
-  const tabId = activeTabId.value
+  const tabId = useChatTab()
   const retry = action === 'retry' ? offeredRetry(tabId, entry) : null
   // Once the chat has moved on the offer is not seen, but keeps its place: the
   // lines above it would jump under the eyes of the person who writes.
