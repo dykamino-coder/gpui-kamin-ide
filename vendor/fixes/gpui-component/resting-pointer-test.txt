@@ -1,0 +1,1 @@
+Tests: the test of accent rows moves the pointer off the row before it reads a row without hover. GPUI here shows the hover of an element under a resting pointer (see vendor/fixes/gpui/settled-hover.txt), and the pointer of a test window rests in the corner where the row is.

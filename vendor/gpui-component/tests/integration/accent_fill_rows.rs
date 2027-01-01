@@ -8,7 +8,7 @@ use std::{cell::Cell, rc::Rc};
 
 use gpui::{
     AnyElement, App, Context, Hsla, InteractiveElement as _, IntoElement, Modifiers,
-    ParentElement as _, Render, RenderOnce, Styled as _, TestAppContext, Window, div, px,
+    ParentElement as _, Render, RenderOnce, Styled as _, TestAppContext, Window, div, point, px,
 };
 use gpui_component::{
     ActiveTheme as _, Selectable as _, Theme, ThemeConfig, list::ListItem,
@@ -74,6 +74,11 @@ fn content_color(
             color,
         }
     });
+    // KaminIDE patch: a row under a resting pointer is hovered, and a test window
+    // keeps its pointer in the corner, which is on the row.
+    if !hovered {
+        cx.simulate_mouse_move(point(px(400.), px(400.)), None, Modifiers::none());
+    }
     cx.update(|window, cx| window.draw(cx).clear(cx));
     if hovered {
         let content = cx
