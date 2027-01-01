@@ -39,6 +39,9 @@ fn tall_float_tail_remains_excluded_and_zero_height_does_not_create_a_band() {
         Clear::None,
     );
     assert!(!context.has_active_floats(-50.0));
+    // Above it a line box still has the whole width.
+    let above = context.find_content_slot(-100.0, 0.0, FloatInsets::ZERO, Clear::None, None);
+    assert_eq!((above.x, above.y, above.width), (0.0, -100.0, 100.0));
     context.place_floated_box(
         2,
         Size {
