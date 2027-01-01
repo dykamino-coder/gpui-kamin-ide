@@ -1,8 +1,8 @@
-// A chat outlives its folder: it opens, connects and answers, while what it runs
-// and every path without a beginning quietly go to the home directory
-// (main/utils/working-directory.ts). So each chat says whether its folder is there.
+// A chat outlives its folder: it opens, connects and answers, while its commands
+// and every path without a beginning are refused (main/utils/working-directory.ts).
+// So each chat says whether its folder is there.
 import type { TabManager } from './main/tab-manager'
-import { resolveWorkingDirectory } from './main/utils/working-directory'
+import type { Tab } from './main/tabs/tab'
 import { folderState } from './recovery-place'
 
 /** How soon a shown chat hears that its folder is back. */
@@ -15,7 +15,8 @@ export class ChatFolders {
   private readonly lost = new Set<string>()
   private timer: ReturnType<typeof setInterval> | undefined
 
-  constructor(private readonly tabs: Chats) {}
+  /** @param back starts what could not start while the folder was not there. */
+  constructor(private readonly tabs: Chats, private readonly back: (tab: Tab) => void) {}
 
   /** What the pages are told: a chat opens, comes to the front, runs a turn or
    *  is written in. A folder that went away is noticed before the next message. */
@@ -34,9 +35,11 @@ export class ChatFolders {
     if (state === 'there') this.lost.delete(id)
     else this.lost.add(id)
     this.follow()
-    if (tab.folderLost?.reason === (state === 'there' ? undefined : state)) return
-    tab.folderLost = state === 'there' ? undefined : { reason: state, instead: resolveWorkingDirectory(folder) }
+    const now = state === 'there' ? undefined : state
+    if (tab.folderLost === now) return
+    tab.folderLost = now
     this.tabs.notifyTabListChanged()
+    if (!now) this.back(tab)
   }
 
   private follow(): void {

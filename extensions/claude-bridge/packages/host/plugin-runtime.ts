@@ -44,6 +44,12 @@ export class PluginRuntime {
     this.startMonitors(tab)
   }
 
+  /** The folder of a chat is there again: what could not start without it starts. */
+  readonly folderBack = (tab: Tab): void => {
+    void this.connectors.initAll()
+    if (tab.connection.getExtendedState().status === 'authenticated') this.startMonitors(tab)
+  }
+
   stopped(tabId: string): void {
     void stopMonitorsForTab(tabId)
     void pluginLspManager.stopTab(tabId)

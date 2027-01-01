@@ -1,7 +1,7 @@
 // A chat whose folder went away opens as before. It is the person who has to know
-// that what the agent does now happens in the home directory.
+// that its agent can run nothing until the folder is back.
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
-import { homedir, tmpdir } from 'node:os'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { ChatFolders } from './chat-folders'
@@ -17,18 +17,18 @@ afterEach(() => { folders.dispose(); rmSync(root, { recursive: true, force: true
 
 function chat(cwd: string) {
   const tab = { id: 'a', config: { cwd } } as Tab
-  const told = vi.fn()
+  const told = vi.fn(), back = vi.fn()
   folders = new ChatFolders({ getTab: id => (id === tab.id ? tab : undefined), getActiveTabId: () => tab.id,
-    notifyTabListChanged: () => told(tab.folderLost), acts: { isBeside: () => false } })
+    notifyTabListChanged: () => told(tab.folderLost), acts: { isBeside: () => false } }, back)
   folders.observe('tab:created', [{ id: 'a' }])
-  return { tab, told }
+  return { tab, told, back }
 }
 const settle = () => new Promise(resolve => setTimeout(resolve, 60))
 
 it('says that the folder is gone when the chat opens, and is silent of one that is there', async () => {
   rmSync(shop, { recursive: true })
   const gone = chat(shop)
-  await expect.poll(() => gone.tab.folderLost).toEqual({ reason: 'gone', instead: homedir() })
+  await expect.poll(() => gone.tab.folderLost).toBe('gone')
   folders.observe('session:activity', ['a'])
   await settle()
   expect(gone.told).toHaveBeenCalledTimes(1)
@@ -42,12 +42,14 @@ it('says that the folder is gone when the chat opens, and is silent of one that 
 })
 
 it('notices a folder removed under an open chat while the next message is written, and its return', async () => {
-  const { tab } = chat(shop)
+  const { tab, back } = chat(shop)
   await settle()
   rmSync(shop, { recursive: true })
   folders.observe('workspace:draft:state', ['a', {}])
-  await expect.poll(() => tab.folderLost?.reason).toBe('gone')
+  await expect.poll(() => tab.folderLost).toBe('gone')
+  expect(back).not.toHaveBeenCalled()
   mkdirSync(shop)
   // Nobody has to click or type for it.
   await expect.poll(() => tab.folderLost, { timeout: 5_000 }).toBeUndefined()
+  expect(back.mock.calls).toEqual([[tab]])
 })

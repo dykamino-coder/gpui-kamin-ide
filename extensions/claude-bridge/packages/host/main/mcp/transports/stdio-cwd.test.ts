@@ -83,9 +83,9 @@ it('skips a configured directory that does not exist', async () => {
   expect(await startedIn(stdioConfig(serverScript(), { workingDirectory: missing, projectRoot: project }))).toBe(project)
 }, 30_000)
 
-it('falls back to home when the declaring project directory has disappeared', async () => {
+it('does not start the server of a project that has disappeared in another directory', async () => {
   const missing = path.join(tempDir('stdio-cwd-missing-project-'), 'gone')
-  expect(await startedIn(stdioConfig(serverScript(), { projectRoot: missing }))).toBe(fs.realpathSync(os.homedir()))
+  await expect(startedIn(stdioConfig(serverScript(), { projectRoot: missing }))).rejects.toThrow(`The folder ${missing} is not there`)
 }, 30_000)
 
 it('skips a configured path that is a file', async () => {

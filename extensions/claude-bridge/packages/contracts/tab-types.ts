@@ -27,9 +27,9 @@ export interface TabInfo extends PermissionState {
   cwd: string
   label: string // "#1", "#2", etc.
   folderName: string // basename(cwd) for grouping
-  /** The chat's folder is not on this computer now: what it runs goes to instead.
+  /** The chat's folder is not on this computer now, so its commands are refused.
    *  'away': its disk or share does not answer, so it may come back. */
-  folderLost?: { reason: 'gone' | 'away'; instead: string }
+  folderLost?: 'gone' | 'away'
   createdAt: string // ISO timestamp
   status: ConnectionState['status']
   /** Its own from the moment the chat is opened: another after a close or a restart. */

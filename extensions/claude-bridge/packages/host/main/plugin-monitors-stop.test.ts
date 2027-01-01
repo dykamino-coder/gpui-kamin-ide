@@ -103,6 +103,16 @@ it('a chat that signs in again gets its monitors back', async () => {
   expect(listMonitors()).toEqual([])
 }, 30_000)
 
+it('a monitor does not run in another folder while that of its chat is not there', async () => {
+  const { events } = await start('kept')
+  await stopMonitorsForTab('kept')
+  const shop = path.join(fixture.root, 'shop')
+  expect(await startMonitorsForTab('kept', shop)).toEqual([])
+  expect(events.at(-1)).toEqual(['monitor:error', expect.objectContaining({ error: expect.stringContaining(`The folder ${shop} is not there`) })])
+  expect(listMonitors()).toEqual([])
+  await stopMonitorsForTab('kept')
+}, 30_000)
+
 it.runIf(process.platform === 'win32')('a monitor whose tree could not be ended is reported as an error, not as stopped', async () => {
   const { id, events } = await start('stuck')
   fixture.treeKill = 'fails'

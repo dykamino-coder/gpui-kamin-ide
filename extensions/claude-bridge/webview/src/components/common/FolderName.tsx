@@ -1,8 +1,8 @@
 import type { ComponentChildren } from 'preact'
 
 /** A folder is called by its name, as its chat is; the whole path is one hover away. */
-export function FolderName({ path, name }: { path: string; name?: string }) {
-  return <span class="folder-name" data-tooltip={path}>{name ?? path.split(/[\\/]/).filter(Boolean).at(-1) ?? path}</span>
+export function FolderName({ path }: { path: string }) {
+  return <span class="folder-name" data-tooltip={path}>{path.split(/[\\/]/).filter(Boolean).at(-1) ?? path}</span>
 }
 
 /** The folders a notice names, called by their names. */

@@ -133,7 +133,7 @@ export class BridgeHost extends PageHost {
       config.history.onDidChange(() => { submissions.pruneRecords(); this.broadcast('saved-sessions:changed') }))
     const notices = this.notices = chatNotices(tabs, () => this.chatVisible(), () => this.openQuestions())
     submissions.onQuestions(() => notices.update())
-    const chatFolders = this.chatFolders = new ChatFolders(tabs)
+    const chatFolders = this.chatFolders = new ChatFolders(tabs, this.plugins.folderBack)
     this.releases.push(() => chatFolders.dispose())
     const folders = vscode.workspace?.onDidChangeWorkspaceFolders?.(() => this.folderChanged())
     this.releases.push(() => folders?.dispose())
