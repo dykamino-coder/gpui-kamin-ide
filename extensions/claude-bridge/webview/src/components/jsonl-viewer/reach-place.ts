@@ -1,8 +1,9 @@
 // A chat opens with its newest rows only. When its reader was further up, this
 // reads the part of the transcript around that row. What lies between it and the
-// newest rows stays a gap, which loads as the reader comes to it.
+// newest rows stays a gap, which loads as the reader comes to it. Until that part
+// is here the chat shows nothing: its end is not where the reader left it.
 import { batch } from '@preact/signals'
-import { useLayoutEffect } from 'preact/hooks'
+import { useLayoutEffect, useState } from 'preact/hooks'
 import type { useBridge } from '../../hooks/useBridge'
 import { continuesAfter } from '../../signals/history-gaps'
 import { archivedRange, getJsonlGeneration, prependJsonlEntries } from '../../signals/jsonl'
@@ -14,28 +15,42 @@ import type { JsonlEntryData } from '../../types/jsonl'
 import { olderPageRequest } from './older-page-request'
 import { storedIndex } from './scroll-anchor'
 
-export function useReachedPlace({ bridge, tab, hasRows, archived, generation }: {
+/** The saved place and the part of the transcript around it, if the held rows do not reach it. */
+function placeToRead(tab: string) {
+  const saved = tabScrollMemory.get(tab)
+  const anchor = saved && !saved.atBottom ? saved.anchor : null
+  const first = heldRows(tab).find((row) => row._pos !== undefined)?._pos
+  if (!anchor?.span || first === undefined || storedIndex(heldRows(tab), anchor.key) >= 0) return
+  const [from, before] = anchor.span
+  // Rows from there on are held and it is not one of them: it is of another transcript.
+  if (first <= from) return
+  return { saved, key: anchor.key, from, end: Math.min(before, first) }
+}
+
+/** True while a chat that is not `onScreen` yet waits for that part. */
+export function useReachedPlace({ bridge, tab, hasRows, archived, generation, onScreen = true }: {
   bridge: ReturnType<typeof useBridge>
   tab: string | null
   hasRows: boolean
   archived: boolean
   generation: number
-}): void {
+  onScreen?: boolean
+}): boolean {
   const revision = tab && restoredPlaces.value.get(tab)
+  const reading = `${tab ?? ''}|${String(generation)}|${String(revision)}`
+  const [over, setOver] = useState('')
   // Before the hold of the opened chat (useRestoredPlace), which stands elsewhere meanwhile.
   useLayoutEffect(() => {
     if (!tab || !hasRows || archived) return
-    const saved = tabScrollMemory.get(tab)
-    const anchor = saved && !saved.atBottom ? saved.anchor : null
-    const first = heldRows(tab).find((row) => row._pos !== undefined)?._pos
-    if (!anchor?.span || first === undefined || storedIndex(heldRows(tab), anchor.key) >= 0) return
-    const [from, before] = anchor.span
-    // Rows from there on are held and it is not one of them: it is of another transcript.
-    if (first <= from) return
+    const place = placeToRead(tab)
+    if (!place) return
+    const { saved, key, from, end } = place
     let page: ReturnType<typeof olderPageRequest> | undefined
-    const end = Math.min(before, first)
     let read: JsonlEntryData[] = []
-    const failed = () => void giveUpPlace(tab)
+    const failed = () => {
+      giveUpPlace(tab)
+      setOver(reading)
+    }
     const ask = (upTo: number) => {
       page = olderPageRequest(bridge, {
         tab, before: upTo, failed,
@@ -46,7 +61,7 @@ export function useReachedPlace({ bridge, tab, hasRows, archived, generation }: 
           read = [...records, ...read]
           if (nextPos !== undefined && nextPos > from) return ask(nextPos)
           failed()
-          if (storedIndex(read, anchor.key) < 0) return
+          if (storedIndex(read, key) < 0) return
           batch(() => {
             prependJsonlEntries(tab, read)
             const rows = heldRows(tab)
@@ -66,4 +81,5 @@ export function useReachedPlace({ bridge, tab, hasRows, archived, generation }: 
       giveUpPlace(tab)
     }
   }, [tab, hasRows, archived, revision, generation])
+  return !onScreen && !!tab && hasRows && !archived && over !== reading && !!placeToRead(tab)
 }

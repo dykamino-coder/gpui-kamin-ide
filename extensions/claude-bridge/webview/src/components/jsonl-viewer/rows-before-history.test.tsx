@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { render } from 'preact'
 import { act } from 'preact/test-utils'
 
+import { askStartState, noteStartReplay } from '../../lib/start-state'
 import { bridge, hostSays } from './host-history.test-support'
 import { root, TAB } from './paged-chat.test-support'
 import { JsonlViewer } from './JsonlViewer'
@@ -28,9 +29,53 @@ it.each([
 ])('does not call a chat empty for %s that came ahead of its history', (_, row) => {
   comes(row)
   expect(root.textContent).toContain('Loading conversation')
+  hostSays(TAB, { status: 'watching', answered: true })
+  expect(root.textContent).toContain('Loading conversation')
   comes(question)
   expect(root.textContent).toContain('the question')
   hostSays(TAB, { replayComplete: true })
+  expect(root.textContent).toContain('the question')
+})
+
+it('does not show a row of the running turn alone while the history is on its way', () => {
+  const said = { type: 'assistant', uuid: 'e', _pos: 50, message: { role: 'assistant', content: [{ type: 'text', text: 'the newest line' }] } }
+  comes(said)
+  expect(root.textContent).toContain('Loading conversation')
+  expect(root.textContent).not.toContain('the newest line')
+  comes(question)
+  hostSays(TAB, { status: 'watching', answered: true })
+  expect(root.textContent).toContain('the question')
+  expect(root.textContent).toContain('the newest line')
+})
+
+it('does not show it when it came before the chat was drawn at all', () => {
+  act(() => render(null, root))
+  bridge.requestJsonlReplay.mockClear()
+  comes(question)
+  askStartState(() => new Promise(() => {}))
+  act(() => render(<JsonlViewer />, root))
+  expect(bridge.requestJsonlReplay).not.toHaveBeenCalled()
+  noteStartReplay(null)
+  expect(bridge.requestJsonlReplay).toHaveBeenCalledWith(TAB)
+  expect(root.textContent).toContain('Loading conversation')
+  expect(root.textContent).not.toContain('the question')
+  hostSays(TAB, { status: 'watching', answered: true })
+  expect(root.textContent).toContain('the question')
+})
+
+it('does not ask for the history that the host sends with the start of the page', () => {
+  act(() => render(null, root))
+  bridge.requestJsonlReplay.mockClear()
+  askStartState(() => new Promise(() => {}))
+  act(() => render(<JsonlViewer />, root))
+  act(() => noteStartReplay(TAB))
+  expect(bridge.requestJsonlReplay).not.toHaveBeenCalled()
+})
+
+it('shows such a row when the history is late', () => {
+  comes(question)
+  expect(root.textContent).not.toContain('the question')
+  act(() => { vi.advanceTimersByTime(3_000) })
   expect(root.textContent).toContain('the question')
 })
 

@@ -41,7 +41,7 @@ import { useFilledViewport } from './useFilledViewport'
 import { useNearRows } from './useNearRows'
 import { pageRange, useOlderPages } from './useOlderPages'
 import { useRestingTail } from './useRestingTail'
-import { copyComes, openingTabs } from '../../signals/tab-load'
+import { askedHistories, copyComes, openingTabs } from '../../signals/tab-load'
 import { FeedFrame, QuietWait, useOldFrame } from './open-frame'
 import { railState } from './rail-groups'
 import { useShownChat } from './useShownChat'
@@ -74,18 +74,26 @@ export function JsonlViewer(): JSX.Element {
   // reader once scrolled through (INC-2026-0177).
   const copyAwaited = !!currentTabId && copyComes(currentTabId, getJsonlEntries(currentTabId))
   const copyLate = useLongWait(copyAwaited && currentTabId, HISTORY_LATE_MS)
-  const opening = !!currentTabId && (openingTabs.value.has(currentTabId) || (copyAwaited && !copyLate))
-  const currentEntries = currentTabId && !opening ? getJsonlEntries(currentTabId) : NO_ROWS
+  const early = !!currentTabId && askedHistories.value.has(currentTabId) && getJsonlEntries(currentTabId).length > 0
+  const answerLate = useLongWait(early && currentTabId, HISTORY_LATE_MS)
+  const ahead = early && !answerLate
+  const gathering = !!currentTabId && (openingTabs.value.has(currentTabId) || (copyAwaited && !copyLate))
+  const segment = currentTabId ? archivedRange(currentTabId) : null
+  const generation = currentTabId ? getJsonlGeneration(currentTabId) : 0
+  const hasRows = !!currentTabId && !gathering && !ahead && getJsonlEntries(currentTabId).some((row) => row._pos !== undefined)
+  const shownTab = useRef<string | null>(null)
+  const placeAwaited = useReachedPlace({
+    bridge, tab: currentTabId, hasRows, archived: !!segment, generation, onScreen: shownTab.current === currentTabId,
+  })
+  const placeLate = useLongWait(placeAwaited && (currentTabId ?? false), HISTORY_LATE_MS)
+  const opening = gathering || (placeAwaited && !placeLate)
+  const currentEntries = currentTabId && !opening && !ahead ? getJsonlEntries(currentTabId) : NO_ROWS
   const held = currentEntries.length
   // While the first rows are prepared behind the cover, the screen has none.
   const first = useFirstRows(currentTabId, held)
   const onScreen = first.preparing ? NO_ROWS : currentEntries
-  const segment = currentTabId ? archivedRange(currentTabId) : null
-  const generation = currentTabId ? getJsonlGeneration(currentTabId) : 0
   const older = useOlderPages({ bridge, tab: currentTabId, segment, generation, window: rows })
   const { onNearTop } = older
-  const hasRows = currentEntries.some((row) => row._pos !== undefined)
-  useReachedPlace({ bridge, tab: currentTabId, hasRows, archived: !!segment, generation })
 
   // Back at the bottom the cold pages go; useRestingTail bounds the live store.
   const atBottom = chatAtBottom.value
@@ -112,6 +120,7 @@ export function JsonlViewer(): JSX.Element {
   useNearRows(containerRef, styles.entryWrapper!)
   // The page's own timeline of this render: build + commit, markdown, layout.
   useLayoutEffect(() => {
+    shownTab.current = rows.drawn.current > 0 ? currentTabId : null
     renderCommitted(renderStart, rows.drawn.current)
     if (rows.drawn.current > 0) firstScreenShown()
   })
@@ -132,7 +141,7 @@ export function JsonlViewer(): JSX.Element {
   const segIdx = activeSegmentIdx.value
   // A partial replay must not cache an empty model under the incoming
   // transcript's real version.
-  const structureVersion = opening ? -1 : currentTabId ? getJsonlStructureVersion(currentTabId) : 0
+  const structureVersion = opening || ahead ? -1 : currentTabId ? getJsonlStructureVersion(currentTabId) : 0
   const model = getRenderModel(currentTabId ?? '', currentEntries, segs, segIdx, structureVersion)
   const receipts = currentTabId && segIdx >= segs.length - 1 ? submissions.value.get(currentTabId) : undefined
   const liveSegment = !!currentTabId && !segment && segIdx >= segs.length - 1

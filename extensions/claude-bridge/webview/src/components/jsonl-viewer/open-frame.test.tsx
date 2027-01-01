@@ -123,6 +123,7 @@ it('retires the old frame by 400 ms and discards a stale completion', () => {
   choose('c', ++seq)
   say({ replayComplete: true })
   expect(host.reportBoundTab).not.toHaveBeenCalled()
+  act(() => { host.status!('c', { status: 'watching', answered: true }) })
   row('c', 'Chosen')
   expect(host.reportBoundTab).toHaveBeenCalledExactlyOnceWith('c', seq, 1)
 })
