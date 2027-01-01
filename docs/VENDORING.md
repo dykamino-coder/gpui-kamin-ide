@@ -16,7 +16,7 @@
 | `html5ever` | crates.io `html5ever` 0.40.1 |
 | `tendril` | crates.io `tendril` 0.5.1; fallible storage с leases, подключён через path override |
 | `xml-rs` | crates.io `xml-rs` 0.8.29; canonical fallible reader и leased events, подключён через path override |
-| `markup5ever_rcdom` | crates.io `markup5ever_rcdom` 0.39.0+unofficial |
+| `markup5ever_rcdom` | crates.io `markup5ever_rcdom` 0.40.1+unofficial |
 | `resvg`, `usvg` | crates.io 0.51.0, linebender/resvg `b923c756ac3fbbbac9d456a1485bdd8158438b7f` |
 
 Архивные файлы `tendril` и `xml-rs` сохранены целиком, включая исходные
@@ -38,10 +38,9 @@ checkout указанного commit, затем `cargo package --allow-dirty --
 lockfile. Эти отличия входят в восстановление vendor-дерева вместе с кодом;
 временный lockfile отдельного тестового запуска туда попадать не должен.
 
-HTML-связка также обновляется совместно: локальный rcdom из архива
-0.39.0+unofficial переведён на `html5ever`, `markup5ever` и `xml5ever` 0.40.
-Версия самого rcdom сохранена; она не означает совместимость с интерфейсами
-markup5ever 0.39. Проверять manifests и `Cargo.lock`, чтобы DOM и парсер
+HTML-связка также обновляется совместно: локальный rcdom взят из архива
+0.40.1+unofficial и стоит на тех же `html5ever`, `markup5ever` и `xml5ever`
+0.40. Проверять manifests и `Cargo.lock`, чтобы DOM и парсер
 использовали один тип `TreeSink` из markup5ever 0.40.
 
 GPUI, Windows backend и Taffy также образуют согласованный набор: измерение

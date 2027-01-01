@@ -1782,7 +1782,7 @@ dependencies = [
  "kamin-heap",
  "kamin-html",
  "log",
- "markup5ever_rcdom 0.39.0+unofficial",
+ "markup5ever_rcdom 0.40.1+unofficial",
  "mimalloc",
  "png 0.18.1",
  "raw-window-handle",
@@ -3988,7 +3988,7 @@ dependencies = [
  "kamin-layout",
  "kamin-style",
  "kurbo 0.13.1",
- "markup5ever_rcdom 0.39.0+unofficial",
+ "markup5ever_rcdom 0.40.1+unofficial",
  "notify",
  "png 0.18.1",
  "raw-window-handle",
@@ -4032,7 +4032,7 @@ dependencies = [
  "kamin-heap",
  "kamin-style",
  "kamin-test-pub",
- "markup5ever_rcdom 0.39.0+unofficial",
+ "markup5ever_rcdom 0.40.1+unofficial",
  "reblessive",
  "taffy",
  "ttf-parser",
@@ -4101,7 +4101,7 @@ dependencies = [
  "image",
  "kamin-font-facts",
  "kamin-heap",
- "markup5ever_rcdom 0.39.0+unofficial",
+ "markup5ever_rcdom 0.40.1+unofficial",
  "resvg 0.51.0",
  "roxmltree 0.21.1",
  "simplecss",
@@ -4584,7 +4584,7 @@ dependencies = [
 
 [[package]]
 name = "markup5ever_rcdom"
-version = "0.39.0+unofficial"
+version = "0.40.1+unofficial"
 dependencies = [
  "html5ever 0.40.1 (registry+https://github.com/rust-lang/crates.io-index)",
  "markup5ever 0.40.0",

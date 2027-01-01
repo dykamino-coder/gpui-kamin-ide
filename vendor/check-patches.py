@@ -36,7 +36,7 @@ CRATES = {
     "gpui-base-0.7.1": "3cf698677b253118459f552fe15513858c669d79a25837a94e480db2ae330050",
     "gpui-component-0.7.1": "bc8b7def8e74b0d822d3e96f6b28fb5a2c20eb7a83d30d22fa59ca8088d1159b",
     "html5ever-0.40.1": "456a1a377e608e555d22ddab27ac0114bc7a7b4199078108e34c2aeae6c9b130",
-    "markup5ever_rcdom-0.39.0+unofficial": "3ac010f19d6c4af81eeb4018a39d7a115de9d285af45c126a4ac02e6fc5716b7",
+    "markup5ever_rcdom-0.40.1+unofficial": "64206f12eb431c03d9b6f293846f8b0517578905b6c0cac266aa52f09c11ad7c",
     "resvg-0.51.0": "30b1d5d388d99fc4d575e4bb7c649638990e4468b1f4ac17ac6a92f974f96851",
     "usvg-0.51.0": "df9fda038c83cfdaa2e872e0ca3256df6e5c31961285e316e642520c66d72074",
 }
@@ -51,7 +51,7 @@ ARCHIVE_BASES = {
     "gpui-base": "gpui-base-0.7.1",
     "gpui-component": "gpui-component-0.7.1",
     "html5ever": "html5ever-0.40.1",
-    "markup5ever_rcdom": "markup5ever_rcdom-0.39.0+unofficial",
+    "markup5ever_rcdom": "markup5ever_rcdom-0.40.1+unofficial",
     "resvg": "resvg-0.51.0",
     "usvg": "usvg-0.51.0",
 }

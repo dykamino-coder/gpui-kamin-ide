@@ -27,7 +27,7 @@ PINS = {
     "html5ever": "html5ever 0.40.1",
     "tendril": "tendril 0.5.1",
     "xml-rs": "xml-rs 0.8.29",
-    "markup5ever_rcdom": "markup5ever_rcdom 0.39.0+unofficial",
+    "markup5ever_rcdom": "markup5ever_rcdom 0.40.1+unofficial",
     "resvg": "resvg 0.51.0 (linebender/resvg b923c756ac3fbbbac9d456a1485bdd8158438b7f)",
     "usvg": "usvg 0.51.0 (linebender/resvg b923c756ac3fbbbac9d456a1485bdd8158438b7f)",
 }
