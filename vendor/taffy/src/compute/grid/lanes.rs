@@ -37,7 +37,8 @@ use crate::style::{
 };
 use crate::style_helpers::*;
 use crate::tree::{
-    Baselines, Layout, LayoutInput, LayoutOutput, LayoutPartialTreeExt, NodeId, RunMode, SizingMode,
+    Baselines, Layout, LayoutInput, LayoutOutput, LayoutPartialTreeExt, NodeId, RunMode,
+    ScrollableOverflow, SizingMode,
 };
 use crate::util::sys::{f32_max, GridTrackVec, Vec};
 use crate::util::MaybeMath;
@@ -48,7 +49,9 @@ use crate::{
 };
 
 #[cfg(feature = "content_size")]
-use crate::compute::common::scrollable_overflow::compute_scrollable_overflow_contribution;
+use crate::compute::common::scrollable_overflow::{
+    compute_scrollable_overflow_contribution, container_scrollable_overflow, ScrollableOverflowContainer,
+};
 
 /// Элемент лунок до размещения.
 struct LaneChild {
@@ -108,7 +111,7 @@ struct Placed {
     scrollbar_size: Size<f32>,
     #[cfg_attr(not(feature = "content_size"), allow(dead_code))]
     /// KaminIDE patch: Scrollable overflow in item coordinates.
-    scrollable_overflow_rect: Rect<f32>,
+    scrollable_overflow_rect: ScrollableOverflow,
     /// KaminIDE patch: Item containment flags.
     contain: Contain,
     #[cfg_attr(not(feature = "content_size"), allow(dead_code))]
@@ -171,7 +174,7 @@ struct ItemBox {
     /// KaminIDE patch: Space reserved for item scrollbars.
     scrollbar_size: Size<f32>,
     /// KaminIDE patch: Scrollable overflow in item coordinates.
-    scrollable_overflow_rect: Rect<f32>,
+    scrollable_overflow_rect: ScrollableOverflow,
     /// KaminIDE patch: Item containment flags.
     contain: Contain,
     /// KaminIDE patch: Item overflow modes on each physical axis.
@@ -746,7 +749,7 @@ pub(super) fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
         let mut seen: Vec<NodeId> = Vec::new();
         let mut spread: Vec<GridItem> = Vec::new();
         items.retain(|it| {
-            if it.subgrid_root.map_or(true, |r| !auto_roots.contains(&r)) {
+            if it.subgrid_root.is_none_or(|r| !auto_roots.contains(&r)) {
                 return true;
             }
             if !seen.contains(&it.node) {
@@ -1444,6 +1447,19 @@ pub(super) fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
     }
 
     baseline_alignment::align(&mut placed, n, rows);
+    let padding_box_inset = Rect {
+        left: content_box_inset.left - padding.left,
+        right: content_box_inset.right - padding.right,
+        top: content_box_inset.top - padding.top,
+        bottom: content_box_inset.bottom - padding.bottom,
+    };
+    #[cfg(feature = "content_size")]
+    let overflow_container = ScrollableOverflowContainer {
+        parent_is_scroll_container: is_scroll_container,
+        parent_size: container_border_box - padding_box_inset.sum_axes(),
+        reversed: Point { x: flow.width, y: flow.height },
+        padding,
+    };
     #[cfg_attr(not(feature = "content_size"), allow(unused_mut))]
     let mut item_content_size_contribution = final_placement::position(
         tree,
@@ -1452,10 +1468,10 @@ pub(super) fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
         flow,
         stack_content,
         stack_start_inset,
-        border,
+        padding_box_inset,
         (&grid_tracks, n, stacking_size),
         #[cfg(feature = "content_size")]
-        is_scroll_container,
+        &overflow_container,
     );
     // The stacking axis exports the highest first and lowest last baseline
     // across tracks (css-grid-3 §6.5), using actual content baseline sets.
@@ -1497,13 +1513,13 @@ pub(super) fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
         drop(child_style);
         let (grid_lo, grid_hi) = if rows {
             (
-                border.top,
-                container_border_box.height - border.bottom - scrollbar_gutter.y,
+                padding_box_inset.top,
+                container_border_box.height - padding_box_inset.bottom,
             )
         } else {
             (
-                border.left,
-                container_border_box.width - border.right - scrollbar_gutter.x,
+                padding_box_inset.left,
+                container_border_box.width - padding_box_inset.right,
             )
         };
         let Line { start: lo, end: hi } = absolute_area(
@@ -1517,15 +1533,15 @@ pub(super) fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
             Rect {
                 top: lo,
                 bottom: hi,
-                left: border.left,
-                right: container_border_box.width - border.right - scrollbar_gutter.x,
+                left: padding_box_inset.left,
+                right: container_border_box.width - padding_box_inset.right,
             }
         } else {
             Rect {
                 left: lo,
                 right: hi,
-                top: border.top,
-                bottom: container_border_box.height - border.bottom - scrollbar_gutter.y,
+                top: padding_box_inset.top,
+                bottom: container_border_box.height - padding_box_inset.bottom,
             }
         };
         #[cfg_attr(not(feature = "content_size"), allow(unused_variables))]
@@ -1565,10 +1581,10 @@ pub(super) fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
             } else {
                 Direction::Ltr
             },
-            container_border_box.width,
-            border,
             #[cfg(feature = "content_size")]
-            is_scroll_container,
+            padding_box_inset,
+            #[cfg(feature = "content_size")]
+            &overflow_container,
             &mut bubbled,
         );
         #[cfg(feature = "content_size")]
@@ -1611,9 +1627,19 @@ pub(super) fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
         );
     }
 
+    #[cfg(feature = "content_size")]
+    let scrollable_overflow_rect = container_scrollable_overflow(
+        item_content_size_contribution,
+        overflow_container.parent_size,
+        padding,
+        overflow_container.reversed,
+        is_scroll_container,
+    );
+    #[cfg(not(feature = "content_size"))]
+    let scrollable_overflow_rect = ScrollableOverflow::ZERO;
     LayoutOutput::from_sizes_and_all_baselines(
         container_border_box,
-        item_content_size_contribution,
+        scrollable_overflow_rect,
         if contain.suppresses_baseline() {
             Baselines::NONE
         } else {
@@ -2297,7 +2323,7 @@ fn layout_lanes_item(
     #[cfg(feature = "content_size")]
     let scrollable_overflow_rect = output.scrollable_overflow_rect;
     #[cfg(not(feature = "content_size"))]
-    let scrollable_overflow_rect = Rect::ZERO;
+    let scrollable_overflow_rect = ScrollableOverflow::ZERO;
     ItemBox {
         size,
         margin: resolved_margin,

@@ -1,0 +1,1 @@
+Baselines: preserve the first and last baselines on both physical axes (X and Y channels) and clamp them to the scroll range; the final border-box baselines themselves come from upstream.

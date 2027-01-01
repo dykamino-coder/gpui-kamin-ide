@@ -61,7 +61,7 @@ fn seen(engine: &TaffyLayoutEngine, root: NodeId, child: NodeId) -> (f32, f32, f
     let child = engine.taffy.layout(child).unwrap();
     let root = engine.taffy.layout(root).unwrap();
     let overflow = root.scrollable_overflow_rect;
-    (child.location.x, child.location.y, child.size.height, overflow.right.max(root.size.width))
+    (child.location.x, child.location.y, child.size.height, overflow.right().max(root.size.width))
 }
 
 #[test]

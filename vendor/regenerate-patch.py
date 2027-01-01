@@ -23,7 +23,7 @@ PINS = {
     "gpui-windows": "gpui-pre-windows 0.3.8 (zed 279fe070bb389b79652e52065b2f001edcc0b11b)",
     "gpui-base": "gpui-base 0.7.1 (longbridge/gpui-kit 87d10ae5e1299d1be18670a37570c5402f952e34)",
     "gpui-component": "gpui-component 0.7.1 (longbridge/gpui-kit 87d10ae5e1299d1be18670a37570c5402f952e34)",
-    "taffy": "taffy 0.14.0 (DioxusLabs/taffy 2d936b7701f64b0fe95e50f1bfdcfc65a9f88f6f, cargo package)",
+    "taffy": "taffy 0.16.1 (DioxusLabs/taffy d0ab9cf7344d702d2d24774d31e5237bde989c14)",
     "html5ever": "html5ever 0.40.1",
     "tendril": "tendril 0.5.1",
     "xml-rs": "xml-rs 0.8.29",
@@ -34,7 +34,7 @@ PINS = {
 PACKAGE_REVISIONS = {
     "gpui-base": "87d10ae5e1299d1be18670a37570c5402f952e34",
     "gpui-component": "87d10ae5e1299d1be18670a37570c5402f952e34",
-    "taffy": "2d936b7701f64b0fe95e50f1bfdcfc65a9f88f6f",
+    "taffy": "d0ab9cf7344d702d2d24774d31e5237bde989c14",
 }
 FIXES_DIR = ROOT / "vendor" / "fixes"
 OUT_DIR = ROOT / "target" / "vendor-patches"

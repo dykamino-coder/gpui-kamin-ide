@@ -15,12 +15,14 @@ use crate::tree::{
     AxisStaticPosition, Layout, LayoutContainingBlock, LayoutInput, LayoutOutput, LayoutPartialTreeExt, NodeId,
     OofCandidate, OofCandidates, OofPositioningArea, RequestedAxis, RunMode, SizingMode,
 };
-use crate::util::sys::{f32_max, Vec};
+use crate::util::sys::{Vec, f32_max};
 use crate::util::{MaybeMath, MaybeResolve, ResolveOrZero};
 use crate::{AxisStaticEdge, BoxSizing, Direction};
 
 #[cfg(feature = "content_size")]
-use super::common::scrollable_overflow::compute_scrollable_overflow_contribution;
+use super::common::scrollable_overflow::{
+    ScrollableOverflowContainer, compute_scrollable_overflow_contribution, finalize_scrollable_overflow,
+};
 use super::common::sizing_keyword::resolve_absolute_sizing_keywords;
 
 /// Resolve the final static offset of an out-of-flow box from its static position, given the
@@ -159,20 +161,12 @@ struct OofAxis {
 impl OofAxis {
     /// The physical edge corresponding to the logical start edge of the containing block
     fn start_edge(&self) -> AxisStaticEdge {
-        if self.reversed {
-            AxisStaticEdge::End
-        } else {
-            AxisStaticEdge::Start
-        }
+        if self.reversed { AxisStaticEdge::End } else { AxisStaticEdge::Start }
     }
 
     /// The physical edge corresponding to the logical end edge of the containing block
     fn end_edge(&self) -> AxisStaticEdge {
-        if self.reversed {
-            AxisStaticEdge::Start
-        } else {
-            AxisStaticEdge::End
-        }
+        if self.reversed { AxisStaticEdge::Start } else { AxisStaticEdge::End }
     }
 
     /// The inset-modified containing block (IMCB) in this axis
@@ -368,20 +362,14 @@ impl OofAxis {
 /// Which candidates the node claims is determined by the node's style via
 /// [`CoreStyle::is_containing_block`]. `position: fixed` boxes unclaimed by every ancestor are
 /// claimed by the final root positioning pass in [`compute_root_layout`](crate::compute_root_layout).
-pub fn compute_oof_layout(
-    tree: &mut impl LayoutContainingBlock,
-    node_id: NodeId,
-    output: &mut LayoutOutput,
-) {
+pub fn compute_oof_layout(tree: &mut impl LayoutContainingBlock, node_id: NodeId, output: &mut LayoutOutput) {
     // KaminIDE patch: a container can become a leaf after its last child is removed.
     // Clear retained hoisted state even when the new output has no positioning area.
     tree.clear_hoisted_children(node_id);
     if output.oof_candidates.is_empty() {
         return;
     }
-    let Some(area) = output.oof_positioning_area else {
-        return;
-    };
+    let Some(area) = output.oof_positioning_area else { return };
 
     let style = tree.get_core_container_style(node_id);
     let direction = style.direction();
@@ -389,12 +377,31 @@ pub fn compute_oof_layout(
     drop(style);
 
     let candidates = output.oof_candidates.take();
-    let result = compute_oof_layout_for_area(tree, node_id, candidates.as_slice(), area, direction, claims);
+    #[cfg(feature = "content_size")]
+    let reversed = output.scrollable_overflow_rect.is_reversed();
+    #[cfg(not(feature = "content_size"))]
+    let reversed = Point { x: false, y: false };
+    let result = compute_oof_layout_for_area_with_origin(
+        tree,
+        node_id,
+        candidates.as_slice(),
+        area,
+        direction,
+        claims,
+        reversed,
+    );
     tree.add_hoisted_children(node_id, &result.hoisted);
     output.oof_candidates = result.unclaimed;
     #[cfg(feature = "content_size")]
     {
-        output.scrollable_overflow_rect = output.scrollable_overflow_rect.union(result.scrollable_overflow_rect);
+        let reversed = output.scrollable_overflow_rect.is_reversed();
+        let overflow = tree.get_core_container_style(node_id).overflow();
+        output.scrollable_overflow_rect = finalize_scrollable_overflow(
+            output.scrollable_overflow_rect.rect().union(result.scrollable_overflow_rect),
+            area.size,
+            reversed,
+            overflow.x.is_scroll_container() || overflow.y.is_scroll_container(),
+        );
     }
 }
 
@@ -405,7 +412,7 @@ pub struct OofLayoutResult {
     /// Candidates not claimed by this pass, which must continue bubbling.
     pub unclaimed: OofCandidates,
     /// Scrollable overflow contributed by the claimed candidates, relative to the positioning
-    /// area's origin.
+    /// area's inner top-left edge, in physical coordinates (RTL is not mirrored).
     pub scrollable_overflow_rect: Rect<f32>,
 }
 
@@ -429,6 +436,28 @@ pub fn compute_oof_layout_for_area(
     direction: Direction,
     claims: ContainingBlockClaims,
 ) -> OofLayoutResult {
+    compute_oof_layout_for_area_with_origin(
+        tree,
+        geometry_owner,
+        candidates,
+        area,
+        direction,
+        claims,
+        Point { x: direction.is_rtl(), y: false },
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+/// Run the positioning pass using the containing block's algorithm-specific physical origins.
+fn compute_oof_layout_for_area_with_origin(
+    tree: &mut impl LayoutContainingBlock,
+    geometry_owner: NodeId,
+    candidates: &[OofCandidate],
+    area: OofPositioningArea,
+    direction: Direction,
+    claims: ContainingBlockClaims,
+    reversed: Point<bool>,
+) -> OofLayoutResult {
     let overflow = tree.get_core_container_style(geometry_owner).overflow();
 
     let mut hoisted = Vec::new();
@@ -442,10 +471,19 @@ pub fn compute_oof_layout_for_area(
         direction,
         claims,
         overflow,
+        reversed,
         &mut hoisted,
         &mut unclaimed,
     );
 
+    #[cfg(feature = "content_size")]
+    let scrollable_overflow_rect = finalize_scrollable_overflow(
+        scrollable_overflow_rect,
+        area.size,
+        reversed,
+        overflow.x.is_scroll_container() || overflow.y.is_scroll_container(),
+    )
+    .rect();
     OofLayoutResult { hoisted, unclaimed, scrollable_overflow_rect }
 }
 
@@ -627,8 +665,8 @@ fn layout_oof_box_once<Tree: LayoutContainingBlock>(
     // Resolve any sizing keywords (min-content, max-content, fit-content, fit-content(...),
     // stretch) in the size styles. An explicitly sized axis takes precedence over the
     // automatic size below.
-    if size_style.width.is_sizing_keyword() || size_style.height.is_sizing_keyword() {
-        resolve_absolute_sizing_keywords(
+    let keyword_height_is_measured = if size_style.width.is_sizing_keyword() || size_style.height.is_sizing_keyword() {
+        let keywords_output = resolve_absolute_sizing_keywords(
             tree,
             candidate.node,
             &mut known_dimensions,
@@ -638,7 +676,10 @@ fn layout_oof_box_once<Tree: LayoutContainingBlock>(
             SizingMode::ContentSize,
         );
         known_dimensions = known_dimensions.maybe_apply_aspect_ratio(aspect_ratio).maybe_clamp(min_size, max_size);
-    }
+        keywords_output.height_is_measured
+    } else {
+        false
+    };
 
     // Resolve automatic sizes <https://www.w3.org/TR/css-position-3/#abspos-auto-size>
     //
@@ -707,6 +748,11 @@ fn layout_oof_box_once<Tree: LayoutContainingBlock>(
         }
     }
 
+    // A height that is measured from the box's content (rather than coming from its styles, its
+    // containing block, or an aspect ratio) is not definite: percentage heights of the box's
+    // children do not resolve against it.
+    let height_is_definite = known_dimensions.height.is_some() && !keyword_height_is_measured;
+
     let final_size = match (known_dimensions.width, known_dimensions.height) {
         (Some(width), Some(height)) => Size { width, height },
         _ => {
@@ -725,7 +771,7 @@ fn layout_oof_box_once<Tree: LayoutContainingBlock>(
 
     let layout_input = LayoutInput {
         known_dimensions: final_size.map(Some),
-        known_dimensions_are_definite: Size { width: true, height: true },
+        known_dimensions_are_definite: Size { width: true, height: height_is_definite },
         parent_size: area_size.map(Some),
         available_space,
         sizing_mode: SizingMode::ContentSize,
@@ -815,11 +861,16 @@ pub(crate) fn perform_oof_layout(
     direction: Direction,
     claims: ContainingBlockClaims,
     container_overflow: Point<Overflow>,
+    #[cfg_attr(not(feature = "content_size"), allow(unused_variables))] reversed: Point<bool>,
     hoisted: &mut Vec<NodeId>,
     unclaimed: &mut OofCandidates,
 ) -> Rect<f32> {
     #[cfg_attr(not(feature = "content_size"), allow(unused_mut))]
     let mut absolute_overflow_rect = Rect::ZERO;
+    #[cfg(feature = "content_size")]
+    if direction.is_rtl() {
+        absolute_overflow_rect = absolute_overflow_rect.union(Rect { right: area_size.width.max(0.0), ..Rect::ZERO });
+    }
 
     if candidates.is_empty() {
         return absolute_overflow_rect;
@@ -827,6 +878,13 @@ pub(crate) fn perform_oof_layout(
 
     #[cfg(feature = "content_size")]
     let is_scroll_container = container_overflow.x.is_scroll_container() || container_overflow.y.is_scroll_container();
+    #[cfg(feature = "content_size")]
+    let overflow_container = ScrollableOverflowContainer {
+        parent_is_scroll_container: is_scroll_container,
+        parent_size: area_size,
+        reversed,
+        padding: Rect::ZERO,
+    };
 
     // Split the candidate list into an initial work list of claimed candidates and the unclaimed
     // remainder. Further claimed candidates surfaced while laying out a claimed box are appended
@@ -888,22 +946,16 @@ pub(crate) fn perform_oof_layout(
         // the container's bars (`kamin_scrollbars`).
         #[cfg(feature = "content_size")]
         if !tree.kamin_oof_is_proxy(candidate.node) {
-            // Location is measured from the scroll origin (the inline-start edge: right side in RTL)
-            let relative_location = if direction.is_rtl() {
-                Point {
-                    x: area_size.width - (location.x - area_offset.x) - final_size.width,
-                    y: location.y - area_offset.y,
-                }
-            } else {
-                Point { x: location.x - area_offset.x, y: location.y - area_offset.y }
-            };
+            let relative_location = Point { x: location.x - area_offset.x, y: location.y - area_offset.y };
             absolute_overflow_rect = absolute_overflow_rect.union(compute_scrollable_overflow_contribution(
                 relative_location,
                 final_size,
-                layout.scrollable_overflow_rect,
+                layout.scrollable_overflow_rect.rect(),
+                layout.border,
                 overflow,
                 contain,
-                is_scroll_container,
+                &overflow_container,
+                Rect::ZERO,
             ));
         }
     }

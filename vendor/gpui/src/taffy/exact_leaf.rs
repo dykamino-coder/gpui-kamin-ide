@@ -126,7 +126,7 @@ impl TaffyLayoutEngine {
             }
         };
         let size = layout.size;
-        let overflow = layout.scrollable_overflow_rect;
+        let overflow = layout.scrollable_overflow_rect.rect();
         let content_right = layout.border.left + overflow.right;
         let inside = overflow.left >= 0.0
             && overflow.top >= 0.0

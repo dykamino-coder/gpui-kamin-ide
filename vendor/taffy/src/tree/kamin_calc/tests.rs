@@ -47,8 +47,8 @@ fn equal_bit_patterns_reuse_handles_and_preserve_both_terms() {
     let _scope = enter(&tree);
     let handle = calc_handle(12.5, 0.25);
     assert_eq!(handle, calc_handle(12.5, 0.25));
-    assert_ne!(handle as usize, 0);
-    assert_eq!(handle as usize & 7, 0);
+    assert_ne!(handle.to_bits(), 0);
+    assert_eq!(handle.to_bits() & 7, 0);
     assert_eq!(calc_value(handle, 200.0), 62.5);
 }
 
@@ -56,8 +56,8 @@ fn equal_bit_patterns_reuse_handles_and_preserve_both_terms() {
 fn null_handle_resolves_to_zero() {
     let tree = registry();
     let _scope = enter(&tree);
-    assert_eq!(calc_value(core::ptr::null(), 100.0), 0.0);
-    assert_eq!(calc_value(core::ptr::null(), f32::NAN), 0.0);
+    assert_eq!(calc_value(CalcHandle::from_bits(0), 100.0), 0.0);
+    assert_eq!(calc_value(CalcHandle::from_bits(0), f32::NAN), 0.0);
 }
 
 #[test]

@@ -8,14 +8,7 @@ impl TaffyLayoutEngine {
         let node = id.into();
         let layout = self.taffy.unrounded_layout(node);
         let style = self.taffy.style(node).expect(super::EXPECT_MESSAGE);
-        let rect = taffy::compute_scrollable_overflow_contribution(
-            layout.relative_offset,
-            layout.size,
-            layout.scrollable_overflow_rect,
-            style.overflow,
-            style.contain,
-            false,
-        );
+        let rect = taffy::overflow_contribution(layout.relative_offset, layout, style.overflow, style.contain);
         Bounds {
             origin: point(Pixels(rect.left / scale), Pixels(rect.top / scale)),
             size: size(
@@ -32,14 +25,7 @@ impl TaffyLayoutEngine {
         let node = id.into();
         let layout = self.taffy.unrounded_layout(node);
         let style = self.taffy.style(node).expect(super::EXPECT_MESSAGE);
-        let rect = taffy::compute_scrollable_overflow_contribution(
-            taffy::Point::ZERO,
-            layout.size,
-            layout.scrollable_overflow_rect,
-            style.overflow,
-            style.contain,
-            false,
-        );
+        let rect = taffy::overflow_contribution(taffy::Point::ZERO, layout, style.overflow, style.contain);
         Bounds {
             origin: point(Pixels(rect.left / scale), Pixels(rect.top / scale)),
             size: size(

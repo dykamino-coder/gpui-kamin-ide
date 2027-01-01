@@ -37,9 +37,9 @@ impl TaffyLayoutEngine {
                     continue;
                 };
                 let (at, extent, overflow, clip) = if vertical {
-                    (layout.location.y, layout.size.height, layout.border.top + layout.scrollable_overflow_rect.bottom, style.overflow.y)
+                    (layout.location.y, layout.size.height, layout.border.top + layout.scrollable_overflow_rect.bottom(), style.overflow.y)
                 } else {
-                    (layout.location.x, layout.size.width, layout.border.left + layout.scrollable_overflow_rect.right, style.overflow.x)
+                    (layout.location.x, layout.size.width, layout.border.left + layout.scrollable_overflow_rect.right(), style.overflow.x)
                 };
                 // A box that clips its content offers only its border box (CSS Overflow 3 §2.2).
                 let reach = at + if clip == Overflow::Visible { extent.max(overflow) } else { extent };

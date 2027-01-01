@@ -2,9 +2,10 @@
 use super::style::Logical;
 use crate::util::sys::Vec;
 use crate::{
-    BlockContext, BlockFlow, CoreStyle, Layout, LayoutBlockContainer, LayoutInput, LayoutOutput,
-    LayoutPartialTree, NodeId, Size, TraversePartialTree,
+    BlockContext, BlockFlow, CalcHandle, CoreStyle, Layout, LayoutBlockContainer, LayoutInput, LayoutOutput,
+    LayoutPartialTree, NodeId, Overflow, ResolveOrZero, Size, TraversePartialTree,
 };
+use crate::tree::LayoutPartialTreeExt;
 
 /// KaminIDE patch: Adapt tree access to the block algorithm's logical coordinate system.
 pub(super) struct FlowTree<'a, T> {
@@ -45,6 +46,16 @@ impl<'a, T: LayoutBlockContainer> FlowTree<'a, T> {
     }
 }
 
+impl<T: LayoutBlockContainer> FlowTree<'_, T> {
+    /// KaminIDE patch: A child's physical padding-box width without its scrollbar gutter.
+    fn client_width(&self, node: NodeId, size: Size<f32>) -> f32 {
+        let style = self.tree.get_core_container_style(node);
+        let border = style.border().resolve_or_zero(None, |val, basis| self.tree.calc(val, basis));
+        let gutter = if style.overflow().y == Overflow::Scroll { style.scrollbar_width() } else { 0.0 };
+        size.width - border.horizontal_axis_sum() - gutter
+    }
+}
+
 impl<T: LayoutBlockContainer> TraversePartialTree for FlowTree<'_, T> {
     type ChildIter<'a>
         = T::ChildIter<'a>
@@ -73,7 +84,7 @@ impl<T: LayoutBlockContainer> LayoutPartialTree for FlowTree<'_, T> {
             flow: self.flow,
         }
     }
-    fn resolve_calc_value(&self, val: *const (), basis: f32) -> f32 {
+    fn resolve_calc_value(&self, val: CalcHandle, basis: f32) -> f32 {
         self.tree.resolve_calc_value(val, basis)
     }
     fn set_unrounded_layout(&mut self, node: NodeId, value: &Layout) {
@@ -87,7 +98,7 @@ impl<T: LayoutBlockContainer> LayoutPartialTree for FlowTree<'_, T> {
         let output = self
             .tree
             .compute_child_layout(node, self.flow.input(inputs));
-        self.flow.logical_output(output)
+        self.flow.logical_output(output, |size| self.client_width(node, size))
     }
 }
 
@@ -124,6 +135,6 @@ impl<T: LayoutBlockContainer> LayoutBlockContainer for FlowTree<'_, T> {
             self.flow.input(inputs),
             if parallel { context } else { None },
         );
-        self.flow.logical_output(output)
+        self.flow.logical_output(output, |size| self.client_width(node, size))
     }
 }
