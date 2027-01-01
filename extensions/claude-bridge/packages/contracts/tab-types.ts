@@ -129,6 +129,8 @@ export interface StartState {
   /** Saved pins and order; null when they could not be read. */
   persisted: PersistedTabState[] | null
   activeTabId: string | null
+  /** The tabs with a turn under way. Missing from an older host. */
+  working?: string[]
   /** The number of the switch that made it active, as `tab:switched` carries
    *  it: a page kept across a folder change orders the reply with the switches
    *  it has seen. Missing from an older host. */

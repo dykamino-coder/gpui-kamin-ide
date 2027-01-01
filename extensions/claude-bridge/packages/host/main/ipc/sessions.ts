@@ -139,6 +139,7 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
     const tabs = tm()?.listTabs() ?? []
     return {
       config, layout: forTabs(ctx.configStore.getLayout(), tabs), tabs, persisted, activeTabId: active?.tabId ?? null,
+      working: tabs.filter(tab => tm()?.getConnection(tab.id)?.turnOpen).map(tab => tab.id),
       ...(active ? { activeSwitch: { seq: active.seq, generation: active.generation, receipt: active.receipt } } : {}),
     }
   })

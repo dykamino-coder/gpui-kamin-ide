@@ -69,6 +69,12 @@ describe('the model menu of a chat without a socket', () => {
     expect(call('view:start', undefined)).toMatchObject({ activeTabId: 'active', activeSwitch: { seq: 7, generation: 3 } })
   })
 
+  it('names the chats with a turn under way in a start reply', () => {
+    const { call, tabs, connection } = setup()
+    tabs.getConnection.mockImplementation(((id: string) => ({ ...connection, turnOpen: id === 'tab-other' })) as never)
+    expect(call('view:start', undefined)).toMatchObject({ working: ['tab-other'] })
+  })
+
   it('hands the model list request to the tab manager, which routes it', () => {
     const { tabs, connection } = setup()
     ipc.handlers.get('engine:models')!({}, 'dormant', 'codex', true)

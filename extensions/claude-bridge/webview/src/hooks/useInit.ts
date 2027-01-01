@@ -1,10 +1,12 @@
+import { batch } from '@preact/signals'
 import { useEffect } from 'preact/hooks'
 
 import type { KaminBridgeApi, LayoutState, PersistedTabState, StartState, TabInfo } from '@kamin/bridge-contracts/types'
 
 import { subagentTileState, tabJsonlLive } from '../signals/agents'
 import { jsonlEntriesByTab, tabNeedsRefill } from '../signals/jsonl'
-import { isClosedTab, mergeInitialTabSnapshot } from '../signals/tab-connection-reconcile'
+import { isClosedTab, mergeInitialTabSnapshot, startReadiness } from '../signals/tab-connection-reconcile'
+import { tabPromptReady } from '../signals/connection'
 import { activeTabId, tabs, applyTabSwitch } from '../signals/tabs'
 import {
   hasToken, onePage,
@@ -88,6 +90,7 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
     // From the one start reply, used once; undefined = read it on its own.
     let persisted: PersistedTabState[] | null | undefined
     let startActive: string | null | undefined
+    let startWorking: StartState['working']
     let startSwitch: StartState['activeSwitch']
     let startedOnce = false
     let stopHistory: (() => void) | undefined
@@ -134,6 +137,7 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
         existingTabs = start.tabs
         persisted = start.persisted
         startActive = start.activeTabId
+        startWorking = start.working
         if (!activeTabId.peek() && start.editor && start.editor.tabId === startActive) hostEditorSelection.value = start.editor
         startSwitch = start.activeSwitch
         onePage.value ??= start.one
@@ -173,7 +177,13 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
 
       stage = 'tab:list'
       existingTabs ??= await readWithRetry('tab:list', () => ownErrors(bridge).listTabs())
-      if (existingTabs.length > 0) tabs.value = mergeInitialTabSnapshot(tabs.value, existingTabs)
+      if (existingTabs.length > 0) {
+        const previous = tabs.peek()
+        batch(() => {
+          tabs.value = mergeInitialTabSnapshot(previous, existingTabs!)
+          tabPromptReady.value = startReadiness(tabPromptReady.peek(), tabs.value, previous, startWorking)
+        })
+      }
       stopWatching?.()
       if (!disposed && role === 'chat') stopWatching = watchReading(bridge, existingTabs)
       // The active chat must not wait for a lost reply about pins. An older

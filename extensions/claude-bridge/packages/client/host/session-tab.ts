@@ -235,6 +235,8 @@ export class SessionTab<S extends TabSocket = TabSocket> {
     return this.session.history.replayFromMirror(maxRecords, to)
   }
   get wasShown(): boolean { return this.session.wasShown }
+  /** A turn is under way, or was cut a moment ago. */
+  get turnOpen(): boolean { return this.session.turn.open }
   replayJsonlToRenderer(opts: { opening?: boolean; mirrorPainted?: boolean; to?: (channel: string, ...args: unknown[]) => void } = {}): void { this.session.history.replayJsonlToRenderer(opts) }
   getChatEntries(maxRecords = 200): SentRecord[] { return this.session.history.getChatEntries(maxRecords) }
   getViewSnapshot(maxRecords = 200): ViewSnapshot { return this.session.history.getViewSnapshot(maxRecords) }
