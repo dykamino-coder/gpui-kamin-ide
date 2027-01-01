@@ -43,7 +43,7 @@ export function SubmissionBadge({ entry }: { entry: JsonlEntryData }): JSX.Eleme
   // A wait reason left on the receipt from before delivery no longer applies.
   // A message sent into the running turn says so: it did not wait for the turn's end.
   const cutIn = !!item.cutIn && (read || item.state === 'sending')
-  const hidden = (read && item.localResponse === undefined && !cutIn) || item.state === 'cancelled'
+  const hidden = (read && item.localResponse === undefined && !cutIn) || item.state === 'cancelled' || !!item.stays
   if (hidden) return null
   // On its way it needs nothing from the person and is gone in a moment: it stands
   // below the bubble without a place of its own, so that the answer does not move.

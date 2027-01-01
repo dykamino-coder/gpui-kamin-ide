@@ -23,6 +23,8 @@ export interface PendingSubmission extends SubmissionUpdate {
   sentWhileReady?: boolean
   /** Its engine can store the row before it says that it took the message. */
   rowMayLead?: boolean
+  /** A command its engine took without a word of a row to come: see command-rows.ts. */
+  stays?: boolean
 }
 
 interface OrderedRow {
@@ -72,7 +74,11 @@ export function pendingSubmissionRows(
   for (const item of items) {
     if (item.state === 'cancelled') continue
     if (item.localResponse === undefined) {
-      if (item.committed || item.state === 'fallback') continue
+      if (item.stays ? item.matchedRow : item.committed || item.state === 'fallback') continue
+      if (item.stays) {
+        visible.push(item)
+        continue
+      }
       if (item.uuid) {
         confirmed ??= confirmedReceiptIds(entries, items)
         if (confirmed.has(item.id)) continue
@@ -98,7 +104,7 @@ export function pendingSubmissionRows(
   for (const item of visible) {
     if (hidden.has(item.id)) continue
     const { attachmentKinds } = item
-    const local = item.localResponse !== undefined
+    const local = item.localResponse !== undefined || !!item.stays
     // The view that sent it and one that opens later must agree on its place: both go by the server's word.
     const place = local ? { afterMessage: item.afterMessage } : {}
     const timestamp = local && item.createdAt !== undefined ? new Date(item.createdAt).toISOString() : item.timestamp

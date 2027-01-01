@@ -949,3 +949,49 @@ it('shows nothing of a side question whose conversation the chat has left, and k
   receiveSubmission('tab', { ...answered, snapshot: true })
   expect(rows()).toEqual([])
 })
+
+describe('a command the CLI ran by itself', () => {
+  const at = Date.parse('2026-12-22T00:00:05Z')
+  const shown = () => mergeSubmissionRows(jsonlEntriesByTab.value.get('tab') ?? [],
+    pendingSubmissionRows([], submissions.value.get('tab') ?? [])).map((row) => (row as { message?: { content?: unknown } }).message?.content)
+  const arrive = (uuid: string, seconds: number, content: string, type = 'user') => {
+    const row = { type, uuid, _ord: seconds, timestamp: new Date(at + seconds * 1000).toISOString(), message: { role: type, content } } as JsonlEntryData
+    jsonlEntriesByTab.value = new Map([['tab', [...jsonlEntriesByTab.value.get('tab') ?? [], row]]])
+    noteSubmissionRows('tab', [row])
+  }
+  const run = (text: string, extra = {}) => {
+    const id = optimisticSubmission('tab', text)
+    receiveSubmission('tab', { id, state: 'sending', createdAt: at })
+    receiveSubmission('tab', { id, state: 'fallback', createdAt: at, ...extra })
+    return id
+  }
+
+  it('stays in the chat when no row of it is stored, where it was sent', () => {
+    run('/cost', { committed: true })
+    expect(shown()).toEqual(['/cost'])
+    arrive('next', 10, 'hello')
+    arrive('other', 11, '<command-name>/model</command-name>')
+    expect(shown()).toEqual(['/cost', 'hello', '<command-name>/model</command-name>'])
+  })
+
+  it('gives its place to the stored row, and does not come back when that row leaves the window', () => {
+    const row = '<command-name>/model</command-name>\n<command-args>opus</command-args>'
+    run('/model opus', { committed: true })
+    arrive('row', 1, row)
+    expect(shown()).toEqual([row])
+    run('/model opus', { committed: true })
+    expect(shown()).toEqual(['/model opus', row])
+    jsonlEntriesByTab.value = new Map()
+    expect(shown()).toEqual(['/model opus'])
+  })
+
+  it('goes by the outcome of a command that has one, and with the conversation it was sent in', () => {
+    const compact = run('/compact')
+    expect(shown()).toEqual([])
+    receiveSubmission('tab', { id: compact, state: 'fallback', committed: true })
+    expect(shown()).toEqual([])
+    const cost = run('/cost', { committed: true })
+    receiveSubmission('tab', { id: cost, state: 'cancelled', committed: true, left: true })
+    expect(shown()).toEqual([])
+  })
+})

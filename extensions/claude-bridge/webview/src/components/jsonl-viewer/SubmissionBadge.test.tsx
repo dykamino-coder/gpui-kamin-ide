@@ -284,3 +284,11 @@ it('puts no command in a queue before the host has: it waits for no turn', () =>
     vi.useRealTimers()
   }
 })
+it('has nothing to say under a command that stays in the chat after the CLI ran it', () => {
+  activeTabId.value = 'tab'
+  const id = optimisticSubmission('tab', '/cost')
+  receiveSubmission('tab', { id, state: 'sending' })
+  receiveSubmission('tab', { id, state: 'fallback', committed: true })
+  act(() => render(<SubmissionBadge entry={{ submissionId: id } as JsonlEntryData} />, root))
+  expect(root.innerHTML).toBe('')
+})
