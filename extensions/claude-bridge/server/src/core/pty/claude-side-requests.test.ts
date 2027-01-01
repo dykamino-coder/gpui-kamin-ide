@@ -104,7 +104,7 @@ it('the answer to a /btw goes to its question; one asked in the console stays th
     { type: 'text', text: 'what is this' },
   ]
   const answer = vi.fn()
-  const side = { answer: (text: string) => (text === 'what is this' ? answer : undefined) }
+  const side = { answer: (texts: string[]) => (texts.at(-1) === 'what is this' ? answer : undefined) }
   expect(await shown('auxiliary', question, { side })).toBe('')
   counted = []
   // While a tool of the turn runs, the message begins with a stand-in for its result.

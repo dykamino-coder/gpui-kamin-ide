@@ -15,7 +15,7 @@ import type { devCli } from './dev-cli'
 import type { EngineLaunch } from './engine-driver'
 import { noteToolContext } from './claude-call-context'
 import { streamDelta, streamEntry } from './stream-delivery'
-import { bindRequest, questionAtDispatch, userText, type Origin } from './interrupted-preview'
+import { bindRequest, questionAtDispatch, type Origin } from './interrupted-preview'
 import { sendToClient } from './session-io'
 import { startupStep } from './session-startup'
 import { sessionCliControl } from './cli-control-registry'
@@ -35,18 +35,11 @@ function isHidden(entry: SynthAssistantEntry, settings: StreamingSettings): bool
   return content.length > 0 && content.every((block) => block.type === 'thinking' || block.type === 'redacted_thinking')
 }
 
-/** The question of a side request. While tools of the turn run, the CLI puts stand-ins
- *  for their results before it, in the same message. */
-function sideQuestion(message: unknown): string | undefined {
-  const row = message as { content?: unknown } | undefined
-  if (!Array.isArray(row?.content)) return userText(message)
-  return userText({ ...row, content: row.content.filter((block) => block?.type !== 'tool_result') })
-}
-
-/** What a message is made of, never its words. */
-function blockTypes(message: unknown): unknown[] | undefined {
+/** The texts of a message, each as the CLI sent it. */
+function texts(message: unknown): string[] {
   const content = (message as { content?: unknown } | undefined)?.content
-  return Array.isArray(content) ? content.map((block) => block?.type) : undefined
+  if (typeof content === 'string') return [content]
+  return Array.isArray(content) ? content.flatMap((block) => (typeof block?.text === 'string' ? [block.text] : [])) : []
 }
 
 /** Frames for the clients of both protocols. A current one gets the whole answer
@@ -95,9 +88,7 @@ export class LiveAnswerFrames {
 
   /** What the CLI asks for itself. An answer to the chat's own side question goes to its receipt. */
   private aside(message: unknown): Pick<NativeMitmOptions, 'onSnapshot' | 'onEntryUpdate'> {
-    const side = sessionCliControl(this.session())?.dialog.side
-    const onEntryUpdate = side?.answer(sideQuestion(message))
-    if (side?.own && !onEntryUpdate) infoLog('[side question] another request', { sessionId: this.sessionId, blocks: blockTypes(message) })
+    const onEntryUpdate = sessionCliControl(this.session())?.dialog.side.answer(texts(message))
     return onEntryUpdate ? { onSnapshot() {}, onEntryUpdate } : this.answer({ reason: 'request-not-inspected' })
   }
 
