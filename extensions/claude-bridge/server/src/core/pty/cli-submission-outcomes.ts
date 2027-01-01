@@ -5,7 +5,6 @@ import { consumeAccepted, final, releasePrepared, type Submission } from './cli-
 import { sessionStartCommand, terminalTextDelivered, trackTerminalCommand } from './terminal-command-receipts'
 import { TERMINAL_COMMAND } from '../../shared/terminal-command'
 import type { InputSurface } from './terminal-input-screen'
-import { sessionCliControl } from './cli-control-registry'
 
 /** The transport dropped the text before the CLI got it (a Ctrl+C at the prompt): it goes back to the user. */
 export function dropped(
@@ -84,8 +83,8 @@ function commandAccepted(queue: SubmissionQueue, item: Submission, boundary?: In
         item.warning = outcome.warning
       } else {
         item.state = 'cancelled'
-        item.rejected = true
-        item.warning = outcome.warning
+        item.rejected = 'rejected' in outcome || undefined
+        item.warning = 'warning' in outcome ? outcome.warning : undefined
       }
       queue.letGo(item)
       queue.stopAwaiting(item)
@@ -106,5 +105,5 @@ function commandAccepted(queue: SubmissionQueue, item: Submission, boundary?: In
     if (queue.mod.holdsWhileBusy && queue.mod.promptWait) queue.commandAt = item.acceptedAt
   }
   queue.letGo(item)
-  if (!sessionCliControl(queue.session)?.dialog.side.begin(item)) queue.emit(item)
+  queue.emit(item)
 }

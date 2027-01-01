@@ -2,7 +2,10 @@
 import type { CompactionWindow } from './compaction-window'
 import type { SynthAssistantEntry } from './entry-synthesizer'
 
-type Answer = Pick<NativeMitmOptions, 'onSnapshot' | 'onEntryUpdate'>
+type Answer = Pick<NativeMitmOptions, 'onSnapshot' | 'onEntryUpdate'> & {
+  /** The person asked for it, though the CLI asks the model beside the chat. */
+  asked?: boolean
+}
 
 export interface NativeMitmOptions {
   /** Diagnostics inspect redirects instead of following them. CLI default stays unchanged. */

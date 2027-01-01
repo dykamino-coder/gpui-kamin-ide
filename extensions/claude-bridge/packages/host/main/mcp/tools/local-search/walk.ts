@@ -6,7 +6,6 @@
 // budget it costs less than one ripgrep process start blocks the loop.
 import fs from 'node:fs'
 import path from 'node:path'
-import { keepLatest } from '@kamin/bridge-contracts/keep-latest'
 
 /** Limits of one in-process search. */
 export interface WalkBudget {
@@ -70,7 +69,9 @@ function rememberLimit(key: string, now: number, error: WalkBudgetExceeded, quic
   if (key.length > 4096) return
   const previous = hints.get(key)?.retryMs ?? 0
   const retryMs = error.reason === 'time' ? nextDelay(previous, quick) : 0
-  keepLatest(hints, key, { until: now + (retryMs || SIZE_TTL_MS), retryMs }, HINT_LIMIT)
+  hints.delete(key)
+  hints.set(key, { until: now + (retryMs || SIZE_TTL_MS), retryMs })
+  if (hints.size > HINT_LIMIT) hints.delete(hints.keys().next().value!)
 }
 
 export function resetWalkRoutingForTests(): void {

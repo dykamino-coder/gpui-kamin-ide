@@ -8,15 +8,36 @@ use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
 const SAVE_TIMEOUT: Duration = Duration::from_secs(2);
-/// How much longer a host that answers and cannot save yet is asked again.
-const BUSY: Duration = Duration::from_secs(3);
-/// What is left for the texts after a save that took all of its time.
-const REST: Duration = Duration::from_secs(1);
 const SET_STATE: &str = "kamin:sessions:setState";
 const FLUSH: &str = "kamin:sessions:flush";
 
 fn params(id: &str, layout: Value) -> Vec<Value> {
     vec![json!(id), json!({"layout":layout})]
+}
+
+/// A step of the save slower than this is named in the journal.
+const SLOW: Duration = Duration::from_millis(250);
+
+async fn asked(
+    client: &WsClient,
+    method: &str,
+    params: Vec<Value>,
+    deadline: Instant,
+    pause: &impl AsyncFn(Duration),
+) -> Option<Value> {
+    let began = Instant::now();
+    let answer = reply(client.request_pending(method, params), deadline, pause).await;
+    let took = began.elapsed();
+    if answer.is_none() || took >= SLOW {
+        let end = if answer.is_some() {
+            "answered"
+        } else {
+            "no answer"
+        };
+        let ms = took.as_millis();
+        crate::web::startup_log(format!("[quit] {method}: {end} in {ms} ms"));
+    }
+    answer
 }
 
 async fn save(
@@ -38,24 +59,26 @@ async fn save(
         }
     }
     // flushAllSync охватывает и настройки вне активной сессии.
-    let mut until = deadline;
-    loop {
-        match asked(client, FLUSH, vec![], until, pause).await {
-            Some(Value::Bool(true)) => return true,
-            // Another program holds a file: mostly for a moment.
-            Some(Value::Bool(false)) => until = deadline + BUSY,
-            _ => return false,
+    for attempt in 0..2 {
+        if attempt > 0 {
+            pause(Duration::from_millis(50)).await;
         }
-        pause(Duration::from_millis(100)).await;
-        if Instant::now() >= until {
-            return false;
+        if Instant::now() >= deadline {
+            break;
+        }
+        match asked(client, FLUSH, vec![], deadline, pause).await {
+            Some(Value::Bool(true)) => return true,
+            Some(Value::Bool(false)) => continue,
+            _ => break,
         }
     }
+    false
 }
+
 mod answers;
 mod typed;
 mod warnings;
-use answers::asked;
+use answers::reply;
 pub(super) use answers::written;
 use warnings::{typed_warning, unsaved_warning};
 impl RootView {
@@ -152,7 +175,6 @@ impl RootView {
                     .read_with(cx, |this, _| this.sessions.is_none())
                     .unwrap_or(false),
             };
-            let deadline = deadline.max(Instant::now() + REST);
             let host = link.as_ref().map(|(_, client)| &**client);
             let typed = typed::unsaved(host, deadline, &pause).await;
             let local = crate::file_writer::flush_before(deadline, &pause).await

@@ -43,10 +43,8 @@ export class WorkspaceSymbolRegistry {
   }
 
   /** Query merged across all registered providers (none are document-scoped).
-   *  Range-less symbols are resolved before mapping so they aren't dropped.
-   *  `null`: no extension can search symbols, which is not an empty answer. */
-  async provide(query: string): Promise<WorkspaceSymbolDto[] | null> {
-    if (!this.providers.length) return null
+   *  Range-less symbols are resolved before mapping so they aren't dropped. */
+  async provide(query: string): Promise<WorkspaceSymbolDto[]> {
     const out: WorkspaceSymbolDto[] = []
     for (const provider of this.providers) {
       try {

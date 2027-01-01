@@ -3,7 +3,10 @@ import type { InputSurface } from './terminal-input-screen'
 /** `rewind`: only a driver that declares it settles it (driverSettles). */
 export type SessionStartSource = 'resume' | 'clear' | 'compact' | 'rewind'
 export type TerminalCommandOutcome =
-  { committed: true } | { rejected: true; warning: string } | { state: 'uncertain'; warning: string }
+  | { committed: true }
+  | { rejected: true; warning: string }
+  | { cancelled: true }
+  | { state: 'uncertain'; warning: string }
 
 export interface PendingCommand {
   id: string
@@ -15,7 +18,7 @@ export interface PendingCommand {
   deliveredAt: number
   /** Immutable input owner immediately before this request's native Enter. */
   inputBoundary?: InputSurface
-  /** Text may be sent already; only the conversation's history can confirm the command. */
+  /** Picker closed; the next turn may run, but only its history can confirm it. */
   awaitingHistory?: boolean
   /** Owning queue stores and publishes the final receipt, including replay. */
   onSettled?: (outcome: TerminalCommandOutcome) => void

@@ -72,7 +72,7 @@ test('proof cannot hide new inventory, duplicate assertions, native exclusions o
   const receipt = fixture()
   receipt.checks.push(receipt.checks[0])
   assert.ok(gaps(receipt).some(gap => gap.startsWith('DUPLICATE ')))
-  receipt.checks.push({ id: 'capability:api:openFolder', status: 'PASS', test: 'fixture', assertion: 'fixture' })
+  receipt.checks.push({ id: 'capability:api:openInVscode', status: 'PASS', test: 'fixture', assertion: 'fixture' })
   assert.ok(gaps(receipt).includes('UNKNOWN_PROOF_ID'))
   const changed = structuredClone(matrix)
   changed.rows.pop()

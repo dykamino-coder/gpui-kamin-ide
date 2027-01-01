@@ -110,6 +110,11 @@ export function writeStatusLineScript(
 
 const watched = new Map<PtySession, { own: SessionUsage | null }>()
 
+/** Re-send the latest snapshot using the freshest account limits. */
+export function resendSessionUsage(session: PtySession): void {
+  sessionUsagePublisher(session).resend()
+}
+
 /** Keep session context local, but use the freshest unexpired account limits. */
 export function withAccountLimits(own: SessionUsage, now: number = Date.now()): SessionUsage {
   const account = currentAccountLimits(now)

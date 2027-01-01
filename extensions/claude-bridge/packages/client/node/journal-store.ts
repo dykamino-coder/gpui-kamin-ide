@@ -5,7 +5,6 @@ import path from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import { McpExecutorJournal as Journal } from '../host/mcp-journal.js'
 import type { JournalStore } from '../host/mcp-receipts.js'
-import { retryHeld } from './held-file.js'
 
 const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT'
 
@@ -63,22 +62,22 @@ export function nodeJournalStore(directory: string): JournalStore {
         if (exclusive) {
           // Publish a complete, synced receipt without replacing another process's
           // claim. A random temporary file alone does not exclude other hosts.
-          try { await retryHeld(() => fs.link(temporary, target)) } catch (error) {
+          try { await fs.link(temporary, target) } catch (error) {
             if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false
             throw error
           }
         } else {
-          await retryHeld(() => fs.rename(temporary, target))
+          await fs.rename(temporary, target)
           renamed = true
         }
         await syncDirectory(directory)
         return true
       } finally {
-        if (!renamed) await retryHeld(() => fs.unlink(temporary)).catch((error) => { if (!missing(error)) throw error })
+        if (!renamed) await fs.unlink(temporary).catch((error) => { if (!missing(error)) throw error })
       }
     },
     remove: async (name) => {
-      await retryHeld(() => fs.unlink(path.join(directory, name))).catch((error) => { if (!missing(error)) throw error })
+      await fs.unlink(path.join(directory, name)).catch((error) => { if (!missing(error)) throw error })
       await syncDirectory(directory)
     },
     hash: (text) => createHash('sha256').update(text).digest('hex'),

@@ -13,7 +13,7 @@ import { handleRequest } from '../proxy/mitm-request'
 import { DEFAULT_STREAMING_SETTINGS } from '../proxy/streaming-settings'
 import type { PtySession } from '../types/pty'
 import { LiveAnswerFrames } from './claude-live-stream'
-import { controls } from './cli-control-registry'
+import { publishSubmission } from './submission-receipts'
 
 const RECAP = 'The user stepped away and is coming back. Recap in under 40 words.'
 const frame = (type: string, more: object) => `event: ${type}\ndata: ${JSON.stringify({ type, ...more })}\n\n`
@@ -34,7 +34,7 @@ beforeEach(() => void (counted = []))
 async function shown(
   kind: string | undefined,
   question: unknown,
-  { model = 'claude-opus-5-6', side = undefined as unknown, headers = {} } = {},
+  { model = 'claude-opus-5-6', sent = {} as Record<string, string>, headers = {} } = {},
 ) {
   let text = ''
   const ws = {
@@ -47,7 +47,8 @@ async function shown(
     },
   }
   const session = { id: 's', ws, streamProtocol: 1 } as unknown as PtySession
-  if (side) controls.set(session, { dialog: { side } } as never)
+  for (const [id, state] of Object.entries(sent))
+    publishSubmission(session, { id, text: '/btw what is this', state, cancelable: false } as never)
   upstream.fetch.mockImplementation(async (_url: string, request: { body: ReadableStream }) => {
     await new Response(request.body).text() // the answer comes to a whole question
     return new Response(stream(model, 'Words of the model'), { headers: { 'content-type': 'text/event-stream' } })
@@ -98,18 +99,18 @@ it('the same words in a question of the person do not hide its answer', async ()
   expect(await shown('main', RECAP)).toBe('Words of the model')
 })
 
-it('the answer to a /btw goes to its question; one asked in the console stays there', async () => {
+it('a /btw of the chat has its only answer here; one of the console stays there', async () => {
   const question = [
     { type: 'text', text: '<system-reminder>This is a side question from the user.</system-reminder>\n\n' },
     { type: 'text', text: 'what is this' },
   ]
-  const answer = vi.fn()
-  const side = { answer: (text: string) => (text === 'what is this' ? answer : undefined) }
-  expect(await shown('auxiliary', question, { side })).toBe('')
-  expect(answer.mock.lastCall![0].message.content).toEqual([{ type: 'text', text: 'Words of the model' }])
+  expect(await shown('auxiliary', question, { sent: { one: 'cancelled', two: 'sending' } })).toBe('Words of the model')
+  counted = []
+  expect(await shown('auxiliary', question, { sent: { one: 'queued' } })).toBe('')
   counted = []
   expect(await shown('auxiliary', question)).toBe('')
 })
+
 it('a compaction tells only that it goes on', async () => {
   expect(await shown('compaction', 'Write a summary')).toBe('')
 })

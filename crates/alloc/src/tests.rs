@@ -1,7 +1,7 @@
 //! Проверки политики арен: индекс опции совпадает с собранным mimalloc,
 //! `configure` ставит значение, окружение остаётся сильнее.
 
-use super::{ARENA_RESERVE, ARENA_RESERVE_KIB, PAGE_COMMIT_ON_DEMAND, arena_reserve_kib, configure};
+use super::{ARENA_RESERVE, ARENA_RESERVE_KIB, arena_reserve_kib, configure};
 use std::ffi::{CStr, c_char, c_void};
 
 unsafe extern "C" {
@@ -29,14 +29,13 @@ fn printed_options() -> Vec<String> {
 }
 
 #[test]
-fn option_indices_match_linked_mimalloc() {
+fn arena_reserve_index_matches_linked_mimalloc() {
     let names = printed_options();
-    for (index, name) in [
-        (ARENA_RESERVE, "arena_reserve"),
-        (PAGE_COMMIT_ON_DEMAND, "page_commit_on_demand"),
-    ] {
-        assert_eq!(names.get(index as usize).map(String::as_str), Some(name), "{names:?}");
-    }
+    assert_eq!(
+        names.get(ARENA_RESERVE as usize).map(String::as_str),
+        Some("arena_reserve"),
+        "{names:?}"
+    );
 }
 
 #[test]

@@ -5,7 +5,6 @@ import type { Stats } from 'node:fs'
 import { isMainChatUserEntry } from '@kamin/bridge-contracts/transcript-roles'
 import { headTail, openTranscript, readWindow } from './line-reader'
 import { engineOf, modelOf, parseEntry, promptText, timestampOf, type Entry } from './render'
-import { keepLatest } from '@kamin/bridge-contracts/keep-latest'
 
 export const SUMMARY_BYTES = 128 * 1024
 export const COUNT_SLICE_BYTES = 256 * 1024
@@ -79,7 +78,9 @@ export async function summarize(file: string, stat: Stats): Promise<Summary> {
   try {
     const next = await request.read
     if (pending.get(file) === request) {
-      keepLatest(cache, file, next, CACHE_LIMIT)
+      cache.delete(file)
+      cache.set(file, next)
+      if (cache.size > CACHE_LIMIT) cache.delete(cache.keys().next().value!)
     }
     return next.summary
   } finally {

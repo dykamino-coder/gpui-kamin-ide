@@ -23,7 +23,7 @@ it('bounds both short bursts and large lines', () => {
 
 it('shifts and reads a partially filled wrapped buffer', () => {
   const ring = new CircularBuffer<number>(3)
-  for (const item of [1, 2, 3, 4]) ring.add(item)
+  ring.addAll([1, 2, 3, 4])
   expect(ring.shift()).toBe(2)
   expect(ring.toArray()).toEqual([3, 4])
   expect(ring.recent(1)).toEqual([4])

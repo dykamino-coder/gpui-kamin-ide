@@ -11,7 +11,6 @@ import { newServerState } from '../mcp/server-state'
 import { serverInfo } from '../mcp/server-info'
 import { teardownServer } from '../mcp/connection-lifecycle'
 import { ConnectorChanges } from '../mcp/connector-changes'
-import { heldOnce } from '../../held-file.test-support'
 
 vi.mock('vscode', () => ({}))
 vi.mock('../mcp/oauth-store', () => ({ deleteTokens: vi.fn() }))
@@ -99,15 +98,6 @@ it('keeps text intact for the browser and limits static SVG complexity', () => {
   for (const body of ['<filter/>', '<use/>', '<path/>'.repeat(513), ' '.repeat(65536)]) {
     expect(imageUrl(Buffer.from('<svg>' + body + '</svg>'))).toBeNull()
   }
-})
-
-it('keeps the picture for an offline start when a scanner holds the file for a moment', async () => {
-  const state = connected()
-  acceptIcons(state, [{ src: url }])
-  const held = heldOnce('rename')
-  expect(await catalogIcon(serverIcon(state))).toBe(url)
-  expect(held()).toBe(1)
-  expect(await catalogIcon(serverIcon(newServerState(config)))).toBe(url)
 })
 
 it('drops an earlier disk entry even if the new offer was never visible', async () => {

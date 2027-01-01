@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto'
 import type { PtySession } from '../types/pty'
 import { getSessionInputSnapshot } from './session-input-coordinator'
 import { sendToClient, writeInputToSession } from './session-io'
-import { SideQuestion } from './side-question'
 
 /** A dialog of the CLI that holds the chat, and the buttons that close it.
  *  State transitions and user input invalidate the buttons; a redraw is not a
@@ -10,32 +9,15 @@ import { SideQuestion } from './side-question'
 export class CliDialog {
   private readonly id = randomUUID()
   private revision = 0
-  readonly side: SideQuestion
 
   constructor(
     private readonly session: PtySession,
-    private readonly shown: () => { blocked: boolean; panel: boolean; working: boolean; idle: boolean },
+    private readonly shown: () => { blocked: boolean; panel: boolean },
     private readonly refresh: () => void,
-    /** What the chat is told about its CLI may differ now. */
-    changed: () => void,
-  ) {
-    this.side = new SideQuestion(session, {
-      open: () => this.epoch() !== undefined,
-      idle: () => shown().idle,
-      working: () => shown().working,
-      close: () => this.close(),
-      changed,
-    })
-  }
+  ) {}
 
   changed(): void {
     this.revision++
-  }
-
-  /** The person typed in the console. */
-  typed(): void {
-    this.changed()
-    this.side.forget()
   }
 
   /** A dialog the CLI reported (OSC blocked) or a panel its screen shows while

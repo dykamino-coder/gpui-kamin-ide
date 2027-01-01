@@ -18,7 +18,7 @@ import { InputBar } from './InputBar'
 import { activeTabId, tabs } from '../../signals/tabs'
 import { tabPromptReady } from '../../signals/connection'
 import { boundTabId } from '../../signals/session-binding'
-import { attachActiveFile, hostEditorSelection } from '../../signals/file-viewer'
+import { attachActiveFile, activeSelectionByTab } from '../../signals/file-viewer'
 import { draftOperations, draftOwner, flushOwnedDraft, ownsDraft, returnToDraft, startDraftOperation } from '../../lib/draft-owner'
 import { attachFiles } from '../../lib/attach-files'
 import { pendingAttachments } from '../../signals/ui'
@@ -69,7 +69,7 @@ it.each(['claude', 'codex', 'antigravity'] as const)('%s: ready Enter transports
   await mount(); await type('message')
   const id = activeTabId.peek()!
   attachActiveFile.value = true
-  hostEditorSelection.value = { tabId: id, selection: { path: '/now.ts', startLine: 1, endLine: 1, text: 'selection at Enter' } }
+  activeSelectionByTab.value = new Map([[id, { path: '/now.ts', startLine: 1, endLine: 1, text: 'selection at Enter' }]])
   await act(() => {
     enterNow()
     expect(f.sent).toHaveBeenCalledTimes(1)

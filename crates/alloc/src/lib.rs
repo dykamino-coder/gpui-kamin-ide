@@ -26,14 +26,6 @@ use mimalloc as _;
 /// mimalloc, чтобы обновление библиотеки не сдвинуло опцию молча.
 const ARENA_RESERVE: c_int = 23;
 
-/// Index of `mi_option_page_commit_on_demand` there; the same test checks it.
-///
-/// A mimalloc page for blocks over 64 KiB takes up to 4 MiB and is otherwise
-/// committed whole with its first block: one socket buffer cost 4 MiB, and more
-/// than ten such pages exist after start. With the option only what allocation
-/// has reached is committed, in steps of `MI_PAGE_MIN_COMMIT_SIZE`.
-const PAGE_COMMIT_ON_DEMAND: c_int = 40;
-
 /// Резервирование одной арены, KiB (единица опции `arena_reserve`).
 pub const ARENA_RESERVE_KIB: c_long = 64 * 1024;
 
@@ -47,11 +39,8 @@ unsafe extern "C" {
 /// зарезервированные арены не меняются, поэтому звать до первой аллокации.
 pub fn configure() {
     // SAFETY: опция в пределах `_mi_option_last` (проверяет тест);
-    // mimalloc reads them when it reserves an arena and when it hands out a page.
-    unsafe {
-        mi_option_set_default(ARENA_RESERVE, ARENA_RESERVE_KIB);
-        mi_option_set_default(PAGE_COMMIT_ON_DEMAND, 1);
-    }
+    // mimalloc читает значение только при резервировании новой арены.
+    unsafe { mi_option_set_default(ARENA_RESERVE, ARENA_RESERVE_KIB) };
 }
 
 /// Действующий размер резервирования арены, KiB.

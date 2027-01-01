@@ -1,5 +1,4 @@
 import type { WorkspaceDraft } from '@kamin/bridge-submissions'
-import { keepLatest } from '@kamin/bridge-contracts/keep-latest'
 
 /** Unclaimed refused drafts one tab keeps; the oldest go first. */
 export const MAX_REFUSAL_RESTORES = 64
@@ -17,7 +16,8 @@ export class RefusalRestores {
 
   note(id: string, checked: CheckedDraft): void {
     if (!id || this.items.has(id)) return
-    keepLatest(this.items, id, checked, MAX_REFUSAL_RESTORES)
+    this.items.set(id, checked)
+    while (this.items.size > MAX_REFUSAL_RESTORES) this.items.delete(this.items.keys().next().value!)
   }
 
   claim(ids?: readonly string[]): RefusalRestore[] {

@@ -16,10 +16,10 @@ export class ReconnectSchedule {
   constructor(private readonly random: () => number = () => Math.random()) {}
 
   /** Plan the next attempt, tell `announce` (before the timer starts) and run
-   *  `due` when it is due, within `max`. Null, and nothing changes, while one is pending. */
-  schedule(due: () => void, announce?: (plan: RetryPlan) => void, max?: number): RetryPlan | null {
+   *  `due` when it is due. Null, and nothing changes, while one is pending. */
+  schedule(due: () => void, announce?: (plan: RetryPlan) => void): RetryPlan | null {
     if (this.timer) return null
-    const delay = reconnectDelay(this.attempt, this.random, max)
+    const delay = reconnectDelay(this.attempt, this.random)
     this.attempt++
     const plan = { delay, attempt: this.attempt, at: Date.now() + delay }
     announce?.(plan)

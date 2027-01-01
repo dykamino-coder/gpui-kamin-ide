@@ -2,9 +2,8 @@
 import { warnLog } from '../logging'
 import { observationTime } from '../engine/observation'
 import { registeredTimers } from '../utils/registered-timers'
-import { within } from '@kamin/bridge-contracts/within'
 
-const timers = registeredTimers('core.codex.availability')
+const { clearTimeout, setTimeout } = registeredTimers('core.codex.availability')
 
 export interface CodexAvailability {
   observedAt?: string
@@ -70,5 +69,13 @@ export async function codexStatus(
 ): Promise<CodexAvailability & { pinned: string | null }> {
   const pinned = env.BRIDGE_CODEX_VERSION || null
   const pending: CodexAvailability = { available: false, version: null, reason: 'checking codex…' }
-  return { ...(await within(runtime().availability(), waitMs, pending, timers)), pinned }
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<CodexAvailability>((resolve) => {
+    timer = setTimeout(() => resolve(pending), waitMs)
+  })
+  try {
+    return { ...(await Promise.race([runtime().availability(), timeout])), pinned }
+  } finally {
+    clearTimeout(timer)
+  }
 }

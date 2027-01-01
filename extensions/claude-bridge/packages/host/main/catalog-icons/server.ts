@@ -1,7 +1,7 @@
 // MCP serverInfo.icons. Only a server that answered can supply an address.
 // Cache by connector so a subsequent offline start can still show its picture.
-import { createHash } from 'node:crypto'
-import { mkdir, readdir, stat, unlink } from 'node:fs/promises'
+import { createHash, randomUUID } from 'node:crypto'
+import { mkdir, readdir, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { bridgeStatePath } from '../bridge-state'
 import { downloadServerIcon } from '../mcp/transports/server-icon'
@@ -9,7 +9,6 @@ import { imageUrl, iconLimit } from './image'
 import { readImage } from './local'
 import { mcpConnectionFingerprint } from '../mcp/lazy-tools'
 import type { McpServerState } from '../mcp/transports/context'
-import { replaceFile } from '../../state-writer'
 
 export const digest = (value: string) => createHash('sha256').update(value).digest('hex')
 
@@ -78,7 +77,9 @@ export function serverSource(state: McpServerState, answered: boolean, icons?: u
 
 async function store(dir: string, file: string, bytes: Buffer, live: () => boolean) {
   await mkdir(dir, { recursive: true, mode: 0o700 })
-  await replaceFile(file, bytes, { durable: false, check: () => { if (!live()) throw new Error('The connector changed') } })
+  const temp = path.join(dir, randomUUID())
+  await writeFile(temp, bytes, { mode: 0o600, flag: 'wx' })
+  try { if (live()) await rename(temp, file) } finally { await unlink(temp).catch(() => {}) }
   const names = (await readdir(dir)).filter(name => /^[a-f0-9]{64}$/.test(name))
   if (names.length <= 256) return
   const entries = await Promise.all(names.map(async name => {

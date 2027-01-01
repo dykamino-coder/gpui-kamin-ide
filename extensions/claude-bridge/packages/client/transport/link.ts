@@ -6,7 +6,7 @@ import type { SubmissionWireVersion } from '@kamin/bridge-submissions'
 import { DegradedFrames, describeLostFrame, LostFrames, readFrame, statedSubmissionWire, writeFrame, type OutgoingFrame, type ServerFrame } from './frames.js'
 import type { LinkHost } from './link-host.js'
 import { Liveness, type LinkLiveness } from './liveness.js'
-import { PING_FRAME, PONG_TYPE, SESSION_ESTABLISH_TIMEOUT_MS, UNREACHED_MAX_MS } from './policy.js'
+import { PING_FRAME, PONG_TYPE, SESSION_ESTABLISH_TIMEOUT_MS } from './policy.js'
 import { ReconnectSchedule } from './schedule.js'
 import { SOCKET_CONNECTING, SOCKET_OPEN, type SessionSocket, type SocketFactory, type SocketListener } from './socket.js'
 
@@ -27,8 +27,6 @@ export class SessionLink<S extends SessionSocket = SessionSocket, M extends { ty
   private readonly lostFrames = new LostFrames()
   readonly degraded = new DegradedFrames()
   private peerWire: SubmissionWireVersion = 1 // the server's submission format, stated at each session start
-  /** Whether the last attempt opened a connection: a server that then closes it is given a longer rest. */
-  private reached = false
   /** Each connect and halt starts a new attempt; an older one stops at its next step. */
   private attempts = 0
 
@@ -71,7 +69,6 @@ export class SessionLink<S extends SessionSocket = SessionSocket, M extends { ty
   connect(url: string): void {
     this.cancelReconnect()
     this.intentional = false
-    this.reached = false
     const attempt = ++this.attempts
     const current = () => attempt === this.attempts && !this.intentional
     this.host.connecting()
@@ -103,7 +100,6 @@ export class SessionLink<S extends SessionSocket = SessionSocket, M extends { ty
     this.route = route
     route.to = {
       open: () => {
-        this.reached = true
         this.host.opened(socket)
         // The owner may have closed or replaced the link from its open handler.
         if (this.socket !== socket || !current()) return
@@ -251,7 +247,6 @@ export class SessionLink<S extends SessionSocket = SessionSocket, M extends { ty
         if (!this.intentional) this.host.redial()
       },
       (plan) => this.host.retrying(plan),
-      this.reached ? undefined : UNREACHED_MAX_MS,
     )
   }
 

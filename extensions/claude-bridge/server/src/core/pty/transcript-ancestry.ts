@@ -5,7 +5,6 @@ import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { createInterface } from 'node:readline'
-import { keepLatest } from '@kamin/bridge-contracts/keep-latest'
 
 /** One link of a transcript's ancestry: a top-level chat row and its parent
  *  (a compact boundary links to the conversation it summarises). */
@@ -128,7 +127,8 @@ export async function descendsFrom(file: string, tip: string): Promise<boolean> 
   const known = proofs.get(key)
   if (known !== undefined) return known
   const proven = (await mentions(file, tip)) && (await walkAncestry(file, tip))
-  keepLatest(proofs, key, proven, ANCESTRY_PROOFS_KEPT)
+  proofs.set(key, proven)
+  if (proofs.size > ANCESTRY_PROOFS_KEPT) proofs.delete(proofs.keys().next().value!)
   return proven
 }
 
@@ -139,7 +139,8 @@ async function walkAncestry(file: string, tip: string): Promise<boolean> {
   for await (const row of ancestryFromEnd(file)) {
     if (want === undefined) want = row.uuid
     if (row.uuid !== want) {
-      keepLatest(passed, row.uuid, row.parent, ANCESTRY_REORDER_ROWS)
+      passed.set(row.uuid, row.parent)
+      if (passed.size > ANCESTRY_REORDER_ROWS) passed.delete(passed.keys().next().value!)
       continue
     }
     if (row.uuid === tip) return true

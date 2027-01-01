@@ -39,7 +39,6 @@ import {
 } from './digest-sidecar'
 import { HANDOFF_BUDGET_BYTES } from './handoff'
 import { eachLine } from './log-lines'
-import { keepLatest } from '@kamin/bridge-contracts/keep-latest'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.engine.transcript-digest')
 /** Log bytes between handoff checkpoints: the most a switch re-reads. */
@@ -108,7 +107,9 @@ async function update(file: string, budget: number, persist: boolean): Promise<D
 }
 
 function touch(d: Digest): Digest {
-  keepLatest(cache, d.file, d, CACHE_LIMIT)
+  cache.delete(d.file)
+  cache.set(d.file, d)
+  if (cache.size > CACHE_LIMIT) cache.delete(cache.keys().next().value!)
   return d
 }
 

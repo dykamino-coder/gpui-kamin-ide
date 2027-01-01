@@ -31,7 +31,6 @@
     "./core-ipc": "./core-ipc.ts",
     "./displayed-tab": "./displayed-tab.ts",
     "./file-access": "./file-access.ts",
-    "./held-file.test-support": "./held-file.test-support.ts",
     "./hook-process": "./hook-process.ts",
     "./incident-diagnostics": "./incident-diagnostics.ts",
     "./main/bridge-state": "./main/bridge-state.ts",

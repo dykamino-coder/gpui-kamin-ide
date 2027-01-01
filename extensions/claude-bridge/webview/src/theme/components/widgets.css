@@ -56,6 +56,8 @@
   opacity: 0.3;
   cursor: default;
 }
+/* ─── Confirm Modal ───── */
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
 .attachments-area {
   display: none;
   flex-wrap: wrap;
@@ -269,6 +271,19 @@
 .slash-item.shadowed .slash-item-desc { opacity: 0.7; }
 .slash-item-shadowed { display: block; font-style: italic; font-size: var(--fs-sm); }
 
+
+/* ─── Panel Tabs (MCP/Skills) ──────────────── */
+.tool-badge {
+  display: inline-block;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  padding: 2px 8px;
+  border-radius: var(--radius-xs);
+  font-size: var(--fs-sm);
+  font-family: var(--font-mono);
+  margin: 2px 4px;
+}
+
 /* ─── Attach button ───────────────────────────── */
 button.attach-btn { font-size: var(--fs-md); }
 .attach-btn[aria-expanded='true'] { background: var(--bg-surface); color: var(--text-primary); }
@@ -358,6 +373,42 @@ button.attach-btn { font-size: var(--fs-md); }
   padding: 10px 16px 14px;
   flex-shrink: 0;
 }
+
+/* ─── 3-Column Panel Layout ──────────── */
+.three-col-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  margin: 1px 8px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  cursor: pointer;
+}
+.three-col-item:hover { background: var(--bg-raised); }
+.three-col-item.active { background: var(--bg-surface); }
+
+/* Detail pane */
+.three-col-detail {
+  flex: 1;
+  overflow-y: auto;
+  padding: var(--space-6);
+  display: flex;
+  flex-direction: column;
+}
+
+/* Connector tool item */
+.connector-tool-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-base);
+  color: var(--text-secondary);
+}
+@keyframes mic-bar { 0% { height: 3px; } 100% { height: 18px; } }
+@keyframes slideInRight { from { transform: translateX(100%); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
 
 /* ─── Message Copy/Save buttons + horizontal-overflow scroll ─── */
 
@@ -515,7 +566,7 @@ pre.hljs-block::-webkit-scrollbar-corner,
     transition-duration: var(--motion-reduced) !important;
     scroll-behavior: auto !important;
   }
-  .fa-spin,
+  .fa-spin, .fa-pulse,
   [class*="spin"], [class*="Spin"],
   [class*="pulse"], [class*="Pulse"],
   [class*="ndicator"], [class*="loading"], [class*="Loading"] {

@@ -8,7 +8,11 @@
 // hidden behind module scope so concurrent HTTP requests with expiring tokens
 // coalesce on a single refresh promise.
 
-import { discoverAuthorizationServerMetadata, refreshAccessToken } from './oauth-flow'
+import {
+  discoverAuthorizationServerMetadata,
+  refreshAccessToken,
+  type OAuthServerMetadata,
+} from './oauth-flow'
 import { canonicalResource } from './oauth-resource'
 import { resolveEnvVars } from './discovery'
 import { loadTokens, migrateLegacyStore, saveTokens, deleteTokens, type StoredTokens } from './oauth-store'
@@ -96,6 +100,21 @@ export async function clearOAuthTokensFor(state: McpServerState | undefined): Pr
 export function hasOAuthTokensFor(state: McpServerState | undefined): boolean {
   const url = state?.config.url
   return !!url && loadTokens(url) !== null
+}
+
+/** Async — fetch the OAuth metadata (token_endpoint, authorization_endpoint
+ *  etc.) from the server's authServerUrl. Returns null when the server has
+ *  no OAuth config. */
+export async function getOAuthMetadataFor(
+  state: McpServerState | undefined,
+): Promise<OAuthServerMetadata | null> {
+  if (!state?.config.oauth) return null
+  try {
+    return await discoverAuthorizationServerMetadata(state.config.oauth.authServerUrl)
+  } catch (err) {
+    console.error('[MCP OAuth] discoverAuthorizationServerMetadata failed:', err instanceof Error ? err.message : err)
+    return null
+  }
 }
 
 // ---------------------------------------------------------------------------

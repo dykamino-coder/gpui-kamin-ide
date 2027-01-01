@@ -1,3 +1,9 @@
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
 .row {
   display: flex;
   align-items: center;
@@ -124,6 +130,14 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+
+.sectionLabel {
+  padding: 8px 8px 2px;
+  font-size: 11px;
+  font-weight: 560;
+  letter-spacing: 0.075em;
+  color: var(--text-muted);
 }
 
 .tabEmpty {

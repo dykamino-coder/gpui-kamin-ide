@@ -1,5 +1,4 @@
 import type { ConnectionState, TabInfo } from '@kamin/bridge-contracts/types'
-import { addLatest } from '@kamin/bridge-contracts/keep-latest'
 
 /** Latest connection event per tab, including events that arrive before the
  * initial listTabs response has materialised that tab in the renderer. */
@@ -16,6 +15,25 @@ const closed = new Set<string>()
 /** Events may precede tab:created on startup. Only reject known closed IDs. */
 export function isClosedTab(id: string): boolean {
   return closed.has(id)
+}
+
+/** Orders asynchronous host snapshots within one mounted renderer. A response
+ * from an older reconnect must not apply after a later reconnect already began. */
+export class ConnectionSnapshotRequestGate {
+  private current = 0
+
+  begin(): number {
+    this.current += 1
+    return this.current
+  }
+
+  isCurrent(request: number): boolean {
+    return request === this.current
+  }
+
+  invalidate(request: number): void {
+    if (request === this.current) this.current += 1
+  }
 }
 
 function revision(state: ConnectionState): number {
@@ -214,7 +232,9 @@ export function reconcileCreatedTab(tab: TabInfo): TabInfo {
 export function forgetTabConnection(tabId: string): void {
   latest.delete(tabId)
   retiredAuthorities.delete(tabId)
-  addLatest(closed, tabId, CLOSED_TABS_REMEMBERED)
+  closed.delete(tabId)
+  closed.add(tabId)
+  if (closed.size > CLOSED_TABS_REMEMBERED) closed.delete(closed.values().next().value as string)
 }
 
 /** Test-only reset for module-scoped ordering state. */

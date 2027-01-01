@@ -1,7 +1,6 @@
 import type { ChatRow, ChatBlock } from './chat-row.js'
 import { AskedQuestions } from './asked-questions.js'
 import { unfinishedCall } from './unfinished-calls.js'
-import { keepLatest } from '../session/util.js'
 
 /** tool_use_id → the result that came back for it. */
 export interface ToolResult {
@@ -234,7 +233,13 @@ export class ToolResults {
       lastEntry: committed > 0 ? currentEntries[committed - 1] : undefined,
       asked,
     }
-    keepLatest(this.byTab, tabId, entry, MAX_TOOL_RESULT_TABS)
+    this.byTab.delete(tabId)
+    this.byTab.set(tabId, entry)
+    while (this.byTab.size > MAX_TOOL_RESULT_TABS) {
+      const oldest = this.byTab.keys().next().value
+      if (oldest === undefined) break
+      this.byTab.delete(oldest)
+    }
     return entry
   }
 

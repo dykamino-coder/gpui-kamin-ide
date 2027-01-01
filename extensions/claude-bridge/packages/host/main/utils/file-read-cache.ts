@@ -7,7 +7,6 @@ export { sameRevision } from '../../bounded-file'
 import fs from 'node:fs/promises'
 import type { Stats } from 'node:fs'
 import { decodeText, detectEncoding, looksBinary, type TextEncoding } from '../mcp/tools/text-codec'
-import { keepLatest } from '@kamin/bridge-contracts/keep-latest'
 
 const CACHE_CAP = 1024
 // The budget for all entries, the same as in CLI 2.1.208.
@@ -72,7 +71,9 @@ export function rememberStreamPage(path: string, stat: Stats, page: StreamPage, 
     const codec = page.encoding.startsWith('utf16') ? 'utf16le' : 'utf8'
     tail = { path, text: remaining.toString(codec, 0, 32 * 1024) }
   }
-  keepLatest(streamPages, path, { stat, page }, 64)
+  streamPages.delete(path)
+  if (streamPages.size >= 64) streamPages.delete(streamPages.keys().next().value!)
+  streamPages.set(path, { stat, page })
 }
 
 interface CachedFile extends CachedText, Revision {

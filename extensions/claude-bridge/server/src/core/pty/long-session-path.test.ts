@@ -84,7 +84,7 @@ describe('a session path whose project folder name the CLI hashes', () => {
     expect(await helpers.findOrRecreateSettingsDir(CONV, TOKEN)).toBe(settingsDir)
     // No settings directory was invented next to the real one.
     expect(fs.readdirSync(SESSIONS_BASE)).toEqual([`${TOKEN}-${'w'.repeat(80)}`])
-    expect(helpers.lastModelEntryForResume(settingsDir, CONV)?.model).toBe('claude-long-path')
+    expect(helpers.lastModelForResume(settingsDir, CONV)).toBe('claude-long-path')
   })
 
   it('uses surviving settings when even the owner id was cut off, including archive recovery', async () => {

@@ -29,6 +29,7 @@ export function registerCoreIpc(context: vscode.ExtensionContext, configStore: P
   ipcMain.handle("get-version", () => String(context.extension.packageJSON.version ?? ""))
   ipcMain.handle("vscode:is-available", () => false)
   ipcMain.handle('whisper:transcribe', (_e: IpcMainInvokeEvent, base64: string, mime: string) => transcribeAudio(configStore.get(), base64, mime))
+  ipcMain.on("vscode:open", () => {})
   ipcMain.on("theme:set", () => {})
 
   // Clipboard via the host — the sandboxed webview (opaque origin) can't use

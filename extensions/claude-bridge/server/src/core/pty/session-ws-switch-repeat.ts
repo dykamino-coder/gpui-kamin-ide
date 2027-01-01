@@ -5,7 +5,6 @@ import { getSession } from './session-manager'
 import { sendFrameNow } from './session-wire'
 import type { SocketContext } from './session-ws-context'
 import { runtimeCounter } from '../utils/runtime-counters'
-import { addLatest } from '@kamin/bridge-contracts/keep-latest'
 
 /** A client repeats a pick at its next connection, not hours later. */
 const REMEMBERED = 500
@@ -25,7 +24,8 @@ export function pickedBefore(tokenId: string, requestId: unknown): boolean {
 export function notePick(tokenId: string, requestId: unknown): void {
   const key = keyOf(tokenId, requestId)
   if (key === undefined) return
-  addLatest(picks, key, REMEMBERED)
+  picks.add(key)
+  if (picks.size > REMEMBERED) picks.delete(picks.values().next().value!)
 }
 
 /** Done already: the client learns the chat as it is now. */

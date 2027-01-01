@@ -8,7 +8,6 @@ import type { PtySession } from '../types/pty'
 import { endNativePlanApproval, PLAN_APPROVAL_TOOL } from './claude-plan-approval'
 import { observeClaudePermission } from './claude-permissions'
 import { endNativePermissions } from './claude-tool-permission'
-import { keepLatest } from '@kamin/bridge-contracts/keep-latest'
 
 type Block = { type?: unknown; id?: unknown; name?: unknown; input?: unknown; tool_use_id?: unknown }
 type Entry = { type?: unknown; permissionMode?: unknown; sessionId?: unknown; message?: { content?: unknown } }
@@ -35,7 +34,8 @@ export function notePlanTranscript(session: PtySession, entries: readonly unknow
     for (const block of blocks) {
       if (entry?.type === 'assistant' && block?.type === 'tool_use' && typeof block.name === 'string') {
         const calls = open.get(session) ?? new Map<string, { name: string; input: unknown }>()
-        keepLatest(calls, String(block.id), { name: block.name, input: block.input }, OPEN_CALLS_MAX)
+        calls.set(String(block.id), { name: block.name, input: block.input })
+        if (calls.size > OPEN_CALLS_MAX) calls.delete(calls.keys().next().value!)
         open.set(session, calls)
       }
       if (entry?.type === 'user' && block?.type === 'tool_result') {

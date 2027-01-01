@@ -11,7 +11,6 @@ import {
   SPIN_SCAN,
   STATUS_RE,
   STATUS_WINDOW,
-  TITLE_AT_WORK_RE,
 } from './session-output-patterns'
 import { publishSessionTitle } from './session-title-publication'
 import { terminalTitle } from './title-author'
@@ -69,7 +68,7 @@ export function reportConsoleActivity(session: PtySession, data: string): void {
     // It is neither a chat name nor a signal that a turn has started.
     if (/^(?:[a-z]:[\\/]|\\\\).+\.exe$/i.test(rawOscTitle)) return
 
-    const isWorking = TITLE_AT_WORK_RE.test(rawOscTitle)
+    const isWorking = !!rawOscTitle && !rawOscTitle.startsWith('✳') && !rawOscTitle.startsWith('›')
     // Prefer the live CLI status line ("Shenaniganing… (58s · ↓ 219 tokens)")
     // when present — it's what the user sees in-terminal. Fall back to OSC title.
     const reportedTitle = isWorking ? (statusText ?? session.lastStatusText ?? rawOscTitle) : rawOscTitle

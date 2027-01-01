@@ -1,5 +1,4 @@
 import type { RuleFile } from '../pty/rule-files'
-import { keepLatest } from '@kamin/bridge-contracts/keep-latest'
 
 interface Index {
   readFailed: boolean
@@ -19,6 +18,8 @@ export function ruleIndex(key: string, load: () => Index) {
   const index = indexes.get(key) ?? load()
   // An incomplete snapshot must be retried even without a new publication.
   if (index.readFailed) return index
-  keepLatest(indexes, key, index, 32)
+  indexes.delete(key)
+  indexes.set(key, index)
+  if (indexes.size > 32) indexes.delete(indexes.keys().next().value!)
   return index
 }

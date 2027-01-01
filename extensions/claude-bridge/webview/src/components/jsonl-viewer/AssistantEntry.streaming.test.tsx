@@ -67,16 +67,6 @@ it('renders the captured conversation help with an engine title, bounded height 
   expect(card.props.style).not.toContain('border-left')
 })
 
-it('draws the answer to a side question as an answer, not as the output of a command', () => {
-  const entry = {
-    type: 'assistant', localCommand: true, localResponseTitle: 'Side question',
-    message: { role: 'assistant', content: 'It is **small**.' },
-  } as JsonlEntryData
-  const shown = strings(AssistantEntry({ entry })).join('\n')
-  expect(shown).toContain('Side question')
-  expect(shown).not.toContain('max-height:320px')
-  expect(strings(AssistantEntry({ entry: { ...entry, localResponseTitle: undefined } as never })).join('\n')).toContain('max-height:320px')
-})
 it('serializes image-only replies only when copy or save needs their text', () => {
   let serialized = 0
   const image = { type: 'image' as const, source: { type: 'base64' as const, media_type: 'image/png', data: 'abcd' },

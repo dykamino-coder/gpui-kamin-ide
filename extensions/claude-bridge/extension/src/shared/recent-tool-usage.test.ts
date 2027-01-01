@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { recentToolUsage } from '@kamin/bridge-client/transcript'
+import { recentToolUsage } from './recent-tool-usage'
 
 const call = (id: string, name = 'Read') => ({ type: 'tool_use', id, name })
 const result = (id: string) => ({ type: 'tool_result', tool_use_id: id, content: 'result-' + id })

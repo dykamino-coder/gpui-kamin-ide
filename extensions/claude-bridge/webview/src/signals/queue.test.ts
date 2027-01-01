@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest'
-import { localQueue, enqueueLocal, clearLocalQueue, removeLocalQueueItem, reconcileQueueWithEntries, dropQueueOnEngineSwitch, consumedRowCount } from './queue'
+import { localQueue, enqueueLocal, clearLocalQueue, removeLocalQueueItem, sweepStaleQueue, reconcileQueueWithEntries, dropQueueOnEngineSwitch, consumedRowCount } from './queue'
 import { appendJsonlEntries, jsonlEntriesByTab } from './jsonl'
 import type { JsonlEntryData } from '../types/jsonl'
 
@@ -188,7 +188,7 @@ describe('reconcileQueueWithEntries', () => {
     expect(queued()).toBe(1)
   })
 
-  it('releases finite row claims after a removal without touching host items', () => {
+  it.each(['remove', 'expire'])('releases finite row claims after %s without touching host items', action => {
     enqueueLocal(TAB, 'same', { id: 'one' })
     enqueueLocal(TAB, 'same', { id: 'two', enqueuedAt: 0 })
     enqueueLocal(TAB, 'same', { id: 'host', hostOwned: true, enqueuedAt: 0 })
@@ -197,7 +197,8 @@ describe('reconcileQueueWithEntries', () => {
     expect(consumedRowCount(TAB)).toBe(1)
     reconcileQueueWithEntries(TAB)
     expect(queued()).toBe(2)
-    removeLocalQueueItem(TAB, 'two')
+    if (action === 'expire') sweepStaleQueue()
+    else removeLocalQueueItem(TAB, 'two')
     expect(consumedRowCount(TAB)).toBe(0)
     expect(localQueue.peek().get(TAB)?.map(item => item.id)).toEqual(['host'])
     enqueueLocal(TAB, 'same', { id: 'three' })

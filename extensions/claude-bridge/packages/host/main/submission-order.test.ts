@@ -8,7 +8,7 @@ vi.mock('./ipc/drafts', () => ({}))
 // A conversation id (history) or connector id does not identify an open tab.
 const independent = new Set([
   'agent:new-session', 'agents:list', 'attachment:folder', 'attachment:image', 'base-prompt:get',
-  'base-prompt:set', 'bridge:create-token', 'bridge:server-fetch',
+  'base-prompt:set', 'bridge:create-token', 'bridge:open-chat', 'bridge:server-fetch',
   'bridge:server-version', 'connect', 'diag:renderer-sample', 'diag:save', 'disconnect', 'extensions:check',
   'extensions:disable', 'extensions:enable', 'extensions:folder', 'extensions:install', 'extensions:list',
   'extensions:remove', 'extensions:update', 'file-tree:list-dir', 'file-tree:rename', 'file-tree:unwatch',
@@ -37,7 +37,7 @@ const independent = new Set([
   'skills:show-in-folder', 'sources:found', 'sources:leave', 'sources:list', 'sources:offer',
   'sources:put-off', 'sources:take', 'sync:force', 'tab:create', 'tab:get-active', 'tab:list',
   'tab:list-snapshot', 'tabs:restore-state', 'tabs:save-state', 'theme:set', 'tools:available', 'toolusage:open', 'view:start',
-  'vscode:is-available', 'whisper:transcribe', 'write-clipboard',
+  'vscode:is-available', 'vscode:open', 'whisper:transcribe', 'write-clipboard',
 ])
 
 it('classifies every invoke and send in the page contract for submission ordering', async () => {

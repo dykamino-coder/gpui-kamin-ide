@@ -6,7 +6,6 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { connectPluginStdio, incompleteInstall } from './plugin-bootstrap'
 import * as transport from './transports/stdio'
 import type { McpServerState, TransportContext } from './transports/context'
-import { heldOnce } from '../../held-file.test-support'
 
 
 vi.mock('./oauth-store', () => ({ loadTokens: () => null }))
@@ -44,15 +43,6 @@ it('preserves the damaged directory and retries the existing bootstrap just once
   const names = await fs.readdir(path.dirname(modules))
   expect(names.filter(n => n.startsWith('node_modules.incomplete-'))).toHaveLength(1)
   expect(names).not.toContain('node_modules')
-})
-
-it('waits for the program that still has the damaged directory open', async () => {
-  const ctx = { servers: new Map([['test', state]]), notifyChanged: vi.fn(), appendLog: vi.fn() } as unknown as TransportContext
-  const connectStdio = vi.spyOn(transport, 'connectStdio')
-    .mockRejectedValueOnce(Object.assign(new Error('fixture failure'), { exitCode: 1 })).mockResolvedValue()
-  const held = heldOnce('rename')
-  await connectPluginStdio(ctx, 'test', new AbortController().signal)
-  expect([held(), connectStdio.mock.calls.length]).toEqual([1, 2])
 })
 
 it('recognizes a managed copy beside a locally modified cache', async () => {

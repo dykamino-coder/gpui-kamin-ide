@@ -7,7 +7,6 @@ import { CALL_SESSION_ENDED } from '@kamin/bridge-contracts/call-end'
 import { clientTool } from '@kamin/bridge-contracts/client-tools'
 import type { McpCall, McpCallsPort, McpExecutor, McpOutcome } from './mcp-types.js'
 import { receiveMcpFrame } from './mcp-frames.js'
-import { keepLatest } from '@kamin/bridge-contracts/keep-latest'
 
 /** How long a delivered call's id keeps a repeated offer from running again. */
 export const RECENT_CALL_MS = 120_000
@@ -55,7 +54,8 @@ export class TabMcpCalls<C extends McpCall, O extends McpOutcome, D = string> {
     const now = Date.now()
     for (const [id, expires] of this.recent) if (now >= expires) this.recent.delete(id)
     if (this.calls.has(requestId) || this.recent.has(requestId)) return true
-    keepLatest(this.recent, requestId, now + RECENT_CALL_MS, RECENT_CALL_LIMIT)
+    this.recent.set(requestId, now + RECENT_CALL_MS)
+    if (this.recent.size > RECENT_CALL_LIMIT) this.recent.delete(this.recent.keys().next().value!)
     return false
   }
 
@@ -153,6 +153,15 @@ export class TabMcpCalls<C extends McpCall, O extends McpOutcome, D = string> {
     if (!call || call.taskOwner !== taskOwner) return
     call.controller?.abort()
     this.permissions.get(requestId)?.('cancelled')
+  }
+
+  /** End every open question of the running calls (a permission change, a disconnect). */
+  withdrawAsks(reason: string, decision: 'cancelled' | 'disconnected'): void {
+    for (const call of this.calls.values()) {
+      call.finishPermissionHook?.(false, reason)
+      call.finishTaskHook?.(false, reason)
+    }
+    for (const resolve of [...this.permissions.values()]) resolve(decision)
   }
 
   /** The session is confirmed: calls of a replaced session end, results flow to this one. */

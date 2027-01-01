@@ -9,7 +9,6 @@
 // per message, after it is complete, with the whole text (index 0, final).
 import type { PtySession } from '../types/pty'
 import { runObservedLifecycle } from './bridge-lifecycle'
-import { addLatest } from '@kamin/bridge-contracts/keep-latest'
 
 /** Message ids remembered per chat: far more than one tail batch repeats. */
 const REMEMBERED = 512
@@ -73,7 +72,8 @@ export function noteDisplayedMessages(
     // its id is the journal record's, as Claude Code's is no provider id.
     const key = typeof row.message?.id === 'string' && row.message.id ? row.message.id : row.uuid
     if (state.reported.has(key)) continue
-    addLatest(state.reported, key, REMEMBERED)
+    state.reported.add(key)
+    if (state.reported.size > REMEMBERED) state.reported.delete(state.reported.values().next().value!)
     const messageId = row.uuid
     void runObservedLifecycle(
       session,

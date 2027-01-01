@@ -86,7 +86,7 @@ impl RootView {
         self.sov.ws_input = None;
         self.sov.ws_sub = None;
         self.sov.ws_results.clear();
-        self.sov.ws_says = None;
+        self.sov.ws_query_len = 0;
     }
 
     /// Исполнить подтверждённое действие модалки. `input` — значение

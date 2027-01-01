@@ -76,6 +76,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     onTransfer: transfer.show,
     // A KaminIDE page takes at most 1 MiB in one post.
     partedPosts: true,
+    onOpenChat: openChat,
     onOpenPermissionConsole: id => permissionConsole.request(id),
     onRegenerateTitle: tabId => sessionsBridge.regenerateTitleByTab(tabId),
   })

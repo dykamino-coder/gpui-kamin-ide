@@ -1,6 +1,6 @@
 import { AGENT_RETENTION } from '@kamin/bridge-client/transcript'
 import {
-  addAgentRecords, agentBaseName, agentTranscriptFile, findAgentTranscript, isAgentFile, sameAgentFile,
+  addAgentRecords, agentBaseName, agentIdentity, agentTranscriptFile, findAgentTranscript, isAgentFile, sameAgentFile,
   type AgentInfo, type AgentTranscript, type AgentTranscriptRecord, type AgentTranscripts, type AgentTree,
 } from '@kamin/bridge-client/chat-view'
 import { signal } from '@preact/signals'
@@ -43,6 +43,12 @@ export const tabAgentHistory = signal<Map<string, AgentInfo[]>>(new Map())
 
 export const subagentTileState = signal<AgentTranscripts>(new Map())
 
+/** Which subagent's chat is expanded to fill the whole iframe (null = none).
+ *  Keyed by tab and stable spawn identity, so
+ *  the fullscreen view and the buttons row resolve the same per-agent entries.
+ *  Cleared on tab close and whenever the named agent leaves the active tree. */
+export const fullscreenAgentId = signal<string | null>(null)
+
 /** Release a closed tab's per-tab agent state so the memory of a closed session
  *  is freed (onTabClosed used to drop only `tabs`, leaking the agent tree + the
  *  live-flag entry forever → cumulative growth toward the shared WebView2 OOM).
@@ -57,6 +63,14 @@ export function clearAgentTabState(tabId: string): void {
     const m = new Map(tabAgentHistory.value); m.delete(tabId); tabAgentHistory.value = m
   }
   subagentTileState.value = new Map([...subagentTileState.value].filter(([, state]) => state.tabId !== tabId))
+  if (fullscreenAgentId.value) {
+    try { if (JSON.parse(fullscreenAgentId.value)[0] === tabId) fullscreenAgentId.value = null }
+    catch { fullscreenAgentId.value = null }
+  }
+}
+
+export function agentSelectionKey(tabId: string, agent: AgentInfo): string {
+  return JSON.stringify([tabId, agentIdentity(agent)])
 }
 
 /** A batch of an agent's file joins its transcript. Undefined when it brings nothing new. */

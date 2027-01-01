@@ -2150,6 +2150,18 @@
     }
   },
   {
+    "id": "api:openChat",
+    "status": "explicitly-not-applicable-with-reason",
+    "reason": "KaminIDE host feature, not Bridge",
+    "evidence": "packages/host/core-ipc.ts",
+    "routes": [
+      "send:bridge:open-chat"
+    ],
+    "sources": {
+      "packages/contracts/api-app.ts": 1
+    }
+  },
+  {
     "id": "api:openExternal",
     "status": "supported-in-browser-host",
     "provider": "routes",
@@ -2189,6 +2201,18 @@
     "provider": "routes",
     "routes": [
       "invoke:open-image-dialog"
+    ],
+    "sources": {
+      "packages/contracts/api-app.ts": 1
+    }
+  },
+  {
+    "id": "api:openInVscode",
+    "status": "explicitly-not-applicable-with-reason",
+    "reason": "KaminIDE host feature, not Bridge",
+    "evidence": "packages/host/core-ipc.ts",
+    "routes": [
+      "send:vscode:open"
     ],
     "sources": {
       "packages/contracts/api-app.ts": 1

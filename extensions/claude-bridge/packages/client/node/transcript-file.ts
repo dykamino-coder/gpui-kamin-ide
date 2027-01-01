@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { createWriteStream, promises as fs, type WriteStream } from 'node:fs'
 import path from 'node:path'
-import { retryHeld } from './held-file.js'
 
 // A complete, closed file replaces the destination in one rename. The
 // temporary file belongs to this transfer only after exclusive open.
@@ -23,7 +22,7 @@ export class TranscriptFile {
     await this.closed
     try {
       if (!error && this.stream.writableFinished && this.stream.bytesWritten === expected) {
-        await retryHeld(() => fs.rename(this.temp, this.target))
+        await fs.rename(this.temp, this.target)
         return {}
       }
       error ||= 'Incomplete transcript'
