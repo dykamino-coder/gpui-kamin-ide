@@ -12,6 +12,7 @@ import { showToast } from '../../../signals/toasts'
 import { askToConfirm } from '../../../signals/confirm'
 import { EventChip, HostChip, SourceChip, CategoryChip } from './HookChips'
 import { errorText, ownErrors } from '../../../lib/own-errors'
+import { logMoment } from '../../../lib/log-clock'
 
 interface HookHandler {
   type: string
@@ -219,7 +220,7 @@ function LogRow({ entry }: { entry: LogEntry }): JSX.Element {
     <div style="display:grid;grid-template-columns:max-content max-content max-content auto auto minmax(140px,1fr);gap:var(--space-2);padding:var(--space-2) var(--space-3);
       border-bottom:1px solid var(--tint-surface-soft);align-items:center;
       font-size:var(--fs-sm);font-family:var(--font-mono)">
-      <span style="color:var(--text-muted)">{new Date(entry.ts).toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span>
+      <span style="color:var(--text-muted)" title={new Date(entry.ts).toLocaleString('en-US')}>{logMoment(entry.ts)}</span>
       <EventChip event={entry.event} />
       <SourceChip source={entry.source} />
       <span style={`color:${c};font-weight:600`}>{entry.outcome}</span>
