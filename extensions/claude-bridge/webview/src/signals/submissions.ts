@@ -98,11 +98,11 @@ function updateSubmission(tabId: string, receipt: SubmissionUpdate, originatedHe
   if (
     originatedHere &&
     capabilitiesOf(item.engine)?.reconcileEarlyEcho &&
-    tabPromptReady.value.get(tabId) &&
-    !tabActivity.value.get(tabId)?.isWorking &&
     !item.text.trimStart().startsWith('/')
-  )
-    item.sentWhileReady = true
+  ) {
+    item.rowMayLead = true
+    if (tabPromptReady.value.get(tabId) && !tabActivity.value.get(tabId)?.isWorking) item.sentWhileReady = true
+  }
   if (originatedHere) {
     const kinds = draftAttachmentKinds(item.text, draft)
     if (kinds) item.attachmentKinds = kinds

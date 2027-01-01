@@ -127,9 +127,10 @@ export class PageHost<Tabs extends PageTabs = TabManager> {
   /** An event to every page that draws it, as the handlers' `webContents.send`. */
   broadcast(channel: string, ...args: unknown[]): void {
     const frame = { kind: 'event', channel, args }
+    // Rows first: told what they settle before that, a page drops its message too early.
+    if (channel === 'jsonl-entries') return this.feed.post(frame), void this.submissions?.observe(frame)
     if (!this.submissions || channel !== 'session:submission') this.drafts?.observe(frame)
-    if (this.submissions?.observe(frame, this.drafts) === false) return
-    this.feed.post(frame)
+    if (this.submissions?.observe(frame, this.drafts) !== false) this.feed.post(frame)
   }
 
   /** What the catch-up of a revealed page with a gap is made of (SessionsBridge

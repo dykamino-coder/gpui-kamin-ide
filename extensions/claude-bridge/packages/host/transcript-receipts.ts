@@ -9,7 +9,32 @@ function claimedRows(receipts: SubmissionUpdate[], used: ReadonlySet<string>): S
 
 /** Settles receipts by the transcript rows that answer them. */
 export class TranscriptReceipts {
-  constructor(private journal: SubmissionJournal, readonly entries: (tabId: string) => readonly QueueEntry[]) {}
+  /** Chats with a receipt that came while their rows were on the way. */
+  private readonly unsearched = new Set<string>()
+
+  constructor(private journal: SubmissionJournal, readonly entries: (tabId: string) => readonly QueueEntry[],
+    /** `entries` holds rows of this chat that no page was given yet. */
+    private rowsComing: (tabId: string) => boolean = () => false) {}
+
+  /** The chat is gone, or all of them: its rows are claimed by nobody. */
+  forget(tabId?: string): void {
+    for (const kept of [this.journal.rows, this.unsearched]) if (tabId === undefined) kept.clear(); else kept.delete(tabId)
+  }
+
+  /** Rows of a chat went to the pages. */
+  read(tabId: string, rows: readonly QueueEntry[], withheld = false): void {
+    if (this.journal.submissions.needsTranscript(tabId)) this.settle(tabId, rows, withheld)
+    if (this.unsearched.has(tabId)) this.arrived(tabId)
+  }
+
+  /** A receipt came, and its row may have come before it. A row still on its way
+   *  settles it when it goes: a page would drop the message before that. */
+  arrived(tabId: string): void {
+    this.unsearched.delete(tabId)
+    if (!this.journal.submissions.needsTranscript(tabId)) return
+    if (this.rowsComing(tabId)) this.unsearched.add(tabId)
+    else this.settle(tabId, this.entries(tabId))
+  }
 
   /** `withheld`: no page is sent these rows. A page shows a read message until
    *  its row comes and settles it then; told before that, it would drop it. */

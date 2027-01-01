@@ -237,6 +237,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
   get wasShown(): boolean { return this.session.wasShown }
   replayJsonlToRenderer(opts: { opening?: boolean; mirrorPainted?: boolean; to?: (channel: string, ...args: unknown[]) => void } = {}): void { this.session.history.replayJsonlToRenderer(opts) }
   getChatEntries(maxRecords = 200): SentRecord[] { return this.session.history.getChatEntries(maxRecords) }
+  rowsComing(): boolean { return this.session.history.batcher.holdsMainRows }
   getViewSnapshot(maxRecords = 200): ViewSnapshot { return this.session.history.getViewSnapshot(maxRecords) }
   toolUsageEntries(toolName: string, max = 60): unknown[] { return this.session.history.toolUsageEntries(toolName, max) }
   toolUsageHistory(toolName: string, max = 60): Promise<unknown[]> { return this.session.history.toolUsageHistory(toolName, max) }

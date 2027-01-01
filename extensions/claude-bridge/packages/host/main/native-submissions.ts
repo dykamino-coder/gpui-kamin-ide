@@ -35,7 +35,7 @@ export class NativeSubmissions {
     const storage = ctx.storage ? undefined : new ChatFiledStorage(ctx, this.primary)
     const presentation = new WorkspacePresentation((channel, ...args) => {
       if (active()) ctx.publish(channel, ...args)
-    }, ctx.entries, ctx.storage ?? storage, undefined, ctx.returned)
+    }, ctx.entries, ctx.storage ?? storage, undefined, ctx.returned, ctx.rowsComing)
     presentation.questions.onChange = () => { if (active()) this.changed?.() }
     const port = ctx.delivery
     presentation.journal.chats.load(ctx.storage?.catalog?.())

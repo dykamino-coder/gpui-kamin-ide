@@ -74,6 +74,7 @@ export function messageLedgers({ config, history, tabs, broadcast, root, submiss
     storageDir, config, root, storage, history,
     publish: broadcast,
     entries: (tabId) => tabs.getConnection(tabId)?.getChatEntries() ?? [],
+    rowsComing: (tabId) => tabs.getConnection(tabId)?.rowsComing() ?? false,
     chat: (tabId) => drafts.chat(tabId), returned: drafts.returned,
     transcriptOnDisk: async (tabId, since) =>
       ((await tabs.getConnection(tabId)?.readMessagesSince(since)) ?? []) as QueueEntry[],

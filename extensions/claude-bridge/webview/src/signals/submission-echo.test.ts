@@ -1,6 +1,11 @@
 import { expect, it } from 'vitest'
 import { pendingSubmissionRows } from './submission-rows'
-import type { Submission } from './submissions'
+import { jsonlEntriesByTab } from './jsonl'
+import { tabPromptReady } from './connection'
+import { tabs } from './tabs'
+import { tabActivity } from './ui'
+import { noteSubmissionRows, optimisticSubmission, receiveSubmission, submissions, type Submission } from './submissions'
+import type { TabInfo } from '@kamin/bridge-contracts/types'
 import type { JsonlEntryData } from '../types/jsonl'
 import type { QueueEntry } from '@kamin/bridge-submissions'
 
@@ -11,6 +16,36 @@ const send = (id: string, extra: Partial<Submission> = {}): Submission => ({
 const row = (extra: Partial<QueueEntry> = {}): JsonlEntryData => ({
   type: 'user', uuid: 'stored', _ord: 1, message: { content: 'hello world' }, ...extra,
 }) as JsonlEntryData
+
+it('a ChatGPT message is seen once at every step, whichever of its row and its receipt comes first', () => {
+  const stored = { type: 'user', uuid: 'stored', _ord: 1, message: { role: 'user', content: 'hello world' } } as JsonlEntryData
+  const read = { id: '', state: 'read' as const }
+  const sent = (working: boolean) => {
+    submissions.value = new Map()
+    jsonlEntriesByTab.value = new Map()
+    tabs.value = [{ id: 't', engine: 'codex', status: 'connected' }] as unknown as TabInfo[]
+    tabPromptReady.value = new Map([['t', !working]])
+    tabActivity.value = new Map([['t', { rawTitle: '', isWorking: working }]])
+    return optimisticSubmission('t', 'hello world')
+  }
+  const row = () => { jsonlEntriesByTab.value = new Map([['t', [stored]]]); noteSubmissionRows('t', [stored]) }
+  const seen = () => (jsonlEntriesByTab.value.get('t')?.length ?? 0) +
+    pendingSubmissionRows(jsonlEntriesByTab.value.get('t') ?? [], submissions.value.get('t') ?? []).length
+  for (const working of [false, true]) for (const rowFirst of [true, false]) {
+    const id = sent(working)
+    const steps = [seen()]
+    const receipt = () => receiveSubmission('t', { ...read, id })
+    for (const step of rowFirst ? [row, receipt] : [receipt, row]) { step(); steps.push(seen()) }
+    receiveSubmission('t', { ...read, id, uuid: 'stored' })
+    steps.push(seen())
+    expect({ working, rowFirst, steps }).toEqual({ working, rowFirst, steps: [1, 1, 1, 1] })
+  }
+  // Another message with the same words still waits.
+  sent(true)
+  optimisticSubmission('t', 'hello world')
+  row()
+  expect(seen()).toBe(2)
+})
 
 it('does not hide a main send behind an agentId-only child row', () => {
   expect(pendingSubmissionRows([row({ agentId: 'child' })], [send('one')])).toHaveLength(1)
