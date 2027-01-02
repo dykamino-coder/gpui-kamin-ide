@@ -82592,17 +82592,20 @@ var ViewConsoles = class {
 // ../packages/host/view-resyncs.ts
 var MAX_FAILURES = 6;
 var FIRST_PAUSE_MS = 2e3;
+var HEARD_PAUSE_MS = 3e4;
 var ViewResyncs = class {
-  constructor(start2, onStalled, timers = { set: setTimeout, clear: clearTimeout }, onCurrent) {
+  constructor(start2, onStalled, timers = { set: setTimeout, clear: clearTimeout }, onCurrent, onRecovered) {
     this.start = start2;
     this.onStalled = onStalled;
     this.timers = timers;
     this.onCurrent = onCurrent;
+    this.onRecovered = onRecovered;
   }
   start;
   onStalled;
   timers;
   onCurrent;
+  onRecovered;
   states = /* @__PURE__ */ new Map();
   state(view) {
     let state = this.states.get(view);
@@ -82612,18 +82615,28 @@ var ViewResyncs = class {
   /** The view missed a frame a catch-up repeats, or was shown with a gap. */
   need(view, shown2 = false) {
     const state = this.state(view);
-    if (state.stalled) return;
-    if (state.running || state.timer) {
+    if (state.running || state.timer && !state.stalled) {
       state.dirty = true;
       return;
     }
+    if (state.stalled) return;
     this.launch([view], shown2);
+  }
+  /** A reported view took a frame or said something, so it may be there again. */
+  heard(view) {
+    const state = this.states.get(view);
+    if (state?.stalled && !state.running && !state.timer) this.launch([view]);
+  }
+  /** Whether a frame the view missed now leads to a catch-up. */
+  takes(view) {
+    const state = this.states.get(view);
+    return !state?.stalled || state.running;
   }
   /** A coalesced request may outlive the page that asked for it. */
   requested(view) {
     return this.states.get(view)?.running === true;
   }
-  /** Reported as not responding: it waits for a reload or a reveal. */
+  /** Reported as not responding, until it has taken a whole catch-up. */
   stalled(view) {
     return this.states.get(view)?.stalled === true;
   }
@@ -82668,15 +82681,22 @@ var ViewResyncs = class {
     state.running = false;
     if (accepted) {
       state.failures = 0;
+      const back = state.stalled;
+      state.stalled = false;
+      if (back) this.onRecovered?.(view, true);
       if (state.dirty) this.launch([view]);
       else this.onCurrent?.(view);
       return;
     }
     state.failures++;
     if (state.failures >= MAX_FAILURES) {
+      const told2 = state.stalled;
       state.stalled = true;
       state.dirty = false;
-      this.onStalled(view);
+      if (told2) state.timer = this.timers.set(() => {
+        state.timer = void 0;
+      }, HEARD_PAUSE_MS * 2 ** (state.failures - MAX_FAILURES - 1));
+      else this.onStalled(view);
       return;
     }
     const pause = FIRST_PAUSE_MS * 2 ** (state.failures - 1);
@@ -82691,6 +82711,7 @@ var ViewResyncs = class {
     const state = this.states.get(view);
     if (state?.timer) this.timers.clear(state.timer);
     this.states.delete(view);
+    if (state?.stalled) this.onRecovered?.(view, false);
     return !!(state?.running || state?.timer || state?.stalled);
   }
   forget(view) {
@@ -82857,6 +82878,10 @@ var ViewFeed = class {
     void 0,
     (view) => {
       outdated(view, false);
+    },
+    (view, current3) => {
+      if (current3) this.consoles.check(view);
+      this.onRecovered?.(view);
     }
   );
   /** Console output and restated chat states a page does not need. */
@@ -82870,6 +82895,8 @@ var ViewFeed = class {
   onNeeded;
   /** A page refused its catch-up MAX_FAILURES times. */
   onStalled;
+  /** It took one after all, or its page starts over. */
+  onRecovered;
   attach(view) {
     this.folders.attach(view);
     const page = this.views.get(view);
@@ -82890,14 +82917,21 @@ var ViewFeed = class {
     let accepted = false;
     try {
       accepted = await this.transport.send(view, frame);
+      if (accepted) this.heard(view);
       return accepted;
     } finally {
       if (!accepted && ticket && this.lists.refused(view, ticket)) this.delivered(view, true, false, frame);
     }
   }
-  /** What the page did may have changed what it shows of a chat's state. */
+  /** The page said something. What it did may have changed what it shows of a chat's state. */
   forgetShown(view) {
     this.frames.forget(view);
+    this.heard(view);
+  }
+  /** A page that hung, or slept with the computer, and was given up is there again.
+   *  It is caught up once, whatever it took or said meanwhile. */
+  heard(view) {
+    if (this.isStalled(view) && this.isVisible(view)) this.resyncs.heard(view);
   }
   /** The page starts over: the resyncs of its previous document are done with. */
   restarted(view) {
@@ -83047,6 +83081,7 @@ var ViewFeed = class {
     if (accepted) {
       this.consoles.delivered(view, true);
       this.frames.took(view, frame);
+      this.heard(view);
       return;
     }
     this.frames.forget(view);
@@ -83057,7 +83092,7 @@ var ViewFeed = class {
     }
     this.missedBy(view, frame);
     this.consoles.delivered(view, false);
-    if (this.resync.isHidden(view) || this.resyncs.stalled(view)) return;
+    if (this.resync.isHidden(view) || !this.resyncs.takes(view)) return;
     this.resync.setVisible(view, true);
     this.resyncs.need(view);
   }
@@ -83176,6 +83211,10 @@ var PageHost = class {
   /** What to do with a page that refused its catch-up MAX_FAILURES times. */
   setResyncStalledHandler(fn) {
     this.feed.onStalled = fn;
+  }
+  /** That page has caught up after all, or starts over. */
+  setResyncRecoveredHandler(fn) {
+    this.feed.onRecovered = fn;
   }
   /** An old warning may still be on screen after the panel recovered. */
   isResyncStalled(view) {
@@ -88530,6 +88569,30 @@ var ViewLifetimes = class {
   }
 };
 
+// src/stalled-panels.ts
+init_toast_window();
+function watchStalledPanels(host) {
+  const panels = /* @__PURE__ */ new WeakMap();
+  host.setResyncStalledHandler(async (webview) => {
+    const panel = panels.get(webview);
+    if (!panel?.visible() || panel.warned) return;
+    panel.warned = true;
+    try {
+      const choice = await showOwnedNotice(panel.notice, "warning", `The Bridge ${panel.name} panel is not responding.`, ["Reload"]);
+      if (choice === "Reload" && panel.visible() && panels.get(webview) === panel && host.isResyncStalled(webview)) panel.reload();
+    } catch (error) {
+      console.warn("[bridge] panel recovery failed", error);
+    } finally {
+      panel.warned = false;
+    }
+  });
+  host.setResyncRecoveredHandler((webview) => {
+    const panel = panels.get(webview);
+    if (panel?.warned) closeOwnedNotices(panel.notice);
+  });
+  return panels;
+}
+
 // src/customize-views.ts
 var CUSTOMIZE_VIEW_IDS = [
   "claudeBridgeCzSettings",
@@ -88888,20 +88951,7 @@ async function activate(context3) {
   context3.subscriptions.push(installMcpStatusBar(host.getMcpManager()));
   const viewLifetimes = new ViewLifetimes();
   context3.subscriptions.push(viewLifetimes);
-  const reloads = /* @__PURE__ */ new WeakMap();
-  host.setResyncStalledHandler(async (webview) => {
-    const panel = reloads.get(webview);
-    if (!panel?.visible() || panel.warned) return;
-    panel.warned = true;
-    try {
-      const choice = await vscode12.window.showWarningMessage(`The Bridge ${panel.name} panel is not responding.`, "Reload");
-      if (choice === "Reload" && panel.visible() && reloads.get(webview) === panel && host.isResyncStalled(webview)) panel.reload();
-    } catch (error) {
-      console.warn("[bridge] panel recovery failed", error);
-    } finally {
-      panel.warned = false;
-    }
-  });
+  const reloads = watchStalledPanels(host);
   const registerView = (viewId, htmlFile, role, sessionId) => {
     const provider = {
       resolveWebviewView(view) {
@@ -88917,7 +88967,7 @@ async function activate(context3) {
         };
         load();
         const webview = view.webview;
-        reloads.set(webview, { name: view.title || TOOLS_VIEWS.get(viewId) || role, visible: () => view.visible, reload: load });
+        reloads.set(webview, { name: view.title || TOOLS_VIEWS.get(viewId) || role, notice: `panel/${viewId}`, visible: () => view.visible, reload: load });
         const attached = host.attach(view.webview, role, {
           untilReady: true,
           agents: viewId === "claudeBridgeAgentsView",
