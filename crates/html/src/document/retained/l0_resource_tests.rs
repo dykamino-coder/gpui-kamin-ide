@@ -74,7 +74,7 @@ fn a_refresh_completed_between_frames_still_revokes_layout(cx: &mut TestAppConte
 }
 
 #[gpui::test]
-fn a_fixed_image_refresh_keeps_unrelated_paragraphs(cx: &mut TestAppContext) {
+fn a_fixed_image_refresh_discards_paragraphs_without_a_complete_read_set(cx: &mut TestAppContext) {
     let mut dir = TempDir::new("l0-fixed-image");
     dir.write("fixed.png", &png_sized(4, 4, [9, 9, 9, 255]));
     let page = dir.path().join("page.html");
@@ -102,7 +102,9 @@ fn a_fixed_image_refresh_keeps_unrelated_paragraphs(cx: &mut TestAppContext) {
     frame(cx);
     assert_eq!(builds(&view, cx).0, before.0 + 1);
     let stats = cx.update(|_, cx| view.read(cx).doc.reuse.paragraphs.stats());
-    assert!(stats.resumed >= resumed + 35, "{stats:?}");
+    assert_eq!(stats.resumed, resumed, "{stats:?}");
+    frame(cx);
+    assert_eq!(builds(&view, cx).0, before.0 + 1);
 }
 
 fn document(dir: &TempDir, html: &str) -> Document {

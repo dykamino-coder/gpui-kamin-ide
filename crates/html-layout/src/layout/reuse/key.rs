@@ -6,25 +6,22 @@ use crate::style::computed::BoxStyle;
 use crate::values::readiness::LayoutGeneration;
 
 impl super::Store {
-    /// A restyle may have dropped the flow key while keeping content and
-    /// paragraph records. Guard those and GPUI measurements independently of
-    /// whether the previous build published a replayable frame.
+    /// This is the shared dependency of every record in the store, including
+    /// those kept without a flow key after a restyle. Local read sets can
+    /// reject more hits but cannot prove independence of this generation:
+    /// e.g. a CSS image can supply glyph colors before the image log starts.
+    /// Stamp before the first lookup. Requests discovered later in this build
+    /// must never promote untouched records to a newer generation.
     pub fn begin_layout(&self, generation: LayoutGeneration) -> bool {
-        let Some(old) = self.generation.get() else {
+        let Some(old) = self.generation.replace(Some(generation)) else {
             return true;
         };
-        if !old.same_flow(generation) {
-            self.start_over();
-            self.contents.take();
+        if old == generation {
+            return true;
         }
-        // GPUI measurements lack per-request dependencies, so even an image
-        // update must bypass them. Keep the flow's independent records.
-        old == generation
-    }
-
-    /// The build may resolve new requests synchronously before layout.
-    pub fn built_with(&self, generation: LayoutGeneration) {
-        self.generation.set(Some(generation));
+        self.start_over();
+        self.contents.take();
+        false
     }
 }
 
@@ -114,7 +111,7 @@ impl FlowKey {
             && self.viewport.1 == other.viewport.1
             && self.text == other.text
             && self.normal_line_height == other.normal_line_height
-            && self.generation.same_flow(other.generation)
+            && self.generation == other.generation
     }
 
     /// The `html`/`body` boxes of this key were compared with those of the
@@ -174,18 +171,20 @@ impl FlowKey {
 }
 
 #[test]
-fn image_updates_bypass_measurements_without_clearing_the_whole_flow() {
+fn image_changes_reset_unproven_records_once_per_observed_generation() {
     let store = super::Store::default();
     let doc = crate::values::DocumentValues::detached(Default::default());
     let mut inputs = doc.layout_generation();
-    store.built_with(inputs);
-    store.settled.set(true);
-    for _ in 0..100 {
-        inputs.images += 1;
+    assert!(store.begin_layout(inputs));
+    // One hundred completions seen separately, then one batch of a hundred.
+    for count in std::iter::repeat_n(1, 100).chain([100]) {
+        store.settled.set(true);
+        inputs.images += count;
         assert!(!store.begin_layout(inputs));
-        assert!(store.settled.get());
-        store.built_with(inputs);
+        assert!(!store.settled.get());
+        store.settled.set(true);
         assert!(store.begin_layout(inputs));
+        assert!(store.settled.get());
     }
     inputs.fonts += 1;
     assert!(!store.begin_layout(inputs));

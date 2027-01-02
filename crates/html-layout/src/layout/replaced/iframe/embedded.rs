@@ -34,6 +34,9 @@ pub(crate) fn build_embedded(
     sub.cx.position.state = Default::default();
     sub.cx.deferred.context = Default::default();
     sub.cx.contracts.frame_depth += 1;
+    // Node ids and image revisions are local to a document. The parent's
+    // layout store cannot certify records built from the embedded inputs.
+    sub.cx.contracts.reuse = None;
     sub.cx.clamp.input = None;
     sub.cx.values.doc = crate::layout::cx::BuildDoc::of(embedded.state.clone());
     // Свой слой ICB на вложенный документ: его абсолюты без позиционированного

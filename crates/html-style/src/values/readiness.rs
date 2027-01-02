@@ -21,17 +21,6 @@ pub struct LayoutGeneration {
     quirks: bool,
 }
 
-impl LayoutGeneration {
-    /// Images invalidate the frame. A flow's layout records either exclude
-    /// replaced elements or validate their own image reads before reuse.
-    pub fn same_flow(self, other: Self) -> bool {
-        Self {
-            images: other.images,
-            ..self
-        } == other
-    }
-}
-
 #[derive(Default)]
 pub(super) struct FrameState {
     deferred: Cell<bool>,

@@ -110,12 +110,15 @@ impl Builder {
         self.state
             .values
             .set_doc_family(&self.opts.text.font_family);
+        // The frame's loader poll can discover another change after the
+        // replay check. Resolve it before any retained layout is consulted.
+        let mut opts =
+            super::super::scope::frame_opts(&self.state, (&self.nodes, self.tree), &self.opts);
         let before = self.state.values.layout_generation();
         if !self.store.begin_layout(before) {
             self.layout_keys.set(false);
         }
         let flow = FlowReuse::new(self.store.clone(), &self.nodes, allow, drawn, again, hover);
-        let mut opts = self.opts.clone();
         opts.cx.contracts.reuse = flow.clone();
         let tree = div()
             .w(px(w))
@@ -123,9 +126,9 @@ impl Builder {
             .bg(rgb(0xffffff))
             .text_size(self.opts.text.font_size)
             .font_family(self.opts.text.font_family.clone())
-            .children(super::super::scope::render(
+            .children(super::super::scope::render_frame(
                 &self.state,
-                (&self.nodes, self.tree),
+                &self.nodes,
                 &opts,
             ))
             .into_any_element();
@@ -135,7 +138,6 @@ impl Builder {
             self.layout_keys.set(false);
         }
         self.generation.set(generation);
-        self.store.built_with(generation);
         (tree, flow)
     }
 }
