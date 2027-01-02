@@ -55,7 +55,9 @@
 .header { justify-content: space-between; padding-bottom: 0; }
 .title { margin: 0; font-size: var(--fs-lg); font-weight: 560; }
 .body { padding: var(--space-5); overflow: auto; }
-.footer { flex-wrap: wrap; justify-content: flex-end; padding-top: 0; }
+.footer { flex-wrap: wrap; justify-content: flex-end; padding-top: var(--space-3); }
+/* A long form scrolls right up to its buttons: the gap belongs to them. */
+.body:has(+ .footer) { padding-bottom: var(--space-2); }
 
 @media (prefers-reduced-motion: no-preference) {
   .overlay { animation: appear var(--motion-fade) var(--ease-enter); }
