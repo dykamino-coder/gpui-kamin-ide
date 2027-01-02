@@ -3,6 +3,7 @@
 // whole-tab eviction (not tail-trimming) is the safe shape.
 import { jsonlEntriesByTab, clearJsonlEntries } from './jsonl'
 import { selectTabsToEvict, type TabRetention } from './jsonl-retention'
+import { activeTabId } from './tabs'
 
 /** Total entries retained across all tabs before eviction kicks in.
  *
@@ -37,6 +38,21 @@ let seq = 0
 export function touchTab(tabId: string): void {
   seq += 1
   lastActiveSeq.set(tabId, seq)
+}
+
+/** So many new rows are looked over at once: a look costs a step per open tab. */
+const LOOK_EVERY_ROWS = 1_000
+let sinceLook = 0
+
+/** Rows came to a tab. Agents at work fill their tabs while the user stays in one
+ *  chat for hours, so the budget cannot wait for the next switch. The tab that
+ *  just got them is the most recent one and keeps them. */
+export function rowsArrived(tabId: string, count: number): void {
+  touchTab(tabId)
+  sinceLook += count
+  if (sinceLook < LOOK_EVERY_ROWS) return
+  sinceLook = 0
+  sweepTabMemory(activeTabId.peek())
 }
 
 export function forgetTabRecency(tabId: string): void {
