@@ -55,23 +55,6 @@ fn compare(cx: &mut TestAppContext, page: &str, widths: &[f32]) -> KeepStats {
 }
 
 #[gpui::test]
-fn replayed_frames_do_not_age_paragraph_plans(cx: &mut TestAppContext) {
-    let page = format!("<body><main>{}</main>", "<p>alpha beta</p>".repeat(40));
-    let (view, cx) = open(cx, &page);
-    frame(cx);
-    let before = stats(&view, cx);
-    for _ in 0..5 {
-        frame(cx);
-    }
-    resize(&view, cx, 401.);
-    let after = stats(&view, cx);
-    assert!(
-        after.resumed - before.resumed >= 35,
-        "{before:?} -> {after:?}"
-    );
-}
-
-#[gpui::test]
 fn fixed_atoms_are_kept_across_width_changes(cx: &mut TestAppContext) {
     // 400 px holds 33 atoms a line: 61 lines, most below the window. At 800
     // the lines below come into the window: their atoms are built there.

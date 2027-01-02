@@ -36,7 +36,7 @@ type KeptPlan = (Scalars, f32, Rc<dyn Any>, Reads);
 #[test_pub(item, fields(work))]
 pub(crate) struct BandPlans {
     map: Cell<HashMap<u64, Rc<Entry>>>,
-    /// `Store::builds` of the last pruning.
+    /// `Store::epoch` of the last pruning.
     pruned: Cell<u64>,
     pub(crate) work: Rc<BandWork>,
 }
@@ -60,7 +60,7 @@ struct Entry {
     plans: Cell<Vec<KeptPlan>>,
     /// The host's min/max-content pair and its context.
     intrinsic: Cell<Option<(Scalars, (f32, f32))>>,
-    /// `Store::builds` of the last build that took it.
+    /// `Store::epoch` of the last build that took it.
     seen: Cell<u64>,
 }
 
@@ -104,7 +104,7 @@ impl FlowReuse {
             return None;
         };
         let plans = &self.store.band_plans;
-        let epoch = self.store.builds.get();
+        let epoch = self.store.epoch.get();
         if plans.pruned.replace(epoch) != epoch {
             let live = |e: &Rc<Entry>| e.seen.get().saturating_add(2) >= epoch;
             plans.with(|map| map.retain(|_, e| live(e)));

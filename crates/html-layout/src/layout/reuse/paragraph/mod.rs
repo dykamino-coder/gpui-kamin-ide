@@ -66,7 +66,7 @@ pub(crate) struct Records {
     by_node: Cell<node_index::NodeIndex>,
     /// The base text style the kept decorations share (`decor_base`).
     decor_base: Cell<Option<Rc<gpui::TextStyle>>>,
-    /// `Store::builds` of the last pruning.
+    /// `Store::epoch` of the last pruning.
     pruned: Cell<u64>,
     stats: Cell<KeepStats>,
 }
@@ -106,7 +106,7 @@ impl Records {
         self.count(|s| s.missed[why as usize] += 1);
     }
 
-    /// Drop the records neither of the last two builds took or made.
+    /// Drop the records no build took or made in the last two frames.
     fn prune(&self, epoch: u64) {
         if self.pruned.replace(epoch) != epoch {
             let live = |r: &Rc<ParaRecord>| r.seen.get().saturating_add(2) >= epoch;
@@ -136,7 +136,7 @@ struct ParaRecord {
     flow_text: bool,
     reusable: bool,
     slot: Rc<KeptSlot>,
-    /// `Store::builds` of the last build that took or made it.
+    /// `Store::epoch` of the last build that took or made it.
     seen: Cell<u64>,
 }
 
@@ -154,7 +154,7 @@ pub fn start(
         return Err(None);
     };
     let records = &flow.store.paragraphs;
-    let epoch = flow.store.builds.get();
+    let epoch = flow.store.epoch.get();
     records.prune(epoch);
     // A run of an anonymous box carries a style naming no element (`self_node` 0): its
     // owner is the box whose published flow the nodes are (`BoxTree::flow_of`), for a

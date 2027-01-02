@@ -161,7 +161,7 @@ impl Sealed {
             flow_text,
             reusable: plan.reusable,
             slot,
-            seen: Cell::new(plan.flow.store.builds.get()),
+            seen: Cell::new(plan.flow.store.epoch.get()),
         };
         let mut index = records.by_node.take();
         records.with(|map| {
