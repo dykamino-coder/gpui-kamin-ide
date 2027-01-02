@@ -3,8 +3,7 @@
 Usage: python scripts/check_conventions.py [base=origin/main] [--head HEAD]
 Checks committed trees, using their merge base (the same range as CI).
 Clippy owns environment access, debug macros and console output checks.
-Engine paths are English only: an added line with Cyrillic there is an error
-(the engine moves to its own public repository); existing lines are not checked.
+Engine paths are English only for public extraction. Check added lines only.
 """
 
 import argparse
@@ -22,6 +21,7 @@ from html_guard_paths import logical_path, normalize
 from git_blobs import read_blob
 from bridge_wire_gate import wire_debt
 from mcp_revision_gate import revision_literals
+from shell_ui_gate import shell_ui_debt
 
 
 def git(*args):
@@ -106,16 +106,19 @@ PARTIAL_FALLBACK = re.compile(
     r"partial_cmp\s*\((?:[^()]|\([^()]*\))*\)\s*\.unwrap_or(?:_else|_default)?\s*\("
 )
 
+SHARED_ROOTS = ("extensions/claude-bridge/workspace/src/", "extensions/claude-bridge/packages/")
 BRIDGE_ROOTS = tuple(f"extensions/claude-bridge/{part}/src/"
-                     for part in ("server", "extension", "webview"))
+                     for part in ("server", "extension", "webview")) + SHARED_ROOTS
 TS_EXCLUDED_DIRS = {"test", "tests", "__tests__", "__mocks__", "fixtures",
                     "__fixtures__", "test-fixtures", "generated", "__generated__"}
+SHARED_EXCLUDED_DIRS = TS_EXCLUDED_DIRS | {"examples", "test-support", "dist", "node_modules"}
 
 
 def production_ts(path, source):
     """Handwritten Bridge sources; declaration files count like other TS."""
+    excluded = SHARED_EXCLUDED_DIRS if path.startswith(SHARED_ROOTS) else TS_EXCLUDED_DIRS
     return (path.startswith(BRIDGE_ROOTS) and path.endswith((".ts", ".tsx"))
-            and not TS_EXCLUDED_DIRS.intersection(Path(path).parts)
+            and not excluded.intersection(Path(path).parts)
             and not re.search(r"\.(?:test|spec|test-support|generated|gen)\.tsx?$", path)
             and not re.search(r"^\s*(?://|/\*|\*)\s*(?:@generated\b|Code generated\b|DO NOT EDIT\b)",
                               "\n".join(source.splitlines()[:10]), re.MULTILINE))
@@ -146,7 +149,6 @@ def bridge_size_debt(base, head):
                 yield ("5 file over 250 lines (grew)", path, f"{old_size} -> {size}")
     if reader.returncode:
         raise subprocess.CalledProcessError(reader.returncode, reader.args)
-
 
 
 def windows(src):
@@ -185,10 +187,6 @@ def check(args):
         elif line.startswith("+") and not line.startswith("+++") and current:
             if cyrillic_added(current, line[1:]):
                 bad.append((ENGLISH_ONLY, current, line[1:].strip()[:110]))
-            if (current.startswith("crates/shell/src/ui/")
-                    and re.search(r"^(?!\s*//).*crate::state::", line[1:])):
-                bad.append(("shell UI layer: state dependency", current,
-                            line[1:].strip()[:110]))
             # Preserve the existing added-test exemption; shared state is still
             # checked even inside a new test module.
             if "#[cfg(test)]" in line:
@@ -230,6 +228,7 @@ def check(args):
                 if count >= args.dup_min and count > old_count:
                     dups.append((filename, other, f"{old_count}->{count}"))
 
+    bad.extend(shell_ui_debt(head, REPO))
     bad.extend(bridge_size_debt(base, head))
     bad.extend(("test-written file committed", name, "") for name in git("diff", "--name-only", "--diff-filter=A", base, head).decode().splitlines() if name.startswith("extensions/claude-bridge/server/.claude/"))
     bad.extend(wire_debt(base, head, REPO))
