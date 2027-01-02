@@ -38,6 +38,8 @@
 
 .said {
   position: absolute;
+  /* In Zen only the chosen card says it (`ui/orb/said.rs`). */
+  visibility: var(--kamin-wait-said, visible);
   top: calc(100% + 10px);
   left: calc(50% - 100px);
   width: 200px;

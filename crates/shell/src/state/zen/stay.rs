@@ -172,6 +172,7 @@ impl RootView {
         for view in std::mem::replace(&mut self.zen.all, kept) {
             if !self.zen.all.contains(&view) {
                 crate::web::page_head::console(&view, false);
+                crate::ui::orb::silent(&view, false);
                 self.zen.warm.retain(|id| id != &view);
                 self.zen.there.remove(&view);
                 self.zen.late.remove(&view);
@@ -211,8 +212,7 @@ pub(super) fn cover(
                 .child(name),
         )
         .children(
-            (waited >= kamin_metrics::WAIT_QUIET)
-                .then(|| crate::ui::orb::orb(view, waited, shown, p)),
+            (waited >= kamin_metrics::WAIT_QUIET).then(|| crate::ui::orb::orb(view, waited, shown)),
         )
         .into_any_element()
 }

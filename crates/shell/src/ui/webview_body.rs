@@ -30,6 +30,13 @@ pub(crate) fn under_head() -> gpui::Corners<gpui::Pixels> {
     }
 }
 
+/// The place of a page. Under a cover it is laid out and not drawn: the cover has
+/// no ground of its own, both stand on that of the panel.
+pub(crate) fn page_place(page: impl IntoElement, covered: bool) -> gpui::Div {
+    let place = div().size_full().child(page);
+    if covered { place.opacity(0.0) } else { place }
+}
+
 /// Covers a page that is loading, switching chats or showing an error.
 pub(crate) fn panel_overlay() -> gpui::Div {
     div()
@@ -82,7 +89,7 @@ pub fn webview_body_dyn(
         let body = if exhausted {
             crate::ui::webview_skeleton::load_error(&id, tx, p)
         } else {
-            crate::ui::webview_skeleton::skeleton(&id, waited, p)
+            crate::ui::webview_skeleton::skeleton(&id, waited)
         };
         return div().relative().size_full().child(body).into_any_element();
     }

@@ -7,14 +7,15 @@
 
 mod kept;
 mod net;
+mod said;
 
 use crate::colors::{rgba, tint};
 use crate::host::webview_documents::{CHAT_VIEW_ID, chat_of};
 use gpui::prelude::*;
 use gpui::{Bounds, Context, Pixels, Rgba, Subscription, Window, canvas, point, px, size};
 use kamin_metrics as m;
-use kamin_theme::Palette;
 use net::{Ball, LARGE, SMALL, STEPS};
+pub(crate) use said::{block, repeat, silent};
 use std::time::{Duration, Instant};
 
 /// How long one picture stands. More of them cost more than the sign is worth.
@@ -83,6 +84,8 @@ impl Panel {
 
 struct Orb {
     panel: Panel,
+    /// The line comes under it when the wait is long.
+    says: bool,
     since: Instant,
     ink: Rgba,
     /// It is drawn over its parent and does not fade with it.
@@ -92,26 +95,27 @@ struct Orb {
 }
 
 /// The sign over the whole place of the page `view`, `waited` after the wait began.
-pub(crate) fn orb(
-    view: &str,
-    waited: Duration,
-    shown: f32,
-    p: &'static Palette,
-) -> impl IntoElement {
+pub(crate) fn orb(view: &str, waited: Duration, shown: f32) -> impl IntoElement {
     let panel = Panel::of(view);
+    let says = panel != Panel::Other && !said::is_silent(view);
     let now = Instant::now();
     let since = now.checked_sub(waited).unwrap_or(now);
-    let ink = rgba(p.text_secondary);
+    // That of the page, also where the program has another one on the picture.
+    let ink = rgba(kamin_theme::current_palette().text_secondary);
     super::ticking::alone(
         gpui::SharedString::from(format!("orb-{view}")),
         move || Orb {
             panel,
+            says,
             since,
             ink,
             shown,
             gone: None,
         },
-        move |orb| (orb.panel, orb.since, orb.ink, orb.shown) = (panel, since, ink, shown),
+        move |orb| {
+            (orb.panel, orb.says) = (panel, says);
+            (orb.since, orb.ink, orb.shown) = (since, ink, shown);
+        },
     )
     .absolute()
     .inset_0()
@@ -136,7 +140,7 @@ impl Render for Orb {
             (step, age.div_duration_f32(COMES).min(1.0))
         };
         let (panel, ink) = (self.panel, self.ink);
-        let said = panel != Panel::Other && self.since.elapsed() >= LONG;
+        let said = self.says && self.since.elapsed() >= LONG;
         canvas(
             |_, _, _| (),
             move |area, (), window, cx| {

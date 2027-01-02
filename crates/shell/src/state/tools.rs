@@ -191,7 +191,6 @@ impl RootView {
                     return Some(crate::ui::webview_skeleton::skeleton(
                         other,
                         crate::host_link::t0().elapsed(),
-                        p,
                     ));
                 };
                 crate::ui::panel_placeholder::activity_placeholder(tool.icon, tool.label, p)

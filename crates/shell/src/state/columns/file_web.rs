@@ -4,6 +4,7 @@
 //! окна под неё больше нет.
 
 use crate::state::model::RootView;
+use crate::ui::webview_body::{page_place, under_head};
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, Focusable, IntoElement, Window, div, px};
 use kamin_theme::Palette;
@@ -20,16 +21,16 @@ impl RootView {
         let start_url = start_url.unwrap_or(crate::web::DEMO_URL);
         crate::web::open("browser", start_url, 800, 600, window.scale_factor());
 
+        let cover = self.page_overlay("browser", true, p, cx);
+        let covered = cover.is_some() || crate::web::unavailable().is_some();
+        let page = crate::web::web_view("browser", under_head());
         let viewport = div()
             .relative()
             .flex_1()
             .min_h(px(0.))
             .child(crate::probe::registry::probe_area("browser-viewport"))
-            .child(crate::web::web_view(
-                "browser",
-                crate::ui::webview_body::under_head(),
-            ))
-            .children(self.page_overlay("browser", true, p, cx))
+            .child(page_place(page, covered))
+            .children(cover)
             .when_some(crate::web::unavailable(), |el, state| {
                 el.child(crate::ui::web_unavailable::card(state, &self.tx, p))
             })

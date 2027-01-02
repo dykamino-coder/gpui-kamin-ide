@@ -124,6 +124,10 @@ impl RootView {
         }
         let behind = alive && self.zen_left_behind(&d.id);
         let covered = !alive || pending_chat || behind || panel != CoverFrame::Hidden;
+        let unseen = alive
+            && (behind
+                || panel != CoverFrame::Hidden
+                || (covers_chat && chat_cover != CoverFrame::Hidden));
         div()
             // Such a page reaches the top corners of its panel as well.
             .when(d.own_head && covered, |section| {
@@ -140,25 +144,24 @@ impl RootView {
                     .relative()
                     .flex_1()
                     .min_h(px(0.))
-                    .child(webview_body_dyn(
-                        d.id.clone(),
-                        alive,
-                        alive,
-                        ("Tool", crate::ui::panel_placeholder::SlotIcon::RightTop),
-                        load,
-                        &self.tx,
-                        p,
+                    .child(crate::ui::webview_body::page_place(
+                        webview_body_dyn(
+                            d.id.clone(),
+                            alive,
+                            alive,
+                            ("Tool", crate::ui::panel_placeholder::SlotIcon::RightTop),
+                            load,
+                            &self.tx,
+                            p,
+                        ),
+                        unseen,
                     ))
-                    .when(behind, |c| {
-                        let ground = crate::backdrop::panel_ground(p);
-                        c.child(crate::ui::webview_body::panel_overlay().child(ground))
-                    })
                     .when(panel == CoverFrame::Failed, |c| {
                         c.child(crate::ui::webview_skeleton::page_error(&d.id, &self.tx, p))
                     })
                     .when(
                         alive && matches!(panel, CoverFrame::Quiet | CoverFrame::Shown),
-                        |c| c.child(crate::ui::webview_skeleton::skeleton(&d.id, waited, p)),
+                        |c| c.child(crate::ui::webview_skeleton::skeleton(&d.id, waited)),
                     )
                     // Шторка переключения скрывает прежнее содержимое чата;
                     // по сроку без подтверждения — ошибка с повтором (H06).
@@ -167,12 +170,10 @@ impl RootView {
                         CoverFrame::Quiet => c.child(crate::ui::webview_skeleton::skeleton(
                             &d.id,
                             std::time::Duration::ZERO,
-                            p,
                         )),
                         CoverFrame::Shown => c.child(crate::ui::webview_skeleton::skeleton(
                             &d.id,
                             self.chat_cover_waited(),
-                            p,
                         )),
                         CoverFrame::Failed => c.child(crate::ui::webview_skeleton::error_card(
                             "This chat didn't open",

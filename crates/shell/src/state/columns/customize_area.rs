@@ -103,7 +103,7 @@ impl RootView {
                                 div()
                                     .relative()
                                     .size_full()
-                                    .child(crate::ui::webview_skeleton::skeleton(&id, waited, p))
+                                    .child(crate::ui::webview_skeleton::skeleton(&id, waited))
                                     .into_any_element()
                             };
                             // Хедер `h1` + «Contributed by an

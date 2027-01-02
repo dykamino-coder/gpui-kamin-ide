@@ -52,7 +52,7 @@ impl RootView {
                 if cover.needs_tick(frame) {
                     self.schedule_loader_tick(cx);
                 }
-                Some(sign::skeleton(id, waited, p))
+                Some(sign::skeleton(id, waited))
             }
         }
     }

@@ -1,5 +1,6 @@
 //! Реальная редакторская группа GPUI: выбранная панель рисует свой CEF-документ.
 use crate::state::model::RootView;
+use crate::ui::webview_body::page_place;
 use gpui::{AnyElement, Context, IntoElement, div, prelude::*, px};
 impl RootView {
     pub(crate) fn editor_groups(
@@ -27,13 +28,14 @@ impl RootView {
                         &self.tx,
                         p,
                     );
+                    let cover = self.page_overlay(&id, has_html, p, cx);
                     div()
                         .relative()
                         .size_full()
                         .when(has_html || crate::web::unavailable().is_some(), |el| {
-                            el.child(body)
+                            el.child(page_place(body, cover.is_some()))
                         })
-                        .children(self.page_overlay(&id, has_html, p, cx))
+                        .children(cover)
                         .into_any_element()
                 }
             };
