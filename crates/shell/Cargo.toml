@@ -75,6 +75,7 @@ kamin-folder-watch.workspace = true
 gpui-windows = { package = "gpui_platform_windows", version = "=0.3.0", default-features = false }
 # Visual hosting: CompositionController поверх dcomp-underlay
 windows-core = "0.62"
+windows-numerics = "0.3"   # точка надписи на экране запуска
 windows = { version = "0.62", features = [
   "Win32_System_Com",
   "Win32_NetworkManagement_IpHelper", # владелец порта старой версии
@@ -110,6 +111,12 @@ windows = { version = "0.62", features = [
   # Фича и раньше приезжала транзитивно из gpui (IDXGIKeyedMutex в copy_frame),
   # но свой код на чужой список фич опираться не должен.
   "Win32_Graphics_Dxgi",
+  "Win32_Graphics_Direct2D",         # надписи экрана запуска
+  "Win32_Graphics_Direct2D_Common",
+  "Win32_Graphics_Direct3D",
+  "Win32_Graphics_DirectComposition", # экран запуска движет сама Windows
+  "Win32_Graphics_Dwm",
+  "Foundation_Numerics",
   "Win32_Graphics_DirectWrite",      # список шрифтов заранее (`startup/ahead.rs`)
 ] }
 

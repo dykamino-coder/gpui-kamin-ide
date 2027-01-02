@@ -1,29 +1,39 @@
-//! The window itself. Nothing of the program runs yet, so it has its own thread
-//! and its own messages.
+//! The window of the wait. Nothing of the program runs yet, so it has its own
+//! thread and its own messages.
 
-use super::Tell;
-use super::picture::{CROSS, Wear};
-use super::stand;
-use super::words::{Picture, prepare};
-use std::cell::{OnceCell, RefCell};
+use super::front::class;
+use super::scene::Scene;
+use super::{Tell, kept, stand};
+use crate::ui::titlebar::CROSS;
+use std::cell::RefCell;
 use std::sync::atomic::{AtomicIsize, Ordering};
-use std::sync::mpsc;
+use std::time::Instant;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
-use windows::Win32::Graphics::Gdi::*;
+use windows::Win32::Graphics::Dwm::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::*;
-use windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::{HSTRING, PCWSTR, w};
+use windows::core::{BOOL, HSTRING, PCWSTR, Result, w};
 
 const TOLD_OVER: u32 = WM_APP + 1;
 const TOLD_CHANGED: u32 = WM_APP + 2;
+const LONG: usize = 1;
+const LIVES: usize = 2;
 
-static SHOWN: AtomicIsize = AtomicIsize::new(0);
+pub(super) static SHOWN: AtomicIsize = AtomicIsize::new(0);
 
 thread_local! {
-    static WEAR: OnceCell<Wear> = const { OnceCell::new() };
-    static READY: RefCell<Option<Picture>> = const { RefCell::new(None) };
+    static SCENE: RefCell<Option<Scene>> = const { RefCell::new(None) };
+}
+
+fn scene(act: impl FnOnce(&mut Scene) -> Result<()>) {
+    SCENE.with_borrow_mut(|slot| {
+        if let Some(scene) = slot
+            && let Err(error) = act(scene)
+        {
+            eprintln!("[launch] the start picture failed: {error}");
+        }
+    });
 }
 
 pub(super) fn tell(what: Tell) {
@@ -38,32 +48,45 @@ pub(super) fn tell(what: Tell) {
     }
 }
 
-pub(super) fn run(over: mpsc::Receiver<()>) {
-    use windows::Win32::System::Threading::{
-        GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL,
-    };
-    // SAFETY: lower only this thread's priority while the main window starts.
-    unsafe {
-        let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
-    }
+/// Makes the picture at once and shows it when `wait` says so.
+pub(super) fn run(wait: impl FnOnce() -> bool, over: impl Fn() -> bool) {
     let class = class();
     // SAFETY: this thread makes the window, runs its messages and ends it.
     unsafe {
         SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        let (place, wear) = stand::appearance();
+        let (place, dark) = stand::appearance();
         let origin = place.as_ref().and_then(|p| p.maximized_origin());
         let Some(hwnd) = open(&class, origin) else {
             return;
         };
-        WEAR.with(|slot| {
-            let _ = slot.set(wear);
-        });
+        // In its place, but not seen before the picture is there and wanted.
+        cloak(hwnd, true);
+        stand::show(hwnd, place);
+        match Scene::new(hwnd, dark) {
+            Ok(scene) => SCENE.set(Some(scene)),
+            Err(error) => eprintln!("[launch] no start picture: {error}"),
+        }
+        scene(|scene| scene.draw(hwnd));
         SHOWN.store(hwnd.0 as isize, Ordering::Release);
+        let there = SCENE.with_borrow(|it| it.as_ref().is_some_and(Scene::is_drawn));
         // The wait may have ended while the picture was drawn.
-        if over.try_recv() == Err(mpsc::TryRecvError::Disconnected) {
+        let shown = (there && wait() && !over())
+            .then(Instant::now)
+            .filter(|now| kept::show(*now));
+        if shown.is_none() {
             let _ = DestroyWindow(hwnd);
         } else {
-            stand::show(hwnd, place);
+            // The stage may be another one since the words were written.
+            scene(|scene| {
+                scene.began = shown;
+                scene.say()?;
+                scene.taken()
+            });
+            cloak(hwnd, false);
+            crate::web::startup_log("[start] ring shown".into());
+            SetTimer(Some(hwnd), LONG, 4000, None);
+            let lives = super::LIVES.as_millis() as u32 + 10;
+            SetTimer(Some(hwnd), LIVES, lives, None);
         }
         let mut message = MSG::default();
         while GetMessageW(&mut message, None, 0, 0).0 > 0 {
@@ -71,66 +94,24 @@ pub(super) fn run(over: mpsc::Receiver<()>) {
         }
     }
     SHOWN.store(0, Ordering::Release);
-    // Release GDI resources before Windows starts tearing down this thread.
-    READY.set(None);
+    // Released while the thread still answers for them.
+    SCENE.set(None);
 }
 
-/// Each profile has its own: a start finds the window of the start before it.
-fn class() -> HSTRING {
-    use sha2::Digest as _;
-    let (_, cache) = crate::host_link::data_dirs();
-    let hash = sha2::Sha256::digest(cache.to_string_lossy().to_lowercase().as_bytes());
-    let name: String = hash[..8].iter().map(|byte| format!("{byte:02x}")).collect();
-    HSTRING::from(format!("KaminADE.Waiting.{name}"))
+unsafe fn cloak(hwnd: HWND, hidden: bool) {
+    unsafe { set(hwnd, DWMWA_CLOAK, hidden) };
 }
 
-/// Bring the notice forward without redirecting any keystrokes to it.
-pub(super) fn come_forward() {
-    // SAFETY: plain calls on a window that may be gone.
+unsafe fn set(hwnd: HWND, what: DWMWINDOWATTRIBUTE, on: bool) {
+    let value = BOOL::from(on);
+    // SAFETY: this thread owns the window and DWM copies the value.
     unsafe {
-        if let Ok(hwnd) = FindWindowW(&class(), None)
-            && IsWindowVisible(hwnd).as_bool()
-        {
-            raise_notice(hwnd);
-        }
-    }
-}
-
-unsafe fn raise_notice(hwnd: HWND) {
-    unsafe {
-        let _ = SetWindowPos(
+        let _ = DwmSetWindowAttribute(
             hwnd,
-            Some(HWND_TOP),
-            0,
-            0,
-            0,
-            0,
-            SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS,
+            what,
+            std::ptr::from_ref(&value).cast(),
+            size_of_val(&value) as u32,
         );
-    }
-}
-
-/// A forwarded launch or a toast click belongs to our visible window.
-/// The person may already have dismissed the notice during startup.
-pub(crate) fn focus_main() {
-    let notice = SHOWN.load(Ordering::Acquire);
-    let main = crate::overlay::main_hwnd_isize();
-    // SAFETY: these calls only use handles published by our two UI threads.
-    unsafe {
-        let hwnd = HWND(main as *mut _);
-        if main != 0 && IsWindowVisible(hwnd).as_bool() {
-            let ready = IsWindowEnabled(hwnd).as_bool();
-            if IsIconic(hwnd).as_bool() {
-                let _ = ShowWindow(hwnd, if ready { SW_RESTORE } else { SW_SHOWNOACTIVATE });
-            }
-            if ready {
-                let _ = SetForegroundWindow(hwnd);
-                return;
-            }
-        }
-        if notice != 0 {
-            raise_notice(HWND(notice as *mut _));
-        }
     }
 }
 
@@ -153,8 +134,9 @@ unsafe fn open(class: &HSTRING, maximized: Option<(i32, i32)>) -> Option<HWND> {
             style |= WS_MAXIMIZE;
         }
         let (x, y) = maximized.unwrap_or((CW_USEDEFAULT, CW_USEDEFAULT));
-        CreateWindowExW(
-            WS_EX_NOACTIVATE,
+        let hwnd = CreateWindowExW(
+            // The picture belongs to the compositor: no second one in memory.
+            WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP,
             class,
             w!("KaminADE"),
             style,
@@ -167,7 +149,10 @@ unsafe fn open(class: &HSTRING, maximized: Option<(i32, i32)>) -> Option<HWND> {
             Some(module.into()),
             None,
         )
-        .ok()
+        .ok()?;
+        // It is replaced by a window that looks the same: no farewell of its own.
+        set(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED, true);
+        Some(hwnd)
     }
 }
 
@@ -177,33 +162,28 @@ unsafe extern "system" fn answer(hwnd: HWND, message: u32, w: WPARAM, l: LPARAM)
             WM_NCCALCSIZE if w.0 != 0 => return stand::client(hwnd, w, l),
             WM_NCHITTEST => return LRESULT(HTCLIENT as isize),
             WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
-            WM_SIZE => READY.set(None),
-            WM_PAINT => {
-                let mut paint = PAINTSTRUCT::default();
-                let dc = BeginPaint(hwnd, &mut paint);
-                READY.with_borrow_mut(|ready| {
-                    if ready.is_none() {
-                        let mut area = RECT::default();
-                        if GetClientRect(hwnd, &mut area).is_ok()
-                            && area.right > 0
-                            && area.bottom > 0
-                        {
-                            *ready = WEAR
-                                .with(|wear| prepare(wear.get()?, hwnd, area.right, area.bottom));
-                        }
-                    }
-                    if let Some(picture) = ready {
-                        picture.paint(dc);
-                    }
+            WM_SIZE => {
+                // Another scale or screen. The first size comes before the scene.
+                scene(|scene| {
+                    scene.draw(hwnd)?;
+                    scene.commit()
                 });
-                let _ = EndPaint(hwnd, &paint);
+            }
+            WM_TIMER if w.0 == LONG => {
+                let _ = KillTimer(Some(hwnd), LONG);
+                scene(|scene| {
+                    scene.long = true;
+                    scene.say()
+                });
+            }
+            WM_TIMER if w.0 == LIVES => {
+                let _ = KillTimer(Some(hwnd), LIVES);
+                scene(Scene::live);
             }
             WM_ERASEBKGND => return LRESULT(1),
             WM_LBUTTONUP if on_cross(hwnd, l) => close(hwnd),
             WM_CLOSE => close(hwnd),
-            TOLD_CHANGED => {
-                let _ = InvalidateRect(Some(hwnd), None, false);
-            }
+            TOLD_CHANGED => scene(Scene::say),
             TOLD_OVER => {
                 let _ = DestroyWindow(hwnd);
             }

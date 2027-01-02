@@ -142,9 +142,17 @@ mod tests {
         let server = std::thread::spawn(move || {
             let (stream, _) = listener.accept().unwrap();
             let mut ws = tungstenite::accept(stream).unwrap();
-            let text = ws.read().unwrap().into_text().unwrap();
-            let RpcFrame::Req { id, method, params } = serde_json::from_str(&text).unwrap() else {
-                panic!("expected an RPC request");
+            // The client is in the slot of the whole process: a view that another
+            // test has left resolving may ask this host as well.
+            let (id, method, params) = loop {
+                let text = ws.read().unwrap().into_text().unwrap();
+                let RpcFrame::Req { id, method, params } = serde_json::from_str(&text).unwrap()
+                else {
+                    panic!("expected an RPC request");
+                };
+                if method != "kamin:webviewView:resolve" {
+                    break (id, method, params);
+                }
             };
             received_tx.send((method, params)).unwrap();
             reply.recv_timeout(Duration::from_secs(5)).unwrap();

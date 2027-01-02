@@ -779,6 +779,17 @@ impl DirectXRenderer {
         self.unpresented
     }
 
+    /// KaminIDE patch: what is laid over the picture of the window.
+    pub(crate) fn composition(&self, size: (u32, u32)) -> Option<crate::Composition> {
+        let tree = self.direct_composition.as_ref()?;
+        Some(crate::Composition {
+            device: tree.comp_device.clone(),
+            root: tree.comp_root.clone(),
+            content: tree.comp_visual.clone(),
+            size,
+        })
+    }
+
     /// KaminIDE patch: the first frame retired. A later draw can miss the gate
     /// or take its count before startup checks. With maximum latency one,
     /// queuing a second frame through the gate proves the first retired.
@@ -2906,7 +2917,9 @@ impl Drop for DirectXRenderer {
 
 #[inline]
 fn get_comp_device(dxgi_device: &IDXGIDevice) -> Result<IDCompositionDevice> {
-    Ok(unsafe { DCompositionCreateDevice(dxgi_device)? })
+    // KaminIDE patch: the newer device also takes surfaces of another graphics
+    // device, see `Composition`.
+    Ok(unsafe { DCompositionCreateDevice2(dxgi_device)? })
 }
 
 fn create_swap_chain_for_composition(

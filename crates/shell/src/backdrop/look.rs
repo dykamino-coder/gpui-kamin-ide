@@ -69,10 +69,6 @@ impl Look {
             .unwrap_or_default()
     }
 
-    pub(super) fn on_disk(layout: &serde_json::Value) -> Self {
-        Self::of(layout.get(KEY).cloned())
-    }
-
     pub(crate) fn save(&self) {
         crate::layout_store::save_patch(serde_json::json!({ KEY: self }));
     }

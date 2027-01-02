@@ -1,5 +1,6 @@
-//! Headless COM ownership regressions; never create a HWND. Only `present`
-//! hands frames to a composition swap chain that no visual shows.
+//! Headless COM ownership regressions. Only `composition` makes a HWND, which is
+//! never shown. Only `present` hands frames to a composition swap chain that no
+//! visual shows.
 
 use super::recovery::RecoveryResources;
 use super::{
@@ -25,6 +26,7 @@ mod present;
 mod analytic_gradient;
 mod path_target;
 mod effect_targets;
+mod composition;
 
 #[test]
 fn effects_follow_device_generation_after_repeated_recovery() {
