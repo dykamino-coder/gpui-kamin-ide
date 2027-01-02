@@ -15,11 +15,18 @@ import { bridgeExtensions } from './tools/extensions'
 import { manageBridgeExtension } from './tools/manage-extension'
 import { lspDiagnostics, lspHover, lspDefinition, lspReferences } from './tools/lsp'
 
+import { resolveWorkingDirectory } from '../utils/working-directory'
 import type { McpResult } from './tool-result'
 export type { McpResult } from './tool-result'
 import type { ToolCallContext } from './tool-context'
 export type { ToolCallContext as ToolContext } from './tool-context'
 export type ToolHandler = (input: Record<string, unknown>, context?: ToolCallContext) => Promise<McpResult>
+
+/** For what runs in the chat's folder: refused while that folder is not there. */
+const inFolder = (run: ToolHandler): ToolHandler => async (input, context) => {
+  resolveWorkingDirectory(context?.cwd)
+  return run(input, context)
+}
 
 // Keep the map extensible for synthetic handlers while checking built-in
 // names at compile time. The contract test also verifies completeness.
@@ -33,8 +40,8 @@ export const toolRegistry: Map<string, ToolHandler> = new Map<ClientToolName, To
   ['Grep', grepSearch],
 
   // ── Shell ───────────────────────────────────────────
-  ['Bash', bashExecute],
-  ['PowerShell', powerShellExecute],
+  ['Bash', inFolder(bashExecute)],
+  ['PowerShell', inFolder(powerShellExecute)],
   // Background-shell polling/termination — the run_in_background output was
   // captured but had no reader until these landed (native TaskOutput can't see
   // client-side background shells, and the bridge disables native bg tasks).
@@ -48,8 +55,8 @@ export const toolRegistry: Map<string, ToolHandler> = new Map<ClientToolName, To
   ['WebFetch', webFetch],
 
   // ── Git ─────────────────────────────────────────────
-  ['EnterWorktree', enterWorktree],
-  ['ExitWorktree', exitWorktree],
+  ['EnterWorktree', inFolder(enterWorktree)],
+  ['ExitWorktree', inFolder(exitWorktree)],
 
   // ── UI tools ────────────────────────────────────────
   ['AskUserQuestion', askUserQuestion],

@@ -16,6 +16,7 @@ import { announceCatalogChange, catalogFingerprint } from './mcp-catalog-change'
 import { synchronizeAttachedSession } from './session-attach-configuration'
 import { declareConversationIdentity } from './session-conversation-identity'
 import { codexBinding } from './codex-bindings'
+import { lastStop } from './last-stop'
 import { INPUT_BUDGET } from './session-input-budget'
 import { destroySession, getSession, reattachSession } from './session-manager'
 import { sendAgentPreferences } from './session-ws-agent'
@@ -74,6 +75,7 @@ export function attachLiveSession(o: LiveAttach): void {
     model: live.model,
     settingsDir: live.settingsDir,
     reattached: true,
+    lastStop: lastStop(live),
     engine: live.engine ?? 'claude',
     ...o.created,
   })

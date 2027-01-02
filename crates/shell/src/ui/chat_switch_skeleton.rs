@@ -32,7 +32,13 @@ const CHAT: Sign = Sign {
     mark: 60.0,
     gap: 12.0,
     bar: 180.0,
-    foot: 113.0,
+    foot: m::WAIT_FOOT,
+};
+/// Until the extension is there, the place of its page begins under the head of
+/// the panel; the page will have that head in it.
+const CHAT_TO_COME: Sign = Sign {
+    foot: m::WAIT_FOOT + m::PANEL_HEAD,
+    ..CHAT
 };
 const PANEL: Sign = Sign {
     text: "Loading…",
@@ -46,7 +52,8 @@ const CONSOLE: Sign = Sign {
     ..PANEL
 };
 
-/// The wait of the page `view`, over the whole of its panel.
+/// The wait of the page `view`, over the whole of its panel; or of a tool whose
+/// extension is still to come.
 pub fn waiting_sign(view: &str, p: &'static Palette) -> AnyElement {
     page_sign(view, true, p)
 }
@@ -55,7 +62,8 @@ pub fn waiting_sign(view: &str, p: &'static Palette) -> AnyElement {
 pub(super) fn page_sign(view: &str, animate: bool, p: &'static Palette) -> AnyElement {
     let of = match view {
         crate::host::webview_documents::CHAT_VIEW_ID => &CHAT,
-        "claudeBridgeConsoleView" => &CONSOLE,
+        "claudeBridge" => &CHAT_TO_COME,
+        "claudeBridgeConsoleView" | "claudeBridgeConsole" => &CONSOLE,
         _ => &PANEL,
     };
     let reduced = !animate || crate::win_integration::reduce_motion();
@@ -115,6 +123,7 @@ pub(super) fn page_sign(view: &str, animate: bool, p: &'static Palette) -> AnyEl
         .child(
             div()
                 .relative()
+                .debug_selector(|| "wait-bar".into())
                 .w(px(of.bar))
                 .h(px(BAR_H))
                 .rounded(px(999.0))
@@ -123,4 +132,37 @@ pub(super) fn page_sign(view: &str, animate: bool, p: &'static Palette) -> AnyEl
                 .child(sweep),
         )
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::{Context, Pixels, TestAppContext, Window};
+
+    /// A panel of a chat: its head above the sign, or the sign over all of it.
+    struct Panel(Option<&'static str>);
+    impl Render for Panel {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let (head, view) = match self.0 {
+                Some(tool) => (m::PANEL_HEAD, tool),
+                None => (0.0, crate::host::webview_documents::CHAT_VIEW_ID),
+            };
+            let sign = waiting_sign(view, &kamin_theme::DARK);
+            div()
+                .w(px(600.0))
+                .h(px(900.0))
+                .pt(px(head))
+                .child(div().relative().size_full().child(sign))
+        }
+    }
+
+    #[gpui::test]
+    fn the_sign_of_a_chat_stays_in_its_place_when_the_extension_comes(cx: &mut TestAppContext) {
+        let mut top = |of: Option<&'static str>| -> Pixels {
+            let (_, visual) = cx.add_window_view(|_, _| Panel(of));
+            visual.run_until_parked();
+            visual.debug_bounds("wait-bar").unwrap().origin.y
+        };
+        assert_eq!(top(Some("claudeBridge")), top(None));
+    }
 }

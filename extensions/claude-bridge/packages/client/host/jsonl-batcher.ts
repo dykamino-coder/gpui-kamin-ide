@@ -81,6 +81,8 @@ export class JsonlBatcher {
   }
 
   get missedMainRows(): number { return this.withheld }
+  /** Rows of the chat wait for their batch. */
+  get holdsMainRows(): boolean { return this.mainBatch.length > 0 }
 
   takeWithheld(): boolean {
     const withheld = this.withheld

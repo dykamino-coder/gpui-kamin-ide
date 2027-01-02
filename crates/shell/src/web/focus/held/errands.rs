@@ -8,8 +8,6 @@ use std::sync::Mutex;
 use std::thread::{self, Thread};
 use std::time::{Duration, Instant};
 
-/// Persist the draft periodically. Time alone never grants input to a page.
-const PATIENCE: Duration = Duration::from_secs(180);
 const SOON: Duration = Duration::from_millis(100);
 
 fn command(name: &str, args: &[&str]) -> Result<serde_json::Value, String> {
@@ -72,14 +70,9 @@ pub(super) fn wait_for(number: u64, view: &str, chat: &str) {
             if let Some(tab) = target {
                 ask_page(&view, number, tab.as_deref());
             }
-            if began.elapsed() > PATIENCE {
-                let mut state = state();
-                if state.waiting(number).is_none() {
-                    return;
-                }
-                state.write_down();
+            let overdue = state().overdue(number, began.elapsed());
+            if overdue {
                 began = Instant::now();
-                drop(state);
                 settle();
             }
             thread::sleep(pause);

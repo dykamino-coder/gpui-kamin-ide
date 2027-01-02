@@ -33,6 +33,10 @@ const statsCache: { key: string; value: ReturnType<typeof computeContextStats> |
   value: null,
 }
 
+/** Room for "98%" and for "98.7K": a growing count does not push what follows. */
+const PERCENT_ROOM = 'min-width:3ch;text-align:right'
+const COUNT_ROOM = 'min-width:5ch'
+
 const HANDOFF_COMPACT_INSTRUCTIONS =
   "Summarise this conversation as a hand-off for a fresh agent to continue the work. " +
   "Capture the current goal, what is done, what is in progress, and the immediate next step. " +
@@ -130,10 +134,9 @@ export function SessionStats({ variant = 'strip' }: { variant?: 'strip' | 'pills
   // Every engine reports its own count of its window (Claude's status line,
   // codex's token report, agy's status line): one reading, shown alike.
   const approximate = s.freshness === 'compact'
-  // After an agent switch the chip keeps its place (empty meter, a dash) until
-  // the joining agent's first answer instead of jumping to a wider label.
-  const switching = s.freshness === 'switch'
-  const contextText = switching ? '—' : s.used === null ? 'Context pending' : `${approximate ? '≈' : ''}${compactNumber(s.used)}`
+  // No count yet (an agent switch, a compaction, no connection): one word, in the
+  // room of the meter and the numbers, so nothing moves when they come.
+  const contextText = s.used === null ? 'Context pending' : `${approximate ? '≈' : ''}${compactNumber(s.used)}`
   const contextTooltip = s.freshness === 'switch'
     ? 'Switched agent: its context shows after its first answer.'
     : s.freshness === 'pending' || s.used === null
@@ -159,16 +162,24 @@ export function SessionStats({ variant = 'strip' }: { variant?: 'strip' | 'pills
       <>
         <span class="usage-context" data-tooltip={contextTooltip} title={contextTooltip} style={`${CHIP_STYLE};flex:1 1 auto`}>
           <span style={CHIP_LABEL_STYLE}>Context</span>
-          {(s.pct !== null || switching) && (
-            <span class="usage-meter" aria-hidden="true" style={METER_TRACK_STYLE}>
-              <span style={meterFillStyle(s.pct ?? 0, meterColor)} />
+          {s.used === null ? (
+            <span style="position:relative;display:inline-flex;align-items:center;gap:7px">
+              <span style="position:absolute;left:0">pending</span>
+              <span class="usage-meter" style={`${METER_TRACK_STYLE};visibility:hidden`} />
+              <span style={`font-weight:500;${PERCENT_ROOM}`} />
+              <span style={COUNT_ROOM} />
             </span>
-          )}
-          {switching && <span aria-hidden="true" style="visibility:hidden;font-weight:500">0%</span>}
-          {s.pct !== null && (
-            <span style={`color:${pctColor};font-weight:500`}>{approximate ? '≈' : ''}{s.pct}%</span>
-          )}
-          <span>{s.used === null && !switching ? 'pending' : contextText}</span>
+          ) : <>
+            {s.pct !== null && (
+              <span class="usage-meter" aria-hidden="true" style={METER_TRACK_STYLE}>
+                <span style={meterFillStyle(s.pct, meterColor)} />
+              </span>
+            )}
+            {s.pct !== null && (
+              <span style={`color:${pctColor};font-weight:500;${PERCENT_ROOM}`}>{approximate ? '≈' : ''}{s.pct}%</span>
+            )}
+            <span style={COUNT_ROOM}>{contextText}</span>
+          </>}
         </span>
         <span
           data-tooltip={costSettling ? 'Session cost finalises once history finishes loading' : cost.tooltip}
@@ -190,9 +201,9 @@ export function SessionStats({ variant = 'strip' }: { variant?: 'strip' | 'pills
       data-tooltip={`${contextTooltip} · ${costSettling ? 'Session cost: calculating…' : `${cost.tooltip}: ${cost.text}`}`}
       style="display:inline-flex;align-items:center;gap:8px;font-size:var(--fs-xs);color:var(--text-muted);line-height:1;font-variant-numeric:tabular-nums"
     >
-      {(s.pct !== null || switching) && <div style="width:60px;height:4px;background:var(--bg-surface);border-radius:var(--radius-xs);overflow:hidden;flex-shrink:0">
+      {s.pct !== null && <div style="width:60px;height:4px;background:var(--bg-surface);border-radius:var(--radius-xs);overflow:hidden;flex-shrink:0">
         <div
-          style={`width:${s.pct ?? 0}%;height:100%;background:${barColor};transition:width var(--transition-slow);border-radius:var(--radius-xs)`}
+          style={`width:${s.pct}%;height:100%;background:${barColor};transition:width var(--transition-slow);border-radius:var(--radius-xs)`}
         />
       </div>}
       {s.pct !== null && <span style={`color:${pctColor};font-weight:600`}>{approximate ? '≈' : ''}{s.pct}%</span>}

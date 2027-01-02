@@ -1277,7 +1277,16 @@ impl WindowsPlatformInner {
             // KaminIDE patch: a program that closes the windows of this process reaches this one too.
             // The application closes through its own windows; without this one no task would run.
             WM_CLOSE => Some(0),
-            WM_QUERYENDSESSION => Some(1),
+            // KaminIDE patch: allow a reversible checkpoint before any
+            // other window (including Chromium) can terminate the process.
+            WM_QUERYENDSESSION => {
+                session_event(true);
+                Some(1)
+            }
+            WM_ENDSESSION if wparam.0 == 0 => {
+                session_event(false);
+                Some(0)
+            }
             WM_ENDSESSION if wparam.0 != 0 => self.handle_end_session(),
             _ => None,
         };
@@ -2142,4 +2151,25 @@ mod tests {
             );
         });
     }
+}
+
+// KaminIDE patch: the platform window is owned by the application thread.
+type SessionHandler = Box<dyn FnMut(bool)>;
+thread_local! {
+    static SESSION_HANDLER: std::cell::RefCell<Option<SessionHandler>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Receive true for a Windows shutdown query and false for cancellation.
+pub fn on_session_query(handler: impl FnMut(bool) + 'static) {
+    SESSION_HANDLER.with(|slot| slot.replace(Some(Box::new(handler))));
+}
+
+fn session_event(query: bool) {
+    SESSION_HANDLER.with(|slot| {
+        if let Ok(mut handler) = slot.try_borrow_mut()
+            && let Some(handler) = handler.as_mut()
+        {
+            handler(query);
+        }
+    });
 }

@@ -158,6 +158,14 @@
   var pending=null,busy=false,retry=null,sealed=null,stateJson=JSON.stringify(s);
   // Seal on the renderer thread before native may replace the document. This bypasses
   // an outstanding state POST; its higher sequence makes that older POST harmless.
+  // Windows can cancel shutdown. Publish the current state without sealing
+  // the document or disturbing the ordinary state POST and its retries.
+  window.__kaminCheckpoint=function(checkpoint){
+    if(sealed!==null)return;
+    leaving();
+    var body=JSON.stringify({checkpoint:checkpoint,document:d,sequence:++n,state:stateJson===undefined?undefined:JSON.parse(stateJson)});
+    fetch('/__handoff',{method:'POST',body:body}).catch(function(e){console.error('KaminIDE checkpoint failed',e)});
+  };
   window.__kaminHandoff=function(token,evict){
     // A cache eviction can wait. Leave the page live if its last edit or
     // reading place cannot be put away. A silent handoff retains the renderer.
@@ -250,6 +258,18 @@
       },function(e){console.warn('KaminIDE ACK batch failed',batch.length,e)})
       .then(function(){acking=false;flushAcks()});
   }
+  // The host has given the page all it missed while hidden. What the page had to
+  // ask for after that (`__kaminAwaits`: a promise, or nothing) comes later still.
+  // The second frame from then on follows the one with all of it: only then is the
+  // picture a new one.
+  function current(mark){
+    var asked;
+    try{asked=window.__kaminAwaits&&window.__kaminAwaits()}catch(e){console.warn('KaminIDE catch-up',e)}
+    function drawn(){requestAnimationFrame(function(){requestAnimationFrame(function(){
+      fetch('/__ipc',{method:'POST',body:JSON.stringify({__kaminCurrent:mark,__view:V,document:d})}).catch(function(){});
+    })})}
+    if(asked&&asked.then)asked.then(drawn,drawn);else drawn();
+  }
   function matches(e){return target&&e.owner===target.owner&&e.document===target.document}
   function D(e){
     // Once reverse delivery has failed, reject BEFORE any extension listener can run.
@@ -274,7 +294,9 @@
       var args=e.msg.args;
       selected=args&&args[3]&&args[3].session?args:null;
     }
-    window.dispatchEvent(new MessageEvent('message',{data:e.msg}));ack(e,true);
+    if(e.msg&&typeof e.msg.__kaminCurrent==='number')current(e.msg.__kaminCurrent);
+    else window.dispatchEvent(new MessageEvent('message',{data:e.msg}));
+    ack(e,true);
   }
   if(!ready){document.addEventListener('DOMContentLoaded',function(){
     ready=true;signalReady();var batch=q;q=[];qBytes=0;for(var j=0;j<batch.length;j++)D(batch[j]);

@@ -3,27 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render } from 'preact'
 import { act } from 'preact/test-utils'
 
-const bridgeMock = vi.hoisted(() => {
-  const statusListeners: Array<(tabId: string, status: unknown) => void> = []
-  return {
-    statusListeners,
-    setLayout: vi.fn(),
-    onJsonlStatus: vi.fn((fn: (tabId: string, status: unknown) => void) => {
-      statusListeners.push(fn)
-      return () => { statusListeners.splice(statusListeners.indexOf(fn), 1) }
-    }),
-    onOlderPage: vi.fn(() => () => {}),
-    requestJsonlReplay: vi.fn(),
-    requestOlderPage: vi.fn(),
-    reportBoundTab: vi.fn(),
-    closeTab: vi.fn(),
-    warmSession: vi.fn(),
-    reconnectTab: vi.fn(),
-  }
-})
-
-vi.mock('../../hooks/useBridge', () => ({ useBridge: () => bridgeMock }))
-
+import { bridge, hostSays as says } from './host-history.test-support'
 import { JsonlViewer } from './JsonlViewer'
 import buttonStyles from '@kamin/bridge-ui/Button.module.css'
 import { activeTabId, tabs } from '../../signals/tabs'
@@ -37,19 +17,13 @@ import { forgetSubmissions, noteSubmissionRows, optimisticSubmission, receiveSub
 const root = document.createElement('div')
 const TAB = 'tab-failed-load'
 
-function hostSays(status: unknown): void {
-  act(() => { for (const fn of [...bridgeMock.statusListeners]) fn(TAB, status) })
-}
+const hostSays = (status: unknown) => says(TAB, status)
 
 beforeEach(() => {
   boundTabId.value = null
   activeTabId.value = null
   tabs.value = []
   jsonlEntriesByTab.value = new Map()
-  bridgeMock.warmSession.mockClear()
-  bridgeMock.reconnectTab.mockClear()
-  bridgeMock.requestJsonlReplay.mockClear()
-  bridgeMock.reportBoundTab.mockClear()
 })
 
 afterEach(() => {
@@ -68,7 +42,7 @@ it('leaves recovery to the composer when the server cannot resume the chat', () 
   act(() => { tabs.value = [{ id: TAB, status: 'error', resumeNotFound: true } as never] })
   expect(root.textContent).not.toContain('Loading conversation')
   // The host lifts its loading cover from the recovery actions at once.
-  expect(bridgeMock.reportBoundTab).toHaveBeenCalledExactlyOnceWith(TAB)
+  expect(bridge.reportBoundTab).toHaveBeenCalledExactlyOnceWith(TAB)
   act(() => { vi.advanceTimersByTime(45_000) })
   expect(root.querySelector('[role="alert"]')).toBeNull()
   expect(root.textContent).not.toContain('No messages yet.')
@@ -153,8 +127,8 @@ describe('JsonlViewer history-load failure', () => {
     expect(notice?.textContent).toContain('Retrying automatically.')
     expect(notice?.querySelector('button')?.textContent).toContain('Reconnect now')
     act(() => notice?.querySelector('button')?.click())
-    expect(bridgeMock.reconnectTab).toHaveBeenCalledExactlyOnceWith(TAB)
-    expect(bridgeMock.requestJsonlReplay).toHaveBeenCalledTimes(1)
+    expect(bridge.reconnectTab).toHaveBeenCalledExactlyOnceWith(TAB)
+    expect(bridge.requestJsonlReplay).toHaveBeenCalledTimes(1)
     expect(boundTabId.value).toBeNull()
     hostSays({ replayComplete: true })
     expect(boundTabId.value).toBe(TAB)
@@ -174,8 +148,8 @@ describe('JsonlViewer history-load failure', () => {
     expect(root.querySelector('[role="alert"]')?.textContent).toContain('Close another chat')
     setStatus('connected')
     act(() => root.querySelector<HTMLButtonElement>('[role="alert"] button')?.click())
-    expect(bridgeMock.reconnectTab).not.toHaveBeenCalled()
-    expect(bridgeMock.requestJsonlReplay).toHaveBeenCalledTimes(2)
+    expect(bridge.reconnectTab).not.toHaveBeenCalled()
+    expect(bridge.requestJsonlReplay).toHaveBeenCalledTimes(2)
   })
 
   it('does not bind an evicted conversation from an earlier background completion', () => {
@@ -219,9 +193,9 @@ describe('JsonlViewer: an offline chat whose history is on the server', () => {
     tabs.value = [{ id: TAB, label: 'Session', status: 'disconnected', dormant } as never]
     activeTabId.value = TAB
     act(() => render(<JsonlViewer />, root))
-    expect(bridgeMock.reportBoundTab).not.toHaveBeenCalled()
+    expect(bridge.reportBoundTab).not.toHaveBeenCalled()
     hostSays({ status: 'offline', historyOffline: true })
-    expect(bridgeMock.reportBoundTab).toHaveBeenCalledExactlyOnceWith(TAB)
+    expect(bridge.reportBoundTab).toHaveBeenCalledExactlyOnceWith(TAB)
     act(() => { vi.advanceTimersByTime(21_000) })
 
     expect(root.querySelector('[role="alert"]')).toBeNull()
@@ -232,9 +206,9 @@ describe('JsonlViewer: an offline chat whose history is on the server', () => {
     expect(button?.textContent).toContain('Load history')
 
     act(() => button?.click())
-    expect(bridgeMock[connects]).toHaveBeenCalledExactlyOnceWith(TAB)
+    expect(bridge[connects]).toHaveBeenCalledExactlyOnceWith(TAB)
     // Asking the host again could only get the same answer.
-    expect(bridgeMock.requestJsonlReplay).toHaveBeenCalledTimes(1)
+    expect(bridge.requestJsonlReplay).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -244,7 +218,7 @@ describe('JsonlViewer: a disconnected chat the server did not send', () => {
     tabs.value = [{ id: TAB, label: 'Session', status: 'disconnected', manuallyDisconnected: true } as never]
     activeTabId.value = TAB
     act(() => render(<JsonlViewer />, root))
-    bridgeMock.requestJsonlReplay.mockClear()
+    bridge.requestJsonlReplay.mockClear()
   }
 
   it('says under the local copy that messages may be missing, and asks again without connecting', () => {
@@ -255,8 +229,8 @@ describe('JsonlViewer: a disconnected chat the server did not send', () => {
     expect(root.textContent).toContain('kept question')
     expect(note()?.textContent).toContain('Messages may be missing')
     act(() => note()?.querySelector('button')?.click())
-    expect(bridgeMock.requestJsonlReplay).toHaveBeenCalledExactlyOnceWith(TAB)
-    expect(bridgeMock.reconnectTab).not.toHaveBeenCalled()
+    expect(bridge.requestJsonlReplay).toHaveBeenCalledExactlyOnceWith(TAB)
+    expect(bridge.reconnectTab).not.toHaveBeenCalled()
     hostSays({ ...said, historyPartial: 'reading' })
     expect(note()?.textContent).toContain('Loading the rest of the chat')
     expect(note()?.querySelector('button')?.disabled).toBe(true)
@@ -274,8 +248,8 @@ describe('JsonlViewer: a disconnected chat the server did not send', () => {
     hostSays(said)
     expect(root.querySelector('[role="alert"]')?.textContent).toContain('did not send the history')
     act(() => root.querySelector<HTMLButtonElement>('[role="alert"] button')?.click())
-    expect(bridgeMock.requestJsonlReplay).toHaveBeenCalledExactlyOnceWith(TAB)
-    expect(bridgeMock.reconnectTab).not.toHaveBeenCalled()
-    expect(bridgeMock.warmSession).not.toHaveBeenCalled()
+    expect(bridge.requestJsonlReplay).toHaveBeenCalledExactlyOnceWith(TAB)
+    expect(bridge.reconnectTab).not.toHaveBeenCalled()
+    expect(bridge.warmSession).not.toHaveBeenCalled()
   })
 })

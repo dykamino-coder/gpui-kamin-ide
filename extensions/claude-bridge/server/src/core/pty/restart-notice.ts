@@ -8,6 +8,7 @@
 // to send the turn's message again (client view/turn-retry.ts).
 import fs from 'node:fs'
 import { appendRecord } from '../conversation/journal-record'
+import { noticesFile } from '../conversation/notices-file'
 import { randomUUID } from 'node:crypto'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import type { PtySession } from '../types/pty'
@@ -17,6 +18,7 @@ import { lastUuidIn, visitLinesBackwards } from '../conversation/log-read'
 import { warnLog } from '../logging'
 import { lifecycleLog } from '../logging/lifecycle'
 import { readHistoryPage } from './jsonl-page'
+import type { Tagged } from './jsonl-replay'
 import { declineWords, displayedNotice, saveWords } from './interrupted-preview'
 import { hasNativeStream, holdInterruptedWords } from './stream-delivery'
 import { sessionWork } from './session-work'
@@ -24,7 +26,6 @@ import { sendToClient } from './session-io'
 import { latestTurnMessage } from './submission-receipts'
 
 export const TURN_INTERRUPTED = 'turn_interrupted'
-const SUFFIX = '.bridge-notices.jsonl'
 const CAUSES = {
   server_restart: 'The Bridge server restarted, so this turn was interrupted.',
   chat_closed: 'The chat was closed before the reply finished.',
@@ -35,7 +36,7 @@ const CAUSES = {
 function noticesOf(transcript: string, strict = false): JsonlEntry[] {
   let raw: string
   try {
-    raw = readIfPresent(() => fs.readFileSync(transcript + SUFFIX, 'utf8')) ?? ''
+    raw = readIfPresent(() => fs.readFileSync(noticesFile(transcript), 'utf8')) ?? ''
   } catch (error) {
     if (strict) throw error
     return []
@@ -87,7 +88,7 @@ export function withBridgeNotices(transcript: string, entries: readonly JsonlEnt
       entry,
       ...notices
         .filter((notice) => notice.parentUuid && notice.parentUuid === entry.uuid)
-        .map((row) => displayedNotice(transcript, row)),
+        .map((row) => displayedNotice(transcript, row, (entry as Tagged)._pos)),
     )
   }
   return out
@@ -98,10 +99,11 @@ export function withBridgeNotices(transcript: string, entries: readonly JsonlEnt
 export async function noticesBefore(transcript: string, pos: number): Promise<JsonlEntry[]> {
   const notices = noticesOf(transcript)
   if (!notices.length) return []
-  const held = new Set((await readHistoryPage(transcript, pos)).records.map((row) => row.uuid))
-  return notices
-    .filter((notice) => notice.parentUuid && held.has(notice.parentUuid))
-    .map((row) => displayedNotice(transcript, row))
+  const held = new Map((await readHistoryPage(transcript, pos)).records.map((row) => [row.uuid, (row as Tagged)._pos!]))
+  return notices.flatMap((notice) => {
+    const at = notice.parentUuid ? held.get(notice.parentUuid) : undefined
+    return at === undefined ? [] : [displayedNotice(transcript, notice, at)]
+  })
 }
 
 /** Called before a session is stopped. For one in a turn (or one whose agents work in the background): the
@@ -148,7 +150,7 @@ export function interruptedTurn(
       sessionId: session.id,
     } as unknown as JsonlEntry
     try {
-      appendRecord(transcript + SUFFIX, extra ? { ...entry, proof: extra.proof } : entry)
+      appendRecord(noticesFile(transcript), extra ? { ...entry, proof: extra.proof } : entry)
       if (extra) lifecycleLog('interrupted_preview_saved', { sessionId: session.id })
     } catch (error) {
       if (extra) declineWords(session.id, 'notice-write-failed')

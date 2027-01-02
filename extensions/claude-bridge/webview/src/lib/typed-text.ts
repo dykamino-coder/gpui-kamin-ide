@@ -12,7 +12,7 @@ export function putTyped(chat: string, text: string, writer: () => Element | nul
   if (session !== chat) return false
   const line = writer()
   if (!line) return line === undefined ? undefined : false
-  if (!line.closest('.xterm')) return line instanceof HTMLTextAreaElement && write(line, text)
+  if (!line.closest('.xterm')) return line instanceof HTMLTextAreaElement && insertTyped(line, text)
   // Every new line is an Enter there, and Enter is never carried out later.
   const terminal = terminalRegistry.get(tab)?.terminal
   if (!terminal || text.includes('\n')) return false
@@ -20,7 +20,8 @@ export function putTyped(chat: string, text: string, writer: () => Element | nul
   return true
 }
 
-function write(field: HTMLTextAreaElement, text: string): boolean {
+/** At the caret of the field that has the keyboard. */
+export function insertTyped(field: HTMLTextAreaElement, text: string): boolean {
   const before = field.value
   // As typed: with its place in the history of the field.
   if (!document.execCommand?.('insertText', false, text)) {

@@ -50,7 +50,7 @@ export function PromptTextarea({
   const internalRef = useRef<HTMLTextAreaElement>(null)
   const ref = externalRef ?? internalRef
 
-  const mcp = mcpLoading.value
+  const mcp = mcpLoading.value === true
   const tabId = activeTabId.value
   const isPromptReady = tabId ? (tabPromptReady.value.get(tabId) ?? false) : false
   const tab = tabs.value.find((t) => t.id === tabId)

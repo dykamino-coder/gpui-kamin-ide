@@ -1,3 +1,4 @@
+import { h } from './session-without-cli.test-support'
 import { startupScope } from './session-startup'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
@@ -9,75 +10,13 @@ import type { EngineLaunch } from './engine-driver'
 import type { SocketContext } from './session-ws-context'
 import type { PtySession } from '../types/pty'
 
-const h = vi.hoisted(() => ({
-  spawn: vi.fn(() => ({ pid: 1, onData: () => ({ dispose() {} }), onExit: () => ({ dispose() {} }), kill() {} })),
-  root: '',
-  found: null as string | null,
-  launch: vi.fn(),
-  attach: vi.fn(),
-  onConversationId: null as null | ((id: string) => void),
-}))
-vi.mock('node-pty', () => ({
-  spawn: h.spawn,
-}))
-vi.mock('./mcp-tasks', () => ({
-  mcpIdentity: async () => ({ id: 'synthetic-endpoint', token: 'synthetic-endpoint-token' }),
-  startMcpTaskDelivery: vi.fn(),
-  settleMcpTask: vi.fn(async () => false),
-  cancelEndedSessionTasks: vi.fn(async () => undefined),
-  mcpTasks: { hasWorkingOwner: () => false },
-}))
-vi.mock('./session-settings', () => ({
-  get SESSIONS_BASE() {
-    return h.root
-  },
-  sanitizeDirName: () => 'cwd',
-  writeSessionSettings: vi.fn(() => '{}'),
-  writeSessionClaudeMd: vi.fn(),
-  applySyncData: vi.fn(),
-}))
-vi.mock('./session-env', () => ({ buildSessionEnv: () => ({}), modelForResume: (s: string) => s }))
-vi.mock('./session-plugin-args', () => ({ buildSessionClaudeArgs: () => [] }))
-vi.mock('./session-resume-helpers', () => ({
-  findOrRecreateSettingsDir: () => h.found,
-  xbasename: (s: string) => path.basename(s),
-  repairTranscriptForResume: vi.fn(),
-  resolveNewestInChain: () => null,
-  lastModelEntryForResume: () => null,
-  lastEffortEntryForResume: () => null,
-}))
-vi.mock('./jsonl-watcher', () => ({
-  JsonlWatcher: class {
-    constructor(...args: unknown[]) {
-      h.onConversationId = args[5] as (id: string) => void
-    }
-    start = vi.fn()
-    stop = vi.fn()
-  },
-}))
-vi.mock('./session-io', () => ({
-  sendToClient: vi.fn(),
-  publishSessionTitle: vi.fn(),
-  resendSessionTitle: vi.fn(),
-  writeInputToSession: vi.fn(),
-  submitTextToSession: vi.fn(),
-  resizeSessionTerminal: vi.fn(),
-  attachStartupAutoResponder: vi.fn(),
-  attachOutputDebounce: vi.fn(),
-  clearInputThrottle: vi.fn(),
-  closeTerminalQueue: vi.fn(),
-}))
-vi.mock('../proxy/native-mitm', () => ({ startNativeMitm: vi.fn() }))
-vi.mock('../proxy/streaming-settings', () => ({ getStreamingSettings: async () => ({ enabled: false }) }))
-vi.mock('../logging', () => ({ debugLog: vi.fn(), infoLog: vi.fn(), warnLog: vi.fn(), errorLog: vi.fn() }))
-vi.mock('./transcript-archive', () => ({ archiveTranscriptForSession: vi.fn(), dropArchivedTranscript: vi.fn() }))
-
+const own = vi.hoisted(() => ({ launch: vi.fn(), attach: vi.fn() }))
 vi.mock('../engine/engine-enablement', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../engine/engine-enablement')>()),
   engineEnabled: () => true,
 }))
 vi.mock('./engine-drivers', () => ({
-  engineDriver: (id: string) => ({ id, resume: 'native', launch: h.launch }),
+  engineDriver: (id: string) => ({ id, resume: 'native', launch: own.launch }),
   engineDrivers: () => [],
 }))
 vi.mock('../auth/tokens', () => ({ resolveToken: async () => ({ tokenId: 'tok', userName: 'tester' }) }))
@@ -87,7 +26,7 @@ vi.mock('./session-manager', () => ({
     core.findSessionByConversation(...args),
   followCompactLinks: (id: string) => id,
 }))
-vi.mock('./session-ws-live', () => ({ attachLiveSession: h.attach }))
+vi.mock('./session-ws-live', () => ({ attachLiveSession: own.attach }))
 vi.mock('./session-ws-agent', () => ({ sendAgentPreferences: vi.fn() }))
 vi.mock('../hooks/bridge-emitter', () => ({ emitBridgeEvent: vi.fn() }))
 const { handleSessionResume } = await import('./session-ws-resume-handlers')
@@ -102,9 +41,9 @@ beforeEach(async () => {
   vi.stubEnv('HOME', h.root)
   vi.stubEnv('USERPROFILE', h.root)
   vi.stubEnv('BRIDGE_LIFECYCLE_LOG_DIR', path.join(h.root, 'journal'))
-  h.attach.mockClear()
+  own.attach.mockClear()
   h.found = h.root
-  h.launch.mockReset().mockImplementation(async (launch: EngineLaunch) => {
+  own.launch.mockReset().mockImplementation(async (launch: EngineLaunch) => {
     const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
       windowsHide: true,
       stdio: 'ignore',
@@ -173,7 +112,7 @@ describe('one engine process per persisted conversation', () => {
         [0, 1].map(() => core.createSession(socket, 'tester', 'tok', { engine, resumeConversationId: logical })),
       )
       const live = [...core.sessions.values()]
-      expect(h.launch).toHaveBeenCalledTimes(1)
+      expect(own.launch).toHaveBeenCalledTimes(1)
       expect(live).toHaveLength(1)
       expect(core.findSessionByConversation('tok', logical)).toBe(live[0])
       expect(core.findSessionByConversation('tok', native)).toBe(live[0])
@@ -216,16 +155,16 @@ for (const engine of ['claude', 'codex', 'antigravity'] as const) {
       expect(first.sendError).not.toHaveBeenCalled()
       expect(second.sendError).not.toHaveBeenCalled()
       expect(core.sessions.size).toBe(1)
-      expect(h.launch).toHaveBeenCalledTimes(1)
-      expect(h.launch.mock.calls[0]![0].config.engine).toBe(engine)
+      expect(own.launch).toHaveBeenCalledTimes(1)
+      expect(own.launch.mock.calls[0]![0].config.engine).toBe(engine)
       expect(children).toHaveLength(1)
       expect(second.authenticatedSessionId).toBe(first.authenticatedSessionId)
-      expect(h.attach).toHaveBeenCalledTimes(1)
+      expect(own.attach).toHaveBeenCalledTimes(1)
       const reconnected = context()
       await handleSessionResume(reconnected, { ...resume })
       expect(reconnected.authenticatedSessionId).toBe(first.authenticatedSessionId)
-      expect(h.launch).toHaveBeenCalledTimes(1)
-      expect(h.attach).toHaveBeenCalledTimes(2)
+      expect(own.launch).toHaveBeenCalledTimes(1)
+      expect(own.attach).toHaveBeenCalledTimes(2)
     })
   }
 }
@@ -242,13 +181,13 @@ it('refuses a chat whose list of engines is damaged once: the same start would e
     false,
     undefined, // Повреждённый журнал не означает отказ движка.
   )
-  expect(h.launch).not.toHaveBeenCalled()
+  expect(own.launch).not.toHaveBeenCalled()
 })
 
 for (const engine of ['claude', 'codex', 'antigravity'] as const) {
   it(`${engine}: a wake racing a cold reconnect shares its process`, async () => {
     saveConversation(engine)
-    const launch = h.launch.getMockImplementation()!
+    const launch = own.launch.getMockImplementation()!
     let enter!: () => void, release!: () => void
     const entered = new Promise<void>((resolve) => {
       enter = resolve
@@ -256,7 +195,7 @@ for (const engine of ['claude', 'codex', 'antigravity'] as const) {
     const released = new Promise<void>((resolve) => {
       release = resolve
     })
-    h.launch.mockImplementationOnce(async (input: EngineLaunch) => {
+    own.launch.mockImplementationOnce(async (input: EngineLaunch) => {
       enter()
       await released
       return launch(input)
@@ -277,7 +216,7 @@ for (const engine of ['claude', 'codex', 'antigravity'] as const) {
     const [owner, result] = await Promise.all([first, waking])
     expect(result).toEqual({ session: owner, reused: true })
     expect(core.sessions.size).toBe(1)
-    expect(h.launch).toHaveBeenCalledTimes(1)
+    expect(own.launch).toHaveBeenCalledTimes(1)
     expect(children).toHaveLength(1)
     expect(children[0]!.exitCode).toBeNull()
   })
@@ -287,7 +226,7 @@ for (const engine of ['claude', 'codex', 'antigravity'] as const) {
     const old = sleepingChat({ ...owner, cliConversationId: null })
     const result = await wakeConversationSession(socket, 'tester', old, 100, 30)
     expect(result).toEqual({ session: owner, reused: true })
-    expect(h.launch).toHaveBeenCalledTimes(1)
+    expect(own.launch).toHaveBeenCalledTimes(1)
     expect(children).toHaveLength(1)
   })
 }

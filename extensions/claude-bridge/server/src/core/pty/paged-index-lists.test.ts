@@ -1,9 +1,8 @@
 // The Todos and Plan lists of a transcript no page holds whole. The index the
 // watcher announces carries them, from a full read and from a saved checkpoint.
-import { afterEach, expect, it } from 'vitest'
-import { appendFile, mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { journal, memoryStore } from './paged-index.test-support'
+import { expect, it } from 'vitest'
+import { appendFile } from 'node:fs/promises'
 import { inflateSync } from 'node:zlib'
 import type { TaskHistory } from '@kamin/bridge-contracts/task-history-index'
 import type { PtySession } from '../types/pty'
@@ -12,11 +11,6 @@ import { JsonlWatcher } from './jsonl-watcher'
 import { partsOf } from './jsonl-watcher.test-support'
 import { CHECKPOINT_BYTES, PagedIndexCache } from './paged-index-cache'
 import { accumulateJsonlStats, resetJsonlStats } from './session-jsonl-stats'
-
-const dirs: string[] = []
-afterEach(async () => {
-  for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true })
-})
 
 let uuid = 0
 const line = (type: string, content: unknown) =>
@@ -27,26 +21,7 @@ const answer = (id: string, content = 'ok', is_error = false) =>
 const todos = (id: string, text: string) => call(id, 'TodoWrite', { todos: [{ content: text, status: 'pending' }] })
 const pad = () => JSON.stringify({ type: 'progress', uuid: 'fill', data: 'x'.repeat(CHECKPOINT_BYTES) }) + '\n'
 
-async function journal(text: string) {
-  const dir = await mkdtemp(join(tmpdir(), 'bridge-lists-'))
-  dirs.push(dir)
-  const file = join(dir, 'journal.jsonl')
-  await writeFile(file, text)
-  return file
-}
-
-function store() {
-  let data: Buffer | undefined
-  return {
-    valid: () => true,
-    read: async () => data,
-    write: async (bytes: Buffer) => {
-      data = bytes
-    },
-  }
-}
-
-async function open(file: string, saved?: ReturnType<typeof store>) {
+async function open(file: string, saved?: ReturnType<typeof memoryStore>) {
   const session = {} as PtySession
   const publisher = new ConversationCostPublisher(
     () => {},
@@ -105,7 +80,7 @@ it('announces the lists written before the rows a page gets, and reads them back
       answer('refused', 'denied', true) +
       pad(),
   )
-  const saved = store()
+  const saved = memoryStore()
   const first = await open(file, saved)
   const text = JSON.stringify(first.lists.rows)
   expect(text).toContain('PRIVATE_LIST')

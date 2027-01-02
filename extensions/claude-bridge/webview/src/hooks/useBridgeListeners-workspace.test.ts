@@ -29,6 +29,7 @@ import { activeWidgets, cardTab } from '../signals/widgets'
 import { activeTabId, tabs } from '../signals/tabs'
 import { applyStreamingEntry, forgetJsonlTab, jsonlEntriesByTab } from '../signals/jsonl'
 import { showToast } from '../signals/toasts'
+import { chatInView } from '../signals/chat-in-view'
 import { elicitationCard, permissionCard } from '../signals/question-cards.test-support'
 
 afterEach(() => {
@@ -71,11 +72,38 @@ it('shows the employee the skipped-tab count and reasons from every recovery sta
       "ENOENT: no such file or directory, lstat 'C:\\\\w\\\\c'": 1, "ENOENT: no such file or directory, lstat '/w/d'": 1 },
     notices: ['Recovered sessions from last readable backup'],
   }] }
-  for (let i = 0; i < 2; i++) for (const receiver of state.receivers) receiver(frame)
+  for (let i = 0; i < 2; i++) for (const one of [frame, { kind: 'event', channel: 'workspace:snapshot-end', args: [] }]) for (const receiver of state.receivers) receiver(one)
   expect(showToast).toHaveBeenCalledTimes(1)
   expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', duration: 0,
     message: ['6 chats: the folder no longer exists (a, b, c and 1 more)', '2 chats: invalid session record', '1 chat: duplicate ID',
       'Recovered sessions from last readable backup'].join('\n') }))
+})
+
+it.each([
+  ['is on the screen', 'moved', true, undefined],
+  ['is in another chat', 'other', true, '1 chat: the folder no longer exists (shop)\nAn unsent draft is now in a new chat (#2 projects)'],
+  ['is under another panel', 'moved', false, '1 chat: the folder no longer exists (shop)\nAn unsent draft is now in a new chat (#2 projects)'],
+] as const)('a kept draft that %s is told of once', (_, active, inView, message) => {
+  const bridge = new Proxy({}, { get: (_, name: string) => {
+    if (name.startsWith('on')) return () => () => {}
+    return () => Promise.resolve(name === 'listTabs' ? [] : null)
+  } }) as KaminBridgeApi
+  useBridgeListeners(bridge, { current: new Map() }, { value: false })
+  const send = (channel: string, ...args: unknown[]) => { for (const receiver of state.receivers) receiver({ kind: 'event', channel, args }) }
+  const reason = "ENOENT: no such file or directory, lstat '/w/shop'"
+  const report = { skipped: 1, reasons: { [reason]: 1 }, drafts: { moved: reason }, notices: [] }
+  chatInView.value = inView
+  // The drafts are found while the page is already here: the report comes after its snapshot.
+  send('workspace:snapshot-start', [], active, undefined)
+  tabs.value = [{ id: 'moved', label: '#2', folderName: 'projects' }, { id: 'other', label: '#1' }] as never
+  send('workspace:snapshot-end')
+  expect(showToast).not.toHaveBeenCalled()
+  send('workspace:recovery', report)
+  // The same report once more, when the person has gone to another chat.
+  send('workspace:snapshot-start', [], 'other', report)
+  send('workspace:snapshot-end')
+  expect(vi.mocked(showToast).mock.calls.map(([toast]) => toast.message)).toEqual(message ? [message] : [])
+  chatInView.value = true
 })
 
 it.each(['browser', 'desktop'] as const)('INC-2026-0077 removes only the owning permission via the %s transport', surface => {

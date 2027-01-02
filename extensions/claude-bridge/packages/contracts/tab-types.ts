@@ -27,6 +27,9 @@ export interface TabInfo extends PermissionState {
   cwd: string
   label: string // "#1", "#2", etc.
   folderName: string // basename(cwd) for grouping
+  /** The chat's folder is not on this computer now, so its commands are refused.
+   *  'away': its disk or share does not answer, so it may come back. */
+  folderLost?: 'gone' | 'away'
   createdAt: string // ISO timestamp
   status: ConnectionState['status']
   /** Its own from the moment the chat is opened: another after a close or a restart. */
@@ -56,7 +59,7 @@ export interface TabInfo extends PermissionState {
   /** The person picked this engine, and the chat has not moved to it yet. */
   goesTo?: { engine: AgentEngine; model?: string }
   sessionTitle?: string // auto-generated topic ("Fix auth bug")
-  name?: string // the chat's tab in the program, for the page that shows only this chat
+  name?: string // what the program calls the chat: in its tabs, its list and over the chat
   conversationId?: string // CLI conversation UUID (for resume dedup)
   /** Older ids the server has explicitly continued in this open chat. */
   chatKey?: string
@@ -129,6 +132,8 @@ export interface StartState {
   /** Saved pins and order; null when they could not be read. */
   persisted: PersistedTabState[] | null
   activeTabId: string | null
+  /** The tabs with a turn under way. Missing from an older host. */
+  working?: string[]
   /** The number of the switch that made it active, as `tab:switched` carries
    *  it: a page kept across a folder change orders the reply with the switches
    *  it has seen. Missing from an older host. */

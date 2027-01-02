@@ -4,9 +4,9 @@
 use super::Zen;
 use super::arrivals::PATIENCE;
 use super::places::Place;
-use crate::host::webview_documents::{chat_of, chat_view_of, has_html};
+use crate::host::webview_documents::{CHAT_VIEW_ID, chat_of, chat_view_of, has_html};
 use crate::root::RootView;
-use crate::web::{PanelLoad, held};
+use crate::web::{PanelLoad, held, outdated};
 use gpui::prelude::*;
 use gpui::{AnyElement, FontWeight, div, px};
 use kamin_theme::Palette;
@@ -111,21 +111,40 @@ impl Place {
 impl RootView {
     pub(super) fn zen_grace(&mut self, on: bool, cx: &mut gpui::Context<Self>) {
         self.zen.left = (!on).then(Instant::now);
+        if !on && self.zen.console {
+            // A page that nobody sees takes its console apart.
+            self.zen.there.clear();
+        }
         self.zen.expiry = (!on).then(|| {
+            let settled = cx.background_executor().timer(PATIENCE);
             let timer = cx.background_executor().timer(KEEP);
             cx.spawn(async move |view, cx| {
+                settled.await;
+                let _ = view.update(cx, |_, cx| cx.notify());
                 timer.await;
                 let _ = view.update(cx, |view, _| view.sync_web_visibility());
             })
         });
     }
 
+    /// The panel has its picture from before the chats stood here: its bare ground
+    /// stays until the page has caught up. The chat has a cover of its own.
+    pub(crate) fn zen_left_behind(&self, view: &str) -> bool {
+        let back = self.zen.left.filter(|_| !self.zen.on);
+        view != CHAT_VIEW_ID
+            && back.is_some_and(|at| at.elapsed() < PATIENCE)
+            && outdated::shows_old(view)
+    }
+
     /// Closing a chat forgets the view. Crossing the cache limit only lets
     /// Chromium suspend it after a final state handoff.
     pub(crate) fn zen_pages(&mut self, shown: bool) -> (Vec<String>, Vec<String>) {
         if !shown && !self.zen.all.is_empty() {
+            // On the way in a page catches up as what it will be seen as.
+            let coming = self.zen_passage_pages();
             for view in &self.zen.all {
-                crate::web::page_head::console(view, false);
+                let console = self.zen.console && coming.contains(view);
+                crate::web::page_head::console(view, console);
             }
             let open: Vec<String> = self
                 .sessions
@@ -162,12 +181,19 @@ impl RootView {
     }
 }
 
-/// Stands on one chat until it is there: its name is where the page has it.
-pub(super) fn cover(name: String, opacity: f32, p: &'static Palette) -> AnyElement {
+/// Stands on one chat until it is there: its name and the `line` of its colour
+/// are where the page has them.
+pub(super) fn cover(
+    name: String,
+    line: Option<AnyElement>,
+    opacity: f32,
+    p: &'static Palette,
+) -> AnyElement {
     crate::ui::webview_body::panel_overlay()
         .rounded(px(kamin_metrics::panel_body_radius()))
         .opacity(opacity)
         .child(crate::backdrop::panel_ground(p))
+        .children(line)
         .child(
             div()
                 .relative()

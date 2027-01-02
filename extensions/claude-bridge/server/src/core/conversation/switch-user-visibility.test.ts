@@ -1,22 +1,16 @@
+import { home } from './chat-home.test-support'
+import { readAgyStepTexts } from './switched-chat.test-support'
 import 'reflect-metadata'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
-import Database from 'better-sqlite3'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-
-const holder = vi.hoisted(() => ({ dataDir: '' }))
-vi.mock('../stats/database/lifecycle', () => ({ getDataDir: () => holder.dataDir }))
-vi.mock('../conversation/media', () => ({ nativeMedia: async (items: readonly LogItem[]) => items }))
+import { describe, expect, it } from 'vitest'
 
 import { BRIDGE_PROMPT_ID_PREFIX, isBridgeRecord } from '@kamin/bridge-contracts/engine-accounting'
 import { recentConsoleMessages } from '../codex/console-history'
 import { buildHandoff } from '../engine/handoff'
-import { digestOf, resetDigestsForTests } from '../engine/transcript-digest'
-import { wire } from '../../../test-support/native-format-map/protobuf'
+import { digestOf } from '../engine/transcript-digest'
 import { classify } from '../project-sessions/render'
 import { antigravityContinuation } from '../pty/antigravity-journal'
-import { antigravityDatabase } from '../pty/antigravity-database'
 import { readHeldNotices } from '../pty/claude-held-notices'
 import { claudeContinuation } from '../pty/claude-journal'
 import { codexItems } from '../pty/codex-continuation'
@@ -28,47 +22,10 @@ import { planSwitch } from './switch-plan'
 import { startSegmentPump } from './running-segment'
 import { unifiedLogPath } from './conversation-ref'
 import type { SwitchDriver } from './switch-types'
-import { resetManifestCacheForTests } from './manifest'
 import { portableTurns } from './portable-turns'
-import { UnifiedLog } from './unified-log'
 import { readLogEntries, type LogItem } from './log-read'
 
-let tmp = ''
 const ts = (s: number) => `2026-12-06T13:35:${String(s).padStart(2, '0')}.000Z`
-
-beforeEach(() => {
-  tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-user-vis-'))
-  holder.dataDir = path.join(tmp, 'data')
-  vi.stubEnv('HOME', tmp)
-  vi.stubEnv('USERPROFILE', tmp)
-  vi.stubEnv('BRIDGE_ANTIGRAVITY_HOME', tmp)
-})
-
-afterEach(() => {
-  vi.unstubAllEnvs()
-  resetDigestsForTests()
-  resetManifestCacheForTests()
-  UnifiedLog.resetForTests()
-  fs.rmSync(tmp, { recursive: true, force: true })
-})
-
-function readAgyStepTexts(nativeId: string): string[] {
-  const db = new Database(antigravityDatabase(nativeId)!, { readonly: true })
-  try {
-    const rows = db.prepare('SELECT step_type, step_payload FROM steps ORDER BY idx').all() as Array<{
-      step_type: number
-      step_payload: Buffer
-    }>
-    return rows.map((r) => {
-      const body = wire(r.step_payload).find((f) => f.number === (r.step_type === 14 ? 19 : 20))?.value as
-        Buffer | undefined
-      const text = body ? wire(body).find((f) => f.number === (r.step_type === 14 ? 2 : 1))?.value : undefined
-      return Buffer.isBuffer(text) ? text.toString('utf8') : ''
-    })
-  } finally {
-    db.close()
-  }
-}
 
 async function seedAntigravityChat(sessionsDir: string): Promise<{ settingsDir: string; nativeId: string }> {
   const settingsDir = path.join(sessionsDir, 'seg-agy')
@@ -126,7 +83,7 @@ describe('transferred user prompt visibility across A -> Claude -> A and A -> Cl
   })
 
   it('A -> Claude -> A: prompts visible in Claude CLI (no isMeta), single in Bridge chat, preserved on return', async () => {
-    const sessionsDir = path.join(tmp, 'sessions')
+    const sessionsDir = path.join(home, 'sessions')
     const { p1, m1 } = await switchAgyToClaude(sessionsDir)
 
     // Claude native journal: real user prompts and tool_results have NO isMeta
@@ -217,7 +174,7 @@ describe('transferred user prompt visibility across A -> Claude -> A and A -> Cl
   })
 
   it('A -> Claude -> Codex: prompts visible in Codex native items, Codex console, and once in Bridge chat', async () => {
-    const sessionsDir = path.join(tmp, 'sessions')
+    const sessionsDir = path.join(home, 'sessions')
     const { p1, m1 } = await switchAgyToClaude(sessionsDir)
     const injected: LogItem[] = []
     const codexMock: SwitchDriver = {

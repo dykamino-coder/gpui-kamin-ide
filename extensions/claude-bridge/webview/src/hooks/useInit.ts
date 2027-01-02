@@ -4,7 +4,7 @@ import type { KaminBridgeApi, LayoutState, PersistedTabState, StartState, TabInf
 
 import { subagentTileState, tabJsonlLive } from '../signals/agents'
 import { jsonlEntriesByTab, tabNeedsRefill } from '../signals/jsonl'
-import { isClosedTab, mergeInitialTabSnapshot } from '../signals/tab-connection-reconcile'
+import { isClosedTab } from '../signals/tab-connection-reconcile'
 import { activeTabId, tabs, applyTabSwitch } from '../signals/tabs'
 import {
   hasToken, onePage,
@@ -18,8 +18,9 @@ import { askReading, bindReading, dropReplies, takeReading, watchReading, type R
 import { hydrateTurnSteps } from '../signals/turn-steps'
 import { hostEditorSelection, hydrateAttachActiveFile } from '../signals/file-viewer'
 import { keepModelNames } from '../signals/agent'
-import { applyRestoredState, failTabsRestore } from '../lib/tabs-persist'
-import { TabsAccountChanged, ensureSavedTabs, savedTabsRead, savedTabsWereRead } from '../lib/tabs-read'
+import { applyRestoredState, failTabsRestore, tabsPersistState } from '../lib/tabs-persist'
+import { TabsAccountChanged, asksSavedTabs, ensureSavedTabs, savedTabsRead, savedTabsWereRead, takesSavedTabs } from '../lib/tabs-read'
+import { showStartTabs } from './start-tabs'
 import type { WebviewRole, ToolsSection } from './useBridgeListeners'
 import { setFrameRetentionProvider } from '../lib/host-ready'
 import { askHost, onPageShown } from '../lib/page-shown'
@@ -88,6 +89,7 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
     // From the one start reply, used once; undefined = read it on its own.
     let persisted: PersistedTabState[] | null | undefined
     let startActive: string | null | undefined
+    let startWorking: StartState['working']
     let startSwitch: StartState['activeSwitch']
     let startedOnce = false
     let stopHistory: (() => void) | undefined
@@ -114,6 +116,7 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
     async function readStart(): Promise<void> {
       if (config && existingTabs) return
       const ask = askReading()
+      asksSavedTabs(tabsPersistState.peek())
       const asked = takeStartState()
       if (!asked && !bridge.getStartState) return
       stage = 'view:start'
@@ -134,6 +137,7 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
         existingTabs = start.tabs
         persisted = start.persisted
         startActive = start.activeTabId
+        startWorking = start.working
         if (!activeTabId.peek() && start.editor && start.editor.tabId === startActive) hostEditorSelection.value = start.editor
         startSwitch = start.activeSwitch
         onePage.value ??= start.one
@@ -173,15 +177,14 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
 
       stage = 'tab:list'
       existingTabs ??= await readWithRetry('tab:list', () => ownErrors(bridge).listTabs())
-      if (existingTabs.length > 0) tabs.value = mergeInitialTabSnapshot(tabs.value, existingTabs)
+      if (existingTabs.length > 0) showStartTabs(existingTabs, startWorking)
       stopWatching?.()
       if (!disposed && role === 'chat') stopWatching = watchReading(bridge, existingTabs)
-      // The active chat must not wait for a lost reply about pins. An older
-      // host sends them separately. A concurrent save shares the same read.
+      // No chat waits for a lost reply about pins. An older host sends them separately; a save shares the read.
       if (role === 'chat') {
         if (persisted === null) missingPins('the saved tabs could not be read')
         else if (persisted === undefined) readPins()
-        else if (persisted.length) applyRestoredState(persisted)
+        else if (persisted.length && takesSavedTabs(tabsPersistState.peek())) applyRestoredState(persisted)
         else savedTabsRead()
         persisted = undefined
       }
@@ -204,8 +207,7 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
         stopHistory?.()
         stopHistory = activeTabId.subscribe(showHistory)
       }
-      // No chat to draw: nothing the page asks waits for one.
-      if (existingTabs.length === 0) firstScreenShown()
+      if (!existingTabs.length) firstScreenShown() // no chat to draw: nothing waits for one
     }
     // `shown`: the page already shows sessions, so a re-read keeps them on screen
     // instead of the start-up loader.

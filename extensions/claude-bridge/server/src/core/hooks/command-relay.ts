@@ -1,4 +1,8 @@
 // Building a relay must not initialize session delivery or the hook registry.
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { replaceFile } from '../utils/replace-file'
 import { BASH_HOME_ENV, BASH_HOME_HEADER } from './hook-environment'
 
 /** Env var the CLI process carries for us. The relay credential travels in
@@ -22,21 +26,68 @@ export interface HookRelayOptions {
 export function buildHookCommandRelay(
   url: string,
   context = { event: 'unknown', type: 'command', host: 'local' },
-  bashCondition = false,
   options: HookRelayOptions = {},
 ): string {
-  const safeLabel = (value: string) => (/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(value) ? value : 'unknown')
-  const labels = { event: safeLabel(context.event), type: safeLabel(context.type), host: safeLabel(context.host) }
+  return relayProgram(
+    {
+      context: JSON.stringify({
+        event: safeLabel(context.event),
+        type: safeLabel(context.type),
+        host: safeLabel(context.host),
+      }),
+      target: options.baseUrlEnv
+        ? `String(process.env[${JSON.stringify(options.baseUrlEnv)}]||"")+${JSON.stringify(url)}`
+        : JSON.stringify(url),
+      bashHome: '',
+    },
+    options,
+  )
+}
+
+/** One program for every hook: what differs comes as arguments, see `hookRelayCommand`. */
+const sharedRelayProgram = (): string =>
+  relayProgram({
+    context: '{event:process.argv[3],type:process.argv[4],host:process.argv[5]}',
+    target: 'process.argv[2]',
+    bashHome: `,...(process.argv[6]==="bash"?{${BASH_HOME_FIELD}}:{})`,
+  })
+
+let written: string | undefined
+
+/** The relay as a command of one line. Claude Code prints the command of a hook
+ *  that failed in its console and keeps it in the journal at every run, so the
+ *  program itself lies in a file. */
+export function hookRelayCommand(
+  url: string,
+  context: { event: string; type: string; host: string },
+  bashCondition = false,
+): { command: string; args: string[] } {
+  const folder = path.join(os.homedir(), '.kamin-bridge')
+  const file = path.join(folder, 'claude-hook-relay.cjs')
+  if (written !== file || !fs.existsSync(file)) {
+    fs.mkdirSync(folder, { recursive: true })
+    replaceFile(file, sharedRelayProgram())
+    written = file
+  }
+  const labels = [context.event, context.type, context.host].map(safeLabel)
+  return { command: 'node', args: [file, url, ...labels, ...(bashCondition ? ['bash'] : [])] }
+}
+
+const safeLabel = (value: string): string => (/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(value) ? value : 'unknown')
+const BASH_HOME_FIELD = `${JSON.stringify(BASH_HOME_HEADER)}:process.env[${JSON.stringify(BASH_HOME_ENV)}]||""`
+
+/** `parts`: JavaScript of the relay that names the hook. */
+function relayProgram(
+  parts: { context: string; target: string; bashHome: string },
+  options: HookRelayOptions = {},
+): string {
   const failure = options.failure ?? { stdout: '', exitCode: 1 }
-  const target = options.baseUrlEnv
-    ? `String(process.env[${JSON.stringify(options.baseUrlEnv)}]||"")+${JSON.stringify(url)}`
-    : JSON.stringify(url)
   // A process of its own for each call: no connection pool is needed here.
   // fetch has a hidden headersTimeout of 300 seconds, while the dispatcher and
   // the CLI give a hook 600 seconds. The one that runs the hook limits the time.
   return [
     'const emittedAt=Date.now();',
-    `const context=${JSON.stringify(labels)};`,
+    `const context=${parts.context};`,
     `const fail=m=>{process.stderr.write(m);${failure.stdout ? `process.stdout.write(${JSON.stringify(failure.stdout)});` : ''}process.exitCode=${Number(failure.exitCode) | 0}};`,
     // Exception messages and HTTP bodies can hold a URL, headers and a
     // credential. Only the context and structured reason codes are printed.
@@ -58,8 +109,8 @@ export function buildHookCommandRelay(
     `const k=process.env[${JSON.stringify(HOOK_RELAY_TOKEN_ENV)}];`,
     'if(!k){fail("Missing hook relay credential");return}',
     'const {request}=require("node:http");',
-    `const r=await new Promise((resolve,reject)=>{const q=request(${target},`,
-    `{method:"POST",agent:false,headers:{"Content-Type":"application/json","Authorization":"Bearer "+k,"X-Bridge-Hook-Relay":"command","X-Bridge-Hook-Emitted-At":String(emittedAt)${bashCondition ? `,${JSON.stringify(BASH_HOME_HEADER)}:process.env[${JSON.stringify(BASH_HOME_ENV)}]||""` : ''}}},`,
+    `const r=await new Promise((resolve,reject)=>{const q=request(${parts.target},`,
+    `{method:"POST",agent:false,headers:{"Content-Type":"application/json","Authorization":"Bearer "+k,"X-Bridge-Hook-Relay":"command","X-Bridge-Hook-Emitted-At":String(emittedAt)${parts.bashHome}}},`,
     's=>{let t="";s.setEncoding("utf8");s.on("data",c=>t+=c);s.on("error",reject);',
     's.on("end",()=>resolve({status:s.statusCode,text:t}))});q.on("error",reject);q.end(d)});',
     'const t=r.text;',

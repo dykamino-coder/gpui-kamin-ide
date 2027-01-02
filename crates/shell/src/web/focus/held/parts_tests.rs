@@ -1,5 +1,6 @@
 use super::*;
 use crate::host::webview_documents::CHAT_VIEW_ID as PAGE;
+use crate::web::focus::held::rules::PATIENCE;
 use std::time::Duration;
 
 const NOW: Page = (7, 1);
@@ -175,4 +176,58 @@ fn a_word_that_is_being_composed_waits_until_it_is_whole() {
     state.held.as_mut().unwrap().line.put("привет");
     assert_eq!(state.next(choice, NOW), None);
     assert_eq!(state.owed.given[0].text, "привет");
+}
+
+/// The page of the chat `view` is behind, and "one" was typed for it.
+fn behind(view: &str) -> (State, u64) {
+    let mut state = State::new();
+    let choice = state.begin(view, "behind", true).unwrap();
+    assert!(takes(&state, view), "its own page shows no other chat");
+    crate::web::outdated::missed(view, 1);
+    type_in(&mut state, "one");
+    (state, choice)
+}
+
+fn takes(state: &State, view: &str) -> bool {
+    state.held.as_ref().unwrap().takes(view)
+}
+
+#[test]
+fn a_page_that_is_behind_gets_all_in_one_piece_once_it_has_caught_up() {
+    let view = "claudeBridgeChat.behind-1";
+    let (mut state, choice) = behind(view);
+    assert!(!takes(&state, view), "its field is the one from before");
+    assert!(crate::web::outdated::current(view, 1));
+    type_in(&mut state, "two");
+    assert!(takes(&state, view));
+    assert_eq!(state.next(choice, NOW), None);
+    assert_eq!(state.owed.given[0].text, "onetwo");
+    let part = state.owed.given[0].number;
+    assert_eq!(state.took(view, NOW, part), Some(choice));
+    assert_eq!(state.next(choice, NOW), Some(6));
+    assert!(state.held.is_none() && state.owed.settled());
+}
+
+#[test]
+fn text_for_a_page_that_never_catches_up_is_in_the_draft_in_time() {
+    let view = "claudeBridgeChat.behind-2";
+    let (mut state, choice) = behind(view);
+    assert!(!state.overdue(choice, PATIENCE));
+    assert!(drafts(&state).is_empty() && !takes(&state, view));
+    assert!(state.overdue(choice, PATIENCE + Duration::from_millis(1)));
+    assert_eq!(drafts(&state), ["one"]);
+    // It comes after all: it gets what was typed since, and nothing twice.
+    assert!(crate::web::outdated::current(view, 1));
+    type_in(&mut state, "two");
+    assert_eq!(state.next(choice, NOW), None);
+    assert_eq!(state.owed.given[0].text, "two");
+    assert_eq!(drafts(&state), ["one"]);
+}
+
+#[test]
+fn text_for_a_page_that_is_behind_goes_into_the_draft_when_the_chat_is_left() {
+    let (mut state, _) = behind("claudeBridgeChat.behind-3");
+    state.leave();
+    assert_eq!(drafts(&state), ["one"]);
+    assert!(state.owed.given.is_empty());
 }

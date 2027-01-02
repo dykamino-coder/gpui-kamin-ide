@@ -25,6 +25,8 @@ export interface NativeSubmissionsContext {
   publish: (channel: string, ...args: unknown[]) => void
   /** The tab's transcript rows the receipts are settled against. */
   entries: (tabId: string) => readonly QueueEntry[]
+  /** Some of them wait for their batch to the pages. */
+  rowsComing?: (tabId: string) => boolean
   returned?: import('../draft-recovery').Returned
   chat: (tabId: string) => string
   /** The scope the state is filed under besides server and token. */

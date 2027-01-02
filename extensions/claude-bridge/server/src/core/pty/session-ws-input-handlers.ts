@@ -3,6 +3,7 @@ import { debugLog } from '../logging'
 import { interruptClaudeTurn } from './claude-turn'
 import { replayConsole } from './console-replay'
 import { interruptedTurn } from './restart-notice'
+import { stopArrived } from './last-stop'
 import { leaveWork } from './session-absence'
 import { cancelPreparation } from './submission-expansion'
 import { cancelEndedSessionTasks } from './mcp-tasks'
@@ -76,7 +77,9 @@ export async function handleSessionInterrupt(
   // then SIGINT the CLI to end the turn. Escape in the chat also takes
   // back the queue, first, so the turn's end cannot send it.
   if (!ctx.authenticatedSessionId) return
-  const returned = msg.returnQueue ? returnSessionQueue(getSession(ctx.authenticatedSessionId), false) : []
+  const session = getSession(ctx.authenticatedSessionId)
+  stopArrived(session, msg.stopId)
+  const returned = msg.returnQueue ? returnSessionQueue(session, false) : []
   interruptClaudeTurn(ctx.authenticatedSessionId, getSession, writeInput, returned.length)
   return
 }

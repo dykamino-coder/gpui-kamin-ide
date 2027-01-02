@@ -51,3 +51,24 @@ it('retains both sides of a local response even after delivery', () => {
     ['user', true, '/help'], ['assistant', true, 'help text'],
   ])
 })
+
+it('keeps what was asked beside an answer below it, while it is written, once it is stored and for a view that opens later', () => {
+  const asked = { committed: true, localResponse: '4', createdAt: Date.parse('2026-12-22T00:00:05Z'), afterMessage: 'long' }
+  const answer = (fields: object) => ({ uuid: 'answer', message: { id: 'long' }, ...fields })
+  const before = { uuid: 'prompt', _ord: 1, timestamp: '2026-12-22T00:00:01Z' }
+  const places = (rows: object[], items: PendingSubmission[]) =>
+    mergeSubmissionRows(rows as { uuid: string }[], pendingSubmissionRows([], items)).map(r => r.uuid)
+  const shown = ['prompt', 'answer', '/btw', '/btw:local']
+  expect(places([before, answer({ __streaming: true, timestamp: '2026-12-22T00:00:02Z' })], [send('/btw', asked)])).toEqual(shown)
+  // The CLI stores an answer with the time of its end.
+  const stored = [before, answer({ _ord: 2, timestamp: '2026-12-22T00:00:30Z' })]
+  expect(places(stored, [send('/btw', asked)])).toEqual(shown)
+  const later = [...stored, { uuid: 'next', _ord: 3, timestamp: '2026-12-22T00:00:40Z' }]
+  expect(places(later, [send('/btw', asked)])).toEqual([...shown, 'next'])
+  // Another view, or the same one after a restart: it has the time of the receipt only.
+  expect(places(later, [send('/btw', { ...asked, originatedHere: false, timestamp: '2026-12-22T03:00:00Z' })])).toEqual([...shown, 'next'])
+  // Asked between answers, or the answer is not loaded: its time says where.
+  const { afterMessage: _none, ...between } = asked
+  expect(places(later, [send('/btw', between)])).toEqual(['prompt', '/btw', '/btw:local', 'answer', 'next'])
+  expect(places([later[2]!], [send('/btw', asked)])).toEqual(['/btw', '/btw:local', 'next'])
+})

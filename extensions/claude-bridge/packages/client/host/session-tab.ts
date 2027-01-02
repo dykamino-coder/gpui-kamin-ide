@@ -140,15 +140,21 @@ export class SessionTab<S extends TabSocket = TabSocket> {
   keepRestore(id: string, draft: RefusalRestore['draft']): void { this.session.restores.note(id, { draft, unrestored: [] }) }
 
   /** Stop: abort the in-flight upstream stream on the server AND SIGINT the CLI. */
-  interruptSession(): void { this.session.idle.stopped(); this.session.send({ type: 'session:interrupt' }) }
+  interruptSession(): void { this.stopTurn() }
+  /** The person has read that a Stop was lost. */
+  dismissStop(): void { this.session.activity.stop.forget() }
 
   /** Escape: stop the turn and take back every message no engine has taken
    *  yet. What waits here for the chat to reconnect never reached the server:
    *  it comes back from here; the server returns what it holds itself. */
   escapeSession(): void {
     this.session.core.desk.returnHeld(RETURNED_BY_ESCAPE)
+    this.stopTurn({ returnQueue: true })
+  }
+
+  private stopTurn(more: { returnQueue?: true } = {}): void {
     this.session.idle.stopped()
-    this.session.send({ type: 'session:interrupt', returnQueue: true })
+    this.session.activity.stop.press(stopId => this.session.send({ type: 'session:interrupt', stopId, ...more }))
   }
 
   /** The user is typing in a chat the server put to sleep: start its CLI. */
@@ -235,8 +241,11 @@ export class SessionTab<S extends TabSocket = TabSocket> {
     return this.session.history.replayFromMirror(maxRecords, to)
   }
   get wasShown(): boolean { return this.session.wasShown }
+  /** A turn is under way, or was cut a moment ago. */
+  get turnOpen(): boolean { return this.session.turn.open }
   replayJsonlToRenderer(opts: { opening?: boolean; mirrorPainted?: boolean; to?: (channel: string, ...args: unknown[]) => void } = {}): void { this.session.history.replayJsonlToRenderer(opts) }
   getChatEntries(maxRecords = 200): SentRecord[] { return this.session.history.getChatEntries(maxRecords) }
+  rowsComing(): boolean { return this.session.history.batcher.holdsMainRows }
   getViewSnapshot(maxRecords = 200): ViewSnapshot { return this.session.history.getViewSnapshot(maxRecords) }
   toolUsageEntries(toolName: string, max = 60): unknown[] { return this.session.history.toolUsageEntries(toolName, max) }
   toolUsageHistory(toolName: string, max = 60): Promise<unknown[]> { return this.session.history.toolUsageHistory(toolName, max) }

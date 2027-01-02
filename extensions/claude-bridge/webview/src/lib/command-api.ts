@@ -23,6 +23,7 @@ import { getJsonlEntries } from '../signals/jsonl'
 import { activeSegmentIdx, displaySegments } from '../signals/compact-segments'
 import { formatOpenTimeline, getOpenTimeline, lastEngineSwitch, lastOpenPhase, stalledForMs } from '../signals/open-timeline'
 import { sendMessageToTab } from './send-message'
+import { stopTurn } from './stop-turn'
 import { openDisplaySegment } from './open-segment'
 import { snapshot } from './command-state'
 import { previewEntry, type BridgeState, type EntryPreview } from './command-model'
@@ -161,7 +162,7 @@ export function installCommandApi(bridge: KaminBridgeApi): void {
     },
 
     stop: () => {
-      bridge.interruptSession(requireTab())
+      stopTurn(bridge, requireTab())
     },
 
     entries: (n = 10) => {

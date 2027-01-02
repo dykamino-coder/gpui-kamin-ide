@@ -1,7 +1,7 @@
 //! Секция contributed-вебвью (`WebviewView` расширения) внутри панели:
 //! создание вью, крышка-скелет, ошибка загрузки и повтор.
 
-use super::loader_cover::{CoverFrame, cover_step};
+use super::loader_cover::CoverFrame;
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, div, px};
 use kamin_theme::Palette;
@@ -10,6 +10,15 @@ use crate::host_link;
 use crate::root::{RootView, webview_body_dyn};
 
 impl RootView {
+    /// The panel has waited since the start of the program for its extension:
+    /// the sign that stands there stays, without a new pause.
+    pub(super) fn goes_on_waiting(&mut self, view: &str) {
+        let owner = crate::host::webview_owner::key(view);
+        self.webview_cover
+            .entry(owner)
+            .or_insert_with(|| super::loader_schedule::PanelCover::since(crate::host_link::t0()));
+    }
+
     /// Contributed webview view section: the webview anchor (or a skeleton
     /// until the provider supplies html). No header: the title is on the tab.
     pub(crate) fn contributed_webview_section(
@@ -93,28 +102,20 @@ impl RootView {
             Some((waited, tries, tries >= 45))
         };
         // The choice of a chat (`cover_step`): the chat before stays for a short
-        // wait. Срок по этапу (`chat_switch_retry.rs`): 2,5 с до принятия
-        // переключения, дольше — пока страница догоняет принятое.
-        let chat_cover = cover_step(
-            self.chat_cover,
-            self.cover_timeout(),
-            if self.cover_skip_grace {
-                std::time::Duration::ZERO
-            } else {
-                kamin_metrics::WAIT_QUIET
-            },
-        );
+        // wait, an old picture of the page does not.
+        let chat_cover = self.chat_cover_frame();
         let covers_chat = can_cover_chat(&d.id, alive, panel);
         let cover_hint = cover_failure_hint(self.cover_expect_fresh, self.cover_retries);
         #[cfg(debug_assertions)]
         let covers_chat = covers_chat || d.id == crate::native_acceptance::VIEW;
         let pending_chat = covers_chat
-            && matches!(self.chat_cover, Some((_, None)))
-            && chat_cover != CoverFrame::Failed;
+            && chat_cover != CoverFrame::Failed
+            && (chat_cover != CoverFrame::Hidden || matches!(self.chat_cover, Some((_, None))));
         if visible && (tick || pending_chat) {
             self.schedule_loader_tick(cx);
         }
-        let covered = !alive || pending_chat || panel != CoverFrame::Hidden;
+        let behind = alive && self.zen_left_behind(&d.id);
+        let covered = !alive || pending_chat || behind || panel != CoverFrame::Hidden;
         div()
             // Such a page reaches the top corners of its panel as well.
             .when(d.own_head && covered, |section| {
@@ -140,6 +141,10 @@ impl RootView {
                         &self.tx,
                         p,
                     ))
+                    .when(behind, |c| {
+                        let ground = crate::backdrop::panel_ground(p);
+                        c.child(crate::ui::webview_body::panel_overlay().child(ground))
+                    })
                     .when(panel == CoverFrame::Failed, |c| {
                         c.child(crate::ui::webview_skeleton::page_error(&d.id, &self.tx, p))
                     })
@@ -150,7 +155,13 @@ impl RootView {
                     // Шторка переключения скрывает прежнее содержимое чата;
                     // по сроку без подтверждения — ошибка с повтором (H06).
                     .when(covers_chat, |c| match chat_cover {
-                        CoverFrame::Hidden | CoverFrame::Quiet => c,
+                        CoverFrame::Hidden => c,
+                        CoverFrame::Quiet => c.child(crate::ui::webview_skeleton::skeleton(
+                            &d.id,
+                            std::time::Duration::ZERO,
+                            0,
+                            p,
+                        )),
                         CoverFrame::Shown => c.child(
                             crate::ui::webview_body::panel_overlay()
                                 .child(crate::ui::chat_switch_skeleton::waiting_sign(&d.id, p)),

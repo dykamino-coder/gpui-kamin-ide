@@ -26,6 +26,7 @@ import { ipcMain } from "@kaminide/host-compat"
 import { configureOwnedNotices, configureTransientNotice } from "@kamin/bridge-host/main/notifications/toast-window"
 import { sweepOutputDirectory } from "@kamin/bridge-host/main/mcp/tools/shell-output"
 import { ViewLifetimes } from "./view-lifetime"
+import { watchStalledPanels } from "./stalled-panels"
 import { CUSTOMIZE_VIEW_IDS } from "./customize-views"
 import { ProgramQuestions } from "./program-questions"
 import { ChatViews } from "./chat-views"
@@ -119,22 +120,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   // per page so only a visible view can exhaust its catch-up attempts.
   const viewLifetimes = new ViewLifetimes()
   context.subscriptions.push(viewLifetimes)
-  // A panel that refused its catch-up again and again is not fed snapshots
-  // forever: the user is told, and Reload starts its page over.
-  const reloads = new WeakMap<vscode.Webview, { name: string; visible: () => boolean; reload: () => void; warned?: boolean }>()
-  host.setResyncStalledHandler(async webview => {
-    const panel = reloads.get(webview)
-    if (!panel?.visible() || panel.warned) return
-    panel.warned = true
-    try {
-      const choice = await vscode.window.showWarningMessage(`The Bridge ${panel.name} panel is not responding.`, 'Reload')
-      if (choice === 'Reload' && panel.visible() && reloads.get(webview) === panel && host.isResyncStalled(webview)) panel.reload()
-    } catch (error) {
-      console.warn('[bridge] panel recovery failed', error)
-    } finally {
-      panel.warned = false
-    }
-  })
+  const reloads = watchStalledPanels(host)
   const registerView = (viewId: string, htmlFile: string, role: WebviewRole, sessionId?: string): vscode.Disposable => {
     const provider: vscode.WebviewViewProvider = {
       resolveWebviewView(view) {
@@ -152,7 +138,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         }
         load()
         const webview = view.webview
-        reloads.set(webview, { name: view.title || TOOLS_VIEWS.get(viewId) || role, visible: () => view.visible, reload: load })
+        reloads.set(webview, { name: view.title || TOOLS_VIEWS.get(viewId) || role, notice: `panel/${viewId}`, visible: () => view.visible, reload: load })
         // The role withholds the per-session firehose (jsonl/streaming/pty) from
         // panels that render none of it — the customize sections get none, the
         // tools panels keep only a projected slice on the webview side. This is
@@ -181,7 +167,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     return vscode.window.registerWebviewViewProvider(viewId, provider, { webviewOptions: { retainContextWhenHidden: true } })
   }
   const chatViews = new ChatViews(host, sessionsBridge, (viewId, sessionId) => registerView(viewId, "chat.html", "chat", sessionId))
-  host.setResyncHandler(views => sessionsBridge.resyncActive(views))
+  host.setResyncHandler((views, shown) => sessionsBridge.resyncActive(views, shown))
   context.subscriptions.push(chatViews, registerView(CHAT_VIEW_ID, "chat.html", "chat"))
   // Tools panels consume the session stream too and also drop posts while hidden,
   // so each gets the same resync-on-reveal as chat.

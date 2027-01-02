@@ -40,6 +40,8 @@ export type BridgeSocket = HostPort & Required<Pick<HostPort, 'onHostMessage' | 
   connect(): void
   /** Asks now whether the host still answers. */
   check(): void
+  /** The host answers other requests: an attempt that does not open was refused. */
+  refuses(now: boolean): void
   dispose(): void
   /** Explicit sign-out discards this account's pending sends. */
   clearSubmissions(): void
@@ -130,6 +132,7 @@ export function createBrowserSocket(options: BridgeSocketOptions): BridgeSocket 
     if (socket && silent) return replace(socket)
     if (stopped || suspended || socket) return
     retry.cancel()
+    retry.dialing()
     options.onState?.('connecting')
     if (stopped || suspended) return
     let current: SessionSocket
@@ -138,8 +141,7 @@ export function createBrowserSocket(options: BridgeSocketOptions): BridgeSocket 
       if (!active()) return
       release()
       clearDeadline()
-      // Dropped before proving stable: keep the escalating backoff.
-      retry.clearStability()
+      retry.lost(code)
       const terminal = code === 4001 || code === 4002 || code === 4008
       stopped = terminal
       lost()
@@ -200,6 +202,7 @@ export function createBrowserSocket(options: BridgeSocketOptions): BridgeSocket 
     const listener: SocketListener = {
       open() {
         if (!active()) return
+        retry.opened()
         announced = false
         if (!outbox) return admit()
         // Ask for the owner before the renderer syncs. On older hosts the
@@ -224,6 +227,7 @@ export function createBrowserSocket(options: BridgeSocketOptions): BridgeSocket 
       // Own the transition even when a stalled socket never emits close.
       release()
       current.close()
+      retry.lost()
       lost()
       schedule()
     }, SOCKET_OPEN_TIMEOUT_MS)
@@ -251,6 +255,7 @@ export function createBrowserSocket(options: BridgeSocketOptions): BridgeSocket 
     setState: value => { state = value },
     onHostMessage(receive) { messages.add(receive); return () => { messages.delete(receive) } },
     onDisconnect(receive) { disconnects.add(receive); return () => { disconnects.delete(receive) } },
+    refuses(now) { retry.refused = now },
     suspend() {
       if (stopped || suspended) return
       suspended = true

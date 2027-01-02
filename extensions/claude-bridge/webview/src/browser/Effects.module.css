@@ -1,5 +1,7 @@
 /* The dialog owns scrolling. Short notices stay inline beside their dismiss action. */
 dialog.action {
+  /* The reset of the page takes the margins that keep a dialog in the middle. */
+  margin: auto;
   font: inherit;
   font-size: var(--fs-sm);
   width: min(26rem, calc(100vw - var(--space-6)));
@@ -14,7 +16,7 @@ dialog.action {
 }
 dialog.action:not([open]) { display: none; }
 dialog.action::backdrop { background: var(--overlay-modal); }
-.action p { flex: 1 1 100%; margin: 0; line-height: 1.45; }
+.action p { flex: 1 1 100%; margin: 0; line-height: 1.45; white-space: pre-line; }
 .action input { flex: 1 0 100%; }
 .action input[type=file] { height: auto; padding: var(--space-2); }
 .action a { color: var(--accent-blue); }

@@ -1,12 +1,14 @@
+import { effect } from '@preact/signals'
 import { pauseStreamingForTab } from '../../signals/jsonl-streaming'
 import { setGeneratingImage } from '../../signals/image-generation'
 import { forgetCompaction } from '../../signals/compaction'
 import { tabs, activeTabId } from '../../signals/tabs'
 import { markOpen } from '../../signals/open-timeline'
 import { tabPromptReady, lastSendAt } from '../../signals/connection'
-import { notePendingPlugins, tabActivity, tabWaiting, setTabHibernation } from '../../signals/ui'
+import { notePendingPlugins, noteUnconfirmedWork, tabActivity, tabWaiting, tabWorking, setTabHibernation } from '../../signals/ui'
 import { clearStreamRetry } from '../../signals/stream-retry'
 import { noteCliLink } from '../../signals/cli-link'
+import { stopAnswered, stopTold } from '../../signals/unheard-stop'
 import { isClosedTab } from '../../signals/tab-connection-reconcile'
 import type { ListenerPage } from './page'
 
@@ -54,6 +56,8 @@ export function listenToActivity({ bridge, promptDebounceTimers }: ListenerPage,
     if (d.hibernation === 'waking') d = { ...d, isWorking: false, promptReady: d.promptReady ?? tabPromptReady.peek().get(tabId) ?? true }
     noteCliLink(tabId, d.cliLink)
     notePendingPlugins(tabId, d.pluginsPending)
+    noteUnconfirmedWork(tabId, !!d.unconfirmed)
+    if (typeof d.isWorking === 'boolean' && !d.unconfirmed) stopAnswered(tabId, d.isWorking)
 
     // Deterministic path — the CLI's own lifecycle hooks (UserPromptSubmit /
     // Stop / SessionStart / Notification). These beat the OSC-spinner + prompt-
@@ -135,8 +139,17 @@ export function listenToActivity({ bridge, promptDebounceTimers }: ListenerPage,
     }
   })
 
+  const unsubSessionStop = bridge.onSessionStop?.((tabId: string, stop) => { if (!isClosedTab(tabId)) stopTold(tabId, stop) })
+
+  // A view that was hidden hears that the chat is connected before it hears of its turn.
+  const stopDoubting = effect(() => {
+    for (const { id, status } of tabs.value) if (status !== 'connected' && tabWorking.peek().get(id)) noteUnconfirmedWork(id, true)
+  })
+
   return () => {
+    stopDoubting()
     unsubSessionActivity()
+    unsubSessionStop?.()
     for (const id of promptDebounceTimers.current.keys()) cancelPrompt(id)
     stuckIdleTimers.forEach(clearTimeout)
     stuckIdleTimers.clear()

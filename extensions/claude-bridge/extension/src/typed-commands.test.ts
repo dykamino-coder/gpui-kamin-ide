@@ -1,152 +1,34 @@
-import { flushStateWrites } from '../../packages/host/state-writer'
-import fs from 'node:fs'
-import os from 'node:os'
-import path from 'node:path'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { BridgeHost } from './bridge-host'
-
-// What a person typed belongs to his chat, also when it was closed before the text
-// was in its draft: from the program (keepTyped) and from a console without a
-// connection. Everything here is real but the program and the connection.
-
-const k = vi.hoisted(() => ({
-  sessions: [] as any[],
-  active: undefined as any,
-  activeListener: undefined as undefined | ((s: any) => void),
-  sessionsListener: undefined as undefined | ((e: any) => void),
-  created: 0,
-  /** The console of the chats takes text; else it is a log. */
-  writes: true,
-  handlers: new Map<string, (...args: unknown[]) => unknown>(),
-}))
-vi.mock('kaminide', () => {
-  const sessions = {
-    get active() {
-      return k.active
-    },
-    get all() {
-      return k.sessions
-    },
-    projects: [{ id: 'none', folderPath: null }],
-    updateSession: vi.fn(async (id: string, patch: { metadata?: Record<string, unknown> }) => {
-      const s = k.sessions.find((x) => x.id === id)
-      if (s) Object.assign(s, { metadata: { ...s.metadata, ...patch.metadata } })
-      return s
-    }),
-    setActiveSession: vi.fn((id: string) => {
-      k.active = k.sessions.find((x) => x.id === id)
-      k.activeListener?.(k.active)
-    }),
-    createSession: vi.fn(async () => {
-      const s = { id: `native-${++k.created}`, name: 'New', projectId: 'none', open: true, lastOpened: 0, metadata: {} }
-      k.sessions.push(s)
-      return s
-    }),
-    onDidChangeActiveSession: (fn: (s: any) => void) => {
-      k.activeListener = fn
-      return { dispose() {} }
-    },
-    onDidChangeSessions: (fn: (e: any) => void) => {
-      k.sessionsListener = fn
-      return { dispose() {} }
-    },
-  }
-  return { sessions }
-})
-vi.mock('vscode', () => ({ commands: { registerCommand: (name: string, fn: (...args: unknown[]) => unknown) => {
-  k.handlers.set(name, fn)
-  return { dispose() {} }
-} } }))
-vi.mock('@kaminide/host-compat', () => ({
-  ipcMain: { removeListener: vi.fn(), emit: (channel: string, ...args: unknown[]) => k.handlers.get(channel)?.(...args), on: (channel: string, fn: (...args: unknown[]) => unknown) => k.handlers.set(channel, fn), handle: (channel: string, fn: (...args: unknown[]) => unknown) => k.handlers.set(channel, fn) },
-}))
-vi.mock('@kamin/bridge-host/main/ws/kaminide-tab', () => ({
-  ConnectionManager: class {
-    constructor(private config: { engine?: string }) {}
-    connect = vi.fn()
-    disconnect = vi.fn()
-    dispose = vi.fn()
-    setRendererMuted = vi.fn()
-    getState = () => ({ status: 'disconnected', authority: 'synthetic', revision: 1 })
-    getExtendedState = () => ({ status: 'disconnected' })
-    getWorkspacePermission = () => 'bypassPermissions' as const
-    getPermissionSelection = () => undefined
-    getEngine = () => this.config.engine ?? 'claude'
-    consoleTakesText = () => k.writes
-    replayJsonlToRenderer = vi.fn()
-  },
-}))
-vi.mock('@kamin/bridge-host/main/sync/sync-client', () => ({ syncUserData: vi.fn(), syncProjectData: vi.fn(), resetSyncTimers: vi.fn() }))
-import { TabManager } from '@kamin/bridge-host/main/tab-manager'
-import { SessionsBridge } from './sessions-bridge'
-import { registerDraftsIPC } from '@kamin/bridge-host/main/ipc/drafts'
+import { bridge, draft, handlers, settle, startProgram, type } from './draft-starts.test-support'
+import { connections } from './fake-connection.test-support'
+import { k } from './fake-program.test-support'
+import { beforeEach, expect, it, vi } from 'vitest'
 import { registerSessionInputIpc } from '@kamin/bridge-host/main/ipc/session-input'
 import { reportDisplayedTab } from '@kamin/bridge-host/displayed-tab'
 import { PageHost } from '@kamin/bridge-host/page-host'
 import { testPage } from '../../packages/host/bridge-host.test-support'
 import { typedCommands } from './typed-commands'
 
-const cfg = { serverUrl: 'ws://synthetic.invalid', token: 'synthetic-not-a-credential' }
-let dir: string
-let bridge: SessionsBridge | undefined
+// What a person typed belongs to his chat, also when it was closed before the text
+// was in its draft: from the program (keepTyped) and from a console without a
+// connection. Everything here is real but the program and the connection.
+
 let pages: PageHost
 /** The disk has the message a chat sent before; `false`: it goes no further. */
 let filed: (go: boolean) => void
 const published = vi.fn()
-/** One KaminIDE start: a fresh tab manager, drafts host and sessions bridge over the same disk. */
 function start() {
-  bridge?.dispose()
-  const tm = new TabManager({ isDestroyed: () => false, webContents: { send: vi.fn() } } as any)
-  const drafts = registerDraftsIPC({
-    storageDir: () => dir,
-    config: () => cfg,
-    published,
-    tabIds: () => tm.listTabs().map((tab) => tab.id),
-  })
-  tm.onTabClosing = () => queueMicrotask(() => drafts.prune())
-  const h = {
-    getTabManager: () => tm,
-    getConfigStore: () => ({ onDidChange: () => () => {}, get: () => cfg, getDefaultEngine: () => 'claude' }),
-    getDrafts: () => drafts,
-  }
-  bridge = new SessionsBridge(h as unknown as BridgeHost, vi.fn())
-  bridge.install()
-  typedCommands(h as unknown as BridgeHost, bridge)
-  registerSessionInputIpc(h as never)
+  const { tm, drafts, host, bridge } = startProgram({ published })
+  typedCommands(host, bridge)
+  registerSessionInputIpc(host as never)
   pages = new PageHost(() => tm)
   Object.assign(pages, { drafts, submissions: { observe: vi.fn(), accept: ({ channel }: { channel: string }) =>
     channel !== 'pty-submit-text' || new Promise<boolean>(resolve => { filed = resolve }) } })
   return tm
 }
-const draft = (tab: string) => (k.handlers.get('workspace:draft:get')!({}, tab) as { value: { text: string } }).value.text
-async function type(tab: string, text: string) {
-  const { revision } = k.handlers.get('workspace:draft:get')!({}, tab) as { revision: number }
-  expect(await k.handlers.get('workspace:draft:update')!({}, tab, revision, { text, attachments: [] })).toMatchObject({ accepted: true })
-}
-const settle = async () => {
-  for (let i = 0; i < 5; i++) await Promise.resolve()
-  await flushStateWrites()
-}
 
-beforeEach(() => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'chat-drafts-'))
-  k.sessions = [
-    { id: 'native-a', name: 'A', projectId: 'none', open: true, lastOpened: 2, metadata: {} },
-    { id: 'native-b', name: 'B', projectId: 'none', open: true, lastOpened: 1, metadata: {} },
-  ]
-  k.active = k.sessions[0]
-  k.created = 0
-  k.writes = true
-  k.handlers.clear()
-})
-afterEach(async () => {
-  await flushStateWrites()
-  bridge?.dispose()
-  bridge = undefined
-  fs.rmSync(dir, { recursive: true, force: true })
-})
+beforeEach(() => { connections.takesText = true })
 
-const command = (name: string, ...args: unknown[]) => k.handlers.get(`claude-bridge.${name}`)!(...args)
+const command = (name: string, ...args: unknown[]) => handlers.get(`claude-bridge.${name}`)!(...args)
 const show = (session: unknown) => { k.active = session; k.activeListener?.(session) }
 const close = (session: { open: boolean }) => {
   session.open = false
@@ -206,7 +88,7 @@ it.each([0, 450])('keys a console could not send stay with A, closed %d ms later
   const tm = start(), [a, b] = k.sessions, tab = tm.getActiveTabId()!
   await type(tab, 'older')
   vi.spyOn(tm.acts, 'sendInput').mockReturnValue(false)
-  for (const key of 'console note') k.handlers.get('pty-input')!({}, tab, key)
+  for (const key of 'console note') handlers.get('pty-input')!({}, tab, key)
   if (delay) await new Promise(resolve => setTimeout(resolve, delay))
   show(b)
   close(a)
@@ -220,9 +102,9 @@ it.each([0, 450])('keys a console could not send stay with A, closed %d ms later
 it('what is typed in a console that is only a log is in the draft of its chat', async () => {
   const tm = start(), tab = tm.getActiveTabId()!
   const sent = vi.spyOn(tm.acts, 'sendInput').mockReturnValue(true)
-  k.writes = false
-  k.handlers.get('pty-input')!({}, tab, 'for the chat')
-  k.handlers.get('pty-input')!({}, tab, '\x03')
+  connections.takesText = false
+  handlers.get('pty-input')!({}, tab, 'for the chat')
+  handlers.get('pty-input')!({}, tab, '\x03')
   expect(sent.mock.calls).toEqual([[tab, '\x03']])
   expect(await command('typedIsKept')).toBe(true)
   expect(draft(tab)).toBe('for the chat')

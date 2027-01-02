@@ -76,6 +76,25 @@ it.each(['a', 'b'])('keeps the inset with the visible rows when only %s has a hi
   expect(inset()).toBe(tab === 'b')
 })
 
+it('does not draw the previous rows again with the state of the chat that opens', () => {
+  choose('a', ++seq)
+  act(() => {
+    appendJsonlEntries('a', [
+      { type: 'assistant', uuid: 'failed', isApiErrorMessage: true, error: 'rate_limit', message: { role: 'assistant', content: [{ type: 'text', text: 'The turn failed' }] } },
+      { type: 'user', uuid: 'asked', message: { role: 'user', content: 'Aside' } },
+      { type: 'user', uuid: 'later', message: { role: 'user', content: 'Moved on' } },
+    ] as never)
+    submissions.value = new Map([['a', [{ id: 'aside', uuid: 'asked', state: 'uncertain', text: 'Aside' } as never]]])
+  })
+  const rows = () => root.querySelector('[class*="container"]')!.textContent
+  const before = rows()
+  expect(before).toContain('The turn failed')
+  expect(root.querySelector('.submission-status')).toBeTruthy()
+  choose('b', ++seq)
+  expect(rows()).toBe(before)
+  expect(root.querySelector('.submission-status')).toBeTruthy()
+})
+
 it('keeps the previous rows inert until the entire requested window is laid out', () => {
   say({ replayComplete: false, opening: true })
   row('b', 'Intermediate')
@@ -123,6 +142,7 @@ it('retires the old frame by 400 ms and discards a stale completion', () => {
   choose('c', ++seq)
   say({ replayComplete: true })
   expect(host.reportBoundTab).not.toHaveBeenCalled()
+  act(() => { host.status!('c', { status: 'watching', answered: true }) })
   row('c', 'Chosen')
   expect(host.reportBoundTab).toHaveBeenCalledExactlyOnceWith('c', seq, 1)
 })

@@ -176,6 +176,7 @@ export const SEND = {
   interruptSession: 'session:interrupt',
   escapeSession: 'session:escape',
   warmSession: 'session:warm',
+  dismissStop: 'session:stop-dismiss',
   submitText: 'pty-submit-text',
   resize: 'pty-resize',
   reportTerminalDrawn: 'pty-drawn',

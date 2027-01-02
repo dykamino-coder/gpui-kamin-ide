@@ -312,11 +312,6 @@
       "count": 1
     }
   },
-  "src/core/pty/engine-drivers-fake.test.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    }
-  },
   "src/core/pty/engine-switch-reliability.test.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 4
@@ -400,11 +395,6 @@
   "src/core/pty/project-sessions-engines.e2e.test.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 4
-    }
-  },
-  "src/core/pty/reconnect-repaint.test.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
     }
   },
   "src/core/pty/session-admission-fixture.ts": {
@@ -491,11 +481,6 @@
     }
   },
   "src/core/pty/session-conversation-owner.test.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    }
-  },
-  "src/core/pty/session-folder-lifecycle.test.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 1
     }
@@ -608,11 +593,6 @@
   },
   "src/core/pty/session-ws.ts": {
     "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
-  "src/core/pty/startup-auto-response.test.ts": {
-    "@typescript-eslint/no-explicit-any": {
       "count": 1
     }
   },

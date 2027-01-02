@@ -121,22 +121,25 @@ export class PageHost<Tabs extends PageTabs = TabManager> {
 
   /** One frame to one page, behind everything sent to it before (view-transport.ts). */
   sendTo(view: vscode.Webview, frame: HostFrame): Promise<boolean> {
-    return this.transport.send(view, frame)
+    return this.feed.give(view, frame)
   }
 
   /** An event to every page that draws it, as the handlers' `webContents.send`. */
   broadcast(channel: string, ...args: unknown[]): void {
     const frame = { kind: 'event', channel, args }
+    // Rows first: told what they settle before that, a page drops its message too early.
+    if (channel === 'jsonl-entries') return this.feed.post(frame), void this.submissions?.observe(frame)
     if (!this.submissions || channel !== 'session:submission') this.drafts?.observe(frame)
-    if (this.submissions?.observe(frame, this.drafts) === false) return
-    this.feed.post(frame)
+    if (this.submissions?.observe(frame, this.drafts) !== false) this.feed.post(frame)
   }
 
   /** What the catch-up of a revealed page with a gap is made of (SessionsBridge
    *  owns what "the active session" means). Set once at wiring time. */
-  setResyncHandler(fn: (views: vscode.Webview[]) => void): void { this.feed.onNeeded = fn }
+  setResyncHandler(fn: (views: vscode.Webview[], shown: boolean) => void): void { this.feed.onNeeded = fn }
   /** What to do with a page that refused its catch-up MAX_FAILURES times. */
   setResyncStalledHandler(fn: (view: vscode.Webview) => void): void { this.feed.onStalled = fn }
+  /** That page has caught up after all, or starts over. */
+  setResyncRecoveredHandler(fn: (view: vscode.Webview) => void): void { this.feed.onRecovered = fn }
   /** An old warning may still be on screen after the panel recovered. */
   isResyncStalled(view: vscode.Webview): boolean { return this.feed.isStalled(view) }
 
@@ -150,6 +153,7 @@ export class PageHost<Tabs extends PageTabs = TabManager> {
   }
 
   byChat(views: readonly vscode.Webview[]): Map<string | undefined, vscode.Webview[]> { return this.views.byChat(views) }
+  isChat(view: vscode.Webview): boolean { return this.views.get(view)?.role === 'chat' }
   needsTranscript(view: vscode.Webview): boolean { return this.views.renders(view, 'jsonl-entries') }
   readonly takeMissed: ViewFeed['takeMissed'] = views => this.feed.takeMissed(views)
   readonly readsPacks: ViewFeed['readsPacks'] = (view, waiting) => this.feed.readsPacks(view, waiting)

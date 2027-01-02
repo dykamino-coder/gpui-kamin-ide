@@ -1,10 +1,5 @@
-// Тянет logging → потоковый прокси → @peculiar/x509 → tsyringe (нужен reflect).
-import 'reflect-metadata'
-
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { lifecycle } from './temporary-db.test-support'
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 /**
  * Dashboard "clear all": the schema dropped the legacy `counters` table, and
@@ -12,33 +7,20 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
  * before the OTel tables were touched. Real DuckDB in a temp data directory.
  */
 
-let dir = ''
-let lc: typeof import('./lifecycle')
 let crud: typeof import('./crud')
 
 beforeAll(async () => {
-  dir = mkdtempSync(join(tmpdir(), 'clear-all-db-'))
-  vi.spyOn(process, 'cwd').mockReturnValue(dir)
-  vi.resetModules()
-  lc = await import('./lifecycle')
   crud = await import('./crud')
-  await lc.initStatsDb()
-})
-
-afterAll(async () => {
-  await lc.closeDb()
-  vi.restoreAllMocks()
-  rmSync(dir, { recursive: true, force: true })
 })
 
 async function count(table: string): Promise<number> {
-  const db = await lc.getDb()
+  const db = await lifecycle.getDb()
   const row = (await db.runAndReadAll(`SELECT COUNT(*) AS n FROM ${table}`)).getRowObjects()[0] as { n: unknown }
   return Number(row.n)
 }
 
 async function seed(): Promise<void> {
-  const db = await lc.getDb()
+  const db = await lifecycle.getDb()
   const now = new Date().toISOString()
   await db.run(
     `INSERT INTO requests (id, timestamp, endpoint, plugin_id) VALUES ('r-' || nextval('seq_otel_events_id'), ?, '/v1/messages', 'p')`,
@@ -60,7 +42,7 @@ describe('dashboard clear all', () => {
   })
 
   it('leaves tables outside the request history alone, even a legacy one still present', async () => {
-    const db = await lc.getDb()
+    const db = await lifecycle.getDb()
     await db.run(`CREATE TABLE IF NOT EXISTS counters (key TEXT PRIMARY KEY, value TEXT)`)
     await db.run(`INSERT INTO counters VALUES ('legacy', '1')`)
     await db.run(`INSERT INTO settings (key, value) VALUES ('clear-all-probe', 'kept') ON CONFLICT DO NOTHING`)
@@ -72,7 +54,7 @@ describe('dashboard clear all', () => {
   })
 
   it('a failure in any table rolls the whole clear back: nothing is partially deleted', async () => {
-    const db = await lc.getDb()
+    const db = await lifecycle.getDb()
     // A row that references an OTel event makes its DELETE fail mid-clear.
     await db.run(`CREATE TABLE clear_all_guard (event_id BIGINT REFERENCES otel_events(id))`)
     await db.run(`INSERT INTO clear_all_guard SELECT id FROM otel_events LIMIT 1`)

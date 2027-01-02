@@ -121,7 +121,16 @@ for (const protocol of [0, 1]) {
     send('content_block_start', { index: 0, content_block: { type: 'text', text: '' } })
     send('content_block_delta', { index: 0, delta: { type: 'text_delta', text: 'reply to ONE' } })
     expect(reader.events).toBe(3)
-    const eligible = ['same', 'long chat', 'blocks', 'system tail', 'merged', 'wrapped blocks'].includes(mode)
+    const eligible = [
+      'same',
+      'long chat',
+      'blocks',
+      'system tail',
+      'merged',
+      'wrapped blocks',
+      'literal retry',
+      'identical',
+    ].includes(mode)
     if (eligible) expect(holdInterruptedWords(s)?.()?.text).toBe('reply to ONE')
     const before = fs.readFileSync(file)
     interruptedTurn(s, 'app_closed', true)!()

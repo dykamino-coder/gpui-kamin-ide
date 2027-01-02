@@ -1,9 +1,9 @@
+import { home } from './chat-home.test-support'
 import 'reflect-metadata'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import type { ConversationContinuation } from './continuation'
 import { nativeLogRanges } from './native-segments'
@@ -20,27 +20,9 @@ import { readHeldNotices } from '../pty/claude-held-notices'
 import { claudeContinuation } from '../pty/claude-journal'
 import { repairJsonlTail } from '../pty/jsonl-repair'
 
-const holder = vi.hoisted(() => ({ dataDir: '' }))
-vi.mock('../stats/database/lifecycle', () => ({ getDataDir: () => holder.dataDir }))
-
-let home: string
-let oldHome: string | undefined
-let oldProfile: string | undefined
-beforeEach(() => {
-  home = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-return-sequences-'))
-  holder.dataDir = path.join(home, 'data')
-  oldHome = process.env.HOME
-  oldProfile = process.env.USERPROFILE
-  process.env.HOME = process.env.USERPROFILE = home
-})
 afterEach(() => {
   resetManifestCacheForTests()
   UnifiedLog.resetForTests()
-  if (oldHome === undefined) delete process.env.HOME
-  else process.env.HOME = oldHome
-  if (oldProfile === undefined) delete process.env.USERPROFILE
-  else process.env.USERPROFILE = oldProfile
-  fs.rmSync(home, { recursive: true, force: true })
 })
 
 const turns = (file: string) =>

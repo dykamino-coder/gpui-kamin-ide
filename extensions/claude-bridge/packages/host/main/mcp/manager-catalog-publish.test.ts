@@ -1,45 +1,18 @@
+import { cacheTools, pluginConnector, quietManager } from './quiet-manager.test-support'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { BrowserWindow } from '@kaminide/host-compat'
-import type { ExternalMcpServerConfig } from '../../shared/types'
-import { McpServerManager } from './manager'
 
 // INC-2026-0042 (b): cache-only catalog changes must reach onToolsChanged, the
 // callback BridgeHost uses to send `mcp:register-external-tools` to live tabs.
-const dormant: ExternalMcpServerConfig = {
-  id: 'dormant', name: 'dormant', type: 'stdio', command: 'never-spawn', enabled: true,
-  autoDiscovered: true, sourceType: 'plugin', pluginName: 'fixture-plugin',
-}
-const cold: ExternalMcpServerConfig = { ...dormant, id: 'cold', name: 'cold', command: 'cold-spawn' }
-const fingerprint = (c: ExternalMcpServerConfig) =>
-  JSON.stringify([c.type, c.command ?? null, c.args ?? null, null, null, null, null])
+const dormant = pluginConnector('dormant', 'never-spawn')
+const cold = pluginConnector('cold', 'cold-spawn')
 const cachedTool = { name: 'lookup', description: 'cached lookup', inputSchema: { type: 'object', properties: {} } }
-
-const hoisted = vi.hoisted(() => ({ cache: {} as Record<string, unknown> }))
-vi.mock('vscode', () => ({}))
-vi.mock('./state-persistence', () => ({
-  getMcpStore: () => ({ get: () => [], set: () => {} }),
-  loadToolSchemaCache: () => hoisted.cache,
-  saveToolSchemaCache: vi.fn(),
-  toolSchemaKey: (fingerprint: string) => fingerprint,
-}))
-vi.mock('./own-connectors', () => ({ saveConnector: vi.fn(), removeConnector: vi.fn(), addConnector: vi.fn(), migrateLegacyConnectors: vi.fn(), isOwnConnector: () => true }))
-vi.mock('./switched-off', () => ({ SwitchedOff: class { has() { return false } set() {} forget() {} } }))
-vi.mock('./oauth-store', () => ({ migrateLegacyStore: () => 0, deleteTokens: vi.fn(), loadTokens: () => null }))
-vi.mock('../hooks/emit-bridge-event', () => ({ emitBridgeHookEvent: vi.fn() }))
-vi.mock('./discovery', () => ({
-  discoverPluginConfigs: vi.fn(async () => []),
-  discoverOwnConnectors: vi.fn(async () => []),
-  resolveEnvVars: (value: unknown) => value,
-}))
-vi.mock('./transports/stdio', () => ({ connectStdio: vi.fn(), callStdioTool: vi.fn(), stdioWorkingDirectory: () => '/fixture' }))
+let known: Array<typeof cachedTool>
 
 import { discoverPluginConfigs } from './discovery'
 import { connectStdio, callStdioTool } from './transports/stdio'
 
-const managers: McpServerManager[] = []
 function manager() {
-  const instance = new McpServerManager({ isDestroyed: () => false, webContents: { send: vi.fn() } } as unknown as BrowserWindow)
-  managers.push(instance)
+  const instance = quietManager()
   const published = vi.fn(() => instance.getExternalToolSchemas().map(t => `${t.name}:${t.description}`))
   instance.onToolsChanged = published
   return { instance, published }
@@ -48,13 +21,9 @@ const lastCatalog = (spy: ReturnType<typeof manager>['published']) => spy.mock.r
 
 beforeEach(() => {
   vi.useFakeTimers()
-  hoisted.cache = { [fingerprint(dormant)]: [{ ...cachedTool }] }
+  known = cacheTools(dormant, { ...cachedTool })
 })
-afterEach(() => {
-  for (const instance of managers.splice(0)) instance.dispose()
-  vi.useRealTimers()
-  vi.clearAllMocks()
-})
+afterEach(() => { vi.useRealTimers() })
 
 describe('MCP catalog publication after cache-only changes', () => {
   it('cancels one cold tool call without stopping the shared connection', async () => {
@@ -114,8 +83,8 @@ describe('MCP catalog publication after cache-only changes', () => {
     const tool = { ...cachedTool, name: raw }
     const first = { ...dormant, name: 'Design', sourceType: 'user' as const }
     const second = { ...cold, name: 'Git', sourceType: 'user' as const }
-    hoisted.cache[fingerprint(dormant)] = [tool]
-    hoisted.cache[fingerprint(cold)] = [tool]
+    cacheTools(dormant, tool)
+    cacheTools(cold, tool)
     vi.mocked(discoverPluginConfigs).mockResolvedValue([first, second])
     await instance.initAll()
     const activate = (id: string) => {
@@ -172,8 +141,7 @@ describe('MCP catalog publication after cache-only changes', () => {
     await instance.initAll()
     await vi.advanceTimersByTimeAsync(250)
     published.mockClear()
-    const schemas = hoisted.cache[fingerprint(dormant)] as typeof cachedTool[]
-    schemas[0] = { ...cachedTool, description: 'updated lookup' }
+    known[0] = { ...cachedTool, description: 'updated lookup' }
     await instance.initAll()
     await vi.advanceTimersByTimeAsync(250)
     expect(published).toHaveBeenCalledOnce()

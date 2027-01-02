@@ -1,14 +1,9 @@
 // The first opening of a chat the host holds no history of: its page is told that
 // the history ended only by the server. Real host process, real sockets on both sides.
 import assert from 'node:assert/strict'
-import { EventEmitter, once } from 'node:events'
-import fs from 'node:fs'
-import { createServer } from 'node:http'
-import type { AddressInfo } from 'node:net'
-import os from 'node:os'
-import path from 'node:path'
+import { EventEmitter } from 'node:events'
 import { test } from 'node:test'
-import { WebSocket, WebSocketServer } from 'ws'
+import { openPage, runtimeHost, signIn } from './fixtures/runtime-host.js'
 import { startRuntimeProcess } from './fixtures/runtime-process.js'
 import { waitFrame } from './fixtures/runtime-protocol.js'
 
@@ -16,22 +11,7 @@ const CHAT = '00000000-0000-4000-8000-000000000001'
 const OTHER = '00000000-0000-4000-8000-000000000002'
 
 test('a chat that connects as it is opened is not called empty before its history comes', async t => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridgeweb-first-open-'))
-  const home = path.join(root, 'home'), tmp = path.join(root, 'tmp')
-  fs.mkdirSync(home); fs.mkdirSync(tmp)
-  const cleanup: Array<() => void | Promise<void>> = []
-  t.after(async () => {
-    for (const close of cleanup.reverse()) await close()
-    fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 })
-  })
-  const http = createServer((request, response) => { request.resume(); response.end('{"ok":true}') })
-  const upstream = new WebSocketServer({ server: http })
-  await new Promise<void>(resolve => http.listen(0, '127.0.0.1', resolve))
-  cleanup.push(async () => {
-    for (const socket of upstream.clients) socket.terminate()
-    await new Promise<void>(resolve => upstream.close(() => resolve()))
-    await new Promise<void>(resolve => http.close(() => resolve()))
-  })
+  const { root, home, tmp, cleanup, upstream, upstreamUrl } = await runtimeHost(t, 'first-open')
   // The server answers a resume when the test says so, and the first time without a history.
   const resumes: Array<{ chat: string; say(frame: object): void }> = [], events = new EventEmitter()
   upstream.on('connection', socket => socket.on('message', raw => {
@@ -46,16 +26,8 @@ test('a chat that connects as it is opened is not called empty before its histor
     return resumes.filter(one => one.chat === chat)[count - 1]!
   }
 
-  const runtime = await startRuntimeProcess(root, tmp, home, `ws://127.0.0.1:${(http.address() as AddressInfo).port}`, cleanup)
-  const { origin } = runtime.ready
-  const login = await fetch(origin + '/auth/login', { method: 'POST',
-    headers: { Origin: origin, 'Content-Type': 'application/json' }, body: JSON.stringify({ token: 'synthetic-workspace-token' }) })
-  const page = new WebSocket(origin.replace('http:', 'ws:') + '/bridge',
-    { headers: { Origin: origin, Cookie: login.headers.get('set-cookie')!.split(';')[0] } })
-  cleanup.push(() => page.terminate())
-  const frames: any[] = [], arrived = new EventEmitter()
-  page.on('message', raw => { frames.push(JSON.parse(raw.toString())); arrived.emit('frame') })
-  await once(page, 'open')
+  const runtime = await startRuntimeProcess(root, tmp, home, upstreamUrl, cleanup)
+  const { page, frames, events: arrived } = await openPage(await signIn(runtime.ready.origin), cleanup)
   let id = 0
   const send = (channel: string, ...args: unknown[]) => page.send(JSON.stringify({ kind: 'send', channel, args }))
   const invoke = async (channel: string, ...args: unknown[]) => {

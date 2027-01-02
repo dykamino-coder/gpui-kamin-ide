@@ -1,6 +1,8 @@
 import { askHost } from '../../lib/page-shown'
 import { installEngineSwitch } from '../../signals/engine-switch'
 import { activeTabId, pendingPick } from '../../signals/tabs'
+import { chatInView } from '../../signals/chat-in-view'
+import { sessionNames } from '../../signals/session-names'
 import { showToast } from '../../signals/toasts'
 import { beginQuestionSnapshot, cardTab, endQuestionSnapshot, settleQuestion, QUESTION_KINDS } from '../../signals/widgets'
 import { returnLeft, returnTyped } from '../../lib/question-leave'
@@ -16,14 +18,32 @@ import { storeRows } from './transcript'
 export function listenToWorkspace({ bridge, role }: ListenerPage): () => void {
   const browserWorkspace = !!vscodeApi.onHostMessage
 
-  let shownRecovery = ''
+  let toldRecovery = ''
+  let hasSnapshot = false
   let snapshotOf: string | undefined
-
+  let recovery: WorkspaceRecovery | undefined
+  /** Said once: the chats have their names and the open one is known by now. */
+  function tellRecovery(): void {
+    const report = JSON.stringify(recovery)
+    if (!recovery || report === toldRecovery) return
+    toldRecovery = report
+    const shown = chatInView.peek() ? activeTabId.peek() : null
+    const message = recoveryMessage(recovery, shown ?? undefined, chat => sessionNames.peek().get(chat))
+    if (message) showToast({ type: 'error', title: 'Not everything was opened again', message, duration: 0 })
+  }
   const unsubWorkspaceSnapshot = vscodeApi.onHostMessage?.((frame: unknown) => {
     const event = frame as { kind?: string; channel?: string; args?: unknown[] } | null
     if (event?.kind !== 'event') return
+    if (event.channel === 'workspace:recovery') {
+      // A page that has not its first snapshot yet gets it with that one.
+      if (!hasSnapshot) return
+      recovery = event.args?.[0] as WorkspaceRecovery
+      return tellRecovery()
+    }
     if (event.channel === 'workspace:snapshot-end') {
       if (snapshotOf) endUnanswered(snapshotOf)
+      hasSnapshot = true
+      tellRecovery()
       endQuestionSnapshot(card => returnTyped(cardTab(card), card.type, card.requestId))
       return returnLeft()
     }
@@ -32,12 +52,7 @@ export function listenToWorkspace({ bridge, role }: ListenerPage): () => void {
     // This page is new or its socket was lost: console output went by without it.
     consolesMissed()
     const active = event.args?.[1]
-    const recovery = event.args?.[2] as WorkspaceRecovery | undefined
-    const message = recovery && recoveryMessage(recovery)
-    if (message && message !== shownRecovery) {
-      shownRecovery = message
-      showToast({ type: 'error', title: 'Not everything was opened again', message, duration: 0 })
-    }
+    recovery = event.args?.[2] as WorkspaceRecovery | undefined
     pendingPick.value = null
     snapshotOf = typeof active === 'string' ? active : undefined
     if (snapshotOf) {

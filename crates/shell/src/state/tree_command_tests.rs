@@ -14,7 +14,7 @@ use smol::channel::Receiver;
 
 const PATH: &str = "C:/project/a.rs";
 const ROW: &str = "frow:C:/project/a.rs";
-struct Panel(Entity<RootView>);
+pub(super) struct Panel(pub(super) Entity<RootView>);
 
 impl Render for Panel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

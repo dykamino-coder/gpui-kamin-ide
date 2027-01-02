@@ -43,6 +43,27 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
+it('says each time that its console stands, once that is drawn', async () => {
+  const stands = vi.fn(), frames = async () => { for (let i = 0; i < 4; i++) await new Promise(done => requestAnimationFrame(done)) }
+  ;(window as { __kaminStands?: () => void }).__kaminStands = stands
+  const draws = () => act(() => root.querySelector('code')!.click())
+  start(true)
+  for (const times of [1, 2]) {
+    flip(true)
+    await frames()
+    expect(stands, 'its text is still to come').toHaveBeenCalledTimes(times - 1)
+    draws()
+    await frames()
+    expect(stands).toHaveBeenCalledTimes(times)
+    flip(false)
+  }
+  // Nothing to wait for: the words for it stand there.
+  act(() => { tabs.value = [{ id: 'ours', status: 'disconnected' } as never] })
+  flip(true)
+  await frames()
+  expect(stands).toHaveBeenCalledTimes(3)
+})
+
 it('changes even a background panel and preserves the feed, draft and question', () => {
   start(true)
   const feed = root.querySelector('article')!

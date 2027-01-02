@@ -15,6 +15,7 @@ import {
 import {
   askConsole, consolesHosted, holdColdOutput, noteConsolesMissed, noteConsoleWhole, restartColdOutput, setConsoleAsker,
 } from '../../signals/terminal-cold'
+import { consoleToCome } from '../../signals/console-drawn'
 import { terminalSnapshots } from '../../signals/terminal-snapshots'
 import { isClosedTab } from '../../signals/tab-connection-reconcile'
 import { hookDrivenTabs, type Activity } from './activity'
@@ -48,6 +49,8 @@ export function listenToTerminal({ bridge, promptDebounceTimers }: ListenerPage,
   // have started after it, or missed some of it.
   setConsoleAsker(tabId => askHost(() => bridge.attachConsole?.(tabId)))
   const unsubMissed = bridge.onOutputMissed?.(consolesMissed)
+  const shell = globalThis as typeof globalThis & { __kaminAwaits?: typeof consoleToCome }
+  shell.__kaminAwaits = consoleToCome
 
   // Batch PTY writes while ensuring hidden documents also advance the parser.
   const contexts = new Map<string, ConsoleContext>()
@@ -139,6 +142,7 @@ export function listenToTerminal({ bridge, promptDebounceTimers }: ListenerPage,
     page?.removeEventListener('visibilitychange', onVisibility)
     setTerminalDrawnReporter(null)
     setConsoleAsker(null)
+    delete shell.__kaminAwaits
     unsubMissed?.()
     unsubOutput()
     unsubExit()

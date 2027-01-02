@@ -2,11 +2,10 @@
 // answers when it speaks it, and refuses any other answer with a typed error
 // that names both revisions. One stdio fixture server per revision.
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { MCP_CLIENT_OFFER, MCP_HANDSHAKE_REVISIONS } from '@kamin/bridge-contracts/mcp-revisions'
-import type { McpServerState, TransportContext } from './context'
+import { connecting, tempDir } from './connecting.test-support'
 import { connectStdio } from './stdio'
 import { McpRevisionError } from './handshake'
 
@@ -28,39 +27,14 @@ rl.on('line', (line) => {
 })
 `
 
-const directories: string[] = []
-const states: McpServerState[] = []
-afterEach(() => {
-  for (const state of states.splice(0)) state.process?.kill()
-  for (const directory of directories.splice(0)) fs.rmSync(directory, { recursive: true, force: true })
-})
-
 function fixture(answer: string) {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mcp-revision-'))
-  directories.push(directory)
+  const directory = tempDir('mcp-revision-')
   const script = path.join(directory, 'server.cjs')
   const offerFile = path.join(directory, 'offer.json')
   fs.writeFileSync(script, SERVER)
-  const state = {
-    config: { id: 's', name: 'fixture', type: 'stdio', command: process.execPath, args: [script], enabled: true, env: { ANSWER: answer, OFFER_FILE: offerFile } },
-    status: 'connecting', tools: [], toolSchemas: new Map(), resources: [], resourceTemplates: [], prompts: [],
-    capabilities: {}, pendingRequests: new Map(), nextRequestId: 1, inputBuffer: '', testLog: [],
-  } as unknown as McpServerState
-  states.push(state)
-  const logs: string[] = []
-  const ctx = {
-    servers: new Map([['s', state]]),
-    appendLog: (_id: string, _level: string, msg: string) => logs.push(msg),
-    notifyChanged: () => {},
-    onToolsChanged: null,
-    handleServerMessage: (_id: string, msg: { id: number }) => {
-      const pending = state.pendingRequests.get(msg.id)
-      state.pendingRequests.delete(msg.id)
-      pending?.resolve(msg)
-    },
-  } as unknown as TransportContext
+  const connector = connecting({ type: 'stdio', command: process.execPath, args: [script], env: { ANSWER: answer, OFFER_FILE: offerFile } })
   const offer = () => JSON.parse(fs.readFileSync(offerFile, 'utf8')) as { protocolVersion: string; capabilities: Record<string, unknown> }
-  return { ctx, state, logs, offer }
+  return { ...connector, offer }
 }
 
 describe('MCP revision negotiation (client)', () => {

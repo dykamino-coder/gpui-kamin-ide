@@ -4,32 +4,11 @@
 // opens the conversation: it must hold every record of the transcript, once and
 // in order, while a second chat keeps working.
 import fs from 'node:fs'
-import { nodeSocketFactory } from '@kamin/bridge-client/node'
-import { SessionTab, type SessionTabPorts } from '@kamin/bridge-client/host'
+import { ports } from './client-tab.test-support'
+import { SessionTab } from '@kamin/bridge-client/host'
 import { afterEach, expect, it, vi } from 'vitest'
 import WebSocket from 'ws'
 import { chat, ENGINES, teach, type Engine } from './session-three-engines.test-support'
-
-const todos = { historyChanged: () => {}, restoreMirror: () => {}, nextSession: () => todos }
-const ports = {
-  socket: nodeSocketFactory(WebSocket as never),
-  generation: 0,
-  notices: { offerChoice: () => {}, closeChoice: () => {}, deliveryFailed: () => {} },
-  skills: async () => [],
-  helpCard: () => null,
-  permissionRules: () => ({}),
-  todos: () => todos,
-  workingDirectory: (cwd: string) => cwd,
-  commands: () => ({
-    action: () => undefined,
-    dispose: () => undefined,
-    receiveFrame: () => undefined,
-    reset: () => undefined,
-  }),
-  shells: { prewarm: async () => {}, snapshot: () => [], stop: () => {}, disposeAll: () => {} },
-  refreshComponents: async () => {},
-  journal: () => ({ id: async () => 'journal', pending: async () => [] }),
-} as unknown as SessionTabPorts<never>
 
 const opened: SessionTab<never>[] = []
 afterEach(() => {

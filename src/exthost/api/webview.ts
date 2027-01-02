@@ -6,6 +6,7 @@ import { type ClosedPage, deliverControlFrame, ownMessage } from "./webview-cont
 import { EarlyViewMessages } from "./webview-early.js"
 import { ViewOwnerKey } from "./webview-key.js"
 import { createModalPage, type ModalOptions } from "./webview-modal.js"
+import { Outdated } from "./webview-outdated.js"
 import { acceptSnapshot, deliverInOrder, deliverOwnedMessage, disposeMountedMessage, forgetExtensionViews, registerMountedProvider, resolveMountedProvider } from "./webview-owner.js"
 import type { PageHost } from "./webview-page.js"
 import { createEditorPanel } from "./webview-panel.js"
@@ -174,6 +175,10 @@ export class Webviews {
     const state = { html: "", visible: this.mountedViews.get(viewId) ?? true, revision: 0, refused: 0 }
     const thisWorkspaceRoots = (): readonly string[] => this.workspace.roots(viewId)
     let viewOptions: WebviewOptions = { localResourceRoots: roots.uris }
+    const outdated = new Outdated(
+      mark => { broadcast("kamin:webviewView:outdated", { ...identity, mark }) },
+      msg => webview.postMessage(msg), isCurrent,
+    )
     const webview = {
       get options(): WebviewOptions { return viewOptions },
       set options(value: WebviewOptions) {
@@ -206,6 +211,8 @@ export class Webviews {
       onDidReceiveMessage: recv.event,
       asWebviewUri: asWebviewUriFor(viewId),
       cspSource: WEBVIEW_CSP_SOURCE,
+      get outdated(): boolean { return outdated.get() },
+      set outdated(missed: boolean) { if (isCurrent()) outdated.set(missed) },
     }
     const view = {
       webview,
@@ -225,12 +232,14 @@ export class Webviews {
         this.mountedViews.set(viewId, visible)
         if (visible === state.visible) return
         state.visible = visible
+        if (visible) outdated.retry()
         state.refused = 0
         transportLog.warn("[webview] view visibility", JSON.stringify({ view: viewId, document: `${identity.generation}:${state.revision}`, visible }))
         onVisibility.fire()
       },
       fireDispose: () => {
         disposed = true
+        outdated.dispose()
         cancelResolve()
         this.closedPages.delete(stateKey)
         this.posts.purge(stateKey) // renderer already dropped this owner's iframe

@@ -1,10 +1,7 @@
+import { home } from '../conversation/chat-home.test-support'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-
-const holder = vi.hoisted(() => ({ dataDir: '' }))
-vi.mock('../stats/database/lifecycle', () => ({ getDataDir: () => holder.dataDir }))
+import { beforeEach, expect, it } from 'vitest'
 
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { nativeTranscriptPath } from '../conversation/native-paths'
@@ -18,7 +15,6 @@ import { noteLiveModelSwitch, peekModelSwitchNote, resetModelSwitchNoteCacheForT
 // `claude --resume` answers a transcript that does not end with an assistant's
 // row by sending `No response requested.` in the model's name.
 
-let home = ''
 let settingsDir = ''
 const context = { conversationId: 'c1', log: '' }
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
@@ -42,18 +38,9 @@ const switched = (n: number, to: 'claude' | 'codex') =>
   })
 
 beforeEach(() => {
-  home = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-held-'))
   settingsDir = path.join(home, 'session')
-  holder.dataDir = path.join(home, 'data')
-  vi.stubEnv('HOME', home)
-  vi.stubEnv('USERPROFILE', home)
   resetModelSwitchNoteCacheForTests()
 })
-afterEach(() => {
-  vi.unstubAllEnvs()
-  fs.rmSync(home, { recursive: true, force: true })
-})
-
 async function joined(...entries: JsonlEntry[]) {
   const seeded = await claudeContinuation.seed!(
     { engine: 'claude', settingsDir, model: null },

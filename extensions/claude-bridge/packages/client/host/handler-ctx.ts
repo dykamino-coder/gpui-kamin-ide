@@ -1,4 +1,5 @@
 import type { ChatHistoryStore } from './chat-history-store.js'
+import { copyEnd } from './chat-history-mirror.js'
 import type { ExtendedConnectionState } from '../session/tab-state.js'
 import type { HandlerCtx } from './handler-types.js'
 import type { TabEngine } from '../session/tab-engine.js'
@@ -60,6 +61,7 @@ export function createHandlerCtx(host: HandlerCtxHost): HandlerCtx {
     clearJsonlCache: () => history.clearJsonlCache(),
     noteTranscriptFingerprint: (head) => history.noteTranscriptFingerprint(head),
     historyId: () => history.historyId,
+    copyEnd: () => copyEnd(history),
     resetTranscriptMirror: () => {
       history.mirrorHead = null
       void history.mirror?.reset()

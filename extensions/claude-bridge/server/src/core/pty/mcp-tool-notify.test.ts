@@ -2,18 +2,10 @@
 // Covers the server side of INC-2026-0042 catalog delivery: capability,
 // GET SSE stream auth/ownership, list_changed on a semantic catalog change,
 // single-stream replacement, pending delivery and teardown cleanup.
+import { app, makeSession, mocks } from './user-tools-server.test-support'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { Hono } from 'hono'
-import type { PtySession, ToolDefinition } from '../types/pty'
+import type { ToolDefinition } from '../types/pty'
 
-const mocks = vi.hoisted(() => ({ sessions: new Map<string, unknown>(), emit: vi.fn() }))
-vi.mock('./session-manager', () => ({ getSession: (id: string) => mocks.sessions.get(id), sendMcpCall: vi.fn() }))
-vi.mock('./session-ws-sockets', () => ({ getSessionWs: vi.fn() }))
-vi.mock('./session-io', () => ({ sendToClient: vi.fn() }))
-vi.mock('../events/bus', () => ({ eventBus: { emit: mocks.emit } }))
-vi.mock('../logging', () => ({ debugLog: vi.fn(), warnLog: vi.fn(), errorLog: vi.fn() }))
-
-import { handleMcpGet, handleMcpRequest } from './mcp-http-handler'
 import { warnLog } from '../logging'
 import {
   KEEPALIVE_MS,
@@ -30,26 +22,7 @@ import {
   toolCatalogFingerprint,
 } from './mcp-tool-notify'
 
-const app = new Hono().post('/mcp/:sessionId', handleMcpRequest).get('/mcp/:sessionId', handleMcpGet)
 const decoder = new TextDecoder()
-
-function makeSession(id: string): PtySession {
-  const session = {
-    id,
-    mcpToken: `token-${id}`,
-    mcpInitialized: false,
-    mcpCallCount: 0,
-    mcpLastError: null,
-    mcpLog: [],
-    lastActivityAt: new Date(0),
-    registeredTools: [],
-    registeredResources: [],
-    registeredResourceTemplates: [],
-    registeredPrompts: [],
-  } as unknown as PtySession
-  mocks.sessions.set(id, session)
-  return session
-}
 
 function tool(
   name: string,

@@ -26,7 +26,7 @@ import { WarmPool } from './warm-pool'
 type ListenerKey<T> = { [K in keyof T]-?: NonNullable<T[K]> extends (...args: never[]) => void ? K : never }[keyof T]
 
 export class SessionsBridge {
-  private readonly pairs = new SessionPairs()
+  private readonly pairs = new SessionPairs(() => new Map(kaminide.sessions.all.map(({ id, name }) => [id, name])))
   private readonly indicators = new SessionIndicators(this.pairs.sessions)
   private readonly lastChoice = new Map<string, string>()
   /** Native sessions whose chat tab was closed. Only the user opening the
@@ -223,8 +223,8 @@ export class SessionsBridge {
   }
 
   /** The revealed views that missed session frames while hidden. */
-  resyncActive(views: readonly vscode.Webview[]): void {
-    if (!this.disposed) this.resync.request(views)
+  resyncActive(views: readonly vscode.Webview[], shown = false): void {
+    if (!this.disposed) this.resync.request(views, shown)
   }
 
   /** Drop the kamin↔tab mapping (+ hook-driven flag) for a tab we just tore
@@ -252,8 +252,8 @@ export class SessionsBridge {
     }
     for (const s of e.removed) this.closedSessions.delete(s.id)
     if (e.removed.length) this.drafts()?.prune()
+    this.pairs.renamed()
   }
-
 
   /** A tab closed (by anyone): drop its mapping and keep its session closed. */
   noteTabClosed(tabId: string): void {
@@ -336,7 +336,7 @@ export class SessionsBridge {
     if (!cfg.token) return
     const tm = this.host.getTabManager()
     const record = { ...nativeSessionRecord(s), ...this.newChats.choice(s) }
-    const tabId = openSessionRecord(tm, { serverUrl: cfg.serverUrl, token: cfg.token }, record, { toRead: userOpened, ...(beside ? { background: true, dormant: true } : {}) })
+    const tabId = this.pairs.opening(s.id, id => openSessionRecord(tm, { serverUrl: cfg.serverUrl, token: cfg.token }, record, { id, toRead: userOpened, ...(beside ? { background: true, dormant: true } : {}) }))
     // Legacy rows can share a conversation. A deduplicated resume returns
     // its existing tab without switching to it.
     const holder = this.pairs.sessions.get(tabId)

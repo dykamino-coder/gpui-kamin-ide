@@ -2,71 +2,14 @@ import { Button } from '../ui/Button'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { VNode } from 'preact'
 
-const f = vi.hoisted(() => ({
-  state: [] as unknown[],
-  cursor: 0,
-  bridge: {
-    changeModel: vi.fn(),
-    requestEngineModels: vi.fn(),
-    requestCodexModels: vi.fn(),
-    setDefaultEngine: vi.fn(),
-    newAgentSession: vi.fn(),
-    getConfig: vi.fn(),
-    openExternal: vi.fn(),
-  },
-}))
-vi.mock('preact/hooks', () => ({
-  useState: (initial: unknown) => {
-    const i = f.cursor++
-    if (!(i in f.state)) f.state[i] = initial
-    return [f.state[i], (value: unknown) => { f.state[i] = value }]
-  },
-  // Effects run during the render call; each test re-renders explicitly.
-  useEffect: (effect: () => void) => { effect() },
-  useLayoutEffect: () => {},
-  useRef: () => ({ current: null }),
-}))
-vi.mock('../../hooks/useBridge', () => ({ useBridge: () => f.bridge }))
-
-import { ModelDropdown } from './ModelDropdown'
+import { f, options, render, walk, type Option } from './model-menu.test-support'
 import { endEngineSwitch } from '../../signals/engine-switch'
 import { EngineIcon } from '../common/EngineIcon'
-import { DropdownOption } from './DropdownOption'
 import { activeTabId, tabs } from '../../signals/tabs'
-import {
-  catalogsLoading,
-  defaultEngine,
-  engineAuth,
-  engineCatalogs,
-  engines,
-  receiveAgentPreferences,
-  receiveEngineModels,
-  receiveLegacyModels,
-  serverListsEngines,
-} from '../../signals/agent'
+import { catalogsLoading, defaultEngine, engineAuth, engineCatalogs, engines, receiveAgentPreferences, receiveEngineModels, receiveLegacyModels, serverListsEngines } from '../../signals/agent'
 import { KNOWN_ENGINES, type AgentEngine, type TabInfo } from '@kamin/bridge-contracts/types'
 
-function render(): VNode<any> {
-  f.cursor = 0
-  return ModelDropdown() as VNode<any>
-}
-
-type Option = { icon: VNode<any>; name: string; description: string; selected: boolean; disabled?: boolean; onClick: () => void }
 type Row = { icon: VNode<any>; id: string; name: string; detail: string | null; current: string | null; children: unknown }
-
-function walk(node: unknown, visit: (v: VNode<any>) => void): void {
-  if (Array.isArray(node)) return node.forEach(n => walk(n, visit))
-  if (!node || typeof node !== 'object') return
-  const v = node as VNode<any>
-  visit(v)
-  walk(v.props?.children, visit)
-}
-
-function options(node: unknown): Option[] {
-  const found: Option[] = []
-  walk(node, v => { if (v.type === DropdownOption) found.push(v.props) })
-  return found
-}
 
 /** The first-level rows: one per engine, then the main-agent row. */
 function rows(node: VNode<any>): Row[] {
@@ -109,7 +52,6 @@ function tab(engine: AgentEngine, model: string, extra: Record<string, unknown> 
 
 function reset(): void {
   endEngineSwitch('t1') // a switch a test started is not the next test's
-  f.state = []
   for (const fn of Object.values(f.bridge)) fn.mockReset()
   engines.value = KNOWN_ENGINES
   engineCatalogs.value = {}

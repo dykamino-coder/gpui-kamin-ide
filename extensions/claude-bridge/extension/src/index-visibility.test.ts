@@ -3,16 +3,18 @@ import type { WebviewViewProvider } from 'vscode'
 import { activate } from './index'
 import manifest from '../../../../builtin-extensions/claude-bridge/package.json'
 
-const { providers, visible, reply, warn, stalled, recovering } = vi.hoisted(() => ({
+const { providers, visible, reply, warn, close, stalled, recovered, recovering } = vi.hoisted(() => ({
   warn: vi.fn(),
+  close: vi.fn(),
   stalled: vi.fn(),
+  recovered: vi.fn(),
   recovering: vi.fn(),
   providers: new Map<string, WebviewViewProvider>(),
   visible: vi.fn(),
   reply: vi.fn(),
 }))
 vi.mock('vscode', () => ({
-  window: { showWarningMessage: warn, registerWebviewViewProvider: (id: string, p: WebviewViewProvider) => providers.set(id, p) },
+  window: { registerWebviewViewProvider: (id: string, p: WebviewViewProvider) => providers.set(id, p) },
   commands: { registerCommand: vi.fn() },
   Uri: { joinPath: vi.fn() },
 }))
@@ -21,7 +23,7 @@ vi.mock('@kaminide/host-compat', () => ({ ipcMain: { handle: vi.fn() } }))
 vi.mock('@kamin/bridge-host/main/mcp/tools/shell-prewarm', () => ({}))
 vi.mock('@kamin/bridge-host/main/mcp/tools/shell-output', () => ({ sweepOutputDirectory: vi.fn() }))
 vi.mock('@kamin/bridge-host/main/notifications/toast-window', () => ({
-  configureOwnedNotices: vi.fn(), configureTransientNotice: vi.fn(),
+  configureOwnedNotices: vi.fn(), configureTransientNotice: vi.fn(), showOwnedNotice: warn, closeOwnedNotices: close,
 }))
 vi.mock('@kamin/bridge-host/main/config/store', () => ({ ConfigStore: { open: async () => ({}) } }))
 vi.mock('./bridge-host', () => ({
@@ -30,6 +32,7 @@ vi.mock('./bridge-host', () => ({
     getMcpManager() {}
     getConfigStore() { return { get: () => ({}), onDidChange: () => () => {} } }
     setResyncStalledHandler = stalled
+    setResyncRecoveredHandler = recovered
     isResyncStalled = recovering
     setResyncHandler() {}
     setWebviewVisible = visible
@@ -87,11 +90,19 @@ it('names the stalled tools panel, keeps one warning open and reloads only a sti
   const first = notify(webview)
   await notify(webview)
   expect(warn).toHaveBeenCalledOnce()
-  expect(warn).toHaveBeenCalledWith(`The Bridge ${title} panel is not responding.`, 'Reload')
+  expect(warn).toHaveBeenCalledWith(`panel/${id}`, 'warning', `The Bridge ${title} panel is not responding.`, ['Reload'])
+  const caughtUp = recovered.mock.calls.at(-1)![0]
+  caughtUp({})
+  expect(close, 'another panel').not.toHaveBeenCalled()
+  caughtUp(webview)
+  expect(close, 'the warning leaves the screen by itself').toHaveBeenCalledWith(`panel/${id}`)
   recovering.mockReturnValue(false)
   respond('Reload')
   await first
   expect(webview.html).toBe('')
+  close.mockClear()
+  caughtUp(webview)
+  expect(close, 'nothing to close').not.toHaveBeenCalled()
   recovering.mockReturnValue(true)
   warn.mockResolvedValue('Reload')
   await notify(webview)

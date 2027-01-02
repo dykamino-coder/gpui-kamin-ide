@@ -50,3 +50,31 @@ it("a hidden page that is not kept refuses at once", async () => {
     expect(sent).toEqual([])
   } finally { views.dispose() }
 })
+
+it("an outdated page is told of to the program, and ends it itself, behind what it missed", async () => {
+  const marks: unknown[] = []
+  const posts: unknown[] = []
+  const views = new Webviews((channel, value) => {
+    if (channel === "kamin:webviewView:outdated") marks.push((value as { id: string; mark: number }).id, (value as { mark: number }).mark)
+    if (channel === "kamin:webview:post") for (const { msg } of (value as { batch: { msg: unknown }[] }).batch) posts.push(msg)
+    return true
+  })
+  let webview!: Page & { outdated: boolean }
+  views.registerWebviewViewProvider("chat", { resolveWebviewView(view) { webview = (view as { webview: typeof webview }).webview } },
+    "/audit", "audit.owner", undefined, true)
+  try {
+    views.resolveView("chat")
+    webview.html = "page"
+    webview.outdated = false
+    expect(webview.outdated).toBe(false)
+    webview.outdated = true
+    webview.outdated = true
+    expect(marks).toEqual(["chat", 1])
+    void webview.postMessage("missed")
+    webview.outdated = false
+    await vi.waitFor(() => { expect(posts).toEqual(["missed", { __kaminCurrent: 1 }]) })
+    views.disposeFromRenderer("chat")
+    webview.outdated = true
+    expect(marks, "a page that is gone has no picture").toEqual(["chat", 1])
+  } finally { views.dispose() }
+})

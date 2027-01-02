@@ -1,6 +1,6 @@
-import { afterEach, expect, it } from 'vitest'
-import { appendFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { journal, memoryStore } from './paged-index.test-support'
+import { expect, it } from 'vitest'
+import { appendFile, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { inflateSync } from 'node:zlib'
 import { DuckDBInstance } from '@duckdb/node-api'
@@ -14,11 +14,6 @@ import { HISTORY_PAGE_RECORDS, readHistoryPage } from './jsonl-page'
 import { partsOf } from './jsonl-watcher.test-support'
 import { ConversationCostPublisher } from './conversation-cost-publisher'
 import { CHECKPOINT_BYTES, PagedIndexCache } from './paged-index-cache'
-
-const dirs: string[] = []
-afterEach(async () => {
-  for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true })
-})
 
 const line = (entry: object) => JSON.stringify(entry) + '\n'
 const prompt = line({ type: 'user', uuid: 'prompt', message: { content: 'PRIVATE_PROMPT' } })
@@ -58,24 +53,6 @@ const receipt = line({
   toolUseResult: { status: 'completed', agentId: 'explorer' },
 })
 const pad = () => line({ type: 'progress', uuid: 'fill', data: 'x'.repeat(CHECKPOINT_BYTES) })
-async function journal(text: string) {
-  const dir = await mkdtemp(join(tmpdir(), 'bridge-index-'))
-  dirs.push(dir)
-  const file = join(dir, 'journal.jsonl')
-  await writeFile(file, text)
-  return file
-}
-
-function memoryStore() {
-  let data: Buffer | undefined
-  return {
-    valid: () => true,
-    read: async () => data,
-    write: async (bytes: Buffer) => {
-      data = bytes
-    },
-  }
-}
 
 async function scan(file: string, store?: PagedIndexStore, version = 'v1', waitForWrite = false) {
   const session = {} as PtySession

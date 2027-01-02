@@ -26,6 +26,7 @@ export {
   matchSubmissionQueue,
   queueRowIdentity,
   queueWatermark,
+  typedCommand,
   type LocalQueueItem,
   type QueueEntry,
 } from './submission-match.js'

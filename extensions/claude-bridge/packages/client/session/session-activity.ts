@@ -1,3 +1,7 @@
+/** The person's Stop of the running turn. `asked`: on its way, or arrived; `lost`:
+ *  its connection went, and nobody knows yet; `missed`: the agent works on without it. */
+export type TurnStopState = 'asked' | 'lost' | 'missed'
+
 /** One activity update as the host hands it to the page (session:activity). */
 export interface SessionActivityUpdate {
   hookDriven: boolean
@@ -7,6 +11,8 @@ export interface SessionActivityUpdate {
   waiting?: boolean
   lastMessage?: string
   pluginsPending?: boolean
+  /** The chat is back, and `isWorking` is from before: its server has not said yet. */
+  unconfirmed?: true
   hibernation?: 'asleep' | 'waking' | 'awake'
   /** Whether the Claude CLI answers Bridge; null: it does again. `since` is by
    *  the client's clock. Only a tab's page gets it (host/tab-activity.ts). */

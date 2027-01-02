@@ -62,6 +62,20 @@ describe('a turn the person stopped', () => {
     expect(ends).toEqual(['interrupted', 'completed'])
   })
 
+  it('a stop lost with its connection stops nothing: the turn that works on is told as finished', () => {
+    const ends: string[] = []
+    const idle = new SessionIdleTracker((_title, status) => ends.push(status))
+    idle.track('', true, true)
+    idle.stopped()
+    idle.armSettle() // the chat is connected again
+    idle.noteReplayComplete()
+    idle.track('', true, true) // what its server says of it then
+    vi.advanceTimersByTime(30_000)
+    idle.track('', false, true)
+    settleIdle()
+    expect(ends).toEqual(['completed'])
+  })
+
   it('a message sent right after the stop is a turn of its own', () => {
     const ends: string[] = []
     const idle = new SessionIdleTracker((_title, status) => ends.push(status))

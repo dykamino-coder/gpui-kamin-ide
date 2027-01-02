@@ -53,7 +53,7 @@ const CLIENT_FRAME_FIELDS: { readonly [T in ClientMessage['type']]: Fields } = {
   'history:read': { token: 'string', conversationId: 'string', history: 'object' },
   'session:end': { handoff: 'boolean', leaving: 'boolean' },
   'session:input': { data: 'string' },
-  'session:interrupt': {},
+  'session:interrupt': { stopId: 'string' },
   'session:resize': { cols: 'number', rows: 'number' },
   'session:drawn': { total: 'number' },
   'session:console-request': {},

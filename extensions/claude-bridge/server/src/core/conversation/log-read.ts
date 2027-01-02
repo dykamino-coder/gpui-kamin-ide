@@ -55,7 +55,7 @@ export function visitLinesBackwards(
 
 /** A line can span many chunks (a picture is one of several megabytes): its parts
  *  wait in a list and are joined once, when its beginning is read. */
-function scanBackwards(fd: number, size: number, visit: (line: string) => boolean): void {
+export function scanBackwards(fd: number, size: number, visit: (line: string) => boolean): void {
   let pos = size
   let parts: Buffer[] = []
   const joined = (first: Buffer): string => {

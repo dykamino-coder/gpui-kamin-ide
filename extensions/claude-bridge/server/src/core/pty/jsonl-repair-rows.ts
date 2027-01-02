@@ -1,4 +1,5 @@
 // What one transcript record is to the resume repair (jsonl-repair.ts).
+import type { FailedTurn } from '../conversation/notices-file'
 import { LEGACY_AGENT_ENGINE } from '../engine/engines'
 
 export type Entry = {
@@ -9,6 +10,11 @@ export type Entry = {
   parentUuid?: unknown
   isCompactSummary?: unknown
   isAbortedMidStream?: unknown
+  isApiErrorMessage?: unknown
+  isSidechain?: unknown
+  error?: unknown
+  timestamp?: unknown
+  sessionId?: unknown
   message?: { id?: unknown; model?: unknown; stop_reason?: unknown; content?: unknown }
 }
 
@@ -69,6 +75,21 @@ export function isBrokenAssistant(e: Entry | null): boolean {
 
 const blocks = (e: Entry): { type?: unknown; id?: unknown; tool_use_id?: unknown }[] =>
   Array.isArray(e.message?.content) ? (e.message.content as { type?: unknown }[]).filter(Boolean) : []
+
+/** Why a turn failed, in the CLI's own words: for the reader, never for a request. */
+export function failedTurn(e: Entry): FailedTurn | undefined {
+  if (e.isApiErrorMessage !== true || e.isSidechain === true || typeof e.uuid !== 'string') return undefined
+  const content = e.message?.content
+  const text =
+    typeof content === 'string'
+      ? content
+      : blocks(e)
+          .map((b) => (b as { text?: string }).text ?? '')
+          .join('\n')
+  if (!text.trim()) return undefined
+  const parentUuid = typeof e.parentUuid === 'string' ? e.parentUuid : null
+  return { uuid: e.uuid, parentUuid, timestamp: e.timestamp, sessionId: e.sessionId, error: e.error, text }
+}
 
 /** The tool calls an assistant record makes. */
 export function toolCallIds(e: Entry): string[] {

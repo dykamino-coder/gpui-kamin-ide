@@ -52,7 +52,8 @@ export async function fixture(t: TestContext) {
   const sent = () => wires.filter(f => f.type === 'session:submitText').map(f => f.submissionId)
   const wire = (id: string) => waitFrame(wires, events, f => f.submissionId === id, 'upstream ' + id)
 
-  async function start() {
+  /** `resumes`: the chat on the screen is the one of the fixture, which asks for its session. */
+  async function start({ resumes = true } = {}) {
     const at = wires.length
     const { ready, child, exited } = await startRuntimeProcess(root, tmp, home, url, cleanup)
       .catch(error => { throw new Error('Host startup failed before readiness', { cause: error }) })
@@ -81,7 +82,7 @@ export async function fixture(t: TestContext) {
     const message = (id: string) => send('pty-submit-text', tab, id, id, id === 'one' ? original : undefined)
     const receipt = (id: string, state: string) => wait(f => f.channel === 'session:submission' &&
       f.args[1].id === id && f.args[1].state === state, id + ' ' + state)
-    const resume = await waitFrame(wires, events, f => wires.indexOf(f) >= at && f.type === 'session:resume', 'resume')
+    const resume: any = resumes ? await waitFrame(wires, events, f => wires.indexOf(f) >= at && f.type === 'session:resume', 'resume') : {}
     const reply = (data: object) => resume.peer.send(JSON.stringify({ type: 'session:submission', sessionId: 'session', ...data }))
     async function connect(known: string[] = [], receiptWindow = 'generation', closeReceipt = false) {
       resume.peer.send(JSON.stringify({ type: 'session:created', sessionId: 'session', sessionEndProtocol: closeReceipt ? 1 : undefined }))

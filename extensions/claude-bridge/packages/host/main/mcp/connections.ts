@@ -168,8 +168,8 @@ export class Connections {
     // An explicit connect may follow a repair of the path or the config: it gets one fair try.
     state.permanentFailure = undefined
     ctx.notifyChanged()
-    logStart(ctx, id, state)
     try {
+      logStart(ctx, id, state)
       await openTransport(ctx, id, state, signal)
       if (over()) return teardownServer(state)
       state.status = 'connected'

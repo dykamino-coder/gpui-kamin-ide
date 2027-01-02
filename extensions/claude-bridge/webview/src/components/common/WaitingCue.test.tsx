@@ -38,3 +38,35 @@ it('counts anew when nothing waited in between', async () => {
   await act(() => render(<Then />, root))
   expect(quiet()).toBe('400ms')
 })
+
+it('stands at one place of the column, whatever the input leaves of it', async () => {
+  let laidOut: (() => void) | undefined
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(run: () => void) { laidOut = run }
+    observe() {}
+    disconnect() { laidOut = undefined }
+  })
+  const column = document.createElement('div')
+  column.setAttribute('data-chat-column', '')
+  column.style.setProperty('--wait-foot', '100px')
+  document.body.append(column)
+  await act(() => render(<Then />, column))
+  const box = column.firstElementChild as HTMLElement, sign = box.firstElementChild as HTMLElement
+  box.style.setProperty('--wait-foot', '100px')
+  Object.defineProperty(sign, 'offsetHeight', { value: 100 })
+  let feed = 0
+  column.getBoundingClientRect = () => ({ top: 0, height: 1000 }) as DOMRect
+  box.getBoundingClientRect = () => ({ top: 60, height: feed }) as DOMRect
+  const centre = (height: number) => {
+    feed = height
+    laidOut!()
+    return 60 + height / 2 + parseFloat(sign.style.top)
+  }
+  expect([centre(800), centre(780), centre(600)]).toEqual([450, 450, 450])
+  // With less room than that it keeps clear of the input.
+  expect(centre(300)).toBe(310)
+  await act(() => render(null, column))
+  expect(laidOut).toBeUndefined()
+  column.remove()
+  vi.unstubAllGlobals()
+})

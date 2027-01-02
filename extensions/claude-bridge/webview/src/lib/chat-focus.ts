@@ -79,11 +79,21 @@ export function writerChanged(): void {
   (window as Window & { __kaminLine?: () => void }).__kaminLine?.()
 }
 
+const nothingOver = (): boolean => !document.querySelector('[aria-modal="true"]') &&
+  ![...document.querySelectorAll('[role="dialog"], [role="menu"]')].some(open => !open.closest('[inert]'))
+
 export function writerFree(): boolean {
+  return !available(document.activeElement) && nothingOver()
+}
+
+/** A press on the text or on a button of the chat leaves the keyboard without a
+ * line. The next letter is for this chat all the same, and comes after its key
+ * to the line that has the keyboard then. Space scrolls and presses a button. */
+function strayLetter(event: KeyboardEvent): void {
+  if (!letter(event) || event.key === ' ' || event.defaultPrevented || event.isComposing) return
   const at = document.activeElement
-  if (available(at)) return false
-  return !document.querySelector('[aria-modal="true"]') &&
-    ![...document.querySelectorAll('[role="dialog"], [role="menu"]')].some(open => !open.closest('[inert]'))
+  if (available(at) && (!at.closest('[data-chat-column]') || at.matches('input,textarea,select,[contenteditable=true]'))) return
+  if (nothingOver()) chatWriter()?.focus({ preventScroll: true })
 }
 
 export function returnTarget(before: Element | null): HTMLElement | null {
@@ -144,12 +154,14 @@ export function listenForChatReturn(): () => void {
   }
   document.addEventListener('pointerdown', recordWriter, true)
   document.addEventListener('input', recordWriter, true)
+  document.addEventListener('keydown', strayLetter)
   window.addEventListener('kamin-put-text', put)
   window.addEventListener('kamin-find-writer', find)
   window.addEventListener('kamin-resume-chat', resume)
   return () => {
     document.removeEventListener('pointerdown', recordWriter, true)
     document.removeEventListener('input', recordWriter, true)
+    document.removeEventListener('keydown', strayLetter)
     window.removeEventListener('kamin-put-text', put)
     window.removeEventListener('kamin-find-writer', find)
     window.removeEventListener('kamin-resume-chat', resume)

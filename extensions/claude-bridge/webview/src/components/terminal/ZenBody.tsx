@@ -9,6 +9,7 @@ import { useConsoleSession } from './console-session'
 import { noteConsolesMissed } from '../../signals/terminal-cold'
 import { useBridge } from '../../hooks/useBridge'
 import { choseField, writerChanged } from '../../lib/chat-focus'
+import { useStandsAgain } from '../../lib/chat-stands'
 import { askHost } from '../../lib/page-shown'
 import { TerminalContainer } from './TerminalContainer'
 import styles from './ZenBody.module.css'
@@ -68,6 +69,8 @@ function CanvasBody({ tabId, feed, children }: Body) {
       giveUp(false)
     }
   }, [comes, tabId])
+  // What stands in for a console that has yet to start is there at once.
+  useStandsAgain(showConsole && (!live || ready || log || late))
   const none = !!reason || log || late
   useEffect(() => {
     if (showConsole && !comes || none) writerChanged()

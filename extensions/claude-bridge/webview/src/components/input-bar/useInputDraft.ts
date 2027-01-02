@@ -1,7 +1,7 @@
 // The textarea is a projection. Async writers address the same owned repository.
 import { useLayoutEffect, useCallback } from 'preact/hooks'
 import { pendingAttachments } from '../../signals/ui'
-import { inputDraftPort } from '../../lib/input-draft-port'
+import { draftTab, inputDraftPort } from '../../lib/input-draft-port'
 import { composing, earlyText, noteEarly } from '../../lib/early-draft'
 import { bindOwnedDraft, draftOwner, flushOwnedDraft, resetOwnedDraft, retainOwnedDrafts, writeDraft } from '../../lib/draft-owner'
 import { tabs } from '../../signals/tabs'
@@ -21,7 +21,10 @@ export function useInputDraft({ tabId, textareaRef, setHasText }: Args): { clear
     let loaded = false
     // The stored draft may take a moment. The input is the person's meanwhile.
     const previous = el?.value
-    if (el) el.value = earlyText(tabId)
+    if (el) {
+      draftTab.set(el, tabId)
+      el.value = earlyText(tabId)
+    }
     // The field still has the height of the chat that stood here before.
     let unfit = el?.value !== previous
     const restored = (): void => {
@@ -69,6 +72,7 @@ export function useInputDraft({ tabId, textareaRef, setHasText }: Args): { clear
       flushOwnedDraft(owner)
       unbind(); unsubscribe()
       el?.removeEventListener('input', typed)
+      if (el) draftTab.set(el, null)
       el?.removeEventListener('compositionstart', word)
       el?.removeEventListener('compositionend', word)
       window.removeEventListener('pagehide', persist, true)

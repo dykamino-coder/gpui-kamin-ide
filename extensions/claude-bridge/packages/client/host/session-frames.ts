@@ -25,6 +25,24 @@ function pickAfterEnd(ctx: ReadyHandlerCtx, error: string): void {
   if (ctx.leavesEngine?.() && !ctx.pickGoesOn?.()) switchRefused(ctx, error)
 }
 
+/** A server that does not end its replay with `session:open-requests`. */
+const REPLAY_MS = 1000
+
+/** Before the page sees the chat connected: the turn it remembers is not known to run. */
+function workReturned(ctx: ReadyHandlerCtx, sessionId: string, lastStop?: string | null): void {
+  ctx.activity?.stop.back(lastStop)
+  const update = ctx.activity?.returned(sessionId)
+  if (!update) return
+  emitPageEvent(ctx.window.webContents, 'session:activity', ctx.tabId, update)
+  // A server that names the last Stop also says when it has sent all: it is waited for.
+  if (lastStop === undefined) setTimeout(() => workSettled(ctx, true), REPLAY_MS)
+}
+
+export function workSettled(ctx: ReadyHandlerCtx, silent = false): void {
+  const update = ctx.activity?.settled(silent)
+  if (update) emitPageEvent(ctx.window.webContents, 'session:activity', ctx.tabId, update)
+}
+
 /** Handles a session lifecycle frame; false when the frame is not one. */
 export function sessionFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean {
   const rules = ctx.rules
@@ -55,6 +73,7 @@ export function sessionFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean {
         emitPageEvent(ctx.window.webContents, 'session:activity', ctx.tabId, idle)
         ctx.notifyActivity(false, true)
       }
+      if (msg.reattached) workReturned(ctx, msg.sessionId, msg.lastStop)
       const inputBytes = (msg as { inputBytes?: unknown }).inputBytes
       ctx.setState({
         status: 'authenticated',

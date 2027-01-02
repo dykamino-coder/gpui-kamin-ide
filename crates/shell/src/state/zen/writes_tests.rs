@@ -29,6 +29,8 @@ fn canvas(
     cx: &mut TestAppContext,
     run: impl FnOnce(&mut RootView, &Queue, &mut Window, &mut Context<RootView>),
 ) {
+    // A tab that another test has given the keyboard would take the letters.
+    let _scope = crate::ui::focus_ring::test_scope::isolate(cx);
     cx.update(gpui_component::init);
     let (tx, rx) = smol::channel::unbounded();
     let root = cx.new(|cx| RootView::initial_state(tx, cx));
@@ -300,15 +302,15 @@ fn a_card_higher_than_the_window_shows_its_line() {
 }
 struct Canvas {
     root: gpui::FocusHandle,
-    page: gpui::FocusHandle,
+    page: Option<gpui::FocusHandle>,
     drawn: bool,
 }
 
 impl Render for Canvas {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let page = self
-            .drawn
-            .then(|| div().track_focus(&self.page).size_full());
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::state::frame::focus::keep_keys(&self.root, window, cx);
+        let page = self.page.as_ref().filter(|_| self.drawn);
+        let page = page.map(|page| div().track_focus(page).size_full());
         let root = div().track_focus(&self.root).size_full();
         root.child(own_text(&self.root, false)).children(page)
     }
@@ -323,7 +325,7 @@ fn the_window_hears_text_once_the_page_with_the_keyboard_is_off_the_screen(
         let (root, page) = (cx.focus_handle(), cx.focus_handle());
         own_keys(&root, cx);
         window.focus(&page, cx);
-        let drawn = true;
+        let (page, drawn) = (Some(page), true);
         Canvas { root, page, drawn }
     });
     let number = held::await_recipient();
@@ -339,6 +341,16 @@ fn the_window_hears_text_once_the_page_with_the_keyboard_is_off_the_screen(
     cx.run_until_parked();
     cx.simulate_input("b");
     assert_eq!(held::waiting(), "b");
+    // Its chat is closed: nothing is left of the page.
+    view.update(cx, |view, cx| {
+        view.page = None;
+        cx.notify();
+    });
+    cx.run_until_parked();
+    view.update(cx, |_, cx| cx.notify());
+    cx.run_until_parked();
+    cx.simulate_input("c");
+    assert_eq!(held::waiting(), "bc");
     held::recipient(number, None);
 }
 

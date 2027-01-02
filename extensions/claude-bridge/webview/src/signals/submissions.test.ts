@@ -27,6 +27,29 @@ beforeEach(() => {
   modCapabilities.value = new Map()
 })
 afterEach(() => vi.restoreAllMocks())
+/** The chat's transcript is this one prompt. */
+function transcript(uuid: string, _ord: number, content: string): void {
+  jsonlEntriesByTab.value = new Map([['tab', [{ type: 'user', uuid, _ord, message: { role: 'user', content } }]]])
+}
+
+/** A `/compact` the CLI turned down, and how its sender's page holds it. */
+function refusedCompact(id: string, snapshot: boolean) {
+  const refusal = {
+    id,
+    text: '/compact',
+    state: 'cancelled' as const,
+    rejected: true,
+    snapshot,
+    warning: 'Nothing to compact',
+  }
+  const shown = () =>
+    submissions
+      .peek()
+      .get('tab')
+      ?.find((item) => item.id === id)
+  return { refusal, shown }
+}
+
 describe('submission transcript identity', () => {
   it.each([true, false].flatMap((local) => [true, false].map((snapshot) => ({ local, snapshot }))))(
     'browser draft and notification share the live outcome decision: %j',
@@ -57,19 +80,7 @@ describe('submission transcript identity', () => {
         ready: () => true,
       })
       const id = local ? optimisticSubmission('tab', '/compact') : 'observer'
-      const refusal = {
-        id,
-        text: '/compact',
-        state: 'cancelled' as const,
-        rejected: true,
-        snapshot,
-        warning: 'Nothing to compact',
-      }
-      const shown = () =>
-        submissions
-          .peek()
-          .get('tab')
-          ?.find((item) => item.id === id)
+      const { refusal, shown } = refusedCompact(id, snapshot)
       expect(shouldToastDelivery(refusal, shown())).toBe(local && !snapshot)
       receiveSubmission('tab', refusal)
       await editing
@@ -184,7 +195,7 @@ describe('submission transcript identity', () => {
     receiveSubmission('tab', { ...asked, state: 'sending' })
     expect(rows()).toEqual(['/btw what is this'])
     receiveSubmission('tab', { ...asked, state: 'sending', localResponse: '' })
-    expect(rows()).toEqual(['/btw what is this', ''])
+    expect(rows()).toEqual(['/btw what is this'])
     receiveSubmission('tab', { ...asked, state: 'sending', localResponse: 'A te' })
     expect(rows()).toEqual(['/btw what is this', 'A te'])
     receiveSubmission('tab', { ...asked, state: 'read', committed: true, localResponse: 'A test' })
@@ -253,19 +264,7 @@ describe('submission transcript identity', () => {
     ({ local, snapshot }) => {
       storage.removeItem('input-draft:tab')
       const id = local ? optimisticSubmission('tab', '/compact') : 'other-client'
-      const refusal = {
-        id,
-        text: '/compact',
-        state: 'cancelled' as const,
-        rejected: true,
-        snapshot,
-        warning: 'Nothing to compact',
-      }
-      const shown = () =>
-        submissions
-          .peek()
-          .get('tab')
-          ?.find((item) => item.id === id)
+      const { refusal, shown } = refusedCompact(id, snapshot)
       expect(shouldToastDelivery(refusal, shown())).toBe(local && !snapshot)
       receiveSubmission('tab', refusal)
       expect(storage.getItem('input-draft:tab')).toBe(local && !snapshot ? '/compact' : null)
@@ -446,7 +445,7 @@ describe('submission transcript identity', () => {
     expect(pendingSubmissionRows([], submissions.value.get('tab')!).map((row) => row.submissionId)).toEqual(['another'])
   })
 
-  it('ends the queue item of a command the engine declined, and toasts its reason once', () => {
+  it('takes away the sent row of a command the engine declined, and toasts its reason once', () => {
     const shownFor = (id: string) =>
       submissions
         .peek()
@@ -459,7 +458,8 @@ describe('submission transcript identity', () => {
       state: 'fallback',
       cancelable: false,
     })
-    expect(localQueue.value.get('tab')?.map((item) => item.id)).toEqual([id])
+    const rows = () => pendingSubmissionRows([], submissions.peek().get('tab')!).map((row) => row.submissionId)
+    expect(rows()).toEqual([id])
     const declined = {
       id,
       text: '/compact',
@@ -468,6 +468,7 @@ describe('submission transcript identity', () => {
     }
     expect(shouldToastDelivery(declined, shownFor(id))).toBe(true)
     receiveSubmission('tab', declined)
+    expect(rows()).toEqual([])
     expect(localQueue.value.has('tab')).toBe(false)
     expect(shouldToastDelivery(declined, shownFor(id))).toBe(false)
     // A waiting reason on a queued message stays on its badge.
@@ -476,13 +477,13 @@ describe('submission transcript identity', () => {
     ).toBe(false)
   })
 
-  it('clears localQueue when a fallback slash command settles as read, uncertain, or committed', () => {
+  it('clears localQueue when a fallback slash command of another view settles as read, uncertain, or committed', () => {
     for (const outcome of [
       { state: 'read' as const },
       { state: 'uncertain' as const, warning: 'unconfirmed' },
       { state: 'fallback' as const, committed: true },
     ]) {
-      const id = optimisticSubmission('tab', '/compact')
+      const id = crypto.randomUUID()
       receiveSubmission('tab', {
         id,
         text: '/compact',
@@ -506,19 +507,7 @@ describe('submission transcript identity', () => {
     receiveSubmission('tab', receipt)
     expect(localQueue.value.get('tab')?.map((item) => item.id)).toEqual(['fallback'])
     expect(pendingSubmissionRows([], submissions.value.get('tab')!)).toEqual([])
-    jsonlEntriesByTab.value = new Map([
-      [
-        'tab',
-        [
-          {
-            type: 'user',
-            uuid: 'accepted',
-            _ord: 1,
-            message: { role: 'user', content: 'queued message' },
-          },
-        ],
-      ],
-    ])
+    transcript('accepted', 1, 'queued message')
     reconcileQueueWithEntries('tab')
     expect(localQueue.value.has('tab')).toBe(false)
     receiveSubmission('tab', receipt)
@@ -526,19 +515,7 @@ describe('submission transcript identity', () => {
   })
 
   it('drops a /resume queue item on its server completion receipt, though the view moved to another transcript', () => {
-    jsonlEntriesByTab.value = new Map([
-      [
-        'tab',
-        [
-          {
-            type: 'user',
-            uuid: 'old',
-            _ord: 40,
-            message: { role: 'user', content: 'before clear' },
-          },
-        ],
-      ],
-    ])
+    transcript('old', 40, 'before clear')
     const id = 'resume-1'
     const text = '/resume 0b6e1f1c-5a8a-4c4e-9d43-3f6a3c1f2b10'
     receiveSubmission('tab', {
@@ -550,19 +527,7 @@ describe('submission transcript identity', () => {
     })
     expect(localQueue.value.get('tab')?.map((item) => item.id)).toEqual([id])
     // The resumed transcript: older rows, below the old watermark, no /resume row.
-    jsonlEntriesByTab.value = new Map([
-      [
-        'tab',
-        [
-          {
-            type: 'user',
-            uuid: 'resumed',
-            _ord: 3,
-            message: { role: 'user', content: 'hello one' },
-          },
-        ],
-      ],
-    ])
+    transcript('resumed', 3, 'hello one')
     reconcileQueueWithEntries('tab')
     expect(localQueue.value.get('tab')?.map((item) => item.id)).toEqual([id])
     receiveSubmission('tab', {
@@ -597,19 +562,7 @@ describe('submission transcript identity', () => {
   })
 
   it('restores the host cursor and leaves acceptance to the host', () => {
-    jsonlEntriesByTab.value = new Map([
-      [
-        'tab',
-        [
-          {
-            type: 'user',
-            uuid: 'accepted',
-            _ord: 11,
-            message: { role: 'user', content: 'queued message' },
-          },
-        ],
-      ],
-    ])
+    transcript('accepted', 11, 'queued message')
     receiveSubmission('tab', {
       id: 'fallback',
       text: 'queued message',
@@ -631,19 +584,7 @@ describe('submission transcript identity', () => {
   })
 
   it('does not reuse a consumed host row for the next identical pending message', () => {
-    jsonlEntriesByTab.value = new Map([
-      [
-        'tab',
-        [
-          {
-            type: 'user',
-            uuid: 'accepted',
-            _ord: 11,
-            message: { role: 'user', content: 'same queued message' },
-          },
-        ],
-      ],
-    ])
+    transcript('accepted', 11, 'same queued message')
     receiveSubmission('tab', {
       id: 'first',
       text: 'same queued message',
@@ -997,4 +938,86 @@ it('replaces queue actions on every receipt and never retains stale Send now cap
   expect(submissions.value.get('tab')![0].actions).toEqual(['cancel'])
   receiveSubmission('tab', receipt)
   expect(submissions.value.get('tab')![0].actions).toEqual([])
+})
+
+it('shows nothing of a side question whose conversation the chat has left, and keeps it for any lesser word', () => {
+  const rows = () => pendingSubmissionRows([], submissions.value.get('tab') ?? []).map((row) => row.message.content)
+  const answered = { id: 'side', text: '/btw what is this', state: 'read' as const, committed: true, localResponse: 'a file' }
+  receiveSubmission('tab', answered)
+  receiveSubmission('tab', { id: 'side', state: 'cancelled', committed: true })
+  expect(rows()).toEqual(['/btw what is this', 'a file'])
+  receiveSubmission('tab', { id: 'side', state: 'cancelled', committed: true, left: true })
+  expect(rows()).toEqual([])
+  receiveSubmission('tab', { ...answered, snapshot: true })
+  expect(rows()).toEqual([])
+})
+
+describe('a command the CLI ran by itself', () => {
+  const at = Date.parse('2026-12-22T00:00:05Z')
+  const shown = () => mergeSubmissionRows(jsonlEntriesByTab.value.get('tab') ?? [],
+    pendingSubmissionRows([], submissions.value.get('tab') ?? [])).map((row) => (row as { message?: { content?: unknown } }).message?.content)
+  const arrive = (uuid: string, seconds: number, content: string, type = 'user') => {
+    const row = { type, uuid, _ord: seconds, timestamp: new Date(at + seconds * 1000).toISOString(), message: { role: type, content } } as JsonlEntryData
+    jsonlEntriesByTab.value = new Map([['tab', [...jsonlEntriesByTab.value.get('tab') ?? [], row]]])
+    noteSubmissionRows('tab', [row])
+  }
+  const run = (text: string, extra = {}) => {
+    const id = optimisticSubmission('tab', text)
+    receiveSubmission('tab', { id, state: 'sending', createdAt: at })
+    receiveSubmission('tab', { id, state: 'fallback', createdAt: at, ...extra })
+    return id
+  }
+
+  it('stays in the chat when no row of it is stored, where it was sent', () => {
+    run('/cost', { committed: true })
+    expect(shown()).toEqual(['/cost'])
+    arrive('next', 10, 'hello')
+    arrive('other', 11, '<command-name>/model</command-name>')
+    expect(shown()).toEqual(['/cost', 'hello', '<command-name>/model</command-name>'])
+  })
+
+  it('gives its place to the stored row, and does not come back when that row leaves the window', () => {
+    const row = '<command-name>/model</command-name>\n<command-args>opus</command-args>'
+    run('/model opus', { committed: true })
+    arrive('row', 1, row)
+    expect(shown()).toEqual([row])
+    run('/model opus', { committed: true })
+    expect(shown()).toEqual(['/model opus', row])
+    jsonlEntriesByTab.value = new Map()
+    expect(shown()).toEqual(['/model opus'])
+  })
+
+  it('stays while the CLI runs it and is in no queue beside the input; its row takes over when it is done', () => {
+    const row = '<command-name>/compact</command-name>'
+    arrive('before', 90, 'hello')
+    const compact = run('/compact')
+    expect(shown()).toContain('/compact')
+    expect(localQueue.value.get('tab') ?? []).toEqual([])
+    receiveSubmission('tab', { id: compact, state: 'fallback', committed: true })
+    expect(shown()).toContain('/compact')
+    arrive('row', 91, row)
+    expect(shown()).toEqual(['hello', row])
+  })
+
+  it('finds its row in the conversation it has started, whose positions start anew', () => {
+    const row = '<command-name>/clear</command-name>'
+    arrive('old', 900, 'a long conversation')
+    run('/clear')
+    jsonlEntriesByTab.value = new Map()
+    expect(shown()).toEqual(['/clear'])
+    arrive('row', 1, row)
+    expect(shown()).toEqual([row])
+  })
+
+  it('says what became of it: turned down, unknown, or left with its conversation', () => {
+    const lost = run('/compact')
+    receiveSubmission('tab', { id: lost, state: 'uncertain', warning: 'Session ended before this command completed.', actions: ['dismiss'] })
+    expect(pendingSubmissionRows([], submissions.value.get('tab')!)[0]).toMatchObject({ unconfirmedSubmission: true })
+    receiveSubmission('tab', { id: lost, state: 'cancelled', committed: true })
+    const refused = run('/compact')
+    receiveSubmission('tab', { id: refused, state: 'cancelled', rejected: true, warning: 'Nothing to compact' })
+    const cost = run('/cost', { committed: true })
+    receiveSubmission('tab', { id: cost, state: 'cancelled', committed: true, left: true })
+    expect(shown()).toEqual([])
+  })
 })

@@ -83,7 +83,9 @@ export class ChatHistoryStore {
     (p) => emitPageEvent(this.window.webContents, 'jsonl:download-progress', this.tabId, p),
   )
   mirror: TranscriptMirror | null = null
+  rowless: TranscriptMirror | null = null // the copy, if nothing in it is a row of the chat
   mirrorHead: string | null = null
+  copyBefore?: number | undefined // where the copy ended when the server was asked for the rest
   // A new file or conversation invalidates every page cursor, even on views that missed the reset.
   historyId = newId()
   selectedSubagent: string | null = null
@@ -133,6 +135,7 @@ export class ChatHistoryStore {
     this.todos.historyChanged(true)
     this.toolOrder = undefined
     this.cachedJsonlEntries = []
+    this.copyBefore = undefined
     recordsCleared(this)
     this.cachedSubagentEntries.clear()
     this.cachedJsonlStatus = null
@@ -246,7 +249,8 @@ export class ChatHistoryStore {
    *  drop the old transcript at once. The mirror is closed, not reset (the
    *  stored copy stays on disk); the records, pages, pending batch and segment
    *  index go, and attached views hear the boundary before any new record. */
-  resetForNewConversation(): void {
+  /** `left`: what the chat shows belongs to another conversation from here on. */
+  resetForNewConversation(left: boolean): void {
     void this.mirror?.close()
     this.mirror = null
     this.mirrorHead = null
@@ -254,7 +258,7 @@ export class ChatHistoryStore {
     this.lastSegmentIndex = null
     this.batcher.clear()
     if (!this.disposed && !this.window.isDestroyed())
-      emitPageEvent(this.window.webContents, 'jsonl-status', this.tabId, { status: 'searching', compacted: true })
+      emitPageEvent(this.window.webContents, 'jsonl-status', this.tabId, { status: 'searching', compacted: true, ...(left ? { left: true } : {}) })
   }
 }
 export type { HistoryRange } from '../session/history-range.js'

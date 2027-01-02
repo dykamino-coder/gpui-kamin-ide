@@ -1,34 +1,12 @@
 // The real client opens a real sleeping chat: what it sends by itself after
 // session:created (its permission mode, say) must not start an engine.
 import { createChat, port, say } from './session-enabled-engines.test-support'
-import { SessionTab, type SessionTabPorts } from '@kamin/bridge-client/host'
-import { nodeSocketFactory } from '@kamin/bridge-client/node'
+import { ports } from './client-tab.test-support'
+import { SessionTab } from '@kamin/bridge-client/host'
 import { afterEach, expect, it, vi } from 'vitest'
 import WebSocket from 'ws'
 import { endTestSessions } from '../../../test-support/end-sessions'
 import { Client } from '../../../test-support/session-client'
-
-const todos = { historyChanged: () => {}, restoreMirror: () => {}, nextSession: () => todos }
-/** A host without tools, shells or notices: only what the tab itself sends. */
-const ports = {
-  socket: nodeSocketFactory(WebSocket as never),
-  generation: 0,
-  notices: { offerChoice: () => {}, closeChoice: () => {}, deliveryFailed: () => {} },
-  skills: async () => [],
-  helpCard: () => null,
-  permissionRules: () => ({}),
-  todos: () => todos,
-  workingDirectory: (cwd: string) => cwd,
-  commands: () => ({
-    action: () => undefined,
-    dispose: () => undefined,
-    receiveFrame: () => undefined,
-    reset: () => undefined,
-  }),
-  shells: { prewarm: async () => {}, snapshot: () => [], stop: () => {}, disposeAll: () => {} },
-  refreshComponents: async () => {},
-  journal: () => ({ id: async () => 'journal', pending: async () => [] }),
-} as unknown as SessionTabPorts<never>
 
 let tab: SessionTab<never> | undefined
 afterEach(() => tab?.dispose())

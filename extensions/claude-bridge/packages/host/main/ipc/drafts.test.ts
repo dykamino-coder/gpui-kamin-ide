@@ -1,29 +1,15 @@
+import { call, config, dir } from './draft-channels.test-support'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { expect, it, vi } from 'vitest'
 
 // A draft typed in the KaminIDE chat panel lived only in the panel's document
 // state: closing the panel lost it. The host keeps it, as the browser
 // workspace host does, so a panel opened again (or another view) gets it back.
 
-const ipc = vi.hoisted(() => ({ handlers: new Map<string, (...args: unknown[]) => unknown>() }))
-vi.mock('@kaminide/host-compat', () => ({
-  ipcMain: { handle: (channel: string, fn: (...args: unknown[]) => unknown) => ipc.handlers.set(channel, fn) },
-}))
-
+import { holdNextSync } from '../../held-file.test-support'
 import { registerDraftsIPC } from './drafts'
 import { acceptSent } from '../sent-draft'
-
-let dir: string
-beforeEach(() => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'native-drafts-'))
-  ipc.handlers.clear()
-})
-afterEach(() => fs.rmSync(dir, { recursive: true, force: true }))
-
-const config = { serverUrl: 'ws://synthetic.invalid', token: 'synthetic-not-a-credential' }
-const call = (channel: string, ...args: unknown[]) => ipc.handlers.get(channel)!({}, ...args)
 
 function register(broadcast = vi.fn(), tabIds = ['tab-1']) {
   const drafts = registerDraftsIPC({ storageDir: () => dir, config: () => config, published: broadcast, tabIds: () => tabIds })
@@ -183,28 +169,14 @@ it.each([true, false])('reserves a revision through sync without blocking a diff
   const edit = (tab: string, text: string) => call('workspace:draft:update', tab, 1, { text })
   for (const id of ['tab-1', 'tab-2']) await call('workspace:draft:update', id, 0, { text: 'seed', attachments: [] })
   broadcast.mockClear()
-  const open = fs.promises.open
-  let enter!: () => void, release!: () => void
-  const entered = new Promise<void>(r => { enter = r })
-  const held = new Promise<void>(r => { release = r })
-  const spy = vi.spyOn(fs.promises, 'open').mockImplementationOnce(async (...args) => {
-    const handle = await open(...args)
-    const sync = handle.sync.bind(handle)
-    handle.sync = async () => {
-      enter()
-      await held
-      if (fail) throw new Error('disk full')
-      await sync()
-    }
-    return handle
-  })
+  const disk = holdNextSync(fail)
   const first = edit('tab-1', 'first')
-  await entered
+  await disk.waiting
   const other = edit('tab-1', 'other')
   try {
     expect(await edit('tab-2', 'free')).toMatchObject({ accepted: true })
     expect(broadcast.mock.calls.map(([id]) => id)).toEqual(['tab-2'])
-  } finally { release(); spy.mockRestore() }
+  } finally { disk.release(); disk.restore() }
   if (fail) await expect(first).rejects.toThrow('disk full')
   else expect(await first).toMatchObject({ accepted: true })
   expect(await other).toMatchObject({ accepted: fail })
@@ -215,25 +187,16 @@ it.each([true, false])('reserves a revision through sync without blocking a diff
 it('delivers after the journal while a read and stale edit wait for the draft clear', async () => {
   const { drafts } = register()
   await call('workspace:draft:update', 'tab-1', 0, { text: 'once', attachments: [] })
-  let enter!: () => void, release!: () => void
-  const entered = new Promise<void>(r => { enter = r })
-  const held = new Promise<void>(r => { release = r })
-  const open = fs.promises.open
-  const spy = vi.spyOn(fs.promises, 'open').mockImplementationOnce(async (...args) => {
-    const file = await open(...args)
-    const sync = file.sync.bind(file)
-    file.sync = async () => { enter(); await held; await sync() }
-    return file
-  })
+  const disk = holdNextSync()
   const deliver = vi.fn()
   const sent = Promise.resolve(acceptSent({ accept: async () => true, submissionDraft: () => undefined },
     drafts, 'pty-submit-text', ['tab-1', 'once', 'm1'])).then(ok => { if (ok) deliver() })
-  await entered
+  await disk.waiting
   const read = call('workspace:draft:get', 'tab-1')
   const edit = call('workspace:draft:update', 'tab-1', 1, { text: 'old' })
   const delivered = deliver.mock.calls.length
-  release()
-  spy.mockRestore()
+  disk.release()
+  disk.restore()
   await sent
   expect(await read).toMatchObject({ revision: 2, value: { text: '' } })
   expect(await edit).toMatchObject({ accepted: false })

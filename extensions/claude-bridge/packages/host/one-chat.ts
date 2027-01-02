@@ -52,7 +52,8 @@ export function answerOfChat(page: Page, channel: string, result: unknown): unkn
     case 'view:start': {
       const { activeSwitch: _, ...start } = result as StartState
       const editor = chat && one.editor ? { tabId: chat, selection: one.editor() } : undefined
-      return { ...start, editor, tabs: only(start.tabs, one), persisted: [], activeTabId: chat ?? null, one: place(one) }
+      return { ...start, editor, tabs: only(start.tabs, one), persisted: [], activeTabId: chat ?? null, one: place(one),
+        working: start.working?.filter(id => id === chat) }
     }
     case 'tab:list': return only(result, one)
     case 'tab:list-snapshot': return { ...result as object, tabs: only((result as { tabs?: unknown }).tabs, one) }
@@ -76,14 +77,9 @@ export function refusedToChat(page: Page, channel: string | undefined): { ok: tr
 
 /** The page shows this chat now: its session has got another tab. */
 export function tellChat(host: Pick<PageHost, 'getTabManager' | 'sendTo'>, view: vscode.Webview, page: OneChat): void {
-  tellName(host, view, page)
-  void host.sendTo(view, pageEventFrame('tab:switched', page.chat() ?? null) as HostFrame)
-}
-
-/** The list as it is, with the name the program gives the chat now. */
-export function tellName(host: Pick<PageHost, 'getTabManager' | 'sendTo'>, view: vscode.Webview, page: OneChat): void {
   const { tabs, revision, generation } = host.getTabManager().tabListSnapshot()
   void host.sendTo(view, pageEventFrame('tab:list-changed', only(tabs, page) as typeof tabs, revision, generation) as HostFrame)
+  void host.sendTo(view, pageEventFrame('tab:switched', page.chat() ?? null) as HostFrame)
 }
 
 const place = (page: OneChat) => ({ name: page.name?.() ?? '', front: page.front?.() ?? true })
@@ -95,6 +91,6 @@ export function tellPlace(host: Pick<PageHost, 'sendTo'>, view: vscode.Webview, 
 }
 
 function only(list: unknown, page: OneChat): Listed[] {
-  const [chat, name] = [page.chat(), page.name?.()]
-  return Array.isArray(list) ? (list as Listed[]).filter(({ id }) => id === chat).map(tab => name ? { ...tab, name } : tab) : []
+  const chat = page.chat()
+  return Array.isArray(list) ? (list as Listed[]).filter(({ id }) => id === chat) : []
 }

@@ -90,7 +90,7 @@ export function endSubmission<T extends SubmissionUpdate>(receipt: T, how: Submi
 /** Apply the same ordering before returning a draft on the host and before
  * updating a page. A kept-draft notice resolves a separate user action. */
 export function obsoleteSubmission(previous: SubmissionUpdate | undefined, next: SubmissionUpdate): boolean {
-  if (!previous || next.kept !== undefined || next.actionRejected) return false
+  if (!previous || next.kept !== undefined || next.actionRejected || next.left) return false
   if (previous.committed || previous.fallbackQueue?.consumed) {
     if (next.rejected || next.state === 'cancelled') return true
     if (next.state === 'uncertain' || next.state === 'queued' || next.state === 'sending' || next.state === 'native')

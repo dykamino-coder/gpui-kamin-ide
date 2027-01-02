@@ -21,7 +21,7 @@ import { backgroundShellSnapshot, disposeBackgroundShells, stopBackgroundShellFo
 import { showOwnedNotice, tabConditionOwner } from '../notifications/toast-window'
 import { pluginTakenAway } from '../plugins/enabled'
 import { refreshComponents } from '../sync/sync-client'
-import { resolveWorkingDirectory } from '../utils/working-directory'
+import { MissingFolder, resolveWorkingDirectory } from '../utils/working-directory'
 import { ClientCommands } from './client-commands'
 import { hostTools } from './host-tools'
 import { mcpExecutorJournal } from './mcp-executor-journal'
@@ -46,6 +46,9 @@ async function runHook(msg: any, cwd: string | undefined, tabId: string): Promis
     return result.outcome === 'error' && result.exitCode !== 2 && nobodys() ? SAID_NOTHING : result
   } catch (error) {
     if (nobodys()) return SAID_NOTHING
+    // A check before a call that could not run has not passed the call.
+    if (error instanceof MissingFolder && msg.event === 'PreToolUse')
+      return { stdout: '', stderr: `A PreToolUse hook could not run. ${error.message}`, exitCode: 2, outcome: 'error', durationMs: 0 }
     throw error
   }
 }
@@ -95,7 +98,8 @@ export const kaminTabPorts: SessionTabPorts<WebSocket, Skills> = {
   runHook,
   journal: mcpExecutorJournal,
   todos: (entries) => new SessionTodos(entries as never),
-  workingDirectory: (cwd) => resolveWorkingDirectory(cwd),
+  // Named also when it is not there: each tool, hook and deny rule sees the real folder.
+  workingDirectory: (cwd) => (cwd?.trim() ? cwd : resolveWorkingDirectory(cwd)),
   commands: (tabId, publish, ask) => new ClientCommands(tabId, publish, ask),
   shells: {
     prewarm: () => import('../mcp/tools/shell-prewarm').then((m) => m.prewarmShellTools()),

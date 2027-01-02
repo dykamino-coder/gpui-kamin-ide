@@ -11,6 +11,7 @@ import { randomUUID } from 'node:crypto'
 import * as vscode from 'vscode'
 import { ipcMain, registerShimWindow, unregisterShimWindow, type BrowserWindow } from '@kaminide/host-compat'
 import type { Leaving, LeftQuestions } from '@kamin/bridge-client/host'
+import { ChatFolders } from './chat-folders'
 import { chatNotices } from './chat-notices'
 import { keepChatQuestions, questionChats, submitCard } from './chat-questions'
 import { registerCoreIpc, wireConnectionCallbacks } from './core-ipc'
@@ -38,7 +39,7 @@ import type { McpServerManager } from './main/mcp/manager'
 import { disposeUiTools, planApprovalFor, setupUiTools } from './main/mcp/tools/ui-tools'
 import { setToastRouteHandler } from './main/notifications/toast-window'
 import { TabManager } from './main/tab-manager'
-import { messageLedgers, type RecoverChat } from './message-ledgers'
+import { messageLedgers, type RecoverChat, type RecoverDraft } from './message-ledgers'
 import { PageHost, type PageHostOptions } from './page-host'
 import { PluginRuntime } from './plugin-runtime'
 import { SessionConnectors } from './session-connectors'
@@ -76,7 +77,10 @@ export class BridgeHost extends PageHost {
   /** What chats without a tab still ask (chat-questions.ts). */
   private leftQuestions?: LeftQuestions
   private notices?: ReturnType<typeof chatNotices>
+  private chatFolders?: ChatFolders
   private readonly releases: Array<() => unknown> = []
+  /** For an embedder that opens its saved chats itself (the browser host). */
+  readonly recoverDraft: RecoverDraft
 
   async deferQuestion(question: ProgramQuestion, review?: ReviewVersion): Promise<void> {
     if (question.kind === 'hooks') {
@@ -110,12 +114,13 @@ export class BridgeHost extends PageHost {
     setHookEmitConfigStore(config)
     const connectors = this.connectors = new SessionConnectors(window, tabs)
     this.mcpManager = connectors.manager
-    const { drafts, submissions, recover } = messageLedgers({
+    const { drafts, submissions, recover, recoverDraft } = messageLedgers({
       history: () => config.getSavedSessions().map(s => s.conversationId),
       config: () => config.get(), tabs, broadcast: (channel, ...args) => this.broadcast(channel, ...args), ...opts.ledgers,
     })
     this.drafts = drafts
     this.submissions = submissions
+    this.recoverDraft = recoverDraft
     tabs.hooks.submitMessage = (tab, text, id, accepted, mode) => accepted
       ? submitCard(tabs, submissions, tab, text, id, accepted, mode) : submissions.submitMessage(tab, text, id)
     this.plugins = new PluginRuntime(window, tabs, config, connectors.manager)
@@ -128,6 +133,8 @@ export class BridgeHost extends PageHost {
       config.history.onDidChange(() => { submissions.pruneRecords(); this.broadcast('saved-sessions:changed') }))
     const notices = this.notices = chatNotices(tabs, () => this.chatVisible(), () => this.openQuestions())
     submissions.onQuestions(() => notices.update())
+    const chatFolders = this.chatFolders = new ChatFolders(tabs, this.plugins.folderBack)
+    this.releases.push(() => chatFolders.dispose())
     const folders = vscode.workspace?.onDidChangeWorkspaceFolders?.(() => this.folderChanged())
     this.releases.push(() => folders?.dispose())
     // AskUserQuestion/ExitPlanMode wait for their card; the answer is the tool result.
@@ -142,6 +149,7 @@ export class BridgeHost extends PageHost {
   override broadcast(channel: string, ...args: unknown[]): void {
     this.leftQuestions?.observe(channel, args)
     super.broadcast(channel, ...args)
+    this.chatFolders?.observe(channel, args)
     if (channel === 'session:activity' || channel === 'tab:closed') this.notices?.observe(channel, args)
     if (channel === 'tab:switched') this.notices?.update()
   }

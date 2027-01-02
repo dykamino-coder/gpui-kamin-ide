@@ -1,6 +1,6 @@
 // A listener's own fault must not end a working connection (audit H40).
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { mock, test } from 'node:test'
 import type { BridgeSocketLike } from '../src/index'
 import { createBrowserSocket } from '../src/socket'
 
@@ -97,3 +97,39 @@ for (const fault of ['broken JSON', 'duplicate part', 'missing part', 'changed c
     } finally { transport.dispose() }
   })
 }
+
+/** How long the page waits before it dials again, at most, over twelve connections that end like this. */
+function longestWait(t: { mock: typeof mock }, code: number): number {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] })
+  t.mock.method(Math, 'random', () => 0)
+  const dialled: ReturnType<typeof fakeSocket>['socket'][] = []
+  const transport = createBrowserSocket({
+    url: 'ws://127.0.0.1:1/bridge',
+    createSocket: () => {
+      dialled.push(fakeSocket().socket)
+      return dialled.at(-1) as unknown as BridgeSocketLike
+    },
+  })
+  transport.connect()
+  let longest = 0
+  for (let i = 1; i <= 12; i++) {
+    const socket = dialled.at(-1)!
+    socket.readyState = 1
+    socket.onopen?.()
+    t.mock.timers.tick(3000)
+    socket.onclose?.({ code })
+    let waited = 0
+    for (; dialled.length === i && waited < 60_000; waited += 250) t.mock.timers.tick(250)
+    longest = Math.max(longest, waited)
+  }
+  transport.dispose()
+  return longest
+}
+
+test('a network that drops every few seconds does not stretch the pause', t => {
+  assert.ok(longestWait(t, 1006) <= 5000)
+})
+
+test('a host that closes each connection itself is left alone for longer', t => {
+  assert.ok(longestWait(t, 1011) > 20_000)
+})

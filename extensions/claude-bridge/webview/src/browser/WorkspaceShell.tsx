@@ -1,5 +1,6 @@
 import { ShellDivider } from './shell/ShellDivider'
 import { Button } from '../components/ui/Button'
+import { sessionNames } from '../signals/session-names'
 import { Strip } from '../components/ui/Strip'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { ActionItem } from '../components/dropdown/ActionMenu'
@@ -8,6 +9,7 @@ import type { Panel } from '@kamin/bridge-contracts/workspace-shell'
 import { Mark } from '../components/common/Mark'
 import { ChatRoot } from '../roots/ChatRoot'
 import { WorkspaceWelcome } from './shell/WorkspaceWelcome'
+import { OpeningDrafts } from './shell/OpeningDrafts'
 import { WorkspaceConsole, useSettingsPanels } from './shell/DeferredPanels'
 import { AgentsPanel, type AgentSection } from './shell/AgentsPanel'
 import { CommandPalette, type WorkspaceCommand } from './shell/CommandPalette'
@@ -29,6 +31,9 @@ import { DraftNotice, draftProgress } from './drafts'
 import { LostLinkNotice } from '../components/chat-header/LostLinkNotice'
 import './shell/workspace-shell.css'
 import './shell/workspace-dock.css'
+
+/** What a draft needs to say stands in its own chat. */
+const draftNotice = () => <DraftNotice />
 
 /** Browser frame around the current tool roots; workspace host owns layout. */
 export function WorkspaceShell({ signOut }: { signOut: () => void }) {
@@ -87,7 +92,7 @@ export function WorkspaceShell({ signOut }: { signOut: () => void }) {
       title: 'Show ' + ({ chat: 'KBridge Chat', console: 'KBridge Console', agents: 'Agents' })[panel], category: 'Panels', run: () => showPanel(panel), after: () => { panelKeys.value = panel } })),
     { id: 'panel.plan', title: 'Show Plan', category: 'Panels', run: () => showPanel('agents', 'plan') },
     { id: 'panel.todos', title: 'Show Todos', category: 'Panels', run: () => showPanel('agents', 'todos') },
-    ...tabs.value.map(tab => ({ id: 'session.switch.' + tab.id, title: tab.sessionTitle || tab.label || tab.folderName || 'Session', category: 'Switch session', run: () => activateSession(tab.id) })),
+    ...tabs.value.map(tab => ({ id: 'session.switch.' + tab.id, title: sessionNames.value.get(tab.id)!, category: 'Switch session', run: () => activateSession(tab.id) })),
     ...(activeTabId.value ? [
       { id: 'session.pin', title: 'Toggle session pin', category: 'Sessions', run: () => togglePinTab(activeTabId.value!) },
       { id: 'session.rename', title: 'Rename session', category: 'Sessions', run: () => renameSession(activeTabId.value!) },
@@ -95,7 +100,10 @@ export function WorkspaceShell({ signOut }: { signOut: () => void }) {
     ] : []),
   ]
   return <div id="app-wrapper" class={compact ? 'ws-shell ws-compact' : 'ws-shell'} style={{ '--ws-sidebar-width': `${state.sidebarWidth}px` }}>
-    <div class="ws-notices" aria-live="polite">{toasts.value.map(notice => <div role="status" key={notice.id}>{notice.engine && <><EngineIcon engine={notice.engine} />{' '}</>}<strong>{notice.title}</strong><p>{notice.message}</p><Button size="icon" variant="ghost" aria-label="Dismiss notification" onClick={() => dismissToast(notice.id)}><i class="fas fa-xmark" /></Button></div>)}</div>
+    <div class="ws-notices" aria-live="polite">
+      <OpeningDrafts />
+      {toasts.value.map(notice => <div role="status" key={notice.id}>{notice.engine && <><EngineIcon engine={notice.engine} />{' '}</>}<strong>{notice.title}</strong><p>{notice.message}</p><Button size="icon" variant="ghost" aria-label="Dismiss notification" onClick={() => dismissToast(notice.id)}><i class="fas fa-xmark" /></Button></div>)}
+    </div>
     <header class="ws-topbar">
       <div class="ws-logo" title="KBridge"><Mark size={32} /></div>
       <div class="ws-chat-strip">
@@ -129,9 +137,8 @@ export function WorkspaceShell({ signOut }: { signOut: () => void }) {
         <ShellDivider size="sidebarWidth" />
       </div>}
       <main class="ws-main" data-workspace-draft={draftProgress} hidden={compact && drawer}>
-        <DraftNotice />
         {shellError.value && <div class="ws-layout-error" role="status">{shellError.value}</div>}
-        <div class="ws-work-area" hidden={settings}><PanelDock single={compact ? panel : undefined}>{{ chat: <ChatRoot Empty={WorkspaceWelcome} />, console: <WorkspaceConsole requested={!settings && !(compact && drawer) && !panelCovered(state, 'console', compact ? panel : undefined)} />, agents: <AgentsPanel section={section} select={setSection} /> }}</PanelDock></div>
+        <div class="ws-work-area" hidden={settings}><PanelDock single={compact ? panel : undefined}>{{ chat: <ChatRoot Empty={WorkspaceWelcome} renderAboveInput={draftNotice} />, console: <WorkspaceConsole requested={!settings && !(compact && drawer) && !panelCovered(state, 'console', compact ? panel : undefined)} />, agents: <AgentsPanel section={section} select={setSection} /> }}</PanelDock></div>
         {(settings || !activeTabId.value) && <LostLinkNotice place={settings ? 'settings' : 'welcome'} />}
         {settings && <div class="ws-settings-content">{settingsPanels.content}</div>}
       </main>

@@ -77,6 +77,9 @@ export function chatRows(opts: {
   // attachment/system rows, so the response isn't necessarily the very
   // last entry.
   const liveFrom = prepared.filter((row) => row.isAssistant).at(-1)?.index ?? prepared.at(-1)?.index ?? 0
+  // The steps before it may have been the live line a moment ago. The question of
+  // a side answer stands between the two.
+  const lastSteps = prepared.filter((row) => row.index < liveFrom && isTurnSteps(row.entry)).at(-1)?.index
 
   // Group consecutive assistant-like entries into a single container
   // — a real DOM wrapper that owns the bg + shadow, so the run reads
@@ -137,8 +140,7 @@ export function chatRows(opts: {
       }
       // The live fold moves to an ordinary wrapper when prose follows.
       // Its expanded contents must keep their real height on that first frame.
-      const handoff = p.index === liveFrom - 1 && isTurnSteps(p.entry)
-      const wrapCls = handoff || p.index >= liveFrom
+      const wrapCls = p.index === lastSteps || p.index >= liveFrom
         ? `${styles.entryWrapper} ${styles.liveEntry}`
         : styles.entryWrapper
       out.push(

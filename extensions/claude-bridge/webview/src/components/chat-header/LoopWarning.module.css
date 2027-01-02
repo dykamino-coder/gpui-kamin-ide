@@ -18,3 +18,9 @@
 .notice span {
   flex: 1 1 240px;
 }
+/* The choices stay side by side, beside the words or below them. */
+.notice > div {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}

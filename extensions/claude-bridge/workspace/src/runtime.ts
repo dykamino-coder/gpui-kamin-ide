@@ -9,7 +9,7 @@ import { ipcMain } from '@kamin/bridge-host/shim/host-compat'
 import { configureEnvironment, withEnvironment, type WorkspaceEnvironment } from './environment.js'
 import type { ClientFrame, ClientView, HostAttachment, HostFrame, WorkspaceBackend } from './protocol.js'
 import { WORKSPACE_HOST_PLACE, projectDirectory, workspaceSessionInstructions } from './session-context.js'
-import { SkippedProjects, WorkspaceSessionState } from './session-state.js'
+import { SkippedProjects, WorkspaceSessionState, type OpenSession } from './session-state.js'
 import { publication } from './session-publication.js'
 import { WorkspaceSubmissionState } from '@kamin/bridge-host/submission-state'
 import { isAgentEngine } from '@kamin/bridge-host/shared/types'
@@ -78,11 +78,13 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
   const sessionState = new WorkspaceSessionState(storage, root, serverUrl, token)
   const saved = sessionState.load()
   const skipped = new SkippedProjects()
+  /** Chats that did not open. Their drafts are kept until each is in a chat that did. */
+  const unopened = new Map<string, { tab: OpenSession; reason: string }>()
   // A close also schedules host pruning independently of the list observer.
   // Until both snapshots commit, protect the last membership and all live tabs.
   host.getDrafts()?.useChats({ key: id => id, live: () => {
     if (!sessionState.canPersist) throw new Error('Unknown saved membership, preserving all drafts')
-    return [...sessionState.committed.keys(), ...sessions.listTabs().map(tab => tab.id)]
+    return [...sessionState.committed.keys(), ...unopened.keys(), ...sessions.listTabs().map(tab => tab.id)]
   } })
   let warned = false
   async function persistSessions(): Promise<boolean> {
@@ -144,7 +146,9 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
       openSessionRecord(sessions, config.get(), record,
         { background: true, restored: tab, toRead: tab.id !== saved.active })
     } catch (error) {
-      sessionState.recordSkippedSession(tab.id, errorText(error))
+      const reason = errorText(error)
+      sessionState.recordSkippedSession(tab.id, reason)
+      unopened.set(tab.id, { tab, reason })
     }
   }
   host.restoreDelivery(new Set(sessions.listTabs().map(tab => tab.id)))
@@ -152,6 +156,30 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
   if (active) sessions.switchTab(active)
   restoring = false
   if (saved.tabs.length) changed()
+  /** What did not open is told once it is known where its drafts are. */
+  let settled = !unopened.size
+  async function keepDrafts(): Promise<void> {
+    let kept = false
+    for (const [id, { tab, reason }] of unopened) {
+      if (disposed) return
+      try {
+        const chat = await host.recoverDraft(id, tab)
+        unopened.delete(id)
+        if (!chat) continue
+        kept = true
+        sessionState.recordKeptDraft(chat, reason)
+        // It had nothing but the draft: there is no chat to try again.
+        if (!tab.conversationId) skipped.close(id)
+        if (id === saved.active && (sessions.getActiveTabId() ?? undefined) === active) sessions.switchTab(chat)
+      } catch (error) {
+        console.warn('Could not move the draft of a chat that did not open. It stays saved.', errorText(error))
+      }
+    }
+    settled = true
+    if (kept) changed()
+    host.broadcast('workspace:recovery', sessionState.recovery)
+  }
+  if (!settled) void keepDrafts()
 
   // The shared core exposes desktop server administration helpers with arbitrary
   // HTTP destinations. Only withBrowserServer may serve these through its pinned origin.
@@ -188,7 +216,7 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
     // A chat shown after the start comes with its receipts.
     function snapshot(tabId?: string, full = false, syncId?: number): void {
       const id = tabId || sessions.getActiveTabId()
-      catchUp(host, [webview], { ...(full ? { bracket: { recovery: sessionState.recovery, syncId }, delivery: true } : {}),
+      catchUp(host, [webview], { ...(full ? { bracket: { recovery: settled ? sessionState.recovery : undefined, syncId }, delivery: true } : {}),
         ...(id ? { transcript: { tabId: id, source: 'window' as const } } : {}),
         ...(!full && id ? { receipts: id } : {}) })
     }

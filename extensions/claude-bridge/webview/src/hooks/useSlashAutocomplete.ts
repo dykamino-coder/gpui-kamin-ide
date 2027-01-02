@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useRef } from 'preact/hooks'
+import { useState, useCallback, useEffect, useMemo, useRef } from 'preact/hooks'
 import { commandList, enterInCommands, moveInCommands, type CommandList } from '@kamin/bridge-client/composer'
 import { type SlashCommand } from '../components/chat-header/slash-commands'
 import { activeTabId, tabs } from '../signals/tabs'
@@ -73,17 +73,19 @@ export function useSlashAutocomplete(): [SlashAutocompleteState, SlashAutocomple
   }, [tabId, engine, info.supportsUserCommands])
   const [list, setList] = useState(CLOSED)
 
+  const all = useMemo(() => chatCommands(info, skills?.tabId === tabId ? skills.commands : []), [info, skills, tabId])
+
   const onInput = useCallback(
     (value: string) => {
       if (value.startsWith('/') && !value.includes('\n') && !list.typed) refreshSkills()
-      const all = chatCommands(info, skills?.tabId === tabId ? skills.commands : [])
       setList((open) => commandList(value, all, open) ?? CLOSED)
     },
-    [info, skills, tabId, list.typed, refreshSkills],
+    [all, list.typed, refreshSkills],
   )
 
+  // The list as it is now: a key may have closed it since the commands came.
   useEffect(() => {
-    if (list.typed) onInput(list.typed)
+    setList((open) => (open.typed && commandList(open.typed, all, open)) || CLOSED)
   }, [skills])
 
   const selectIndex = useCallback((selected: number) => {

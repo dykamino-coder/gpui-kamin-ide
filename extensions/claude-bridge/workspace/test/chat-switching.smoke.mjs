@@ -51,6 +51,20 @@ test('no frame of an opening chat shows another place of it, or an empty convers
   assert.deepEqual(back.filter(frame => frame.mark === null || Math.abs(frame.mark - place) > 1), [], `away from the place at ${place}`)
 })
 
+// A row that has a guessed height in one frame and its own in the next moves every row above it.
+for (const failed of [false, true]) test(`the rows of an opened chat stand still from its first frame: ${failed ? 'failed turns' : 'answers'}`, { timeout: 90_000 }, async t => {
+  const { page, last } = await openChats(t, { failed, answer: failed ? turn => `The limit of turn ${turn} is reached` : undefined }, watchFrames)
+  await page.waitForTimeout(700)
+  for (const chat of [CHATS[1], CHATS[2], CHATS[1], CHATS[2]]) {
+    await page.evaluate(id => { window.__frames.splice(0); void window.bridgeCmd.switchTab(id) }, chat)
+    await last(chat).waitFor()
+    await page.waitForTimeout(700)
+    const drawn = (await page.evaluate(() => window.__frames.splice(0))).filter(frame => frame.chat === chat), end = drawn.at(-1).seen
+    assert.ok(Object.keys(end).length > 2, 'several rows are on the screen')
+    assert.deepEqual(drawn.flatMap(({ seen }, i) => Object.entries(seen).filter(([key, top]) => key in end && Math.abs(top - end[key]) > 1).map(([key, top]) => `frame ${i}: ${key} by ${end[key] - top}`)), [])
+  }
+})
+
 test('a chat whose connection came back keeps its rows, and the reader keeps the place', { timeout: 90_000 }, async t => {
   const { page } = await openChats(t, { browser: true }, watchFrames)
   await page.waitForTimeout(1000)

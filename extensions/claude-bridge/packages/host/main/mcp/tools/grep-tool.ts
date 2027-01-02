@@ -59,7 +59,7 @@ export function grepOptions(input: GrepInput, cwd?: string): GrepOptions | strin
   return {
     pattern,
     searchPath: input.path ? resolveToolPath(input.path as string, cwd) : resolveWorkingDirectory(cwd),
-    cwd: cwd ? resolveWorkingDirectory(cwd) : '',
+    cwd: cwd ?? '',
     outputMode: mode,
     relativePaths: input.relative_paths === true,
     globs: typeof input.glob === 'string' ? splitGlobs(input.glob) : [],

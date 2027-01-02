@@ -67,7 +67,7 @@ describe('a shown chat returns after live messages', () => {
   it('never sends a previous conversation after a reset', () => {
     const { session, rows, show } = hidden()
     rows([answer('old')])
-    session.history.resetForNewConversation()
+    session.history.resetForNewConversation(true)
     rows([answer('fresh')])
     expect(show()).toEqual([answer('fresh')])
   })

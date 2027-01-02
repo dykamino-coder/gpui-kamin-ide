@@ -96,8 +96,7 @@ impl RootView {
                 });
             }
             ModalAction::CloseUnpinned => {
-                let close = ShellEvent::HostRpc("kamin:sessions:closeUnpinned", vec![], None);
-                let _ = tx.try_send(close);
+                crate::ui::tabs::chip_action::close_unpinned(&tx);
             }
             ModalAction::RenameSession(id) => {
                 if let Some(name) = typed(input) {

@@ -6,9 +6,19 @@
 export const RECONNECT_FIRST_MS = 250
 export const RECONNECT_BASE_MS = 1000
 export const RECONNECT_MAX_MS = 30_000
-/** The cap while no connection opens at all: a server that is not there is not
- *  loaded by an attempt, and the chat is back soon after the network is. */
+/** The cap while no connection opens at all, and after the network has cut one:
+ *  a server that is not there is not loaded by an attempt, one that let the
+ *  client in refuses nothing, and the chat is back soon after the network is. */
 export const UNREACHED_MAX_MS = 5_000
+/** Connections in a row that open and are gone without a word before they are
+ *  of use. Three may be the network; from the next one on it is the server. */
+export const CUT_EARLY_MAX = 3
+/** A server can let the client in and be gone at once: a connection is of use
+ *  after this long. */
+export const USED_AFTER_MS = 500
+/** The close code of a connection that ended without the closing handshake: no
+ *  server sent it. */
+export const CUT_CLOSE_CODE = 1006
 const RECONNECT_MULTIPLIER = 2
 /** Every delay is drawn from [step * (1 - JITTER), step]: clients that lost the
  *  same server at the same moment (a restart) spread their reconnects instead

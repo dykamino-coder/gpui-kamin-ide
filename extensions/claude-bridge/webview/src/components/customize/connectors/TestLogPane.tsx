@@ -1,7 +1,8 @@
 import { Button } from '../../ui/Button'
 import type { JSX } from 'preact'
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useState } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
+import { useLogTail } from '../../../hooks/useLogTail'
 import { copyWithFeedback } from '../../../lib/clipboard'
 import { errorText, ownErrors } from '../../../lib/own-errors'
 import { PanelError } from '../../ui/PanelError'
@@ -18,8 +19,7 @@ export function TestLogPane({ serverId }: Props): JSX.Element {
   const [entries, setEntries] = useState<LogEntry[]>([])
   const [loadError, setLoadError] = useState('')
   const [attempt, setAttempt] = useState(0)
-  const listRef = useRef<HTMLDivElement>(null)
-  const stickToBottom = useRef(true)
+  const tail = useLogTail(entries)
 
   // Load existing buffer on mount + whenever the selected server changes.
   // The buffer survives across Test clicks, so re-opening the pane shows
@@ -46,21 +46,6 @@ export function TestLogPane({ serverId }: Props): JSX.Element {
     return () => { offLog(); offClear() }
   }, [serverId])
 
-  // Auto-scroll to the bottom when new lines arrive, but only if the user
-  // hadn't scrolled up — respecting a manual position is standard terminal
-  // UX (see xterm.js). 24px threshold tolerates sub-pixel rounding.
-  useEffect(() => {
-    const el = listRef.current
-    if (!el || !stickToBottom.current) return
-    el.scrollTop = el.scrollHeight
-  }, [entries])
-
-  function handleScroll(): void {
-    const el = listRef.current
-    if (!el) return
-    stickToBottom.current = (el.scrollHeight - el.scrollTop - el.clientHeight) < 24
-  }
-
   async function handleClear(): Promise<void> {
     await bridge.clearMcpTestLog(serverId)
   }
@@ -79,7 +64,7 @@ export function TestLogPane({ serverId }: Props): JSX.Element {
         <Button onClick={handleCopy} disabled={entries.length === 0}>Copy</Button>
         <Button variant="danger" onClick={handleClear} disabled={entries.length === 0}>Clear</Button>
       </div>
-      <div class={styles.list} ref={listRef} onScroll={handleScroll}>
+      <div class={styles.list} {...tail}>
         {loadError && <PanelError message={loadError} kept={entries.length > 0} onRetry={() => setAttempt(attempt + 1)} />}
         {entries.length === 0 && !loadError && (
           <div class={styles.empty}>No log yet. Hit Test to see what happens during connect.</div>

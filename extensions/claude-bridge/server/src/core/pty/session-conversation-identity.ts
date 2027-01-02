@@ -1,6 +1,6 @@
 import { sendToClient } from './session-io'
 import type { PtySession } from '../types/pty'
-import { rememberSubmissionIdentity, submissionNativeId } from './submission-receipts'
+import { leaveReceipts, rememberSubmissionIdentity, submissionNativeId } from './submission-receipts'
 import { fileConversationTitle, leaveConversationTitle, recallConversationTitle } from './session-title'
 import { publishSessionTitle } from './session-title-publication'
 import { registeredTimers } from '../utils/registered-timers'
@@ -179,6 +179,7 @@ export function declareConversationIdentity(
   identities.set(session, identity)
   const separate = !continues && !!previous && previous !== conversationId
   if (separate) {
+    leaveReceipts(session)
     leaveConversationTitle(session)
     // By a name of the chat left, a client opens that chat, not this session.
     session.conversationAliases = []

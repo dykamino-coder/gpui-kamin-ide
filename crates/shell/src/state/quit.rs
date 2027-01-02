@@ -53,6 +53,8 @@ async fn save(
     }
 }
 mod answers;
+#[cfg(windows)]
+mod session;
 mod typed;
 mod warnings;
 use answers::asked;
@@ -83,6 +85,8 @@ impl RootView {
         window: &gpui::Window,
         cx: &gpui::App,
     ) {
+        #[cfg(windows)]
+        session::install(view, cx);
         let root = view.downgrade();
         window.on_window_should_close(cx, move |_, cx| {
             root.update(cx, |this, cx| this.request_quit(false, cx))

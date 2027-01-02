@@ -4,16 +4,13 @@
 // the page's other start requests (~2 s on a cold open). It asks no replay
 // itself: the shown chat's history follows the start reply, and each other
 // chat's is asked by its viewer when it is shown.
-import { render } from 'preact'
 import { act } from 'preact/test-utils'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { KaminBridgeApi, StartState } from '@kamin/bridge-contracts/types'
+import { beforeEach, expect, it, vi } from 'vitest'
+import type { StartState } from '@kamin/bridge-contracts/types'
 
-vi.mock('../lib/bridge-transport', () => ({ snd() {}, sub: () => () => {} }))
-vi.mock('../lib/webview-api', async original => ({ ...await original<typeof import('../lib/webview-api')>(), isBrowserHost: () => true }))
-import { useInit } from './useInit'
-import { askStartState, takeStartReplay } from '../lib/start-state'
-import { filePanelSplit, initFailure, initializing, hasToken } from '../signals/ui'
+import { bridge as host, flush, startPage, tab } from './init.test-support'
+import { askStartState, startReplayDue, takeStartReplay } from '../lib/start-state'
+import { filePanelSplit, initFailure, hasToken } from '../signals/ui'
 import { tabScrollMemory, rememberScroll } from '../signals/scroll-memory'
 import { isTurnStepsOpen, toggleTurnSteps, turnStepsOpen, turnStepsMode } from '../signals/turn-steps'
 import { lastModelNames, namingModels } from '../signals/agent'
@@ -21,8 +18,6 @@ import { tabs, activeTabId } from '../signals/tabs'
 import { activeSelection, hostEditorSelection } from '../signals/file-viewer'
 import { boundTabId } from '../signals/session-binding'
 
-const flush = async () => { for (let i = 0; i < 30; i++) await act(() => Promise.resolve()) }
-const tab = (id: string) => ({ id, label: id, status: 'connected', createdAt: '2026-12-01' })
 const start: StartState = {
   config: { serverUrl: 'http://x', token: 't' } as StartState['config'],
   tabs: [tab('a'), tab('b'), tab('c')] as StartState['tabs'],
@@ -30,48 +25,23 @@ const start: StartState = {
   activeTabId: 'b',
 }
 
-function bridge(over: Partial<Record<string, unknown>> = {}) {
-  return {
-    listSkills: vi.fn(async () => []),
-    getLayout: vi.fn(async () => ({})),
-    setLayout: vi.fn(),
-    getStartState: vi.fn(async () => start),
-    getConfig: vi.fn(async () => start.config),
-    listTabs: vi.fn(async () => start.tabs),
-    restoreTabsState: vi.fn(async () => []),
-    getActiveTab: vi.fn(async () => 'b'),
-    requestJsonlReplay: vi.fn(),
-    showNotification: vi.fn(),
-    ...over,
-  }
-}
-function Probe({ api }: { api: ReturnType<typeof bridge> }) {
-  useInit(api as unknown as KaminBridgeApi, 'chat')
-  return null
-}
-
-let root: HTMLDivElement
+const bridge = <Over extends object>(over: Over = {} as Over) => host({
+  getStartState: vi.fn(async () => start),
+  getConfig: vi.fn(async () => start.config),
+  listTabs: vi.fn(async () => start.tabs),
+  getActiveTab: vi.fn(async () => 'b'),
+  ...over,
+})
 beforeEach(() => {
   hostEditorSelection.value = null
   lastModelNames.value = {}
-  root = document.createElement('div')
-  document.body.append(root)
-  initializing.value = true
-  initFailure.value = null
-  tabs.value = []
-  activeTabId.value = null
   boundTabId.value = null
-})
-afterEach(() => {
-  act(() => render(null, root))
-  root.remove()
 })
 
 it('the start reply asked at load is the only start read, and the chat asks only its own tab first', async () => {
   const api = bridge()
   askStartState(api.getStartState)
-  act(() => render(<Probe api={api} />, root))
-  await flush()
+  await startPage(api)
 
   expect(activeTabId.value).toBe('b')
   expect(hasToken.value).toBe(true)
@@ -95,8 +65,7 @@ it.each(['a', 'b'])('the first frame takes only its editor from the start reply 
   const stop = activeTabId.subscribe(id => { if (id) seen.push(activeSelection.peek()) })
   try {
     askStartState(api.getStartState)
-    act(() => render(<Probe api={api} />, root))
-    await flush()
+    await startPage(api)
     expect(seen).toEqual([tabId === 'b' ? selection : null])
   } finally { stop() }
 })
@@ -112,8 +81,7 @@ it('has the real model label when the first tab snapshot arrives, even if layout
   const stop = tabs.subscribe(list => { if (list.length) seen.push(namingModels('codex')[0]?.displayName) })
   try {
     askStartState(api.getStartState)
-    act(() => render(<Probe api={api} />, root))
-    await flush()
+    await startPage(api)
     expect(seen).toEqual([astra.displayName])
     expect(api.getLayout).not.toHaveBeenCalled()
   } finally { stop() }
@@ -123,8 +91,7 @@ it('a layout saved with the removed hideSystemLines setting still restores every
   const layout = { hideSystemLines: false, filePanelSplit: 0.3, turnSteps: 'expanded' } as StartState['layout']
   const api = bridge({ getStartState: vi.fn(async () => ({ ...start, layout })) })
   askStartState(api.getStartState)
-  act(() => render(<Probe api={api} />, root))
-  await flush()
+  await startPage(api)
   expect(initFailure.value).toBeNull()
   expect(tabs.value).toHaveLength(3)
   expect(filePanelSplit.value).toBe(0.3)
@@ -135,8 +102,7 @@ it('a layout saved with the removed hideSystemLines setting still restores every
 it('a host without the start reply is read the old way', async () => {
   const api = bridge({ getStartState: vi.fn(async () => { throw new Error('Unsupported invoke channel: view:start') }) })
   askStartState(api.getStartState)
-  act(() => render(<Probe api={api} />, root))
-  await flush()
+  await startPage(api)
   expect(initFailure.value).toBeNull()
   expect(api.getLayout).toHaveBeenCalledTimes(1)
   expect(api.getConfig).toHaveBeenCalledTimes(1)
@@ -148,8 +114,7 @@ it('saved pins the host could not read are reported, not taken as none', async (
   const api = bridge({ getStartState: vi.fn(async () => ({ ...start, persisted: null })) })
   ;(window as { kaminBridge?: unknown }).kaminBridge = api
   askStartState(api.getStartState)
-  act(() => render(<Probe api={api} />, root))
-  await flush()
+  await startPage(api)
   expect(api.showNotification).toHaveBeenCalled()
   expect(initFailure.value).toBeNull()
   delete (window as { kaminBridge?: unknown }).kaminBridge
@@ -158,11 +123,25 @@ it('saved pins the host could not read are reported, not taken as none', async (
 it('the tab whose history the host already sends is not asked for a second time', async () => {
   const api = bridge({ getStartState: vi.fn(async () => ({ ...start, replayingTabId: 'b' })) })
   askStartState(api.getStartState)
-  act(() => render(<Probe api={api} />, root))
-  await flush()
-  expect(takeStartReplay('a')).toBe(false)
+  await startPage(api)
   expect(takeStartReplay('b')).toBe(true)
   expect(takeStartReplay('b'), 'only once: a later refill asks again').toBe(false)
+})
+
+it('a chat the person has left, or one that is open as its folder changes, is not waited for later', async () => {
+  let changed = () => {}
+  const api = bridge({
+    getStartState: vi.fn(async () => ({ ...start, replayingTabId: 'b' })),
+    onWorkspaceFolderChanged: (run: () => void) => { changed = run; return () => {} },
+  })
+  askStartState(api.getStartState)
+  await startPage(api)
+  expect(takeStartReplay('a'), 'the first chat that opens is another one').toBe(false)
+  expect(startReplayDue('b')).toBe(false)
+  act(() => changed())
+  await flush()
+  expect(api.getStartState).toHaveBeenCalledTimes(2)
+  expect(startReplayDue('b'), 'its viewer is open: nobody takes this history').toBe(false)
 })
 
 it('restores this tab’s fold and anchor before showing it and flushes only changed keys on pagehide', async () => {
@@ -171,8 +150,7 @@ it('restores this tab’s fold and anchor before showing it and flushes only cha
   const stored = JSON.stringify(['tab:b', 'steps-row', null])
   const reading = { places: [['b', place]], steps: [[key, true]] }
   const api = bridge({ getStartState: async () => ({ ...start, layout: { turnSteps: 'folded', reading } }) })
-  act(() => render(<Probe api={api} />, root))
-  await flush()
+  await startPage(api)
   expect(initFailure.value).toBeNull()
   activeTabId.value = 'b'
   expect(turnStepsOpen.peek().get(stored)).toBe(true)
@@ -201,8 +179,7 @@ it.each(['unbound', 'later'])('restores position and steps after start (%s)', as
     getStartState: async () => ({ ...start, tabs: initial, activeTabId: initial[0]?.id, layout: {} }),
     getLayout,
   })
-  act(() => render(<Probe api={api} />, root))
-  await flush()
+  await startPage(api)
   expect(getLayout).not.toHaveBeenCalled()
   const chat = { ...tab('new'), conversationId: 'A' }
   act(() => {

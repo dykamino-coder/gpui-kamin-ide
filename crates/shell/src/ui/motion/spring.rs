@@ -7,6 +7,11 @@ pub(super) type Force = (f32, f32);
 pub(super) const LEADING: Force = (720.0, 46.0);
 const TRAILING: Force = (430.0, 34.0);
 const FADE: Force = (600.0, 50.0);
+/// Nearer than this (px), and no faster (px/s), an edge stands in its place. A
+/// spring creeps over the last pixel for several frames.
+const PLACE: (f32, f32) = (1.2, 80.0);
+/// The same for how much of a ground is seen: less than a step of its colour.
+const SEEN: (f32, f32) = (0.04, 1.5);
 /// The springs are counted in steps no longer than this, in seconds.
 const STEP: f32 = 0.006;
 
@@ -44,6 +49,11 @@ impl Spring {
         if before * (self.to - self.at) <= 0.0 {
             self.rest();
         }
+    }
+
+    /// Of an edge.
+    pub(super) fn stands(&self) -> bool {
+        self.arrived(PLACE.0, PLACE.1)
     }
 
     pub(super) fn arrived(&self, place: f32, speed: f32) -> bool {
@@ -117,9 +127,7 @@ impl Drop {
 
     /// Whether it still moves. One that has arrived stands exactly in its place.
     pub(super) fn moves(&mut self) -> bool {
-        let still = self.start.arrived(0.4, 8.0)
-            && self.end.arrived(0.4, 8.0)
-            && self.shown.arrived(0.02, 0.5);
+        let still = self.start.stands() && self.end.stands() && self.shown.arrived(SEEN.0, SEEN.1);
         if still {
             self.start.rest();
             self.end.rest();
@@ -155,6 +163,34 @@ mod tests {
             assert!(longest > 45.0, "the edge ahead runs first: {longest}");
             assert_eq!((drop.start.at, drop.end.at), (to, to + 40.0));
         }
+    }
+
+    /// Every frame of a strip paints its part of the window.
+    #[test]
+    fn no_frame_is_spent_on_what_cannot_be_seen() {
+        let mut ground = Drop::default();
+        ground.aim(0.0, 40.0, true);
+        ground.aim(43.0, 83.0, false);
+        let mut frames = 0;
+        let left = loop {
+            steps(0.014, |dt| ground.step(dt));
+            frames += 1;
+            let left = 43.0 - ground.start.at;
+            if !ground.moves() {
+                break left;
+            }
+        };
+        assert!(frames <= 14, "the next row took {frames} frames");
+        assert!(left < PLACE.0, "the last step is no jump: {left}");
+        let mut appears = Drop::default();
+        appears.aim(0.0, 40.0, false);
+        let mut frames = 0;
+        while appears.moves() {
+            steps(0.014, |dt| appears.step(dt));
+            frames += 1;
+        }
+        assert!(frames <= 16, "{frames}");
+        assert_eq!(appears.shown.at, 1.0);
     }
 
     #[test]

@@ -72,6 +72,13 @@ pub(crate) fn handle(on_event_tx: &Sender<ShellEvent>, channel: &str, payload: &
                 crate::host::webview_page::grant(&owner, roots);
             }
         }
+        "kamin:webviewView:outdated" => {
+            if let Some(owner) = crate::host::webview_owner::identity(payload, true)
+                && let Some(mark) = payload["mark"].as_u64()
+            {
+                crate::web::outdated::missed(&crate::host::webview_owner::view_id(&owner), mark);
+            }
+        }
         "kamin:webview:post" => crate::host::webview_delivery::route(payload),
         // Тост от хоста (showInformationMessage/…)
         _ => return false,

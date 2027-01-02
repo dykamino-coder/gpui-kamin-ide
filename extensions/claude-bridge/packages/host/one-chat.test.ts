@@ -6,8 +6,8 @@ const ipc = vi.hoisted(() => ({
   emit: vi.fn(),
   hasHandler: () => true,
   invokeHandler: vi.fn(async (channel: string): Promise<unknown> => {
-    const tabs = [{ id: 'a' }, { id: 'b' }]
-    if (channel === 'view:start') return { tabs, persisted: ['b'], activeTabId: 'b', activeSwitch: { tabId: 'b', seq: 4 }, kept: true }
+    const tabs = [{ id: 'a', name: 'Harbour' }, { id: 'b' }]
+    if (channel === 'view:start') return { tabs, persisted: ['b'], activeTabId: 'b', activeSwitch: { tabId: 'b', seq: 4 }, working: ['a', 'b'], kept: true }
     return channel === 'tab:list' ? tabs : channel === 'tab:get-active' ? 'b' : { revision: 3, tabs }
   }),
 }))
@@ -22,20 +22,20 @@ function pages() {
   const f = pageHostOf({ tabs: {
     getTab: (id: string) => (['a', 'b'].includes(id) ? { id } : undefined),
     getConnection: (id: string) => (['a', 'b'].includes(id) ? {} : undefined),
-    tabListSnapshot: () => ({ revision: 3, generation: 1, tabs: [{ id: 'a' }, { id: 'b' }] }),
+    tabListSnapshot: () => ({ revision: 3, generation: 1, tabs: [LISTED, { id: 'b' }] }),
   } })
   return { ...f, usual: f.attach('chat'), own: f.attach('chat', { one: ONE }) }
 }
 const told = (page: { seen: TestFrame[] }) => page.seen.map(({ channel, args }) => [channel, args[0]])
 
-it('gives a page of one chat, under the name of its tab, what is of that chat or of none, and the usual page everything', async () => {
+it('gives a page of one chat what is of that chat or of none, and the usual page everything', async () => {
   const f = pages()
   f.host.broadcast('session-stats', 'a', {})
   f.host.broadcast('session-stats', 'b', {})
   f.host.broadcast('tab:switched', 'b', 5)
   f.host.broadcast('tab:created', { id: 'b' })
   f.host.broadcast('tab:closed', 'b')
-  f.host.broadcast('tab:list-changed', [{ id: 'a' }, { id: 'b' }], 4)
+  f.host.broadcast('tab:list-changed', [LISTED, { id: 'b' }], 4)
   f.host.broadcast('toast:show', 'hello')
   await settle()
   expect(told(f.own)).toEqual([['session-stats', 'a'], ['tab:list-changed', [LISTED]], ['toast:show', 'hello']])
@@ -74,7 +74,7 @@ it('starts such a page on its chat, whichever is in front', async () => {
     return f.own.seen.find((frame) => frame.kind === 'invoke-reply' && frame.generation === channel)?.result
   }
   const start = await ask('view:start')
-  expect(start).toMatchObject({ tabs: [LISTED], persisted: [], activeTabId: 'a', kept: true })
+  expect(start).toMatchObject({ tabs: [LISTED], persisted: [], activeTabId: 'a', working: ['a'], kept: true })
   expect(start).not.toHaveProperty('activeSwitch')
   expect(start).toMatchObject({ editor: { tabId: 'a', selection: null } })
   expect(await ask('tab:list')).toEqual([LISTED])

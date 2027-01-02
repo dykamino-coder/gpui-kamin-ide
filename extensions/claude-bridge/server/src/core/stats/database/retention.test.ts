@@ -1,28 +1,13 @@
 // The nightly retention on a real DuckDB file: the CLI telemetry older versions
 // stored leaves by its age, rows inside the period and other history stay.
-import 'reflect-metadata'
 
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { afterAll, beforeAll, expect, it, vi } from 'vitest'
+import { lifecycle } from './temporary-db.test-support'
+import { beforeAll, expect, it } from 'vitest'
 
-let dir = ''
-let lifecycle: typeof import('./lifecycle')
 let maintenance: typeof import('./maintenance')
 
 beforeAll(async () => {
-  dir = mkdtempSync(join(tmpdir(), 'retention-db-'))
-  vi.spyOn(process, 'cwd').mockReturnValue(dir)
-  vi.resetModules()
-  lifecycle = await import('./lifecycle')
   maintenance = await import('./maintenance')
-  await lifecycle.initStatsDb()
-})
-afterAll(async () => {
-  await lifecycle.closeDb()
-  vi.restoreAllMocks()
-  rmSync(dir, { recursive: true, force: true })
 })
 
 const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString()

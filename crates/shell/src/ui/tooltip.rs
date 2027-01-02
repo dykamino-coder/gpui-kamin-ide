@@ -122,12 +122,18 @@ pub fn tooltip_box_at(text: &SharedString, spot: Spot, window: &mut Window) -> g
         .into_any_element()
 }
 
+impl KaminTooltip {
+    fn spot(&self, window: &Window) -> Spot {
+        let at = window.mouse_position();
+        Spot::of(self.source, self.beside, at.x.into(), at.y.into())
+    }
+}
+
 impl Render for KaminTooltip {
+    /// Again and again: a press may have kept the tooltip away until now.
     fn render(&mut self, window: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
         if let Some(tx) = crate::host_link::event_tx() {
-            let at = window.mouse_position();
-            let spot = Spot::of(self.source, self.beside, at.x.into(), at.y.into());
-            let text = self.text.to_string();
+            let (text, spot) = (self.text.to_string(), self.spot(window));
             let _ = tx.try_send(crate::host_link::ShellEvent::TooltipShow(text, spot));
         }
         gpui::Empty
@@ -153,12 +159,18 @@ fn build(text: SharedString, beside: bool) -> impl Fn(&mut Window, &mut App) -> 
         } else {
             text.clone()
         };
-        cx.new(|_| KaminTooltip {
+        let tooltip = KaminTooltip {
             text,
             source,
             beside,
-        })
-        .into()
+        };
+        // The pointer has waited long enough: the frame gpui asks for now shows
+        // the tooltip, not the one after its report.
+        if let Some(Some(root)) = window.root::<crate::root::RootView>() {
+            let (text, spot) = (tooltip.text.clone(), tooltip.spot(window));
+            root.update(cx, |root, _| root.show_tooltip(text, spot));
+        }
+        cx.new(|_| tooltip).into()
     }
 }
 

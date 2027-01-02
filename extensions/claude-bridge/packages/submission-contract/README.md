@@ -80,6 +80,8 @@ States: `queued`, `sending`, `native`, `read`, `cancelled`, `uncertain`,
 | `cancelable`, `retryable`, `capable` | Explicit capability flags; absence does not grant a capability. |
 | `warning`, `notice`, `navigation`, `dialogEpoch` | Optional user guidance and guarded dialog generation. |
 | `rejected`, `restore`, `actionRejected` | Refusal of a send, its original draft, or refusal of an action. |
+| `afterMessage` | The answer (`message.id`) the engine was writing when it took this command. What only the receipt keeps, such as a side question, stands right below that answer in every view. |
+| `left` | The chat went on to another conversation (`/clear`, `/resume`): nothing of this receipt is shown any more. |
 | `takenBack` | With `rejected`: the person took the message back (Escape, Cancel). |
 | `known`, `snapshot`, `receiptMissing`, `committed` | Reconnect inventory, replay marker, missing retained receipt and successful input commit. `id: ''` with `known` is the inventory frame, not an anonymous receipt. |
 | `receiptWindow` | Opaque generation on capability and inventory frames. Within one session, equal generations prove that no previously tracked ID has fallen out of the inventory. Missing or changed generations give no such assurance. The generation is kept while the chat sleeps, and the inventory is sent whenever a chat is opened or woken, so a new session answers for messages that left for the former one. |

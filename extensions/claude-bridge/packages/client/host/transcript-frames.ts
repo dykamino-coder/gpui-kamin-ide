@@ -56,6 +56,8 @@ export function transcriptFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean
       const entries = msg.entries as SentRecord[]
       // Cached for a renderer reload, within the limits of chat-history-memory.ts.
       ctx.pushJsonlCache(entries, msg.replay === true)
+      const copyEnd = msg.replay === true ? ctx.copyEnd?.() : undefined
+      if (copyEnd !== undefined) emitPageEvent(ctx.window.webContents, 'jsonl-status', ctx.tabId, { status: 'watching', copyEnd })
       ctx.streams?.reconcile(entries)
       ctx.batcher.queueMain(entries, msg.replay === true)
       if (ctx.isRendererMuted?.()) ctx.withheldRows?.(entries)
@@ -133,8 +135,12 @@ export function transcriptFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean
       if (!looking || replayComplete !== undefined) {
         ctx.setCachedJsonlStatus(cacheableStatus)
       }
-      const announce = () => emitPageEvent(ctx.window.webContents, 'jsonl-status', ctx.tabId,
-        ctx.historyId && replayComplete ? { ...statusData, historyId: ctx.historyId() } : statusData)
+      const copyEnd = replayComplete && !statusData.compacted ? ctx.copyEnd?.() : undefined
+      const announce = () => emitPageEvent(ctx.window.webContents, 'jsonl-status', ctx.tabId, {
+        ...statusData,
+        ...(replayComplete && ctx.historyId && { historyId: ctx.historyId() }),
+        ...(copyEnd !== undefined && { copyEnd }),
+      })
       if (statusData.compacted) ctx.batcher.replaceMain(announce)
       else announce()
       break

@@ -10,7 +10,7 @@ import { connectAfterSync, wakeTab } from './tabs/attach'
 import { Disconnected } from './tabs/disconnected'
 import { newTab, type ResumeConfig } from './tabs/new-tab'
 import { OpenTabs } from './tabs/open-tabs'
-import { tabInfo, type Tab } from './tabs/tab'
+import type { Tab } from './tabs/tab'
 import { TabActs } from './tabs/tab-acts'
 import { TabQuestions } from './tabs/tab-questions'
 import type { ConnectionManager } from './ws/kaminide-tab'
@@ -93,7 +93,7 @@ export class TabManager {
     this.open.byId.set(tabId, tab)
     if (opts.background) tab.connection.setRendererMuted(!this.open.isDrawn(tabId))
     else this.open.show(tab)
-    emitPageEvent(this.open.window.webContents, 'tab:created', tabInfo(tab))
+    emitPageEvent(this.open.window.webContents, 'tab:created', this.open.info(tab))
     if (!opts.background) this.open.tellSwitched(tabId)
     this.open.tellListChanged()
 
@@ -252,6 +252,16 @@ export class TabManager {
 
   set nativeSessions(sessions: ReadonlyMap<string, string>) {
     this.open.nativeSessions = sessions
+  }
+
+  set nativeNames(names: () => ReadonlyMap<string, string>) {
+    this.open.nativeNames = names
+  }
+
+  /** What the program calls the chat; undefined where no program draws its tab. */
+  nativeName(tabId: string): string | undefined {
+    const session = this.open.nativeSessions?.get(tabId)
+    return session && this.open.nativeNames?.().get(session)
   }
 
   listTabs(): TabInfo[] {

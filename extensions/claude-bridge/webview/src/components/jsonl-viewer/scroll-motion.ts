@@ -26,7 +26,7 @@ const still = (): boolean => typeof window.matchMedia !== 'function' ||
 
 /** Layout is read only on a frame, even when the observers and the transcript
  *  notify us in the same task. `host` is null while the view is not pinned. */
-export function createScrollMotion(host: () => HTMLElement | null, landed: (top: number) => void) {
+export function createScrollMotion(host: () => HTMLElement | null, landed: (top: number) => void, settle?: () => void) {
   let frame: number | null = null
   let immediate = false
   let asked = 0, lastStep = -Infinity, heldUntil = -Infinity
@@ -53,6 +53,7 @@ export function createScrollMotion(host: () => HTMLElement | null, landed: (top:
     const el = host()
     if (!el) { easing = null; return }
     if (now < heldUntil) { frame = requestAnimationFrame(tick); return }
+    settle?.()
     const end = Math.max(0, el.scrollHeight - el.clientHeight)
     const top = el.scrollTop
     const left = end - top

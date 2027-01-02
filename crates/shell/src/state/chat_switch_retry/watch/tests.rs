@@ -3,7 +3,7 @@
 use super::*;
 use crate::host::webview_documents::CHAT_VIEW_ID as VIEW;
 use crate::host::{view_resolution, webview_owner, webview_page, webview_state};
-use crate::state::loader_cover::{CoverFrame, cover_step};
+use crate::state::loader_cover::CoverFrame;
 use gpui::{AppContext as _, TestAppContext};
 use smol::channel::{Receiver, Sender, unbounded};
 use std::time::Instant;
@@ -108,14 +108,7 @@ fn check(cx: &mut TestAppContext, change: Change) {
             assert!(matches!(root.chat_cover, Some((_, Some(_)))));
         }),
         Change::NoAnswer => root.update(cx, |root, _| {
-            assert_eq!(
-                cover_step(
-                    root.chat_cover,
-                    root.cover_timeout(),
-                    kamin_metrics::WAIT_QUIET
-                ),
-                CoverFrame::Failed
-            );
+            assert_eq!(root.chat_cover_frame(), CoverFrame::Failed);
         }),
     }
     response

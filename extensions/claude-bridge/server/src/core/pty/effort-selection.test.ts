@@ -1,46 +1,23 @@
 // Тянет за собой потоковый прокси → @peculiar/x509 → tsyringe, которому нужен
 // полифил reflect до декораторов. Тот же импорт, что и у точки входа.
+import { home } from '../conversation/chat-home.test-support'
 import 'reflect-metadata'
 
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { computeProjectSlug } from '../conversation/native-paths'
 
 // Isolated data/transcript directories; never reads the owner profile.
-const holder = vi.hoisted(() => ({ dataDir: '' }))
-vi.mock('../stats/database/lifecycle', () => ({ getDataDir: () => holder.dataDir }))
 
 const CONV = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'
-
-let home = ''
-let envBefore: { HOME?: string; USERPROFILE?: string } = {}
-const dirs: string[] = []
 
 async function fresh(): Promise<typeof import('./effort-selection')> {
   vi.resetModules()
   await import('reflect-metadata')
   return import('./effort-selection')
 }
-
-beforeEach(() => {
-  home = fs.mkdtempSync(path.join(os.tmpdir(), 'inc-0099-'))
-  dirs.push(home)
-  holder.dataDir = path.join(home, 'data')
-  envBefore = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE }
-  process.env.HOME = home
-  process.env.USERPROFILE = home
-})
-
-afterEach(() => {
-  if (envBefore.HOME === undefined) delete process.env.HOME
-  else process.env.HOME = envBefore.HOME
-  if (envBefore.USERPROFILE === undefined) delete process.env.USERPROFILE
-  else process.env.USERPROFILE = envBefore.USERPROFILE
-  for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true })
-})
 
 describe('INC-2026-0099: выбранный эффорт переживает респаун', () => {
   function transcript(rows: object[]): string {

@@ -1,5 +1,6 @@
 // Route-level half of the teardown window: which relay calls an exiting
 // session still answers, and what closes the window.
+import { runningSession } from '../pty/running-session.test-support'
 import 'reflect-metadata'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -37,38 +38,7 @@ const HOOKS: HookSettings = {
 }
 
 function seedSession(id: string): { session: PtySession; hookIdFor: (event: string) => string } {
-  const session = {
-    id,
-    pty: { kill: vi.fn(), pid: 1 },
-    ws: { readyState: 1, send: vi.fn() },
-    userName: 'tester',
-    tokenId: 'token-1',
-    settingsDir: '',
-    cwd: '/work',
-    state: 'running',
-    createdAt: new Date(),
-    lastActivityAt: new Date(),
-    mcpCallCount: 0,
-    inputCount: 0,
-    userMessages: 0,
-    assistantMessages: 0,
-    contextTokens: 0,
-    totalTokens: 0,
-    mcpLog: [],
-    mcpInitialized: true,
-    mcpLastError: null,
-    mcpToken: 'mcp-secret',
-    outputBuffer: [],
-    outputBufferBytes: 0,
-    lastResizeAt: 0,
-    consoleShrunk: false,
-    registeredTools: [],
-    registeredResources: [],
-    registeredResourceTemplates: [],
-    registeredPrompts: [],
-    cliConversationId: null,
-    childSessions: [],
-  } as unknown as PtySession
+  const session = runningSession(id, { cwd: '/work' })
   sessions.set(id, session)
   const registered = registerSessionHooks(id, HOOKS, { kind: 'user' })
   const byEvent = new Map<string, string>()

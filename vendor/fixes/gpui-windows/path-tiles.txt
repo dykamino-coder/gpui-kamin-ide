@@ -1,0 +1,1 @@
+Path tiles: a path batch is rasterized tile after tile through one multisampled intermediate of at most 1024 x 512 pixels (8 MB) instead of one the size of the window (45 MB at 2342 x 1250, 133 MB at 4K) that a single small curve kept alive. The tiles lie on a fixed grid, so a partly redrawn frame has the bytes of a whole one.

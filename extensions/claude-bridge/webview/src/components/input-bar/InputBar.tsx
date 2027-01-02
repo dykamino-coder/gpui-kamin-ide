@@ -19,18 +19,15 @@ import { replayProgressByTab } from '../../signals/replay-progress'
 import { activeLocalQueue } from '../../signals/queue'
 import { AttachmentsArea } from './AttachmentsArea'
 import { ComposerPrompt } from './PromptTextarea'
-import { ResumeNotFoundNotice } from './ResumeNotFoundNotice'
-import { activeEngineRefusal } from '../../signals/engine-refusal'
-import { ConnectionErrorNotice } from './ConnectionErrorNotice'
-import { KeptRefusalNotice } from './KeptRefusalNotice'
+import { ComposerNotices } from './ComposerNotices'
+import { activeEngineRefusal, startRefusal } from '../../signals/engine-refusal'
 import { sendHint, SendButton, type SendMode } from './SendButton'
 import { AttachButton } from './AttachButton'
 import { VoiceButton } from './VoiceButton'
 import { InputControls } from './InputControls'
 import { SlashAutocomplete } from './SlashAutocomplete'
 import { ActiveFileStatusBar } from './ActiveFileStatusBar'
-import { RESUME_NOT_FOUND } from '@kamin/bridge-client/transcript'
-import { SESSION_LIMIT_NOTICE, waitingForSessionSlot } from '../../lib/session-admission'
+import { waitingForSessionSlot } from '../../lib/session-admission'
 import { UsageLimitsRow } from './UsageLimitsRow'
 import { useTabSend } from './useTabSend'
 import { useHeldSend, type HeldSend } from './use-held-send'
@@ -74,7 +71,8 @@ export function InputBar({ children }: { children?: ComponentChildren } = {}): J
   const connStatus = refusal ? 'error' : tab?.status ?? 'disconnected'
   // The same answer the Escape key uses (lib/turn-busy): a prompt not known to
   // be ready or an engine still reporting work keeps Stop in place.
-  const isBusy = !refusal && turnBusy(tabId)
+  const starts = !startRefusal(tab)
+  const isBusy = starts && turnBusy(tabId)
   const canSteer = isBusy && !!engineInfo(tab?.engine).immediateClarification
   // The chat still shows the PREVIOUS session while a big one replays, but
   // `activeTabId` already points at the new one. Sending in that window delivers
@@ -274,26 +272,9 @@ export function InputBar({ children }: { children?: ComponentChildren } = {}): J
       title={isNotReady && sendMode !== 'stop' ? 'Loading the session…' : undefined}
     >
       {children}
-      {tab?.resumeNotFound && tabId && (
-        <ResumeNotFoundNotice
-          onNew={() => bridge.chooseNewConversation(tabId)}
-          onRetry={() => bridge.retryStoredConversation(tabId)}
-        />
-      )}
-      {atSessionLimit && (
-        <div role="status" class="session-limit-notice">
-          <strong>Session limit reached.</strong> {SESSION_LIMIT_NOTICE}
-        </div>
-      )}
-      {tabId && <KeptRefusalNotice bridge={bridge} tabId={tabId} input={() => textareaRef.current?.value ?? ''} />}
-      {tab && (refusal || (connStatus === 'error' && tab.error && !(tab.resumeNotFound && tab.error === RESUME_NOT_FOUND))) && (
-        <ConnectionErrorNotice error={tab.error ?? ''} refusal={refusal}
-          onRetry={tab.resumeNotFound ? undefined : () => waking ? wakeDormant() : bridge.retryStoredConversation(tab.id)} />
-      )}
-      {tab?.workspaceSyncWait && (connStatus === 'connected' || connStatus === 'connecting') && (
-        <div role="status" class="workspace-sync-notice">
-          <strong>{tab.workspaceSyncWait}</strong> New messages wait for workspace hooks.
-        </div>
+      {tabId && (
+        <ComposerNotices tabId={tabId} tab={tab} refusal={refusal} wake={wakeDormant}
+          input={() => textareaRef.current?.value ?? ''} />
       )}
       <ActiveFileStatusBar />
       <div class="input-wrapper">

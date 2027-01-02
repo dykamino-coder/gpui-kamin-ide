@@ -21,9 +21,12 @@ use gpui_util::collections::FxHashMap;
 
 mod clipped;
 mod group_match;
+mod group_needed;
 mod live;
+mod rect_set;
 pub(crate) mod shift;
 mod trace;
+pub use rect_set::{DAMAGE_RECTS, DamageRegion, RectSet};
 pub use shift::{FrameShift, SHIFT_KIND_NAMES, SHIFT_KINDS, SHIFT_RECTS, ShiftStats};
 
 /// KaminIDE patch: the CPU time a frame comparison (`plan_shift`) may take,
@@ -112,7 +115,8 @@ pub(crate) struct DamageIndex {
     /// В кадре есть подложка `backdrop-filter`.
     backdrop: bool,
     /// Повреждение этого кадра и номера кадров (`Window::frame_serial`).
-    pub(crate) damage: SceneDamage,
+    // KaminIDE patch: Derive the envelope from the region even on live frames.
+    region: DamageRegion,
     /// Группа прошлого кадра, рисующая ту же картинку, что группа `g`, плюс один
     /// (0 — нет), `group_match`.
     group_base: Vec<u32>,
@@ -329,7 +333,7 @@ impl DamageIndex {
         self.entries.clear();
         self.spans.clear();
         self.backdrop = false;
-        self.damage = SceneDamage::Unknown;
+        self.region = DamageRegion::Unknown;
         self.group_base.clear();
         self.id = 0;
         self.base = 0;
@@ -588,12 +592,14 @@ impl Scene {
             };
             group_match::match_groups(&mut cmp, &mut index.group_base);
         }
-        index.damage = self.damage_against(&index, previous);
+        index.region = self
+            .damage_against(&index, previous)
+            .map_or(DamageRegion::Unknown, DamageRegion::Known);
         let comparable = previous.book.index.size == Some(size) && index.base != 0;
         // A frame whose scroll nodes stayed but whose damage is unknown (a
         // retained layer recorded anew) is compared with the last in place.
         let moved = match moved {
-            None if comparable && index.damage == SceneDamage::Unknown => Some(Ok((0, 0))),
+            None if comparable && matches!(index.region, DamageRegion::Unknown) => Some(Ok((0, 0))),
             moved => moved,
         };
         index.shift_miss = match moved {
@@ -614,17 +620,15 @@ impl Scene {
             ) {
                 Err(why) => Some(why),
                 Ok(shift) => {
-                    let damaged = match index.damage {
-                        SceneDamage::Unchanged => 0,
-                        SceneDamage::Rect { width, height, .. } => width as u64 * height as u64,
-                        SceneDamage::Unknown => u64::MAX,
+                    let damaged = match &index.region {
+                        DamageRegion::Unknown => f64::INFINITY,
+                        DamageRegion::Known(set) => set.area(),
                     };
                     if shift.in_place() && shift.redraw.is_empty() {
-                        index.damage = SceneDamage::Unchanged;
+                        index.region = DamageRegion::unchanged();
                         None
-                    } else if shift.redraw_area() < damaged {
-                        let [x, y, width, height] = shift.bounds();
-                        index.damage = SceneDamage::Rect { x, y, width, height };
+                    } else if (shift.redraw_area() as f64) < damaged {
+                        index.region = DamageRegion::Known(shift.region());
                         index.shift = Some(shift);
                         None
                     } else {
@@ -653,12 +657,14 @@ impl Scene {
         }
     }
 
-    fn damage_against(&self, index: &DamageIndex, previous: &Scene) -> SceneDamage {
+    /// Where this frame differs from `previous`, in whole pixels of the
+    /// target; `None`: unknown.
+    fn damage_against(&self, index: &DamageIndex, previous: &Scene) -> Option<RectSet> {
         let old = &previous.book.index;
-        if index.backdrop || old.backdrop || old.size != index.size || old.size.is_none() {
-            return SceneDamage::Unknown;
+        if index.backdrop || old.backdrop || old.size != index.size {
+            return None;
         }
-        let (w, h) = index.size.unwrap_or_default();
+        let (w, h) = index.size?;
         // Retained layers (`scene::layer`) draw primitives the tiles do not
         // hold; their frame is compared by the layer bookkeeping
         // (`Scene::damage`, set by `Scene::note_damage` before this), which
@@ -670,27 +676,13 @@ impl Scene {
             let kept = self.groups.len() == previous.groups.len()
                 && index.group_base.len() == self.groups.len()
                 && index.group_base.iter().enumerate().all(|(g, &o)| o as usize == g + 1);
-            let damage = self.damage().or(self.book.grouped_damage.filter(|_| kept));
-            return match damage {
-                Some(None) => SceneDamage::Unchanged,
-                Some(Some(r)) => {
-                    let x0 = r.origin.x.0.max(0.).floor() as u32;
-                    let y0 = r.origin.y.0.max(0.).floor() as u32;
-                    let x1 = ((r.origin.x.0 + r.size.width.0).ceil().max(0.) as u32).min(w);
-                    let y1 = ((r.origin.y.0 + r.size.height.0).ceil().max(0.) as u32).min(h);
-                    if x1 <= x0 || y1 <= y0 {
-                        SceneDamage::Unchanged
-                    } else {
-                        SceneDamage::Rect {
-                            x: x0,
-                            y: y0,
-                            width: x1 - x0,
-                            height: y1 - y0,
-                        }
-                    }
-                }
-                None => SceneDamage::Unknown,
-            };
+            let grouped = self.book.grouped_damage.as_ref().filter(|_| kept);
+            return self
+                .book
+                .damage
+                .as_ref()
+                .or(grouped)
+                .map(|written| written.within((w, h)));
         }
         let mut cmp = Compare {
             new: self,
@@ -699,7 +691,7 @@ impl Scene {
         };
         let cols = index.cols as usize;
         let tiles = index.starts.len() - 1;
-        let mut damage = SceneDamage::Unchanged;
+        let mut damage = RectSet::default();
         for t in 0..tiles {
             let (a, b) = (index.tile(t), old.tile(t));
             // KaminIDE patch: a tile whose lists pair up entry by entry changes
@@ -729,17 +721,16 @@ impl Scene {
                 let clamp = |v: f32, lo: u32, hi: u32| (v.max(lo as f32).min(hi as f32)) as u32;
                 let (ax, ay) = (clamp(a[0].floor(), x, x1), clamp(a[1].floor(), y, y1));
                 let (bx, by) = (clamp(a[2].ceil(), x, x1), clamp(a[3].ceil(), y, y1));
-                if bx > ax && by > ay {
-                    damage = damage.union(SceneDamage::Rect {
-                        x: ax,
-                        y: ay,
-                        width: bx - ax,
-                        height: by - ay,
-                    });
-                }
+                damage.add([ax, ay, bx, by].map(|v| v as f32));
             }
         }
-        damage
+        Some(damage)
+    }
+
+    /// KaminIDE patch: `frame_damage().0` as the rectangles it is around.
+    #[doc(hidden)]
+    pub fn frame_region(&self) -> DamageRegion {
+        self.book.index.region.clone()
     }
 
     /// KaminIDE patch: повреждение кадра, номер кадра, с которым сравнивали,
@@ -748,7 +739,7 @@ impl Scene {
     #[doc(hidden)]
     pub fn frame_damage(&self) -> (SceneDamage, u64, u64, (u32, u32)) {
         (
-            self.book.index.damage,
+            self.book.index.region.envelope(),
             self.book.index.base,
             self.book.index.id,
             self.book.index.size.unwrap_or_default(),
@@ -774,46 +765,6 @@ impl Scene {
     #[doc(hidden)]
     pub fn frame_shift_stats(&self) -> Option<ShiftStats> {
         self.book.index.shift_stats
-    }
-
-    /// KaminIDE patch: группы, чья картинка нужна кадру, рисуемому только в
-    /// прямоугольнике `x, y, width, height`: метка в кадре пересекает его, или
-    /// группа вложена в нужную.
-    #[doc(hidden)]
-    pub fn groups_needed(&self, rect: [u32; 4]) -> Vec<bool> {
-        let mut needed = vec![false; self.groups.len()];
-        let r = [
-            rect[0] as f32,
-            rect[1] as f32,
-            (rect[0] + rect[2]) as f32,
-            (rect[1] + rect[3]) as f32,
-        ];
-        for (i, s) in self.surfaces.iter().enumerate() {
-            if s.group == 0 {
-                continue;
-            }
-            let entry = (7 << KIND_SHIFT) | i as u32;
-            let a = entry_area(self, entry).unwrap_or(FULL);
-            let hit = a.iter().any(|v| v.is_nan())
-                || (a[0] < r[2] && a[2] > r[0] && a[1] < r[3] && a[3] > r[1]);
-            if hit && let Some(n) = needed.get_mut(s.group as usize - 1) {
-                *n = true;
-            }
-        }
-        // Объемлющая группа стоит в списке позже вложенной.
-        for g in (0..self.groups.len()).rev() {
-            if !needed[g] {
-                continue;
-            }
-            for s in &self.groups[g].scene.surfaces {
-                if s.group > 0
-                    && let Some(n) = needed.get_mut(s.group as usize - 1)
-                {
-                    *n = true;
-                }
-            }
-        }
-        needed
     }
 
     pub(crate) fn clear_damage_index(&mut self) {

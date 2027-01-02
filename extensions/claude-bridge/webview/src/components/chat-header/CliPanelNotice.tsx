@@ -1,6 +1,7 @@
 import { Button } from '../ui/Button'
 import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 import { cliPanelHeld } from '../../lib/cli-panel'
+import { linkLost } from '../../signals/lost-link'
 import { tabs } from '../../signals/tabs'
 import { hasPendingQuestion } from '../../signals/widgets'
 import styles from './LoopWarning.module.css'
@@ -11,7 +12,7 @@ import styles from './LoopWarning.module.css'
  *  to a CLI dialog outside a turn (claude-turn.ts `closeIdleDialog`). A question
  *  the chat itself shows (a widget) explains the wait already. */
 export function CliPanelNotice({ bridge, tabId }: { bridge: KaminBridgeApi; tabId: string }) {
-  const connected = tabs.value.find((t) => t.id === tabId)?.status === 'connected'
+  const connected = !linkLost(tabId) && tabs.value.find((t) => t.id === tabId)?.status === 'connected'
   const held = cliPanelHeld(tabId)
   const asked = hasPendingQuestion(tabId)
   if (!connected || !held || asked) return null

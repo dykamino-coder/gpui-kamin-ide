@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef } from 'preact/hooks'
 import { giveUpPlace, placeOnTheWay, restoredPlaces } from '../../signals/restored-places'
 import { tabScrollMemory, type TabScroll } from '../../signals/scroll-memory'
-import { restoreAnchor } from './scroll-anchor'
+import { layOutEnd, restoreAnchor } from './scroll-anchor'
 
 // Distance (px) from the bottom still counted as "at bottom".
 export const AT_BOTTOM_PX = 80
@@ -52,7 +52,10 @@ export function useRestoredPlace(tab: string | undefined, hasEntries: boolean, c
       if (!el) return
       asked ||= placeOnTheWay(tab)
       if (left) returnTo(left, el, chat.container.current, asked)
-      else chat.toEnd()
+      else {
+        if (chat.container.current) layOutEnd(chat.container.current, el.clientHeight)
+        chat.toEnd()
+      }
       chat.placed(el.scrollTop)
       // Rows that come below the reader's one change nothing for him.
       const now = left ? el.scrollTop : el.scrollHeight

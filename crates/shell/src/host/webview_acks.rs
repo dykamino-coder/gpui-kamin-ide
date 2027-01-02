@@ -64,6 +64,16 @@ pub(super) fn place(value: &Value) -> Option<&'static str> {
         crate::web::held::answered(view, document, number, value["line"] == true);
         return Some("ok");
     }
+    if let Some(mark) = value["__kaminCurrent"].as_u64() {
+        if super::webview_state::accepts_document(view, value["document"].as_u64()?)
+            && crate::web::outdated::current(view, mark)
+            && let Some(tx) = crate::host_link::event_tx()
+        {
+            let current = ZenEvent::Current(view.to_owned());
+            let _ = tx.try_send(crate::host_link::ShellEvent::Zen(current));
+        }
+        return Some("ok");
+    }
     if value["__kaminLine"] == true {
         crate::web::held::nudge(view);
         return Some("ok");

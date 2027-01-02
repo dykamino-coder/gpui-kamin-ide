@@ -1,31 +1,12 @@
 // A disk that is full for a moment: the page and the store it saves into.
+import { call, config, dir } from './draft-channels.test-support'
 import fs from 'node:fs'
-import os from 'node:os'
-import path from 'node:path'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-
-const ipc = vi.hoisted(() => ({ handlers: new Map<string, (...args: unknown[]) => unknown>() }))
-vi.mock('@kaminide/host-compat', () => ({
-  ipcMain: { handle: (channel: string, fn: (...args: unknown[]) => unknown) => ipc.handlers.set(channel, fn) },
-}))
-
+import { expect, it, vi } from 'vitest'
 import { connectWorkspaceDrafts } from '@kamin/bridge-client/composer'
 import { registerDraftsIPC } from './drafts'
-import { flushStateWrites } from '../../state-writer'
-
-let dir: string
-beforeEach(() => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'full-disk-drafts-'))
-  ipc.handlers.clear()
-})
-afterEach(async () => {
-  vi.restoreAllMocks()
-  await flushStateWrites()
-  fs.rmSync(dir, { recursive: true, force: true })
-})
 
 function register() {
-  registerDraftsIPC({ storageDir: () => dir, config: () => ({ serverUrl: 'ws://synthetic.invalid', token: 'synthetic-not-a-credential' }),
+  registerDraftsIPC({ storageDir: () => dir, config: () => config,
     published: () => {}, tabIds: () => ['tab-1'] })
 }
 
@@ -35,7 +16,7 @@ it('one refused fsync does not stop the saving of a draft', async () => {
   const page = connectWorkspaceDrafts({
     invoke: async (channel, ...args) => {
       if (channel === 'workspace:draft:update') updates.push(args)
-      return ipc.handlers.get(channel)!({}, ...args)
+      return call(channel, ...args)
     },
     on: () => () => {},
   })
@@ -59,6 +40,6 @@ it('one refused fsync does not stop the saving of a draft', async () => {
 
   // The host starts again from the same storage.
   register()
-  expect(ipc.handlers.get('workspace:draft:get')!({}, 'tab-1')).toMatchObject({
+  expect(call('workspace:draft:get', 'tab-1')).toMatchObject({
     revision: 1, value: { text: 'typed on a full disk, and after it' } })
 })

@@ -336,3 +336,52 @@ test('transcript batches for one tab cost the same however many receipts other t
   const crowded = run(9000)
   assert.ok(crowded < alone * 5 + 100, `crowded ${crowded.toFixed(0)} ms vs alone ${alone.toFixed(0)} ms`)
 })
+
+test('a side question goes from a page that opens later once its chat has left the conversation', () => {
+  const state = new WorkspacePresentation(() => {})
+  const tell = (receipt: object) =>
+    state.observe({ kind: 'event', channel: 'session:submission', args: ['tab', { id: 'side', ...receipt }] })
+  const held = () => state.snapshot().filter(frame => frame.channel === 'session:submission').map(frame => (frame.args as any)[1])
+  const answered = { text: '/btw what is this', state: 'read', committed: true, localResponse: 'a file', afterMessage: 'long' }
+  tell(answered)
+  assert.equal(held()[0].afterMessage, 'long')
+  assert.equal(tell({ state: 'cancelled', committed: true }), false)
+  assert.equal(held()[0].state, 'read')
+  const left = { state: 'cancelled', committed: true, left: true }
+  assert.notEqual(tell(left), false)
+  assert.ok(held().every(receipt => receipt.state === 'cancelled' && receipt.left))
+  // Said again when the server takes the chat back: no page needs it.
+  assert.equal(tell(left), false)
+  assert.equal(tell({ ...answered, snapshot: true }), false)
+})
+
+test('messages of an earlier run go when the chat leaves their conversation: no transcript would claim them again', () => {
+  const state = new WorkspacePresentation((channel, ...args) => { state.observe({ kind: 'event', channel, args }) })
+  const tell = (id: string, receipt: object) =>
+    state.observe({ kind: 'event', channel: 'session:submission', args: ['tab', { id, text: id, ...receipt }] })
+  const shown = () => state.snapshot().map(frame => (frame.args as any)[1]).filter(receipt => !receipt?.left).map(receipt => receipt.id)
+  tell('message', { state: 'read', committed: true, uuid: 'row' })
+  tell('side', { state: 'read', localResponse: 'a file' })
+  tell('refused', { state: 'cancelled', rejected: true })
+  tell('clear', { state: 'fallback' })
+  tell('next', { state: 'queued' })
+  const status = (left?: boolean) => state.observe({ kind: 'event', channel: 'jsonl-status',
+    args: ['tab', { status: 'searching', compacted: true, ...(left ? { left } : {}) }] })
+  // The next journal of the same conversation takes nothing away.
+  status()
+  assert.deepEqual(shown().slice(0, 2), ['message', 'side'])
+  status(true)
+  assert.deepEqual(shown().filter(Boolean), ['refused', 'clear', 'next'])
+})
+
+test('a view that opens later is told what became of the Stop, before the activity that alone would say it was lost', () => {
+  const state = new WorkspacePresentation(() => {})
+  const say = (channel: string, ...args: unknown[]) => state.observe({ kind: 'event', channel, args } as any)
+  say('session:activity', 'tab', { hookDriven: true, isWorking: true })
+  say('session:stop', 'tab', 'lost')
+  say('session:stop', 'tab', 'missed')
+  assert.deepEqual(state.snapshot().map(frame => [frame.channel, (frame.args as any)[1]]),
+    [['session:stop', 'missed'], ['session:activity', { hookDriven: true, isWorking: true }]])
+  say('tab:closed', 'tab')
+  assert.deepEqual(state.snapshot(), [])
+})

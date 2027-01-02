@@ -1,6 +1,7 @@
 // The streaming proxy pulls in @peculiar/x509 → tsyringe, which needs the
 // reflect polyfill before its decorators run. Same import the server entry
 // point needs today; unrelated to this change.
+import { runningSession } from './running-session.test-support'
 import 'reflect-metadata'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -14,38 +15,7 @@ import type { PtySession } from '../types/pty'
 const HOOKS: HookSettings = { SessionEnd: [{ hooks: [{ type: 'command', command: 'notify' }] }] }
 
 function fakeSession(id: string): PtySession {
-  const session = {
-    id,
-    pty: { kill: vi.fn(), pid: 1 },
-    ws: { readyState: 1, send: vi.fn() },
-    userName: 'tester',
-    tokenId: 'token-1',
-    settingsDir: '',
-    cwd: '',
-    state: 'running',
-    createdAt: new Date(),
-    lastActivityAt: new Date(),
-    mcpCallCount: 0,
-    inputCount: 0,
-    userMessages: 0,
-    assistantMessages: 0,
-    contextTokens: 0,
-    totalTokens: 0,
-    mcpLog: [],
-    mcpInitialized: true,
-    mcpLastError: null,
-    mcpToken: 'mcp-secret',
-    outputBuffer: [],
-    outputBufferBytes: 0,
-    lastResizeAt: 0,
-    consoleShrunk: false,
-    registeredTools: [],
-    registeredResources: [],
-    registeredResourceTemplates: [],
-    registeredPrompts: [],
-    cliConversationId: null,
-    childSessions: [],
-  } as unknown as PtySession
+  const session = runningSession(id)
   sessions.set(id, session)
   registerSessionHooks(id, HOOKS, { kind: 'user' })
   return session

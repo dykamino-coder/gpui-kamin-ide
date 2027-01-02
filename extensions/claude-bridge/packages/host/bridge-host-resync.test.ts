@@ -6,7 +6,7 @@ import { pageHostOf, settle as settled, type TestFrame as Frame } from './bridge
 import { catchUp, resyncParts } from './catch-up'
 import { PACK_CHARS } from '@kamin/bridge-contracts/message-parts'
 import { SEND_WINDOW } from './view-outbox'
-import { FIRST_PAUSE_MS, MAX_FAILURES } from './view-resyncs'
+import { FIRST_PAUSE_MS, HEARD_PAUSE_MS, MAX_FAILURES } from './view-resyncs'
 
 // Live 10.12: after a turn of 11 parallel 92 KB reads the chat page missed some
 // frames. Each refused frame of the catch-up started the next catch-up as soon
@@ -43,7 +43,7 @@ function stand(role: 'chat' | 'tools' | 'customize' = 'chat', partedPosts = fals
   } })
   host.catchUpFrames = () => Array.from({ length: CHATS }, (_, i) =>
     ({ channel: 'session:submission', args: [i === 0 ? 'a' : `chat-${i}`, { id: `m${i}`, state: 'read', snapshot: true }] }))
-  const { view } = attach(role, undefined, take)
+  const { view, say } = attach(role, undefined, take)
   // On screen, with what it missed before it was attached behind it.
   host.setWebviewVisible(view as never, true)
   const resyncs: number[] = []
@@ -52,9 +52,21 @@ function stand(role: 'chat' | 'tools' | 'customize' = 'chat', partedPosts = fals
     resyncs.push(Date.now())
     host.runResync(views, (send) => catchUp(host as never, views, resyncParts('a'), send))
   })
-  const stalled = vi.fn()
+  const stalled = vi.fn(), recovered = vi.fn()
   host.setResyncStalledHandler(stalled)
-  return { host, forgotten: tabs.acts.forgetTerminalView, view, page, state, resyncs, stalled }
+  host.setResyncRecoveredHandler(recovered)
+  /** It refuses until the host gives it up. */
+  const giveUp = async () => {
+    host.broadcast('jsonl-entries', 'a', [{ uuid: 'live' }])
+    await settle()
+    for (let n = 1; n < MAX_FAILURES; n++) {
+      vi.advanceTimersByTime(FIRST_PAUSE_MS * 2 ** (n - 1))
+      await settle()
+    }
+    expect(stalled).toHaveBeenCalledOnce()
+    expect(resyncs).toHaveLength(MAX_FAILURES)
+  }
+  return { host, forgotten: tabs.acts.forgetTerminalView, view, page, state, resyncs, stalled, recovered, giveUp, say }
 }
 
 it('the refused frames of a resync never start the next one, even when other frames get through', async () => {
@@ -93,6 +105,46 @@ it('a refused resync is repeated after a growing pause and ends as "not respondi
   f.host.setWebviewVisible(f.view as never, true)
   await settle()
   expect(f.resyncs).toHaveLength(MAX_FAILURES + 1)
+})
+
+it.each(['takes a frame', 'says something'])('a given up page that %s is caught up once and no longer reported', async sign => {
+  const f = stand()
+  await f.giveUp()
+  f.state.refusing = false
+  f.page.length = 0
+  for (let i = 0; i < 5; i++) {
+    if (sign === 'takes a frame') f.host.broadcast('session:activity', 'a', { isWorking: false, i })
+    else void f.say({ kind: 'send', channel: 'pty-visible', args: ['a', false] })
+  }
+  await settle()
+  expect(f.resyncs, 'one catch-up for all of it').toHaveLength(MAX_FAILURES + 1)
+  expect(f.page.filter(frame => frame.channel === 'jsonl-entries')).toHaveLength(10)
+  expect(f.recovered).toHaveBeenCalledOnce()
+  expect(f.host.isResyncStalled(f.view as never)).toBe(false)
+  f.host.broadcast('jsonl-entries', 'a', [{ uuid: 'next' }])
+  await settle()
+  expect(f.page.at(-1), 'and lives on').toMatchObject({ channel: 'jsonl-entries', args: ['a', [{ uuid: 'next' }]] })
+  expect(f.resyncs).toHaveLength(MAX_FAILURES + 1)
+})
+
+it('a given up page that takes small frames only is tried ever more rarely and reported once', async () => {
+  const f = stand()
+  await f.giveUp()
+  const chatter = async (ms: number) => {
+    for (let past = 0; past < ms; past += 5000) {
+      f.host.broadcast('session:activity', 'a', { isWorking: false, past })
+      await settle()
+      vi.advanceTimersByTime(5000)
+    }
+  }
+  await chatter(HEARD_PAUSE_MS)
+  expect(f.resyncs).toHaveLength(MAX_FAILURES + 1)
+  await chatter(HEARD_PAUSE_MS * 2)
+  expect(f.resyncs).toHaveLength(MAX_FAILURES + 2)
+  await chatter(HEARD_PAUSE_MS * 4)
+  expect(f.resyncs).toHaveLength(MAX_FAILURES + 3)
+  expect(f.stalled).toHaveBeenCalledOnce()
+  expect(f.recovered).not.toHaveBeenCalled()
 })
 
 it('only a resync the view took completely re-arms the next one', async () => {

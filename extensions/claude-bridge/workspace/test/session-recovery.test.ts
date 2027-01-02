@@ -18,7 +18,7 @@ test('snapshot recovery isolates bad rows and protects readable data from invali
   assert.deepEqual(store.load(), { active: 'claude', tabs: [tabs[0], tabs[2]] })
   assert.match(reports.join('\n'), /codex/)
   assert.match(reports.join('\n'), /duplicate|Duplicate/)
-  assert.deepEqual(structuredClone(store.recovery), { skipped: 2, reasons: { 'invalid session record': 1, 'duplicate ID': 1 },
+  assert.deepEqual(structuredClone(store.recovery), { skipped: 2, reasons: { 'invalid session record': 1, 'duplicate ID': 1 }, drafts: {},
     notices: ['Active session unavailable; selected first readable session'] })
   store.recordSkippedSession('claude', 'Unavailable session engine')
   assert.equal(store.recovery.skipped, 3)

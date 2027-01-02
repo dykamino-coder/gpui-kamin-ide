@@ -111,15 +111,14 @@ it('says so when no project is open either', async () => {
     notice: `The folder ${sub} is gone. This draft is now in a chat without a folder. ${CLOSED}` })
 })
 
-it('moves nothing while the disk of the folder is not connected, and is silent of it once it is', async () => {
+it('moves nothing while the disk of the folder is not connected: the chat itself says that it is not there', async () => {
   const stat = fs.promises.stat, disk = path.parse(sub).root
   const away = vi.spyOn(fs.promises, 'stat').mockImplementation((async (target: string) => {
     if (target === sub || target === disk) throw Object.assign(new Error('no such disk'), { code: 'ENOENT' })
     return stat(target)
   }) as never)
   const chat = await recover(sub)
-  expect(chat).toMatchObject({ cwd: sub,
-    notice: `The folder ${sub} is not available now. Connect its disk before sending, or copy this draft to another chat. ${CLOSED}` })
+  expect(chat).toMatchObject({ cwd: sub, notice: CLOSED })
   away.mockRestore()
   expect((await restart(chat)).told).toEqual([[chat.id, CLOSED, { engine: 'claude', model: 'claude-gone-9-9' }]])
 })
@@ -127,7 +126,7 @@ it('moves nothing while the disk of the folder is not connected, and is silent o
 it('says it again after a restart, with the choice of the chat', async () => {
   const chat = await recover(sub, () => rmSync(sub, { recursive: true }))
   expect(await restart(chat)).toEqual({ text: 'written offline',
-    told: [[chat.id, chat.notice, { engine: 'claude', model: 'claude-gone-9-9' }]] })
+    told: [[chat.id, chat.notice, { engine: 'claude', model: 'claude-gone-9-9' }, [sub, project]]] })
 })
 
 it.each([

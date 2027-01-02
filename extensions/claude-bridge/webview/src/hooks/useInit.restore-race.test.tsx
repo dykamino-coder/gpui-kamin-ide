@@ -13,6 +13,7 @@ vi.mock('../lib/bridge-transport', () => ({ snd() {}, sub: () => () => {} }))
 import { useInit } from './useInit'
 import { initFailure, initializing } from '../signals/ui'
 import { tabs, activeTabId, pinnedTabs, ghostPinnedTabs } from '../signals/tabs'
+import { togglePinTab } from '../lib/tabs-persist'
 
 const flush = async () => { for (let i = 0; i < 10; i++) await act(() => Promise.resolve()) }
 const tab = (id: string): TabInfo =>
@@ -69,4 +70,39 @@ it('a restore of pins finishing after the host restored more tabs keeps every ta
   expect([...pinnedTabs.value], 'a pin matches a tab the host restored meanwhile').toEqual(['c'])
   expect(tabs.value.find((t) => t.id === 'c')?.pinned).toBe(true)
   expect(ghostPinnedTabs.value, 'a live tab is never also a sleeping pin').toEqual([])
+})
+
+it('a pin made while the page reads the start of another folder stays', async () => {
+  const row = (pinned: boolean) => ({ id: 'a', conversationId: 'conv-a', title: 'a', cwd: '', pinned, order: 0, topOrder: 0 }) as PersistedTabState
+  let onDisk = [row(false)]
+  const start = () => ({ config: { serverUrl: 'http://x', token: 't' }, tabs: [tab('a')], persisted: onDisk, activeTabId: 'a' })
+  let changeFolder!: () => void
+  let answer: ((state: unknown) => void) | undefined
+  const api = {
+    listSkills: vi.fn(async () => []),
+    setLayout: vi.fn(),
+    getLayout: vi.fn(async () => ({})),
+    getStartState: vi.fn().mockResolvedValueOnce(start()).mockImplementation(() => new Promise(resolve => (answer = resolve))),
+    saveTabsState: vi.fn(async (list: PersistedTabState[]) => { onDisk = list; return { ok: true } }),
+    onWorkspaceFolderChanged: (fn: () => void) => { changeFolder = fn; return () => {} },
+    requestJsonlReplay: vi.fn(),
+    showNotification: vi.fn(),
+  }
+  ;(window as unknown as { kaminBridge: unknown }).kaminBridge = api
+  act(() => render(<Probe api={api} />, root))
+  await flush()
+  changeFolder()
+  const old = start()
+  act(() => togglePinTab('a'))
+  answer!(old)
+  await flush()
+  expect([...pinnedTabs.value]).toEqual(['a'])
+  await vi.waitFor(() => expect(onDisk.map(t => t.pinned)).toEqual([true]))
+
+  // With nothing of its own to save the page takes what another page wrote.
+  onDisk = [row(false)]
+  changeFolder()
+  answer!(start())
+  await flush()
+  expect([...pinnedTabs.value]).toEqual([])
 })

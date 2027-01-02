@@ -1,31 +1,16 @@
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
-import fs from 'node:fs'
-import { createServer } from 'node:http'
-import os from 'node:os'
 import path from 'node:path'
 import { test, type TestContext } from 'node:test'
-import { WebSocket, WebSocketServer } from 'ws'
+import { WebSocket } from 'ws'
 import { createBrowserSocket, type BridgeSocketOptions } from '@kamin/bridge-browser-client/socket'
 import { WorkspaceSessionState } from '../src/session-state.js'
+import { runtimeHost, signIn } from './fixtures/runtime-host.js'
 import { startRuntimeProcess } from './fixtures/runtime-process.js'
 import { waitFrame } from './fixtures/runtime-protocol.js'
 
 async function fixture(t: TestContext) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-page-delivery-'))
-  const home = path.join(root, 'home'), tmp = path.join(root, 'tmp')
-  fs.mkdirSync(home)
-  fs.mkdirSync(tmp)
-  const cleanup: Array<() => void | Promise<void>> = []
-  t.after(async () => {
-    for (const close of cleanup.reverse()) await close()
-    assert.equal(path.dirname(root), os.tmpdir())
-    fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 })
-  })
-  const http = createServer((req, res) => { req.resume(); res.end('{"ok":true}') })
-  const upstream = new WebSocketServer({ server: http })
-  await new Promise<void>(resolve => http.listen(0, '127.0.0.1', resolve))
-  const upstreamUrl = 'ws://127.0.0.1:' + (http.address() as { port: number }).port
+  const { root, home, tmp, cleanup, upstream, upstreamUrl } = await runtimeHost(t, 'page-delivery')
   const sent: any[] = [], events = new EventEmitter(), controls: any[] = [], returned: any[] = []
   upstream.on('connection', socket => socket.on('message', raw => {
     const frame = JSON.parse(raw.toString())
@@ -34,11 +19,6 @@ async function fixture(t: TestContext) {
       socket.send(JSON.stringify({ type: 'session:created', sessionId: 'fixture-session' }))
     if (frame.type === 'session:submitText') { sent.push(frame); events.emit('frame') }
   }))
-  cleanup.push(async () => {
-    for (const socket of upstream.clients) socket.terminate()
-    await new Promise<void>(resolve => upstream.close(() => resolve()))
-    await new Promise<void>(resolve => http.close(() => resolve()))
-  })
   const disk = new Map<string, string>()
   const storage = {
     get length() { return disk.size },
@@ -62,9 +42,7 @@ async function fixture(t: TestContext) {
   }
   async function open() {
     const { ready } = runtime
-    const login = await fetch(ready.origin + '/auth/login', { method: 'POST',
-      headers: { Origin: ready.origin, 'Content-Type': 'application/json' }, body: JSON.stringify({ token: 'synthetic-workspace-token' }) })
-    const headers = { Origin: ready.origin, Cookie: login.headers.get('set-cookie')!.split(';')[0] }
+    const headers = await signIn(ready.origin)
     const frames: any[] = [], received = new EventEmitter()
     let drop = false
     let readyPage!: () => void

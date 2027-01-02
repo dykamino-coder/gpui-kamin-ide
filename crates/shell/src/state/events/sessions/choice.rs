@@ -39,11 +39,7 @@ impl RootView {
         self.reset_cover_retry();
         match now {
             // Each chat has a page of its own there: only what waits follows.
-            Some(chat) if self.zen_shown() => {
-                if held::waits() {
-                    self.zen_front(&chat);
-                }
-            }
+            Some(chat) if self.zen_keeps_keys() => self.zen_follows(&chat),
             Some(chat) => {
                 held::follow(CHAT_VIEW_ID, &chat);
                 self.chat_cover = Some((Instant::now(), None));
@@ -101,23 +97,22 @@ impl RootView {
         }
     }
 
-    /// What is typed waits for the chat until the page answers for it.
+    /// What is typed waits for the chat until the page answers for it. Behind the
+    /// canvas it does not: the letters after the first ones would go past it.
     pub(crate) fn ask_for_chat(&self) {
-        if self.session_select.idle() && !matches!(self.chat_cover, Some((_, None))) {
+        if !self.zen_leaves()
+            && self.session_select.idle()
+            && !matches!(self.chat_cover, Some((_, None)))
+        {
             held::ask();
         }
     }
 
     /// It does not come. The page may be on its way to it still.
     pub(super) fn chat_before_again(&mut self, cx: &mut Context<Self>) {
-        self.chat_stays_away();
-        self.keys_follow(None, cx);
-    }
-
-    /// It does not come, or it is shown elsewhere.
-    pub(crate) fn chat_stays_away(&mut self) {
         self.chat_cover = None;
         held::leave();
+        self.keys_follow(None, cx);
     }
 }
 

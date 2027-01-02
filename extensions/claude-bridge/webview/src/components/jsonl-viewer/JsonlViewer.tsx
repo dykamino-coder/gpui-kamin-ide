@@ -26,10 +26,11 @@ import { displayRows, type DisplayRows } from '@kamin/bridge-client/chat-view'
 import { turnBoundaryContext } from './turn-boundary-context'
 import { shortAbove } from './fill-viewport'
 import { useFirstRows } from './first-rows'
+import { HISTORY_LATE_MS, useHistoryComing } from './history-coming'
 import { historyLoad } from './history-load'
 import { HistoryPageStatus } from './HistoryPageStatus'
 import { HistoryLoadState } from './HistoryLoadState'
-import { useHistoryProjection } from './history-projection'
+import { partOf, useHistoryProjection } from './history-projection'
 import { useHistoryWindow } from './history-window'
 import { ImageProgress } from './ImageProgress'
 import { ChatRowCache } from './prepare-chat-window'
@@ -41,7 +42,6 @@ import { useFilledViewport } from './useFilledViewport'
 import { useNearRows } from './useNearRows'
 import { pageRange, useOlderPages } from './useOlderPages'
 import { useRestingTail } from './useRestingTail'
-import { openingTabs } from '../../signals/tab-load'
 import { FeedFrame, QuietWait, useOldFrame } from './open-frame'
 import { railState } from './rail-groups'
 import { useShownChat } from './useShownChat'
@@ -51,9 +51,6 @@ import styles from './JsonlViewer.module.css'
 // Rows are let go only after a sustained return to the bottom, where their removal is not seen.
 const CAP_SHRINK_DELAY_MS = 3000
 const NO_ROWS: ReturnType<typeof getJsonlEntries> = []
-
-/** A history that takes longer no longer hides what the person has sent. */
-const HISTORY_LATE_MS = 3_000
 
 /** The chat: a sliding window of rows around the reading position. */
 export function JsonlViewer(): JSX.Element {
@@ -72,18 +69,23 @@ export function JsonlViewer(): JSX.Element {
   // inputs stay the same keeps the closures of an old render. So no closure of
   // this component may use a list of rows: it would hold the whole history the
   // reader once scrolled through (INC-2026-0177).
-  const opening = !!currentTabId && openingTabs.value.has(currentTabId)
-  const currentEntries = currentTabId && !opening ? getJsonlEntries(currentTabId) : NO_ROWS
+  const { gathering, ahead } = useHistoryComing(currentTabId)
+  const segment = currentTabId ? archivedRange(currentTabId) : null
+  const generation = currentTabId ? getJsonlGeneration(currentTabId) : 0
+  const hasRows = !!currentTabId && !gathering && !ahead && getJsonlEntries(currentTabId).some((row) => row._pos !== undefined)
+  const shownTab = useRef<string | null>(null)
+  const placeAwaited = useReachedPlace({
+    bridge, tab: currentTabId, hasRows, archived: !!segment, generation, onScreen: shownTab.current === currentTabId,
+  })
+  const placeLate = useLongWait(placeAwaited && (currentTabId ?? false), HISTORY_LATE_MS)
+  const opening = gathering || (placeAwaited && !placeLate)
+  const currentEntries = currentTabId && !opening && !ahead ? getJsonlEntries(currentTabId) : NO_ROWS
   const held = currentEntries.length
   // While the first rows are prepared behind the cover, the screen has none.
   const first = useFirstRows(currentTabId, held)
   const onScreen = first.preparing ? NO_ROWS : currentEntries
-  const segment = currentTabId ? archivedRange(currentTabId) : null
-  const generation = currentTabId ? getJsonlGeneration(currentTabId) : 0
   const older = useOlderPages({ bridge, tab: currentTabId, segment, generation, window: rows })
   const { onNearTop } = older
-  const hasRows = currentEntries.some((row) => row._pos !== undefined)
-  useReachedPlace({ bridge, tab: currentTabId, hasRows, archived: !!segment, generation })
 
   // Back at the bottom the cold pages go; useRestingTail bounds the live store.
   const atBottom = chatAtBottom.value
@@ -110,6 +112,7 @@ export function JsonlViewer(): JSX.Element {
   useNearRows(containerRef, styles.entryWrapper!)
   // The page's own timeline of this render: build + commit, markdown, layout.
   useLayoutEffect(() => {
+    shownTab.current = rows.drawn.current > 0 ? currentTabId : null
     renderCommitted(renderStart, rows.drawn.current)
     if (rows.drawn.current > 0) firstScreenShown()
   })
@@ -125,19 +128,19 @@ export function JsonlViewer(): JSX.Element {
   useEffect(() => rowCacheRef.current.clear(), [currentTabId])
   const [replayingTab, setReplayingTab] = useShownChat(bridge, currentTabId, onScreen.length, !!missing, generation, rows.drawn, opening || first.preparing)
 
-  // Keep live receipts and chain filtering scoped to their own segment.
   const segs = compactSegments.value
   const segIdx = activeSegmentIdx.value
   // A partial replay must not cache an empty model under the incoming
   // transcript's real version.
-  const structureVersion = opening ? -1 : currentTabId ? getJsonlStructureVersion(currentTabId) : 0
+  const structureVersion = opening || ahead ? -1 : currentTabId ? getJsonlStructureVersion(currentTabId) : 0
   const model = getRenderModel(currentTabId ?? '', currentEntries, segs, segIdx, structureVersion)
-  const receipts = currentTabId && segIdx >= segs.length - 1 ? submissions.value.get(currentTabId) : undefined
+  const receipts = currentTabId ? submissions.value.get(currentTabId) : undefined
   const liveSegment = !!currentTabId && !segment && segIdx >= segs.length - 1
   const showActivity = liveSegment && canShowTurnActivity.value && !compactingTabs.value.has(currentTabId) && !generatingImages.value.has(currentTabId)
   const working = showActivity && !!tabWorking.value.get(currentTabId)
   const display = displayRows(
-    model, currentEntries, receipts, working, { ...turnBoundaryContext(currentTabId), showSystemLines: showSystemLines.value }, displayRef.current,
+    model, currentEntries, receipts, working,
+    { ...turnBoundaryContext(currentTabId), showSystemLines: showSystemLines.value, part: partOf(segs, segIdx) }, displayRef.current,
   )
   displayRef.current = display
   const { hasPending, ver } = display
@@ -152,8 +155,9 @@ export function JsonlViewer(): JSX.Element {
   const load = historyLoad(bridge, currentTabId, setReplayingTab)
   const loadingUnderway = opening || replayPct !== undefined || replayingTab === currentTabId
   // A chat can end with hundreds of rows that draw nothing (a mode, a queue
-  // operation). It is not empty while the older ones are still being read.
-  const unread = !missing && timeline.rows.length === 0 && older.above()
+  // operation), and one that opens can begin with them. It is not empty while
+  // the others are still being read, or did not come.
+  const unread = !missing && timeline.rows.length === 0 && (loadingUnderway || !!load.reason || older.above())
   // A receipt arriving between two frames belongs with the finished
   // history. It must not replace the old screen on its own. Neither may one
   // from before this chat was opened stand for a history still being read,
@@ -220,7 +224,7 @@ export function JsonlViewer(): JSX.Element {
       <ArchiveEdge.Provider value={edge}>
         {hold && <QuietWait />}
         <div ref={containerRef} class={styles.container} inert={hold} data-rail-space={railSpace.current || undefined}>
-          <FeedFrame hold={hold}>
+          <FeedFrame hold={hold} tab={currentTabId}>
             {older.status && rows.drawn.current > 0 && !rows.hidden.current && !older.deep && (
               <HistoryPageStatus {...older.status} older />
             )}
@@ -234,6 +238,7 @@ export function JsonlViewer(): JSX.Element {
             {liveSegment && <MissedRows tabId={currentTabId} onRetry={(tab) => bridge.requestJsonlReplay(tab)} />}
           </FeedFrame>
         </div>
+        <div aria-hidden="true" class={styles.rest} />
       </ArchiveEdge.Provider>
     </>
   )

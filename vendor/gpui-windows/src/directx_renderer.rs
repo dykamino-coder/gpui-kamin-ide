@@ -49,6 +49,7 @@ mod group_stage;
 // KaminIDE patch: a path batch works within the pixels its paths reach.
 mod path_pass;
 mod path_target;
+mod path_tiles;
 mod effect_targets;
 mod mask_uploads;
 mod gaussian;
@@ -755,28 +756,9 @@ impl DirectXRenderer {
         // for about 1 s per frame and webview pulls waited behind it. A frame
         // that cannot be queued now is dropped, and the next paint presents.
         let started = std::time::Instant::now();
-        let result = present_gate::present_dirty(&swap_chain, copied, (self.width, self.height));
+        let result = present_gate::present_dirty(&swap_chain, &copied, (self.width, self.height));
         present_gate::count_present_call(started.elapsed());
-        let shown = present_gate::frame_shown(result)?;
-        if result == windows::Win32::Foundation::DXGI_STATUS_OCCLUDED {
-            // KaminIDE patch: whether the chain took a buffer is unknown; the
-            // canvas still holds the frame.
-            self.forget_buffers();
-        }
-        if shown {
-            // KaminIDE patch: a successful retry counts even if the copy was made earlier.
-            crate::presentation::submitted(self.hwnd.0 as isize, result, marker);
-            self.retained.presents = self.retained.presents.wrapping_add(1);
-            // The queued frame will signal the gate again; a dropped one
-            // keeps the count it took for the next attempt.
-            if let Some(gate) = &self.res().frame_gate {
-                gate.spend();
-            }
-        } else {
-            self.drop_frame();
-        }
-        self.unpresented = !shown;
-        Ok(())
+        self.presented(result, marker)
     }
 
     /// KaminIDE patch (BR-31A): the frame was not handed to the compositor;
@@ -909,9 +891,7 @@ impl DirectXRenderer {
         let drawn = match &plan {
             retained::Plan::Keep => Ok(()),
             retained::Plan::Full => self.render(scene, background_appearance, None),
-            retained::Plan::Within(region) => {
-                self.render(scene, background_appearance, Some(slice::from_ref(region)))
-            }
+            retained::Plan::Within(rects) => self.render(scene, background_appearance, Some(rects)),
             // KaminIDE patch (canvas.rs): the last frame moved, then the rest.
             retained::Plan::Shift { delta, copy, redraw } => self
                 .move_canvas(*delta, *copy)
@@ -970,10 +950,12 @@ impl DirectXRenderer {
         self.blur.frame_globals = Some([viewport.Width, viewport.Height]);
         let (device, ctx) = (self.dev().device.clone(), self.dev().device_context.clone());
         self.gpu_timer.begin(&device, &ctx);
-        let bounds = within.and_then(|rects| rects.iter().copied().reduce(|a, b| a.union(b)));
-        let needed = within.map(|_| match bounds {
-            Some(r) => scene.groups_needed([r.x, r.y, r.width, r.height]),
-            None => vec![false; scene.groups.len()],
+        let needed = within.map(|rects| {
+            let rects: Vec<_> = rects
+                .iter()
+                .map(|r| [r.x, r.y, r.width, r.height])
+                .collect();
+            scene.groups_needed(&rects)
         });
         log::debug!(
             target: "gpui::frame",
@@ -2628,7 +2610,9 @@ fn global_params(font_info: &FontInfo, viewport_size: [f32; 2]) -> GlobalParams 
 #[repr(C, align(16))]
 struct BatchParams {
     start_index: u32,
-    _padding: [u32; 3],
+    /// KaminIDE patch: the path tile's corner in the target (`path_tiles`).
+    tile_origin: [i32; 2],
+    _padding: u32,
 }
 
 const _: () = assert!(std::mem::size_of::<BatchParams>() == 16);
@@ -3328,7 +3312,7 @@ fn update_batch_start(
         buffer,
         &[BatchParams {
             start_index: first_instance,
-            _padding: [0; 3],
+            ..Default::default()
         }],
     )
 }

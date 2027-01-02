@@ -1,34 +1,21 @@
 import assert from 'node:assert/strict'
 import { once, EventEmitter } from 'node:events'
 import fs from 'node:fs'
-import { createServer } from 'node:http'
-import os from 'node:os'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { installLspPlugin } from './fixtures/lsp-plugin.js'
 import { pathToFileURL } from 'node:url'
 import { test } from 'node:test'
-import { WebSocket, WebSocketServer } from 'ws'
+import { WebSocket } from 'ws'
 import { assertProcessStopped } from './fixtures/external-mcp.js'
+import { runtimeHost, signIn } from './fixtures/runtime-host.js'
 import { startRuntimeProcess } from './fixtures/runtime-process.js'
 import { FRAME_WAIT_MS, waitFrame } from './fixtures/runtime-protocol.js'
 
 test('shared browser host discovers plugin LSP, routes four tools and owns project process lifetime', async t => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridgeweb-lsp-'))
-  const home = path.join(root, 'home'), tmp = path.join(root, 'tmp')
-  fs.mkdirSync(tmp)
+  const { root, home, tmp, cleanup, upstream, upstreamUrl } = await runtimeHost(t, 'lsp')
   const trace = path.join(root, 'lsp-trace.jsonl')
   installLspPlugin(home, trace)
-  const cleanup: Array<() => void | Promise<void>> = []
-  t.after(async () => {
-    for (const close of cleanup.reverse()) await close()
-    assert.equal(path.dirname(root), fs.realpathSync(os.tmpdir()))
-    assert.ok(path.basename(root).startsWith('bridgeweb-lsp-'))
-    fs.rmSync(root, { recursive: true, force: true })
-  })
-  const http = createServer((request, response) => { request.resume(); response.end('{"ok":true}') })
-  const upstream = new WebSocketServer({ server: http })
-  await new Promise<void>(resolve => http.listen(0, '127.0.0.1', resolve))
   const frames: any[] = [], events = new EventEmitter()
   const peers = new Map<string, WebSocket>()
   upstream.on('connection', socket => socket.on('message', raw => {
@@ -43,21 +30,12 @@ test('shared browser host discovers plugin LSP, routes four tools and owns proje
     if (frame.type === 'mcp:response') socket.send(JSON.stringify({ type: 'mcp:result-ack', sessionId: frame.sessionId,
       requestId: frame.requestId, accepted: true }))
   }))
-  cleanup.push(async () => {
-    for (const socket of upstream.clients) socket.terminate()
-    await new Promise<void>(resolve => upstream.close(() => resolve()))
-    await new Promise<void>(resolve => http.close(() => resolve()))
-  })
-  const { child, exited, ready } = await startRuntimeProcess(root, tmp, home,
-    `ws://127.0.0.1:${(http.address() as { port: number }).port}`, cleanup)
-  const login = await fetch(`${ready.origin}/auth/login`, { method: 'POST', headers: { Origin: ready.origin, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ token: 'synthetic-workspace-token' }) })
-  assert.equal(login.status, 200)
-  const cookie = login.headers.get('set-cookie')!.split(';')[0]
+  const { child, exited, ready } = await startRuntimeProcess(root, tmp, home, upstreamUrl, cleanup)
+  const headers = await signIn(ready.origin)
   let page!: WebSocket
   const pageFrames: any[] = [], pageEvents = new EventEmitter()
   async function connect() {
-    page = new WebSocket(ready.origin.replace('http:', 'ws:') + '/bridge', { headers: { Origin: ready.origin, Cookie: cookie } })
+    page = new WebSocket(ready.origin.replace('http:', 'ws:') + '/bridge', { headers })
     page.on('message', raw => { pageFrames.push(JSON.parse(raw.toString())); pageEvents.emit('frame') })
     const socket = page
     cleanup.push(() => socket.terminate())

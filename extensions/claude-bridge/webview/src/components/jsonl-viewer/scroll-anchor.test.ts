@@ -1,38 +1,19 @@
-import { afterEach, expect, it, vi } from 'vitest'
+import { expect, it, vi } from 'vitest'
 
-// Same hook harness as useChatScrollPin.view.test.ts: a second call is a re-render.
-const harness = vi.hoisted(() => ({ effects: [] as Array<() => unknown>, refs: [] as Array<{ current: unknown }>, deps: [] as Array<unknown[] | undefined>, slot: 0, fx: 0, scroll: () => {} }))
-vi.mock('preact/hooks', () => {
-  const useEffect = (effect: () => unknown, deps?: unknown[]) => {
-    const i = harness.fx++, old = harness.deps[i]
-    if (i in harness.deps && deps && old && deps.every((d, n) => Object.is(d, old[n]))) return
-    harness.deps[i] = deps
-    harness.effects.push(effect)
-  }
-  return { useRef: (current: unknown) => (harness.refs[harness.slot++] ??= { current }), useEffect, useLayoutEffect: useEffect }
-})
-vi.mock('../../signals/tabs', () => ({ activeTabId: { value: 'a' } }))
-vi.mock('../../signals/ui', () => ({ chatAtBottom: { value: true } }))
-vi.mock('../../signals/scroll-memory', () => {
-  const tabScrollMemory = new Map()
-  return { tabScrollMemory, rememberScroll: (id: string, place: unknown) => tabScrollMemory.set(id, place) }
-})
+import { harness, heldFrames } from './scroll-pin.test-support'
 import { useChatScrollPin } from './useChatScrollPin'
 import { tabScrollMemory } from '../../signals/scroll-memory'
 import { activeTabId } from '../../signals/tabs'
-import { anchorWindowCap, restoreAnchor, rowKey } from './scroll-anchor'
-
-afterEach(() => { harness.effects = []; harness.refs = []; harness.deps = []; vi.unstubAllGlobals() })
+import { anchorWindowCap, layOutEnd, restoreAnchor, rowKey } from './scroll-anchor'
 
 it('returning to a long chat puts the row the reader was on back in place, not the old pixel offset', () => {
-  const frames: Array<() => void> = []
-  const flush = () => { for (let n = 0; n < 20 && frames.length; n++) frames.shift()!() }
+  const flush = heldFrames()
   vi.stubGlobal('cancelAnimationFrame', () => {})
-  vi.stubGlobal('requestAnimationFrame', (callback: () => void) => { frames.push(callback); return frames.length })
   vi.stubGlobal('window', {})
   vi.stubGlobal('MutationObserver', class { observe() {} disconnect() {} })
   vi.stubGlobal('performance', { now: () => 0 })
   let top = 0
+  let scrolled = () => {}
   // Rows of 100px; `first` is the first row drawn (the window above it is not mounted).
   let first = 0
   const ROWS = 50
@@ -42,7 +23,7 @@ it('returning to a long chat puts the row the reader was on back in place, not t
     get scrollHeight() { return (ROWS - first) * 100 },
     clientHeight: 500,
     getBoundingClientRect: () => ({ top: 0, bottom: 500 }),
-    addEventListener: (name: string, callback: () => void) => { if (name === 'scroll') harness.scroll = callback },
+    addEventListener: (name: string, callback: () => void) => { if (name === 'scroll') scrolled = callback },
     removeEventListener() {},
   }
   const read = vi.fn()
@@ -67,7 +48,7 @@ it('returning to a long chat puts the row the reader was on back in place, not t
   expect(host.scrollTop).toBe(4500)
   // The reader scrolls up to row 12, 30px into it.
   container.querySelectorAll.mockClear()
-  host.scrollTop = 1230; harness.scroll()
+  host.scrollTop = 1230; scrolled()
   const below = [13, 14, 15].map((i) => ({ key: `row-${i}`, offset: (i - 12) * 100 - 30 }))
   const anchor = { key: 'row-12', offset: -30, below }
   expect(container.querySelectorAll).toHaveBeenCalledTimes(1)
@@ -114,6 +95,12 @@ it('lays out the rows above the place that stand on the screen, and none above t
   expect(restoreAnchor(host, container, { key: 'row-3', offset: 50 })).toBe(true)
   expect(rows[3]!.getBoundingClientRect().top).toBe(50)
   expect([...near].sort()).toEqual([1, 2, 3, 4, 5])
+})
+
+it('lays out the last screen of a chat that stands at its end', () => {
+  const { near, container } = guessed([...Array.from({ length: 40 }, () => 300), 60, 60, 200, 100])
+  layOutEnd(container, 500)
+  expect([...near].sort()).toEqual([39, 40, 41, 42, 43])
 })
 
 it('measures the place in rows that are laid out: a guessed height puts the line being read past its row', () => {

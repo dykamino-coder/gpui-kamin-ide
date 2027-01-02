@@ -18,14 +18,29 @@ test('shell session actions and dock commits survive another page and zero brows
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
   await page.getByRole('button', { name: 'Choose a folder', exact: true }).click()
   assert.equal(await page.getByLabel('Absolute container directory').inputValue(), fixture.root)
+  // It stands in the middle of the window, as every other dialog does.
+  const room = await page.locator('dialog[open]').evaluate(async el => {
+    await Promise.all(el.getAnimations().map(move => move.finished))
+    const r = el.getBoundingClientRect()
+    return [r.left - (innerWidth - r.right), r.top - (innerHeight - r.bottom)].map(Math.abs)
+  })
+  assert.ok(Math.max(...room) <= 1, `dialog off the middle by ${room}`)
   await page.getByRole('button', { name: 'Select', exact: true }).click()
   const strip = page.getByRole('tablist', { name: 'Open sessions', exact: true })
   await strip.locator('[data-tab-id]').waitFor()
   const first = await strip.locator('[data-tab-id]').getAttribute('data-tab-id')
+  // While a chat opens the page keeps every key for it, until the person presses a tab.
+  await strip.locator('[data-tab-id]').click()
   await strip.getByRole('button', { name: 'Pin tab', exact: true }).press('Enter')
   await waitForHost(page, 15000, async id => (await window.kaminBridge.restoreTabsState()).some(t => t.id === id && t.pinned), first)
   await page.getByRole('button', { name: 'New session', exact: true }).click()
   await page.waitForFunction(() => document.querySelectorAll('.ws-session-tabs [data-tab-id]').length === 2)
+  // A new chat has one name everywhere, and a tab can become the last one.
+  const title = await page.locator('.session-title').first().getAttribute('aria-label')
+  assert.equal(await strip.locator('.selected > span').textContent(), title)
+  const box = await strip.locator('[data-tab-id]').last().boundingBox()
+  await strip.locator(`[data-tab-id="${first}"]`).dragTo(strip.locator('[data-tab-id]').last(), { targetPosition: { x: box.width - 30, y: 12 } })
+  await page.waitForFunction(id => [...document.querySelectorAll('.ws-session-tabs [data-tab-id]')].at(-1).dataset.tabId === id, first)
   await strip.locator(`[data-tab-id="${first}"]`).press('Enter')
   await waitForHost(page, 15000, async id => (await window.kaminBridge.getActiveTab()) === id, first)
 

@@ -47,6 +47,7 @@ vi.mock('../../signals/compact-segments', () => ({
     },
   },
 }))
+vi.mock('../../signals/unheard-stop', () => ({ stopAsked: vi.fn() }))
 vi.mock('../../signals/ui', () => ({
   tabWaiting: {
     get value() {

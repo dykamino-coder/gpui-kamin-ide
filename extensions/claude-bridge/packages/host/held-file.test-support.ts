@@ -20,3 +20,23 @@ export function heldOnce(call: 'rename' | 'link' | 'unlink', fits: (target: stri
   onTestFinished(() => { spy.mockRestore(); platform.mockRestore(); syncBuiltinESMExports() })
   return () => met.size
 }
+
+/** The next file that is opened stays at its `sync` until it is let go; `fail`: the disk refuses it then. */
+export function holdNextSync(fail = false): { waiting: Promise<void>; release: () => void; restore: () => void } {
+  let arrive!: () => void, release!: () => void
+  const waiting = new Promise<void>(resolve => { arrive = resolve })
+  const held = new Promise<void>(resolve => { release = resolve })
+  const open = fs.promises.open
+  const spy = vi.spyOn(fs.promises, 'open').mockImplementationOnce(async (...args) => {
+    const file = await open(...args)
+    const sync = file.sync.bind(file)
+    file.sync = async () => {
+      arrive()
+      await held
+      if (fail) throw new Error('disk full')
+      await sync()
+    }
+    return file
+  })
+  return { waiting, release, restore: () => spy.mockRestore() }
+}

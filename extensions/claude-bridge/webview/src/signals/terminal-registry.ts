@@ -148,6 +148,14 @@ export function releaseTerminalEntry(tabId: string, entry: TerminalEntry): void 
   cancelTerminalOutput(entry)
   terminalRegistry.delete(tabId)
   if (entry.flowControlled) reportDrawn?.(tabId, null)
+  for (const run of readers) run()
+}
+
+const readers = new Set<() => void>()
+/** `run` after a console has read all that waited for it, or went away. */
+export function onTerminalRead(run: () => void): () => void {
+  readers.add(run)
+  return () => { readers.delete(run) }
 }
 
 /** Hand the next chunk to xterm; the next one goes when xterm has parsed it. */
@@ -167,6 +175,7 @@ function writeNext(tabId: string, entry: TerminalEntry): void {
     settleMarks(tabId, entry, entry.parsed)
     // A backlog goes on at parse speed; new output after it waits for a frame.
     if (entry.pendingOutput.length) writeNext(tabId, entry)
+    else for (const run of readers) run()
   })
 }
 

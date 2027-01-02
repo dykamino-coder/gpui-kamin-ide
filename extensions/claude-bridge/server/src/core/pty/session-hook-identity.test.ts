@@ -122,7 +122,7 @@ it('preserves the startup CLI home when settings override HOME for hook children
 async function hookStatus(call: (typeof h.spawn.mock.calls)[number], event: string, token?: string) {
   // Per-tool events reach the CLI as native http hooks, the rest as a relay.
   const hook = launchHooks(call)[event]![0]!.hooks[0]!
-  const url = hook.url ?? JSON.parse(hook.args[1]!.match(/request\(("[^" ]+")/)![1]!)
+  const url = hook.url ?? hook.args[1]!
   return (
     await app.request(
       new Request(url, {
@@ -263,8 +263,7 @@ it('always acknowledges Bridge Stop and SubagentStop status hooks during an acti
   await core.createSession(socket, 'synthetic', 'owner', { resumeConversationId: conversation, bearerHash: 'owner' })
   const call = h.spawn.mock.calls[0]!
   for (const event of ['Stop', 'SubagentStop']) {
-    const relay = launchHooks(call)[event]![0]!.hooks[0]!.args[1]!
-    const url = JSON.parse(relay.match(/request\(("[^" ]+")/)![1]!)
+    const url = launchHooks(call)[event]![0]!.hooks[0]!.args[1]!
     for (const commandRelay of [true, false]) {
       const response = await app.request(
         new Request(url, {

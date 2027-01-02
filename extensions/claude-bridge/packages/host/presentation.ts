@@ -11,7 +11,7 @@ import { consumeCommitted, SubmissionJournal, type Publish } from './submission-
 import type { SubmissionStorage } from './submission-state.js'
 import { DEFAULT_WINDOW_LIMITS, finished, type DraftRef, type Receipt, type SentDraft, type SubmissionWindow, type WindowLimits } from './submission-window.js'
 import { TranscriptReceipts } from './transcript-receipts.js'
-const TAB_EVENTS = new Set(['session:activity', 'session:usage', 'session:cost', 'session:title', 'connection-state-changed'])
+const TAB_EVENTS = new Set(['session:activity', 'session:stop', 'session:usage', 'session:cost', 'session:title', 'connection-state-changed'])
 const GLOBAL_EVENTS = new Set(['mcp-servers-changed', 'mcp-loading', 'mcp-ready', 'config-ready'])
 export const STORAGE_REFUSED_WARNING = 'Not sent: the workspace could not save this message first (check its disk space and permissions). ' +
   'Send it again once storage works.'
@@ -40,16 +40,15 @@ export class WorkspacePresentation {
   readonly restored: RestoredSubmissions
 
   constructor(private publish: Publish, entries: (tabId: string) => readonly QueueEntry[] = () => [],
-    storage?: SubmissionStorage, limits: WindowLimits = DEFAULT_WINDOW_LIMITS, returned?: Returned) {
+    storage?: SubmissionStorage, limits: WindowLimits = DEFAULT_WINDOW_LIMITS, returned?: Returned, rowsComing?: (tabId: string) => boolean) {
     this.journal = new SubmissionJournal(publish, storage, limits, returned)
     this.submissions = this.journal.submissions
-    this.receipts = new TranscriptReceipts(this.journal, entries)
+    this.receipts = new TranscriptReceipts(this.journal, entries, rowsComing)
     this.restored = new RestoredSubmissions(this.journal, this.receipts)
     this.questions = new QuestionLedger((requestId, tabId, kind) => this.publish('workspace:question-resolved', requestId, tabId, kind))
   }
 
   flush() { return this.journal.drain(5000) }
-
   /** False suppresses an obsolete receipt in live views as well as snapshots. */
   observe(frame: HostFrame, drafts?: { observe(frame: HostFrame): unknown }): false | void {
     if (frame.kind !== 'event' || typeof frame.channel !== 'string' || !Array.isArray(frame.args)) return
@@ -60,7 +59,7 @@ export class WorkspacePresentation {
     if (channel === 'session:submission' && args[1]?.id) {
       let held = this.submissions.get(args[0], args[1].id)
       if (held?.receipt === args[1]) return
-      if (!held && this.submissions.identity(args[0], args[1].id) !== undefined) return false
+      if (!held && this.submissions.identity(args[0], args[1].id) !== undefined) return args[1].left ? undefined : false
       if (obsoleteSubmission(held?.receipt, args[1])) return false
       // Re-enter once the draft and its marker commit, before settling the receipt.
       if (args[1].rejected && held?.delivery?.attempt) held.delivery.attempt.answered = true
@@ -82,7 +81,7 @@ export class WorkspacePresentation {
       if (receipt.rejected && !receipt.kept) reconcileReturn(receipt, this.journal.returns.track(args[0])?.lookup(receipt.id))
       if (held) this.submissions.update(held, receipt)
       else this.submissions.add(args[0], args[1].id, receipt)
-      if (!receipt.committed && this.submissions.needsTranscript(args[0])) this.receipts.settle(args[0], this.receipts.entries(args[0]))
+      if (!receipt.committed) this.receipts.arrived(args[0])
       if (receipt.kept !== undefined) this.journal.commit()
       else this.journal.persist()
       if (repeatsSpent(previous, args[1], receipt)) return false
@@ -106,7 +105,7 @@ export class WorkspacePresentation {
       if (before && before !== args[1].engine) this.endQueueOnEngineSwitch(tabId)
     }
     if (channel === 'session:submission' && Array.isArray(args[1]?.known)) this.restored.serverTracks(args[0], new Set(args[1].known), args[1])
-    if (channel === 'jsonl-entries' && Array.isArray(args[1])) this.readRows(args[0], args[1])
+    this.receipts.observe(channel, args)
     if (channel === 'session:submission' && typeof args[1]?.capable === 'boolean') this.latest.set(`submission-capability:${args[0]}`, frame)
     if (channel === 'mcp-activity' && args[1]?.requestId) {
       const key = `mcp:${args[0]}:${args[1].requestId}`
@@ -118,7 +117,7 @@ export class WorkspacePresentation {
   }
 
   readRows(tabId: string, rows: readonly QueueEntry[], withheld = false): void {
-    if (this.submissions.needsTranscript(tabId)) this.receipts.settle(tabId, rows, withheld)
+    this.receipts.read(tabId, rows, withheld)
   }
 
   /** Return a draft sent to a closed or unrestored chat. */
@@ -192,7 +191,7 @@ export class WorkspacePresentation {
   }
 
   private forgetTab(tabId: unknown): void {
-    this.journal.rows.delete(String(tabId))
+    this.receipts.forget(String(tabId))
     this.engines.delete(String(tabId))
     this.restored.forgetTab(String(tabId))
     for (const [key, frame] of this.latest) if ((frame.args as unknown[])?.[0] === tabId && !GLOBAL_EVENTS.has(String(frame.channel))) this.latest.delete(key)
@@ -210,7 +209,7 @@ export class WorkspacePresentation {
     this.journal.returns.clear()
     this.journal.disconnect()
     this.restored.clear()
-    this.journal.rows.clear()
+    this.receipts.forget()
     this.journal.persist()
   }
 
@@ -220,7 +219,6 @@ export class WorkspacePresentation {
   }
   /** The refused messages of a tab that wait for the user. */
   keptIds(tabId: string): string[] { return this.submissions.of(tabId).filter(({ receipt }) => receipt.kept).map(({ id }) => id) }
-
   openQuestions(): HostFrame[] { return this.questions.open() }
   standingQuestions() { return this.questions.standing() }
   unsettledQuestions(tabId: string) { return this.questions.unsettled(tabId) }
@@ -237,7 +235,9 @@ export class WorkspacePresentation {
 
   snapshot(scope?: DeliveryScope): HostFrame[] {
     const only = scope && 'receipts' in scope
-    const frames: HostFrame[] = only ? [] : [...this.latest.values()].map(frame =>
+    // What is known of a Stop goes before the activity, which alone would say that it was lost.
+    const stopFirst = (a: HostFrame, b: HostFrame) => Number(b.channel === 'session:stop') - Number(a.channel === 'session:stop')
+    const frames: HostFrame[] = only ? [] : [...this.latest.values()].sort(stopFirst).map(frame =>
       frame.channel === 'session:submission' && Array.isArray(frame.args)
         ? { ...frame, args: [frame.args[0], { ...frame.args[1], snapshot: true }] }
         : frame)

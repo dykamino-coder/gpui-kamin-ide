@@ -4,6 +4,7 @@ use super::head::{BUTTONS, ring};
 use super::hold::Held;
 use super::order::ordered;
 use super::places::{Place, places};
+use super::tint_line::tint_line;
 use crate::activity::DynView;
 use crate::host::webview_documents::chat_view_of;
 use crate::root::RootView;
@@ -41,7 +42,9 @@ impl RootView {
         let active = self.active_session().cloned();
         let comes = self.sessions.is_some() && std::mem::take(&mut self.zen.comes);
         let known = |id: &String| self.zen.stand.iter().any(|(chat, _)| chat == id);
-        if !comes && let Some(new) = active.clone().filter(|id| !known(id) && order.contains(id)) {
+        if !(comes || self.zen_leaves())
+            && let Some(new) = active.clone().filter(|id| !known(id) && order.contains(id))
+        {
             // The person has just opened it.
             self.zen_front(&new);
         } else if (w, h) != self.zen.size && self.zen.reveal.is_none() {
@@ -199,9 +202,11 @@ impl RootView {
         let page = div()
             .relative()
             .size_full()
+            .children(tint_line(session, active, p))
             .children(page)
             .when(veil > 0.0, |chat| {
-                chat.child(super::stay::cover(session.name.clone(), veil, p))
+                let line = tint_line(session, active, p);
+                chat.child(super::stay::cover(session.name.clone(), line, veil, p))
             })
             .into_any_element();
         let (id, of) = (session.id.clone(), view.clone());
@@ -237,7 +242,7 @@ impl RootView {
             .on_scroll(|_, _, cx| cx.stop_propagation())
             .child(crate::ui::card::chat(
                 p,
-                ring(session, active, p),
+                ring(active, p),
                 (loose, at.x > 0.0),
                 page,
             ))

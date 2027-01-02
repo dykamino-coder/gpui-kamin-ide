@@ -1,19 +1,29 @@
 //! KaminIDE patch: the path intermediate belongs to the current target and
-//! exists only while its scene can use it. Allocation follows a nonempty batch;
+//! exists only while its scene can use it. It holds one tile (`path_tiles`) and
+//! grows to the largest one asked for. Allocation follows a nonempty batch;
 //! retention follows the complete scene, never the frame's damage rectangle.
 
 use super::*;
 
 impl DirectXRenderer {
-    pub(super) fn ensure_path_target(&mut self) -> Result<()> {
-        if self.res().path_intermediate_msaa_texture.is_some() {
-            return Ok(());
+    /// An intermediate of at least `width` x `height`.
+    pub(super) fn ensure_path_target(&mut self, width: u32, height: u32) -> Result<()> {
+        let (mut width, mut height) = (width, height);
+        if let Some(texture) = &self.res().path_intermediate_msaa_texture {
+            let mut desc = D3D11_TEXTURE2D_DESC::default();
+            unsafe { texture.GetDesc(&mut desc) };
+            if desc.Width >= width && desc.Height >= height {
+                return Ok(());
+            }
+            (width, height) = (width.max(desc.Width), height.max(desc.Height));
+            // Gone before its successor exists: the two never add up.
+            self.release_path_target();
         }
         // Construct all three COM owners before publishing any of them.
         let (texture, view, srv) = create_path_intermediate_msaa_texture_and_view(
             &self.dev().device,
-            self.width,
-            self.height,
+            width,
+            height,
         )?;
         let bytes = self
             .gpu_timer

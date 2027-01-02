@@ -6,6 +6,7 @@ use crate::ui::ctxmenu::items::{colors, rpc_then_close};
 use crate::ui::popover::menu::Menu;
 use crate::ui::popover::place::Place;
 use crate::ui::sessions::status_dot::working;
+use crate::ui::tabs::chip_action::{close_unpinned, put_to_sleep};
 use gpui::{AnyElement, prelude::*};
 use kamin_model::Session;
 use serde_json::json;
@@ -99,21 +100,26 @@ pub fn session_menu(menu: &SessionMenu, closes: Unpinned, tx: &Sender<ShellEvent
     rows.push(row.press(call("kamin:sessions:setPinned", args)));
     if s.open {
         let row = list.item("mi-deact", "Deactivate (free memory)");
-        let act = call("kamin:sessions:deactivate", vec![json!(s.id)]);
-        rows.push(row.icon("power").press(act));
+        let (tx, id) = (tx.clone(), s.id.clone());
+        rows.push(row.icon("power").press(move |_, _| {
+            let _ = tx.try_send(ShellEvent::CloseSessionMenu);
+            put_to_sleep(&tx, &id);
+        }));
     }
     if s.open || s.pinned {
         let row = list
             .item("mi-close-unpinned", "Close all unpinned")
             .icon("x")
             .off(closes.chats == 0);
-        let (tx, at_once) = (tx.clone(), call("kamin:sessions:closeUnpinned", vec![]));
-        rows.push(row.press(move |window, cx| match closes.question() {
-            Some(question) => {
-                let _ = tx.try_send(ShellEvent::CloseSessionMenu);
-                let _ = tx.try_send(ShellEvent::OpenModal(question));
+        let tx = tx.clone();
+        rows.push(row.press(move |_, _| {
+            let _ = tx.try_send(ShellEvent::CloseSessionMenu);
+            match closes.question() {
+                Some(question) => {
+                    let _ = tx.try_send(ShellEvent::OpenModal(question));
+                }
+                None => close_unpinned(&tx),
             }
-            None => at_once(window, cx),
         }));
     }
     rows.push(list.rule());
@@ -140,6 +146,84 @@ pub fn session_menu(menu: &SessionMenu, closes: Unpinned, tx: &Sender<ShellEvent
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::host::webview_documents::CHAT_VIEW_ID;
+    use crate::{root::RootView, ui::focus_ring, web::held};
+    use gpui::{Context, Render, TestAppContext, Window};
+
+    struct Shown(SessionMenu, Unpinned, Sender<ShellEvent>);
+
+    impl Render for Shown {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            focus_ring::begin_frame(window, cx);
+            session_menu(&self.0, self.1, &self.2)
+        }
+    }
+
+    /// The letters come before the program has handled the press.
+    #[gpui::test]
+    fn letters_after_the_menu_closed_the_chat_are_for_the_next_one(cx: &mut TestAppContext) {
+        let _scope = focus_ring::test_scope::isolate(cx);
+        cx.update(crate::startup::configure);
+        held::expect_first();
+        for (n, row) in ["mi-deact", "mi-close-unpinned"].into_iter().enumerate() {
+            let (tx, rx) = smol::channel::unbounded();
+            let root = cx.new(|cx| RootView::initial_state(tx.clone(), cx));
+            let list = |active: &str, open: &[&str]| {
+                let chat = |id: &&str| {
+                    json!({ "id": id, "name": id, "projectId": "p", "open": true,
+                        "pinned": *id == "b", "createdAt": 1, "lastOpened": 1 })
+                };
+                let sessions: Vec<_> = open.iter().map(chat).collect();
+                json!({ "projects": [], "sessions": sessions, "activeSessionId": active })
+            };
+            root.update(cx, |root, cx| {
+                root.apply(ShellEvent::Sessions(list("a", &["a", "b"])), cx);
+            });
+            let data = SessionMenuData {
+                id: "a".into(),
+                name: "a".into(),
+                open: true,
+                pinned: false,
+                color: None,
+            };
+            let menu = SessionMenu {
+                data,
+                x: 20.0,
+                y: 20.0,
+            };
+            let closes = Unpinned {
+                chats: 1,
+                working: 0,
+            };
+            let (_, window) = cx.add_window_view(|_, _| Shown(menu, closes, tx));
+            for _ in 0..20 {
+                window.update(|window, cx| window.draw(cx).clear(cx));
+                if focus_ring::focused_id().as_deref() == Some(row) {
+                    break;
+                }
+                window.update(|window, cx| window.focus_next(cx));
+            }
+            assert_eq!(focus_ring::focused_id().as_deref(), Some(row));
+            window.simulate_keystrokes("enter");
+            held::type_in(CHAT_VIEW_ID, "for b");
+            let mut closing = None;
+            root.update(cx, |root, cx| {
+                while let Ok(event) = rx.try_recv() {
+                    if let ShellEvent::HostRpc(method, args, _) = &event {
+                        closing = root.await_recipient(method, args);
+                    } else {
+                        root.apply(event, cx);
+                    }
+                }
+                held::type_in(CHAT_VIEW_ID, ", all of it");
+                root.apply(ShellEvent::Sessions(list("b", &["b"])), cx);
+                root.accept_recipient(closing.expect("the chat in front"), Some("b"));
+            });
+            held::leave();
+            let all = vec!["for b, all of it"; n + 1].join("\n");
+            assert_eq!(held::drafts(), [format!("b: {all}")], "{row}");
+        }
+    }
 
     #[test]
     fn many_chats_are_closed_after_a_question_and_one_at_once() {

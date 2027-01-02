@@ -59,6 +59,17 @@ describe('ChatHeaderStrip', () => {
     expect(button().getAttribute('aria-label')).toBe('Reconnect session')
   })
 
+  it('calls the chat as the tab of the program does, also when the CLI gave it another title', () => {
+    tabs.value = [{ id: 't1', label: '#1', name: 'Session 1', folderName: 'shop', status: 'connected' } as never]
+    activeTabId.value = 't1'
+    act(() => render(<ChatHeaderStrip />, root))
+    const name = () => root.querySelector('.session-title')!.getAttribute('aria-label')
+    expect(name()).toBe('Session 1')
+    // The person's own name stays over the title of the CLI, as in the tab.
+    act(() => { tabs.value = [{ id: 't1', label: '#1', name: 'Harbour', sessionTitle: 'Fix prices', folderName: 'shop', status: 'connected' } as never] })
+    expect(name()).toBe('Harbour')
+  })
+
   it('replaces a scrolled session menu with tasks below the header and returns focus on close', async () => {
     document.body.append(root)
     try {

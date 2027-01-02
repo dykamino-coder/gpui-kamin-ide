@@ -31,7 +31,8 @@ export function snapshot(): BridgeState {
   const tab = id ? tabs.value.find(t => t.id === id) : undefined
   // A reconnect can leave the previous process's ready flag in the cache.
   const promptReady = !!id && tab?.status === 'connected' && !tab.resumeNotFound && tabPromptReady.value.get(id) === true
-  const settling = id === null || boundTabId.value !== id || replayPct !== null || mcpLoading.value ||
+  const toolsLoading = mcpLoading.value !== false
+  const settling = id === null || boundTabId.value !== id || replayPct !== null || toolsLoading ||
     // A local replay can publish batches without any byte progress events.
     agentReplays.open(id) || (!tabJsonlLive.value.has(id) && tabOwesHistory(id))
   // The compaction state is its own signal: the turn spinner is off while the
@@ -48,7 +49,7 @@ export function snapshot(): BridgeState {
     retryAttempt: tab?.retryAttempt,
     nextRetryAt: tab?.nextRetryAt,
     boundTabId: boundTabId.value,
-    mcpLoading: mcpLoading.value,
+    mcpLoading: toolsLoading,
     promptReady,
     working,
     replayPct,

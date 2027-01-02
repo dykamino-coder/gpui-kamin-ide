@@ -16,7 +16,7 @@ import {
   toPosixShellPath,
   type ResolvedShell,
 } from '../utils/command-runtime'
-import { resolveWorkingDirectory } from '../utils/working-directory'
+import { firstDirectory, resolveWorkingDirectory } from '../utils/working-directory'
 import { scriptInvocation, type ScriptInvocation } from '../utils/script-file'
 import { tryWarmShell, warmKey } from '../mcp/tools/warm-shell'
 import { captureEnv, capturedEnv, ENV_PROBE_COMMAND, simpleNodeArgs } from './direct-node'
@@ -77,9 +77,9 @@ export function localizeHookPayload(
  * directory or one that exists only in the container. Starting a process in a
  * missing directory fails with ENOENT for the program itself, so the first
  * directory that exists on this host wins: the requested one, the tab's
- * working directory, the home directory. */
-export function resolveHookCwd(requested: string | undefined, fallback?: string): string {
-  return resolveWorkingDirectory(requested, fallback)
+ * folder, home for a tab without one. Throws when the tab's folder is not there. */
+export function resolveHookCwd(requested: string | undefined, tabFolder?: string): string {
+  return firstDirectory(requested) ?? resolveWorkingDirectory(tabFolder)
 }
 
 function nativeNodeCommand(command: string): string {

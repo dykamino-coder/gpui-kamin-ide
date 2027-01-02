@@ -7,14 +7,14 @@ import type { TurnInterrupt } from './turn-interrupt'
  *  (/compact), which a message cannot join. `stop`: the user's attempt to end it. */
 export function bindModReadiness(
   mod: CliModTransport,
-  status: () => ProgramStatus | undefined,
+  status: () => ProgramStatus | 'side' | undefined,
   work: () => 'turn' | 'command' | 'compacting' | undefined,
   stop: Pick<TurnInterrupt, 'note' | 'justEnded'>,
 ): void {
   mod.steerWait = () =>
     status() === 'blocked'
       ? 'CLI is waiting for your action.'
-      : (stop.note() ?? (work() === 'command' ? WAITS.command : undefined))
+      : (stop.note() ?? (status() === 'side' || work() === 'command' ? WAITS.command : undefined))
   mod.promptWait = () => {
     if (status() === 'blocked') return 'CLI is waiting for your action. Open the terminal to continue.'
     const now = work()

@@ -1,16 +1,15 @@
 //! The end of a chat's head that belongs to the program.
 
-use crate::colors::{rgba, tint};
+use crate::colors::{mix, rgba};
 use crate::events::ZenEvent;
 use crate::host::webview_documents::chat_view_of;
 use crate::host_link::ShellEvent;
 use crate::root::RootView;
 use crate::ui::pane::{self, BUTTON};
 use crate::ui::session_tabs::{TabNames, ordered_chips};
-use crate::ui::sessions::mark::own_color;
 use crate::web::page_head;
 use gpui::prelude::*;
-use gpui::{AnyElement, Rgba, SharedString, canvas, div, px};
+use gpui::{AnyElement, App, Rgba, SharedString, Window, canvas, div, px};
 use kamin_model::Session;
 use kamin_theme::Palette;
 
@@ -60,11 +59,13 @@ impl RootView {
             |_, _, _, _| {},
         );
         let (tx, id) = (self.tx.clone(), session.id.clone());
-        let alone = move || {
-            let _ = tx.try_send(ShellEvent::Zen(ZenEvent::Alone(id.clone())));
+        let alone = move |window: &mut Window, cx: &mut App| {
+            let event = ShellEvent::Zen(ZenEvent::Alone(id.clone()));
+            crate::ui::sessions::choose::choose(&tx, &id, event, window, cx);
         };
         let (tx, id) = (self.tx.clone(), session.id.clone());
-        let close = move || crate::ui::tabs::chip_action::put_to_sleep(&tx, &id);
+        let close =
+            move |_: &mut Window, _: &mut App| crate::ui::tabs::chip_action::put_to_sleep(&tx, &id);
         let buttons = div()
             .id(SharedString::from(format!("zen-head-{}", session.id)))
             .absolute()
@@ -108,21 +109,27 @@ fn head_button(
     id: String,
     icon: &str,
     tip: &'static str,
-    act: impl Fn() + 'static,
+    act: impl Fn(&mut Window, &mut App) + 'static,
     p: &Palette,
 ) -> gpui::Div {
-    let button = pane::button(id, icon, tip, BUTTON, pane::Face::Plain, p, move |_| act());
+    let button = pane::action(id, icon, tip, BUTTON, pane::Face::Plain, p, act);
     div().occlude().child(button) // under it is the page
 }
 
-/// The outline of a chat and its width: the colour says which chat it is, the
-/// strength that it is the one in use. Without a colour it has only the line
-/// of a panel.
-pub(super) fn ring(session: &Session, active: bool, p: &Palette) -> Option<(Rgba, f32)> {
-    match (own_color(session, p), active) {
-        (Some(color), true) => Some((color, 2.0)),
-        (Some(color), false) => Some((tint(color, 0.8), 1.0)),
-        (None, true) => Some((rgba(p.accent_primary), 2.0)),
-        (None, false) => None,
-    }
+/// On a light ground the ink of a dark one is heavier than the line of the
+/// colour. With this much of it the outline has 3:1 to the ground in each of the
+/// light themes of the program.
+const ON_LIGHT: f32 = 0.77;
+
+/// The outline of the chat in use and its width, one for every chat: which chat
+/// it is says the line under the head (`tint_line`). The others have the edge of
+/// a panel.
+pub(super) fn ring(active: bool, p: &Palette) -> Option<(Rgba, f32)> {
+    let (ink, ground) = (rgba(p.text_muted), rgba(p.bg_base));
+    let share = if kamin_theme::current_is_light() {
+        ON_LIGHT
+    } else {
+        1.0
+    };
+    active.then(|| (mix(ink, ground, share), 2.0))
 }
