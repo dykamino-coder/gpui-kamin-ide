@@ -1,6 +1,7 @@
 import { chatMenu } from './chat-menu'
 import type { SkillItem } from './skill-item'
 import type { AgentEngineInfo } from './types'
+import { BRIDGE_PROMPT_COMMANDS } from './bridge-prompt-commands'
 
 export interface SlashCommand {
   name: string
@@ -44,6 +45,20 @@ export function chatCommands(info: AgentEngineInfo, skills: SlashCommand[] = [])
         shadowed: `Your command is not run: ${info.name} runs its own ${command.name}`,
       })),
   ]
+}
+
+/** The engine's own commands whose text goes to the model. */
+const PROMPTS = new Set(BRIDGE_PROMPT_COMMANDS.map(({ name }) => name))
+/** And those that do so only with a request behind the name. */
+const WITH_REQUEST = new Set(['/btw', '/plan', '/ultraplan', '/ultrareview'])
+
+/** Whether the open file may go along with this text. `/rename`, `/model` and the like take what
+ *  stands behind the name as a value: the file would become a part of it. */
+export function takesEditorContext(info: AgentEngineInfo, text: string): boolean {
+  const [, name, request] = /^\s*(\/[A-Za-z][\w:-]*)(?:\s+(\S))?/.exec(text) ?? []
+  const command = name?.toLowerCase()
+  if (!command || !info.slashCommands?.some((own) => own.name === command)) return true
+  return PROMPTS.has(command) || (!!request && WITH_REQUEST.has(command))
 }
 
 /** The same catalog and user commands displayed by the conversation's menu. */

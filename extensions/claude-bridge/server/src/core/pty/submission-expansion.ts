@@ -9,6 +9,8 @@ export const deliveryGates = new WeakMap<PtySession, Promise<void>>()
 
 export class Preparation {
   private readonly engine: PtySession['engine']
+  /** What the person asked of the message meanwhile: its queue does not know it yet. */
+  asked?: () => void
   constructor(
     readonly session: PtySession,
     readonly text: string,
@@ -50,7 +52,10 @@ export class Preparation {
     const next = head ? this.items.values().next().value : undefined
     try {
       if (this.engine !== this.session.engine) this.reject('Engine changed while checking the command. Please retry.')
-      else action()
+      else {
+        action()
+        this.asked?.()
+      }
     } catch (error) {
       this.reject(error)
     } finally {
@@ -59,6 +64,7 @@ export class Preparation {
   }
 
   fail(error: unknown, takenBack = false): void {
+    this.asked = undefined
     this.finish(() => this.reject(error, takenBack))
   }
 
@@ -82,6 +88,13 @@ export function cancelPreparation(session: PtySession, id: string): boolean {
   if (!entry) return false
   entry.fail('Not sent: returned to the composer.', true)
   return true
+}
+
+/** The last request about a message goes to the engine's queue together with the message. */
+export function askAfterPreparation(session: PtySession, id: string, request: () => void): boolean {
+  const entry = queues.get(session)?.get(id)
+  if (entry) entry.asked = request
+  return !!entry
 }
 
 export function preparing(session: PtySession, id: string): boolean {

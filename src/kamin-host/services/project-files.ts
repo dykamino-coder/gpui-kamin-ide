@@ -32,8 +32,15 @@ export function scopeArgs(root: string): string[] {
   ]
 }
 
-/** Paths relative to `root` with `/`, in path order. `ignored`: also what `.gitignore` names. */
-export async function projectFiles(root: string, ignored: boolean): Promise<string[]> {
+export interface ProjectListing {
+  /** Paths relative to the root with `/`, in path order. */
+  files: string[]
+  /** False when the time or the size ran out: a file may be there and not be named. */
+  complete: boolean
+}
+
+/** `ignored`: also what `.gitignore` names. Nothing found in time is a failure, not an empty project. */
+export async function projectListing(root: string, ignored: boolean): Promise<ProjectListing> {
   const depth = isProfileSizedRoot(root) ? ["--max-depth", String(PROFILE_DEPTH)] : []
   const args = ["--files", "--null", "--hidden", "--no-config", ...ignored ? ["--no-ignore"] : [], ...depth, ...scopeArgs(root), "--", root]
   const answer = await warmSearch().run(args, { cwd: root, timeoutMs: TIME_LIMIT_MS, maxBytes: MAX_BYTES })
@@ -41,7 +48,13 @@ export async function projectFiles(root: string, ignored: boolean): Promise<stri
   const from = root.endsWith(sep) || root.endsWith("/") ? root.length : root.length + 1
   const paths = answer.stdout.toString("utf8").split("\0")
   paths.pop()
-  return paths.map(path => toPosix(path.slice(from)))
+  const complete = !answer.timedOut && !answer.truncated
+  if (!complete && !paths.length) throw new Error("The project could not be listed in time")
+  return { files: paths.map(path => toPosix(path.slice(from))), complete }
+}
+
+export async function projectFiles(root: string, ignored: boolean): Promise<string[]> {
+  return (await projectListing(root, ignored)).files
 }
 
 export function toPosix(p: string): string {

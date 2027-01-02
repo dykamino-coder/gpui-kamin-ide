@@ -13,6 +13,7 @@ import { reviveCommandArg } from "../mcp-uri.js"
 import { SHELL_CLOSE_MESSAGES, SHELL_OPEN_EXTERNAL, SHELL_READ_CLIPBOARD, SHELL_READ_CLIPBOARD_FILES, SHELL_REVEAL_PATH, SHELL_SHOW_INPUT_BOX, SHELL_SHOW_MESSAGE, SHELL_SHOW_OPEN_DIALOG, SHELL_SHOW_SAVE_DIALOG, SHELL_SHOW_QUICK_PICK } from "../protocol.js"
 import type { RpcEndpoint } from "../rpc.js"
 import * as config from "../services/config.js"
+import { applyFrame, type SessionFrame } from "../services/session-frame.js"
 import * as storage from "../services/storage.js"
 import { setWorkspaceFolderMirror } from "../services/workspace.js"
 import { setStoreReporter } from "../store-recovery.js"
@@ -68,6 +69,7 @@ export async function runExtHostChild(endpoint: RpcEndpoint): Promise<void> {
   const rejections: { handle?: (payload: unknown) => void } = {}
   const earlyRejections: unknown[] = []
   const watchSinks = new Set<(events: readonly WatchEvent[]) => void>()
+  let resync = false
   let sessionsSnap = seed.sessions.snapshot
   let sessionsActive = seed.sessions.active
   const sessionChange = new Set<(s: SessionsSnapshot) => void>()
@@ -78,8 +80,19 @@ export async function runExtHostChild(endpoint: RpcEndpoint): Promise<void> {
       else if (earlyRejections.length < MAX_EARLY_REJECTIONS) earlyRejections.push(payload)
     } else if (channel === MIRROR_WORKSPACE) setWorkspaceFolderMirror(payload as string | null)
     else if (channel === MIRROR_WATCH) { for (const fn of watchSinks) fn(payload as WatchEvent[]) }
-    else if (channel === MIRROR_SESSIONS) { sessionsSnap = payload as SessionsSnapshot; for (const fn of sessionChange) fn(sessionsSnap) }
-    else if (channel === MIRROR_SESSIONS_ACTIVE) { sessionsActive = payload as KaminSession | null; for (const fn of sessionActiveChange) fn(sessionsActive) }
+    else if (channel === MIRROR_SESSIONS && payload) {
+      const frame = payload as SessionFrame
+      if (resync && "delta" in frame) return
+      const next = applyFrame(sessionsSnap, frame)
+      if (!next) {
+        resync = true
+        endpoint.emit(MIRROR_SESSIONS, null)
+        return
+      }
+      resync = false
+      sessionsSnap = next
+      for (const fn of sessionChange) fn(next)
+    } else if (channel === MIRROR_SESSIONS_ACTIVE && !resync) { sessionsActive = payload as KaminSession | null; for (const fn of sessionActiveChange) fn(sessionsActive) }
   })
 
   const deps: ChildDeps = {

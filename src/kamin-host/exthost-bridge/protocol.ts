@@ -46,7 +46,7 @@ export const HOST_STOP_MS = 7_500
 // Mirror pushes (fire-and-forget) keep the child's small shared-state copies
 // fresh so the synchronous vscode getters read without a round-trip.
 export const MIRROR_WORKSPACE = "mirror:workspace" // (path: string | null)
-export const MIRROR_SESSIONS = "mirror:sessions" // (SessionsSnapshot)
+export const MIRROR_SESSIONS = "mirror:sessions" // SessionFrame → child, null → request a fresh snapshot
 export const MIRROR_SESSIONS_ACTIVE = "mirror:sessions:active" // (KaminSession | null)
 export const MIRROR_WATCH = "mirror:watch" // (WatchEvent[])
 

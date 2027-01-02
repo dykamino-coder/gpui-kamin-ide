@@ -26,12 +26,14 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-it("can acknowledge only the active id while broadcasting the full session list", () => {
+it("can acknowledge only the active id while broadcasting one changed row", () => {
   const a = sessions.newSession()
   sessions.newSession()
   bc.mockClear()
   expect(sessions.setActiveSession(a.id, "active-only")).toEqual({ activeSessionId: a.id })
-  expect(bc).toHaveBeenCalledWith("kamin:sessions:changed", sessions.listSessions())
+  expect(bc).toHaveBeenCalledWith("kamin:sessions:changed", expect.objectContaining({
+    delta: expect.objectContaining({ id: a.id, row: sessions.getActiveSession() }) as unknown,
+  }))
   expect(sessions.setActiveSession("missing", "active-only")).toEqual({ activeSessionId: a.id })
   expect(sessions.setActiveSession(a.id)).toEqual(sessions.listSessions())
   expect(bc).toHaveBeenCalledTimes(1)

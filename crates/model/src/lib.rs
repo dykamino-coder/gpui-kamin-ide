@@ -2,6 +2,7 @@
 //! Чистый крейт: serde-типы + JSON-инварианты, без транспорта и UI.
 
 pub mod layout;
+pub mod session_delta;
 pub mod sessions;
 
 pub use layout::{ActivitySlot, LayoutSnapshot, merge_shallow};
