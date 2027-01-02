@@ -41,6 +41,8 @@ pub const VIEWPORT_MIN_FLOOR_H: f32 = 400.0;
 pub const SIDEBAR_MIN_WIDTH: f32 = 200.0;
 /// A shorter wait is not announced: its sign would only flash.
 pub const WAIT_QUIET: std::time::Duration = std::time::Duration::from_millis(400);
+/// A wait that lasts longer than this is named in a chat (`LONG_MS` of the pages).
+pub const WAIT_LONG: std::time::Duration = std::time::Duration::from_secs(3);
 /// The sign of a waiting chat stands in the middle of what is above this strip of its panel.
 pub const WAIT_FOOT: f32 = 125.0;
 /// `RESIZE_SETTLE_MS` — адаптер реагирует на УСТОЯВШИЙСЯ размер окна.

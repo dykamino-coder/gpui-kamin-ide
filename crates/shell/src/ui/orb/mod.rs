@@ -22,10 +22,8 @@ use std::time::{Duration, Instant};
 pub(super) const STEP_MS: u64 = 70;
 /// In a panel lower than this the chat has the small ball.
 pub(super) const LOW_PANEL: f32 = 420.0;
-/// A wait that lasts longer than this is named in a chat.
-pub(crate) const LONG: Duration = Duration::from_secs(3);
-/// `--motion-slow`
-const COMES: Duration = Duration::from_millis(250);
+pub(crate) const LONG: Duration = m::WAIT_LONG;
+const COMES: Duration = Duration::from_millis(m::controls::MOTION_SLOW);
 const SAID: &str = "Connecting…";
 const SAID_GAP: f32 = 10.0;
 const SAID_LINE: f32 = 20.0;
