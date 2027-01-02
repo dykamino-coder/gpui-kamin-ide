@@ -18,7 +18,7 @@ function tabStop(cells: HTMLElement[], focus: EventTarget | null) {
   }
 }
 
-export function bindStrip(layer: HTMLElement, items: string, fixed = false): () => void {
+export function bindStrip(layer: HTMLElement, items: string, fixed = false, selection?: { readonly current: HTMLElement | null }): () => void {
   const strip = layer.parentElement!
   const [hover, chosen] = Array.from(layer.children) as [HTMLElement, HTMLElement]
   let over: HTMLElement | null = null
@@ -85,8 +85,11 @@ export function bindStrip(layer: HTMLElement, items: string, fixed = false): () 
   }
 
   const sync = (scrolling = false) => {
-    const all = fixed && !isList ? [] : cells()
-    const active = fixed ? null : all.find(el => !el.hidden && el.matches(selected))
+    // В длинной панели со ссылкой на выбранную строку смена одного значка
+    // не должна собирать все строки. Для порядка Tab они всё ещё нужны.
+    const all = (fixed || selection) && !isList ? [] : cells()
+    const active = fixed ? null : selection ? selection.current
+      : all.find(el => !el.hidden && el.matches(selected))
     if (over && (!strip.contains(over) || over.matches(disabled))) over = null
     // Read both destinations together. A width write between reads would
     // make Chromium lay out the strip twice on the same selection change.
