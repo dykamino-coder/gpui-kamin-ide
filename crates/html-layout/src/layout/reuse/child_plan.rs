@@ -24,7 +24,7 @@ use std::rc::Rc;
 #[test_pub]
 pub(crate) struct ChildPlans {
     map: Cell<HashMap<u64, Rc<Entry>>>,
-    /// `Store::builds` of the last pruning.
+    /// `Store::epoch` of the last pruning.
     pruned: Cell<u64>,
     stats: Cell<PlanStats>,
 }
@@ -60,7 +60,7 @@ struct Entry {
     reads: u8,
     widths: (Option<f32>, Option<f32>),
     plan: Rc<dyn Any>,
-    /// `Store::builds` of the last build that took or made it.
+    /// `Store::epoch` of the last build that took or made it.
     seen: Cell<u64>,
 }
 
@@ -88,7 +88,7 @@ impl ChildPlans {
         self.stats.set(stats);
     }
 
-    /// Lists unused for two builds go: their containers left the document or
+    /// Lists no build took for two frames go: their containers left the document or
     /// are no longer built (a replayed subtree builds nothing below it).
     fn prune(&self, epoch: u64) {
         if self.pruned.replace(epoch) != epoch {
@@ -133,7 +133,7 @@ impl FlowReuse {
         make: impl FnOnce() -> T,
     ) -> Rc<T> {
         let plans = &self.store.child_plans;
-        let epoch = self.store.builds.get();
+        let epoch = self.store.epoch.get();
         plans.prune(epoch);
         let owner = (inherited.self_node != 0)
             .then(|| {

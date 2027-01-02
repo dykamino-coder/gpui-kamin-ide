@@ -67,8 +67,7 @@ pub struct Store {
     /// Номер кадра prepaint документа (`draw`): диапазоны повтора записи
     /// годны только в кадре сразу после своего.
     pub(super) epoch: Cell<u64>,
-    /// Only builds age layout plans. Paint replays consume no plans.
-    pub(super) builds: Cell<u64>,
+    /// Наблюдение для тестов и стенда: записано, пропущено, кадров заново.
     pub stats: Cell<ReuseStats>,
     /// The document was patched since the last frame (`Document::commit`):
     /// the records are known to hold only by the next build's comparison.
