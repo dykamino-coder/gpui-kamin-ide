@@ -19,6 +19,8 @@ export class ReconnectSchedule {
   /** The network took the last connection, not the server. */
   private cut = false
   private cutEarly = 0
+  /** The server is there and answers other requests: what does not open is refused, not unreached. */
+  refused = false
 
   /** `random`: the jitter source in [0, 1); tests pin it. */
   constructor(private readonly random: () => number = () => Math.random()) {}
@@ -58,7 +60,7 @@ export class ReconnectSchedule {
   }
 
   private cap(): number {
-    return this.reached && !this.cut ? RECONNECT_MAX_MS : UNREACHED_MAX_MS
+    return (this.reached ? !this.cut : this.refused) ? RECONNECT_MAX_MS : UNREACHED_MAX_MS
   }
 
   cancel(): void {

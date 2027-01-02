@@ -40,6 +40,8 @@ export type BridgeSocket = HostPort & Required<Pick<HostPort, 'onHostMessage' | 
   connect(): void
   /** Asks now whether the host still answers. */
   check(): void
+  /** The host answers other requests: an attempt that does not open was refused. */
+  refuses(now: boolean): void
   dispose(): void
   /** Explicit sign-out discards this account's pending sends. */
   clearSubmissions(): void
@@ -253,6 +255,7 @@ export function createBrowserSocket(options: BridgeSocketOptions): BridgeSocket 
     setState: value => { state = value },
     onHostMessage(receive) { messages.add(receive); return () => { messages.delete(receive) } },
     onDisconnect(receive) { disconnects.add(receive); return () => { disconnects.delete(receive) } },
+    refuses(now) { retry.refused = now },
     suspend() {
       if (stopped || suspended) return
       suspended = true
