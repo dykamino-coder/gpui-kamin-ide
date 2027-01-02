@@ -192,9 +192,8 @@ impl Tree {
         unsafe { self.device.Commit() }
     }
 
-    /// Opens the window. Only the ring stays, with the sign in its middle, and
-    /// goes `to` a place of the window, `size` of what it was.
-    pub(crate) fn dock(&self, to: (f32, f32), size: f32) -> Result<()> {
+    /// Opens the window: only the ring stays, with the sign in its middle.
+    pub(crate) fn open(&self) -> Result<()> {
         let curves = self.curves(0.0);
         // SAFETY: plain calls on live objects of this device.
         unsafe {
@@ -203,6 +202,15 @@ impl Tree {
             words.SetOpacity(&curves.ease((1.0, 0.0), 0.0, OPENS)?)?;
             self.floors[WORDS].SetEffect(&words)?;
             self.floors[SIGN].SetOffsetY(&curves.ease((0.0, -self.down), 0.0, GOES)?)?;
+        }
+        self.commit()
+    }
+
+    /// The ring goes `to` a place of the window, `size` of what it was.
+    pub(crate) fn dock(&self, to: (f32, f32), size: f32) -> Result<()> {
+        let curves = self.curves(0.0);
+        // SAFETY: plain calls on live objects of this device.
+        unsafe {
             let (x, y) = ((self.window.0 / 2) as f32, (self.window.1 / 2) as f32);
             (self.ring).SetOffsetX(&curves.ease((x, to.0.round()), 0.0, GOES)?)?;
             (self.ring).SetOffsetY(&curves.ease((y, to.1.round()), 0.0, GOES)?)?;

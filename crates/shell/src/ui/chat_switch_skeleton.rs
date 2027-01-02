@@ -66,7 +66,9 @@ pub(super) fn page_sign(view: &str, animate: bool, p: &'static Palette) -> AnyEl
         "claudeBridgeConsoleView" | "claudeBridgeConsole" => &CONSOLE,
         _ => &PANEL,
     };
-    let reduced = !animate || crate::win_integration::reduce_motion();
+    // At the start the ring is there instead.
+    let ring = crate::startup::waiting::stands_for(view);
+    let reduced = ring || !animate || crate::win_integration::reduce_motion();
     let accent = rgba(p.accent_primary);
     let clear = tint(accent, 0.0);
 
@@ -112,25 +114,27 @@ pub(super) fn page_sign(view: &str, animate: bool, p: &'static Palette) -> AnyEl
         // углы торчали за карточку панели.
         .rounded(px(m::panel_body_radius()))
         .child(crate::backdrop::panel_ground(p))
-        .child(crate::ui::icon::mark(of.mark))
-        .child(
-            div()
-                .text_size(px(m::FS_MD))
-                .font_weight(gpui::FontWeight::MEDIUM)
-                .text_color(rgba(p.text_muted))
-                .child(of.text),
-        )
-        .child(
-            div()
-                .relative()
-                .debug_selector(|| "wait-bar".into())
-                .w(px(of.bar))
-                .h(px(BAR_H))
-                .rounded(px(999.0))
-                .overflow_hidden()
-                .bg(tint(rgba(p.text_primary), 0.08))
-                .child(sweep),
-        )
+        .when(!ring, |sign| {
+            sign.child(crate::ui::icon::mark(of.mark))
+                .child(
+                    div()
+                        .text_size(px(m::FS_MD))
+                        .font_weight(gpui::FontWeight::MEDIUM)
+                        .text_color(rgba(p.text_muted))
+                        .child(of.text),
+                )
+                .child(
+                    div()
+                        .relative()
+                        .debug_selector(|| "wait-bar".into())
+                        .w(px(of.bar))
+                        .h(px(BAR_H))
+                        .rounded(px(999.0))
+                        .overflow_hidden()
+                        .bg(tint(rgba(p.text_primary), 0.08))
+                        .child(sweep),
+                )
+        })
         .into_any_element()
 }
 

@@ -25,12 +25,16 @@ mod stand;
 mod window;
 
 #[cfg(windows)]
-pub(crate) use cover::{chat_is_there, listener};
+pub(crate) use cover::{chat_is_there, listener, stands_for};
 #[cfg(windows)]
 pub(crate) use front::focus_main;
 
 #[cfg(not(windows))]
 pub(crate) fn chat_is_there() {}
+#[cfg(not(windows))]
+pub(crate) fn stands_for(_view: &str) -> bool {
+    false
+}
 #[cfg(not(windows))]
 pub(crate) fn listener() -> Option<gpui::Empty> {
     None

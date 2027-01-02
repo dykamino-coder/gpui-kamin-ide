@@ -2,41 +2,57 @@
 
 use crate::activity::PanelSlot;
 use crate::host::webview_documents::{CHAT_VIEW_ID, chat_view_of, page_of_tool};
+use crate::probe::registry::bounds_of;
 use crate::root::RootView;
 
-/// The name of the place where the open chat is to come. `None`: nowhere.
-pub(super) fn page(root: &RootView) -> Option<String> {
+/// The place where the open chat is to come, by name and in the window.
+/// `None`: there is none, or it is not known yet.
+pub(super) fn place(root: &RootView) -> Option<(String, [f32; 4])> {
     let open = root.sessions.as_ref()?.active_session_id.as_deref()?;
-    if root.zen_shown() {
-        return Some(chat_view_of(open));
-    }
-    // The panel is there from the first picture, its page comes later.
-    let tool = root.activity.state(PanelSlot::Main).active.as_deref()?;
-    (page_of_tool(tool) == Some(CHAT_VIEW_ID)).then(|| "main".to_owned())
+    let name = if root.zen_shown() {
+        chat_view_of(open)
+    } else {
+        // The panel is there from the first picture, its page comes later.
+        let tool = root.activity.state(PanelSlot::Main).active.as_deref()?;
+        if page_of_tool(tool) != Some(CHAT_VIEW_ID) {
+            return None;
+        }
+        "main".to_owned()
+    };
+    let at = bounds_of(&name)?;
+    Some((name, at))
 }
 
-pub(super) fn stands(place: &str) -> Option<[f32; 4]> {
-    crate::probe::registry::bounds_of(place)
+pub(super) fn moved(from: [f32; 4], name: &str) -> bool {
+    bounds_of(name).is_none_or(|to| apart(from, to))
 }
 
-/// The middle of the ring in a panel, and how large it is there of `radius`,
-/// all in pixels. `None`: the panel is too small for it.
-pub(super) fn place([x, y, w, h]: [f32; 4], scale: f32, radius: f32) -> Option<((f32, f32), f32)> {
-    let least = w.min(h);
+fn apart(from: [f32; 4], to: [f32; 4]) -> bool {
+    let mut sides = from.iter().zip(to);
+    sides.any(|(from, to)| (from - to).abs() > 2.0)
+}
+
+/// The middle of the ring in a panel, and its radius there, all in pixels: where
+/// the sign of the wait is, which the ring stands for, and over all of it.
+/// `None`: the panel is too small.
+pub(super) fn spot([x, y, w, h]: [f32; 4], scale: f32) -> Option<((f32, f32), f32)> {
+    let high = h - kamin_metrics::WAIT_FOOT;
+    let least = w.min(high);
     (least >= 180.0).then(|| {
-        let small = (least * 0.22).min(112.0) * scale;
-        let middle = ((x + w / 2.0) * scale, (y + h / 2.0) * scale);
-        (middle, (small / radius).min(1.0))
+        let middle = ((x + w / 2.0) * scale, (y + high / 2.0) * scale);
+        (middle, (least * 0.36).min(100.0) * scale)
     })
 }
 
-pub(super) fn moved(from: Option<[f32; 4]>, to: Option<[f32; 4]>) -> bool {
-    let (Some(from), Some(to)) = (from, to) else {
-        return from != to;
-    };
-    from.iter()
-        .zip(to)
-        .any(|(from, to)| (from - to).abs() > 2.0)
+/// A notice has come where the ring is: it is worth more.
+pub(super) fn below_a_notice(((x, y), radius): ((f32, f32), f32), scale: f32) -> bool {
+    bounds_of("ov-toasts")
+        .is_some_and(|notices| meets(notices.map(|at| at * scale), (x, y), radius))
+}
+
+fn meets([left, top, w, h]: [f32; 4], (x, y): (f32, f32), radius: f32) -> bool {
+    let (near, far) = (x.clamp(left, left + w), y.clamp(top, top + h));
+    (near - x).hypot(far - y) < radius
 }
 
 #[cfg(test)]
@@ -44,20 +60,27 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_ring_waits_in_the_middle_of_the_panel_and_within_it() {
-        let (middle, size) = place([300.0, 60.0, 500.0, 600.0], 1.25, 310.0).unwrap();
-        assert_eq!(middle, (687.5, 450.0));
-        assert!(310.0 * size <= 0.25 * 500.0 * 1.25);
-        let (_, size) = place([0.0, 0.0, 2000.0, 1000.0], 1.0, 100.0).unwrap();
-        assert_eq!(size, 1.0, "it is never enlarged");
-        assert!(place([0.0, 0.0, 900.0, 120.0], 1.0, 200.0).is_none());
+    fn the_ring_stands_for_the_sign_of_the_wait_and_within_the_panel() {
+        let (middle, radius) = spot([300.0, 60.0, 500.0, 625.0], 1.25).unwrap();
+        assert_eq!(middle, (687.5, 387.5));
+        assert_eq!(radius, 125.0);
+        let (_, radius) = spot([0.0, 0.0, 240.0, 1200.0], 1.0).unwrap();
+        assert!(radius < 120.0);
+        assert!(spot([0.0, 0.0, 900.0, 240.0], 1.0).is_none());
     }
 
     #[test]
-    fn a_panel_that_goes_away_or_elsewhere_is_noticed() {
-        let at = Some([10.0, 10.0, 400.0, 500.0]);
-        assert!(!moved(at, Some([10.5, 10.0, 400.0, 499.5])));
-        assert!(moved(at, Some([60.0, 10.0, 350.0, 500.0])));
-        assert!(moved(at, None));
+    fn the_ring_gives_way_to_a_notice() {
+        let ring = ((612.0, 353.0), 100.0);
+        assert!(!meets([523.0, 472.0, 350.0, 122.0], ring.0, ring.1));
+        assert!(meets([523.0, 380.0, 350.0, 214.0], ring.0, ring.1));
+    }
+
+    #[test]
+    fn a_panel_that_goes_elsewhere_is_noticed() {
+        let at = [10.0, 10.0, 400.0, 500.0];
+        assert!(!apart(at, [10.5, 10.0, 400.0, 499.5]));
+        assert!(apart(at, [60.0, 10.0, 350.0, 500.0]));
+        assert!(moved(at, "no such panel"));
     }
 }

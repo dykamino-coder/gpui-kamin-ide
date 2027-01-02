@@ -4,9 +4,10 @@
 
 use super::{
     kept,
-    place::{moved, page, place, stands},
+    place::{below_a_notice, moved, place, spot},
     ring::{art::State, tree::Tree},
 };
+use crate::host::webview_documents::CHAT_VIEW_ID;
 use crate::root::RootView;
 use gpui::{AsyncApp, Entity, IntoElement, prelude::*};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -16,6 +17,8 @@ use windows::Win32::Graphics::DirectComposition::{IDCompositionDevice, IDComposi
 
 /// For a chat that takes longer the panel has signs of its own.
 const PATIENCE: Duration = Duration::from_secs(3);
+/// So long the ring waits to be told where the chat is to come.
+const ADDRESS: Duration = Duration::from_millis(400);
 /// The compositor has taken what was given to it a frame ago.
 const FRAME: Duration = Duration::from_millis(17);
 
@@ -28,6 +31,11 @@ static ENOUGH: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn chat_is_there() {
     THERE.store(true, Ordering::Relaxed);
+}
+
+/// Whether the ring stands for the sign of the wait for this page.
+pub(crate) fn stands_for(view: &str) -> bool {
+    UP.load(Ordering::Relaxed) && (view.starts_with(CHAT_VIEW_ID) || view == "claudeBridge")
 }
 
 /// Hears a press anywhere in the window, and takes nothing of it.
@@ -133,47 +141,55 @@ impl Cover {
         let began = Instant::now();
         let executor = cx.background_executor().clone();
         let wait = |time| executor.timer(time);
-        let at = root.read_with(cx, |root, _| page(root));
-        let stands = || stands(at.as_deref()?);
-        let panel = stands();
-        let docked = panel
-            .and_then(|panel| place(panel, self.scale, self.radius))
-            .is_some_and(|(to, size)| self.tree.dock(to, size).is_ok());
-        let ready = if docked {
-            // A command can put something where the ring is.
-            let _keys = cx.update(|cx| {
-                cx.intercept_keystrokes(|event, _, cx| {
-                    if event.keystroke.modifiers.secondary(cx) || event.keystroke.key == "escape" {
-                        ENOUGH.store(true, Ordering::Relaxed);
-                    }
-                })
-            });
-            UP.store(true, Ordering::Relaxed);
-            root.update(cx, |_, cx| cx.notify());
-            let mut green = false;
-            let ready = loop {
-                // Not before the window: the first picture of it is worth more.
-                if !green && let Ok(state) = self.ready.try_recv() {
-                    let since = self.shown.elapsed().as_secs_f64();
-                    green = self.tree.prepare_ready(&state, since).is_ok();
-                    let _ = self.tree.commit();
+        // A command can put something where the ring is.
+        let _keys = cx.update(|cx| {
+            cx.intercept_keystrokes(|event, _, cx| {
+                if event.keystroke.modifiers.secondary(cx) || event.keystroke.key == "escape" {
+                    ENOUGH.store(true, Ordering::Relaxed);
                 }
-                let there = THERE.load(Ordering::Relaxed);
-                let disturbed = ENOUGH.load(Ordering::Relaxed) || moved(panel, stands());
-                if first.size() != Some(self.window) {
-                    break None;
+            })
+        });
+        UP.store(true, Ordering::Relaxed);
+        root.update(cx, |_, cx| cx.notify());
+        let mut open = self.tree.open().is_ok();
+        let (mut at, mut ring, mut green) = (None, None, false);
+        let ready = loop {
+            let waited = began.elapsed();
+            if at.is_none() {
+                // The list of the chats can come after the first picture.
+                at = root.read_with(cx, |root, _| place(root));
+                if let Some(to) = &at {
+                    ring = spot(to.1, self.scale);
+                    open &= ring.is_some_and(|(to, radius)| {
+                        let size = (radius / self.radius).min(1.0);
+                        self.tree.dock(to, size).is_ok()
+                    });
+                } else if waited >= ADDRESS {
+                    open = false;
                 }
-                if let Some(ready) = goes(there, disturbed, began.elapsed()) {
-                    break Some(ready && green);
-                }
-                wait(Duration::from_millis(8)).await;
-            };
-            UP.store(false, Ordering::Relaxed);
-            root.update(cx, |_, cx| cx.notify());
-            ready
-        } else {
-            Some(false)
+            }
+            // Not before the window: the first picture of it is worth more.
+            if !green && let Ok(state) = self.ready.try_recv() {
+                let since = self.shown.elapsed().as_secs_f64();
+                green = self.tree.prepare_ready(&state, since).is_ok();
+                let _ = self.tree.commit();
+            }
+            if first.size() != Some(self.window) {
+                break None;
+            }
+            let there = THERE.load(Ordering::Relaxed);
+            let disturbed = !open
+                || ENOUGH.load(Ordering::Relaxed)
+                || at.as_ref().is_some_and(|(name, at)| moved(*at, name))
+                || ring.is_some_and(|ring| below_a_notice(ring, self.scale));
+            if let Some(ready) = goes(there, disturbed, waited) {
+                break Some(ready && green && at.is_some());
+            }
+            wait(Duration::from_millis(8)).await;
         };
+        UP.store(false, Ordering::Relaxed);
+        root.update(cx, |_, cx| cx.notify());
+        let docked = open && at.is_some();
         crate::web::startup_log(format!(
             "[start] ring leaves docked={docked} ready={ready:?} after {:?}",
             began.elapsed()
