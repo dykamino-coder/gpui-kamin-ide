@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { AntigravityTranscript } from './antigravity-transcript'
 
 describe('Antigravity transcript projection', () => {
-  it.each(['missing', 'empty', 'torn'])('keeps the prior projection when the full source is %s', (state) => {
+  it.each(['missing', 'empty', 'torn'])('keeps the prior projection when the full source is %s', async (state) => {
     const preview = path.join(root, 'transcript.jsonl'),
       full = path.join(root, 'transcript_full.jsonl')
     const output = path.join(root, 'projected.jsonl')
@@ -14,12 +14,14 @@ describe('Antigravity transcript projection', () => {
     if (state !== 'missing') fs.writeFileSync(full, state === 'empty' ? '' : '{"step":')
     const before = fs.readFileSync(output, 'utf8'),
       cursor = fs.readFileSync(`${output}.cursor`, 'utf8')
-    expect(() => new AntigravityTranscript(full, output, 'native', () => {})).toThrow(/Full native transcript/)
+    await expect(new AntigravityTranscript(full, output, 'native', () => {}).restore()).rejects.toThrow(
+      /Full native transcript/,
+    )
     expect(fs.readFileSync(output, 'utf8')).toBe(before)
     expect(fs.readFileSync(`${output}.cursor`, 'utf8')).toBe(cursor)
   })
 
-  it('retains the projection and cursor until a valid full-source prefix catches up', () => {
+  it('retains the projection and cursor until a valid full-source prefix catches up', async () => {
     const preview = path.join(root, 'transcript.jsonl'),
       full = path.join(root, 'transcript_full.jsonl'),
       output = path.join(root, 'projected.jsonl')
@@ -30,11 +32,13 @@ describe('Antigravity transcript projection', () => {
     const before = fs.readFileSync(output, 'utf8'),
       cursor = fs.readFileSync(`${output}.cursor`, 'utf8')
     fs.writeFileSync(full, first)
-    expect(() => new AntigravityTranscript(full, output, 'native', () => {})).toThrow(/Full native transcript/)
+    await expect(new AntigravityTranscript(full, output, 'native', () => {}).restore()).rejects.toThrow(
+      /Full native transcript/,
+    )
     expect(fs.readFileSync(output, 'utf8')).toBe(before)
     expect(fs.readFileSync(`${output}.cursor`, 'utf8')).toBe(cursor)
     fs.appendFileSync(full, second)
-    new AntigravityTranscript(full, output, 'native', () => {}).drain()
+    await new AntigravityTranscript(full, output, 'native', () => {}).restore()
     expect(chat(output).map((row) => row.message.content[0].text)).toEqual(['first', 'second'])
   })
 
