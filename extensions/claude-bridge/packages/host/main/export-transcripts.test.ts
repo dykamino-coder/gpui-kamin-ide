@@ -76,3 +76,13 @@ it('rejects ambiguous names and malformed entries without opening paths', async 
   expect(fetch).toHaveBeenCalledOnce()
   expect(await fs.readdir(dir)).toEqual([])
 })
+
+it('does not call a copy complete when the server could not list everything', async () => {
+  vi.stubGlobal('fetch', async (url: string) => url === base
+    ? Response.json({ transcripts: [{ conversationId: 'a', size: 2 }], unread: 3 })
+    : new Response('ok'))
+  expect(await run()).toMatchObject({
+    success: false, count: 1, error: 'Some conversations may be missing: the server could not read 3 of its folders or files',
+  })
+  expect(await fs.readFile(file('a'), 'utf8')).toBe('ok')
+})

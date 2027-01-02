@@ -5,7 +5,7 @@ import { replayConsole } from './console-replay'
 import { interruptedTurn } from './restart-notice'
 import { stopArrived } from './last-stop'
 import { leaveWork } from './session-absence'
-import { cancelPreparation } from './submission-expansion'
+import { askAfterPreparation, cancelPreparation } from './submission-expansion'
 import { cancelEndedSessionTasks } from './mcp-tasks'
 import { returnSessionQueue, sessionCliControl } from './session-cli-control'
 import { acknowledgeConversationIdentity } from './session-conversation-identity'
@@ -14,7 +14,7 @@ import { sendToClient } from './session-io'
 import { getSession, resizeTerminal, submitText, writeInput } from './session-manager'
 import type { SocketContext, SocketMessage } from './session-ws-context'
 import { handleSessionChangeEffort } from './session-ws-settings-handlers'
-import { dismissSubmissionReceipt } from './submission-receipts'
+import { dismissSubmissionReceipt, lastOutcomes } from './submission-receipts'
 import { noSubmissionQueue } from './submission-cut-in'
 import { bindSelector, type PickAnswer, type Selector } from './typed-settings'
 import type { PtySession } from '../types/pty'
@@ -135,6 +135,14 @@ export async function handleSessionSubmissionAction(
   if (typeof msg.id !== 'string') return
   const session = ctx.authenticatedSessionId ? getSession(ctx.authenticatedSessionId) : undefined
   if (session && msg.action === 'cancel' && cancelPreparation(session, msg.id)) return
+  const ask = () => requestSubmissionAction(ctx, msg, session)
+  if (!session || !askAfterPreparation(session, msg.id, ask)) ask()
+}
+function requestSubmissionAction(
+  ctx: SocketContext,
+  msg: SocketMessage<'session:submission-action'>,
+  session: PtySession | undefined,
+): void {
   // Every action is answered: it runs (the queue publishes the outcome) or it is refused with the reason.
   const control = session && sessionCliControl(session)
   const refused = control
@@ -144,7 +152,10 @@ export async function handleSessionSubmissionAction(
       : noSubmissionQueue(session?.state ?? 'exited')
   if (msg.action === 'dismiss') {
     if (session) dismissSubmissionReceipt(session, msg.id)
-  } else if (refused)
+  } else if (refused) {
+    // Asked together with the send (Alt+M): what has gone already needs no push, and nothing was refused.
+    const went = session && lastOutcomes(session).find(({ id }) => id === msg.id)
+    if (msg.action === 'steer' && went && went.state !== 'queued' && !went.rejected) return
     sendToClient(ctx.ws, {
       type: 'session:submission',
       sessionId: session?.id ?? ctx.authenticatedSessionId ?? '',
@@ -152,6 +163,7 @@ export async function handleSessionSubmissionAction(
       actionRejected: true,
       warning: refused,
     })
+  }
 }
 export async function handleSessionResize(ctx: SocketContext, msg: SocketMessage<'session:resize'>): Promise<void> {
   if (!ctx.authenticatedSessionId) return

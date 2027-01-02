@@ -124,7 +124,8 @@ export function SessionStats({ variant = 'strip' }: { variant?: 'strip' | 'pills
   function sendCompact(): void {
     const id = activeTabId.value
     if (!id) return
-    // `/compact <instructions>` steers the summary toward a clean hand-off.
+    // `/compact <instructions>` steers the summary toward a clean hand-off
+    // where the engine takes instructions (Claude does; ChatGPT summarizes by its own rules).
     // submitText delegates clear/paste/Enter ordering to the server coordinator.
     bridge.submitText(id, `/compact ${HANDOFF_COMPACT_INSTRUCTIONS}`)
   }
@@ -147,7 +148,7 @@ export function SessionStats({ variant = 'strip' }: { variant?: 'strip' | 'pills
 
   const compact = band !== 'ok' && (
     <Button size="compact" icon="fa-compress" onClick={sendCompact}
-      title="Compact now with a hand-off summary (steers /compact so a fresh agent can continue) — before auto-compact kicks in">
+      title="Summarize the conversation now to free up context, before the agent does it on its own">
       Compact
     </Button>
   )

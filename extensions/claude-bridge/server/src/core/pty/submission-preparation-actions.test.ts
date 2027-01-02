@@ -110,3 +110,49 @@ it.each(['claude', 'codex', 'antigravity'] as const)(
     expect(submit).toHaveBeenCalledOnce()
   },
 )
+
+const asks = (session: PtySession, action: string) =>
+  handleSessionSubmissionAction({ authenticatedSessionId: 'live', ws: session.ws } as never, {
+    type: 'session:submission-action',
+    action: action as 'steer',
+    id: 'first',
+  })
+
+it.each(['codex', 'antigravity'] as const)('%s hears of a steer once the message is prepared', async (engine) => {
+  const write = Promise.withResolvers<string>()
+  vi.mocked(prepareMessageFile).mockReturnValueOnce(write.promise)
+  const order: string[] = []
+  const frames: { actionRejected?: boolean }[] = []
+  const session = (current.session = {
+    engine,
+    id: 'live',
+    state: 'running',
+    settingsDir: '/test',
+    agentInput: { submit: () => order.push('message'), action: (_: string, name: string) => void order.push(name) },
+    ws: { readyState: 1, bufferedAmount: 0, send: (raw: string) => frames.push(JSON.parse(raw)) },
+  } as unknown as PtySession)
+  submitTextToSession(session, 'x'.repeat(20481), 'first')
+  await asks(session, 'steer')
+  expect(order).toEqual([])
+  write.resolve('prepared')
+  await new Promise((done) => setImmediate(done))
+  expect(order).toEqual(['message', 'steer'])
+  expect(frames.some((frame) => frame.actionRejected)).toBe(false)
+})
+
+it('a steer of a message that has gone by itself is not refused, a later push is', async () => {
+  const frames: { actionRejected?: boolean; warning?: string }[] = []
+  const session = (current.session = {
+    engine: 'codex',
+    id: 'live',
+    state: 'running',
+    settingsDir: '/test',
+    agentInput: { submit: vi.fn(), action: () => 'already on its way' },
+    ws: { readyState: 1, bufferedAmount: 0, send: (raw: string) => frames.push(JSON.parse(raw)) },
+  } as unknown as PtySession)
+  submitTextToSession(session, 'short', 'first')
+  await asks(session, 'steer')
+  expect(frames.filter((frame) => frame.actionRejected)).toEqual([])
+  await asks(session, 'push')
+  expect(frames.filter((frame) => frame.actionRejected)).toMatchObject([{ warning: 'already on its way' }])
+})

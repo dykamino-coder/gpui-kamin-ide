@@ -62,6 +62,8 @@ pub struct SearchOverlays {
     pub ws_results: Vec<crate::ui::workspace_symbols::SymbolHit>,
     /// Строка вместо списка, пока он пуст: ищем, не нашли, искать некому.
     pub ws_says: Option<&'static str>,
+    /// The rows still answer the text before the last letter.
+    pub(crate) ws_stale: bool,
 }
 
 impl SearchOverlays {

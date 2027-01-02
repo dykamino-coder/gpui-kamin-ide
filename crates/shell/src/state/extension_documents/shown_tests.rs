@@ -63,14 +63,14 @@ fn a_selection_names_the_lines_it_covers() {
 }
 
 #[test]
-fn a_long_selection_ends_one_unit_past_what_the_host_keeps() {
-    let text = Rope::from("\u{1F600}".repeat(LONGEST));
-    let sent = cut(&text, 0..text.len());
-    assert_eq!(
-        sent.encode_utf16().count(),
-        LONGEST - 1,
-        "never half a pair"
-    );
+fn a_long_selection_reaches_past_what_the_host_keeps() {
+    for before in ["", "a"] {
+        let text = Rope::from(format!("{before}{}", "\u{1F600}".repeat(LONGEST)));
+        let sent = cut(&text, 0..text.len()).encode_utf16().count();
+        // Never half a pair, and always more than is kept: the host marks the cut by that.
+        assert_eq!(sent, LONGEST - before.len());
+        assert!(sent > 40_000);
+    }
     assert_eq!(cut(&Rope::from("abc"), 1..3), "bc");
 }
 
