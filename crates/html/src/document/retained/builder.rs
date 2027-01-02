@@ -107,7 +107,9 @@ impl Builder {
         }
         // As in render_tree, bind the host family before comparing inputs.
         // A rebuilt DOM starts with an empty family even for the same host.
-        self.state.values.set_doc_family(&self.opts.text.font_family);
+        self.state
+            .values
+            .set_doc_family(&self.opts.text.font_family);
         let before = self.state.values.layout_generation();
         if !self.store.begin_layout(before) {
             self.layout_keys.set(false);

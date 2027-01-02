@@ -10,12 +10,16 @@ impl super::Store {
     /// paragraph records. Guard those and GPUI measurements independently of
     /// whether the previous build published a replayable frame.
     pub fn begin_layout(&self, generation: LayoutGeneration) -> bool {
-        if self.generation.get().is_some_and(|old| old != generation) {
+        let Some(old) = self.generation.get() else {
+            return true;
+        };
+        if !old.same_flow(generation) {
             self.start_over();
             self.contents.take();
-            return false;
         }
-        true
+        // GPUI measurements lack per-request dependencies, so even an image
+        // update must bypass them. Keep the flow's independent records.
+        old == generation
     }
 
     /// The build may resolve new requests synchronously before layout.
@@ -110,7 +114,7 @@ impl FlowKey {
             && self.viewport.1 == other.viewport.1
             && self.text == other.text
             && self.normal_line_height == other.normal_line_height
-            && self.generation == other.generation
+            && self.generation.same_flow(other.generation)
     }
 
     /// The `html`/`body` boxes of this key were compared with those of the
@@ -167,4 +171,23 @@ impl FlowKey {
     pub(super) fn flow_width(&self) -> Option<f32> {
         self.constraints.key_widths().1
     }
+}
+
+#[test]
+fn image_updates_bypass_measurements_without_clearing_the_whole_flow() {
+    let store = super::Store::default();
+    let doc = crate::values::DocumentValues::detached(Default::default());
+    let mut inputs = doc.layout_generation();
+    store.built_with(inputs);
+    store.settled.set(true);
+    for _ in 0..100 {
+        inputs.images += 1;
+        assert!(!store.begin_layout(inputs));
+        assert!(store.settled.get());
+        store.built_with(inputs);
+        assert!(store.begin_layout(inputs));
+    }
+    inputs.fonts += 1;
+    assert!(!store.begin_layout(inputs));
+    assert!(!store.settled.get());
 }

@@ -130,12 +130,16 @@ fn inherited_explicit_and_environment_inputs_control_cache_misses() {
     assert!(get(&p.style, &parent, (generation.0 + 1, generation.1)).is_none());
     // A new viewport size misses only a style whose values read it.
     let mut viewport = generation.1;
-    viewport[0] = (vcx.viewport.0 + 1.0).to_bits();
+    viewport.0[0] = (vcx.viewport.0 + 1.0).to_bits();
     assert!(get(&p.style, &parent, (generation.0, viewport)).is_some());
     let i = element(&parsed.nodes, "i");
     let (_, body) = i.style.slot().with_parent().unwrap();
     assert!(get(&i.style, &body, generation).is_some());
     assert!(get(&i.style, &body, (generation.0, viewport)).is_none());
+    let mut inset = generation.1;
+    inset.1[0] = 12f32.to_bits();
+    assert!(get(&i.style, &body, (generation.0, inset)).is_none());
+    assert!(get(&p.style, &parent, (generation.0, inset)).is_some());
     assert_eq!(held.inh.font.font_size, Some(Len::Px(20.0)));
     assert_eq!(
         span.style

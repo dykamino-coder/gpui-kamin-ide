@@ -113,7 +113,9 @@ impl ReplayRecord {
     /// рисует (`Source::same_unread_color`, `super::unread_color`).
     pub(super) fn fits(&self, key: &FlowKey, start: Counters, e: &Element) -> bool {
         self.key.as_ref().is_some_and(|own| {
-            own.same_outside_widths(key) && (!(self.widths || self.fills) || own.same_widths(key))
+            own.generation.images == key.generation.images
+                && own.same_outside_widths(key)
+                && (!(self.widths || self.fills) || own.same_widths(key))
         }) && (self.start == start || self.inert)
             && (self.source.same(e) || self.source.same_unread_color(e))
     }

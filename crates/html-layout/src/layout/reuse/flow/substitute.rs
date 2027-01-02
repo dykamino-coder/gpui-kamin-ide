@@ -29,7 +29,9 @@ impl FlowCx {
         // другой ширины: лист по потоку, краска записи не годна.
         let stretched = !same && record.stretch.get();
         // Блок с другими значениями краски: раскладка записи годна, краска нет.
-        let repaint = damage == super::super::Damage::Paint;
+        // A background URL can paint new pixels into an unchanged box.
+        let repaint = damage == super::super::Damage::Paint
+            || record.key.generation.images != self.key.generation.images;
         // Ближний блок без свежего повтора почти наверняка попадёт на экран,
         // а отказ заместителя на экране собирает кадр второй раз. Растянутый
         // и перекрашенный блоки не повторяются, поэтому заменяется только

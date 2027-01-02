@@ -72,3 +72,35 @@ fn a_refresh_completed_between_frames_still_revokes_layout(cx: &mut TestAppConte
     assert_eq!(current_rects(cx, 0xff0000)[0][1], 6.);
     assert_eq!(builds(&view, cx), (before.0 + 1, before.1));
 }
+
+#[gpui::test]
+fn a_fixed_image_refresh_keeps_unrelated_paragraphs(cx: &mut TestAppContext) {
+    let mut dir = TempDir::new("l0-fixed-image");
+    dir.write("fixed.png", &png_sized(4, 4, [9, 9, 9, 255]));
+    let page = dir.path().join("page.html");
+    let text = "<p>alpha beta gamma delta</p>".repeat(40);
+    let html = format!(
+        "<body style='margin:0'><div style='padding:1px'>{text}</div>\
+         <img src='fixed.png' width='4' height='4'></body>"
+    );
+    let doc = Document::builder(&html, "").path(&page).build().unwrap();
+    let (view, cx) = open_document(cx, doc);
+    frame(cx);
+    cx.update(|_, cx| view.update(cx, |v, _| v.viewport.0 = 401.));
+    frame(cx);
+    let before = builds(&view, cx);
+    let resumed = cx.update(|_, cx| view.read(cx).doc.reuse.paragraphs.stats().resumed);
+    dir.write("fixed.png", &png_sized(8, 6, [35, 90, 12, 255]));
+    cx.update(|_, cx| {
+        let mut images = view.read(cx).doc.state.values.images.borrow_mut();
+        assert!(images.revalidate() > 0);
+        images.complete_pending();
+    });
+    // A width change needs the paragraphs even if a full paint replay
+    // would otherwise hide their reuse.
+    cx.update(|_, cx| view.update(cx, |v, _| v.viewport.0 = 300.));
+    frame(cx);
+    assert_eq!(builds(&view, cx).0, before.0 + 1);
+    let stats = cx.update(|_, cx| view.read(cx).doc.reuse.paragraphs.stats());
+    assert!(stats.resumed >= resumed + 35, "{stats:?}");
+}
