@@ -25,8 +25,8 @@ impl ImageStore {
         }
     }
 
-    /// Перепроверить ревизии прочитанного: изменившийся, появившийся или исчезнувший файл
-    /// ставится заново, прежнее состояние держится до нового итога. Число поставленных.
+    /// Requeue files that changed, appeared or disappeared. Keep the last
+    /// result until the replacement arrives. Return the number queued.
     pub fn revalidate(&mut self) -> usize {
         let mut queued = Vec::new();
         for &slot in &self.watched {

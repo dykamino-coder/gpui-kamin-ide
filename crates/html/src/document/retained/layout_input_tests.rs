@@ -32,8 +32,10 @@ impl FontFactsProvider for Facts {
         request: FontRequest<'_>,
         _: &FontRegistrySnapshot,
     ) -> Result<NormalLineFacts, FontFactsError> {
+        // Keep the line height fixed as the x-height changes.
+        let em = FontMetric::backend_resolved(request.size_px);
         Ok(NormalLineFacts {
-            height: Some(FontMetric::backend_resolved(request.size_px)),
+            height: Some(em),
             ..Default::default()
         })
     }
