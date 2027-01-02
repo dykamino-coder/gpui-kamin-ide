@@ -22,6 +22,7 @@ from html_guard_paths import logical_path, normalize
 from git_blobs import read_blob
 from bridge_wire_gate import wire_debt
 from mcp_revision_gate import revision_literals
+from shell_ui_gate import shell_ui_debt
 
 
 def git(*args):
@@ -185,10 +186,6 @@ def check(args):
         elif line.startswith("+") and not line.startswith("+++") and current:
             if cyrillic_added(current, line[1:]):
                 bad.append((ENGLISH_ONLY, current, line[1:].strip()[:110]))
-            if (current.startswith("crates/shell/src/ui/")
-                    and re.search(r"^(?!\s*//).*crate::state::", line[1:])):
-                bad.append(("shell UI layer: state dependency", current,
-                            line[1:].strip()[:110]))
             # Preserve the existing added-test exemption; shared state is still
             # checked even inside a new test module.
             if "#[cfg(test)]" in line:
@@ -230,6 +227,7 @@ def check(args):
                 if count >= args.dup_min and count > old_count:
                     dups.append((filename, other, f"{old_count}->{count}"))
 
+    bad.extend(shell_ui_debt(head, REPO))
     bad.extend(bridge_size_debt(base, head))
     bad.extend(("test-written file committed", name, "") for name in git("diff", "--name-only", "--diff-filter=A", base, head).decode().splitlines() if name.startswith("extensions/claude-bridge/server/.claude/"))
     bad.extend(wire_debt(base, head, REPO))

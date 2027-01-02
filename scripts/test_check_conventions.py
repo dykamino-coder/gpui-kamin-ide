@@ -85,10 +85,35 @@ class CommittedTreeTests(unittest.TestCase):
             self.write(path, 0, "//! Picker.\n" + prefix + "use crate::state::drag_flag;\n")
             self.check(base, self.commit(), 1, "shell UI layer: state dependency")
 
+    def test_shell_ui_checks_unchanged_files_and_multiline_groups(self):
+        path = "crates/shell/src/ui/dialog.rs"
+        self.write(path, 0, """use crate::{
+            ui::ds::state, root::{RootView as Window, TERM_CELL_W},
+            state as model,
+        };
+        fn view() { crate::root::open(); }
+        """)
+        head = self.commit()
+        self.write(path, 0)
+        output = self.check(head, head, 1, path)
+        for detail in ("root::RootView", "root::TERM_CELL_W", "line 3: state", "root::open"):
+            self.assertIn(detail, output)
+        self.assertIn("SUMMARY rules=4", output)
+
+    def test_shell_ui_known_reference_is_not_a_file_exemption(self):
+        path = "crates/shell/src/ui/term_find.rs"
+        known = "use crate::root::RootView;\n"
+        self.write(path, 0, known)
+        base = self.commit()
+        self.check(base, base, 0)
+        self.write(path, 0, known * 2 + "use crate::{state::model, root::Other};\n")
+        self.check(base, self.commit(), 1, "SUMMARY rules=3")
+
     def test_shell_ui_accepts_neutral_helpers_and_state_in_comments(self):
         base = self.commit()
         self.write("crates/shell/src/ui/picker.rs", 0,
-                   "//! Picker.\n// Moved from crate::state::drag_flag.\nuse crate::drag_flag;\n")
+                   "//! Picker.\n// Moved from crate::state::drag_flag.\nuse crate::drag_flag;\n"
+                   'const EXAMPLE: &str = "crate::root::RootView"; /* use crate::{state}; */\n')
         self.write("crates/shell/src/state/picker.rs", 0,
                    "//! Picker.\nuse crate::state::layout_flags;\n")
         self.check(base, self.commit(), 0)
