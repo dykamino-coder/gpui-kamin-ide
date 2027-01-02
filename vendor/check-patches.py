@@ -12,6 +12,7 @@ generated patches for review.
 
 import argparse
 import hashlib
+import http.client
 import io
 from pathlib import Path
 import shutil
@@ -19,6 +20,8 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
+import urllib.error
 import urllib.request
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -61,14 +64,27 @@ def unpack(data, dest):
         archive.extractall(dest, filter="data")
 
 
+def download(url, waits=(2, 10, 30)):
+    """One dropped connection must not fail a run of twenty minutes."""
+    for wait in (*waits, None):
+        try:
+            with urllib.request.urlopen(url, timeout=120) as response:
+                return response.read()
+        except (OSError, http.client.HTTPException) as error:
+            refused = isinstance(error, urllib.error.HTTPError) and error.code < 500 and error.code != 429
+            if refused or wait is None:
+                raise
+            print(f"{url}: {error}; again in {wait} s", flush=True)
+            time.sleep(wait)
+
+
 def fetch_crate(stem, work):
     dest = work / "crates" / stem
     if dest.is_dir():
         return dest
     name, version = stem.rsplit("-", 1)
     url = f"https://static.crates.io/crates/{name}/{stem.replace('+', '%2B')}.crate"
-    with urllib.request.urlopen(url, timeout=120) as response:
-        data = response.read()
+    data = download(url)
     digest = hashlib.sha256(data).hexdigest()
     if digest != CRATES[stem]:
         raise SystemExit(f"{stem}: SHA-256 {digest} does not match the pinned {CRATES[stem]}")

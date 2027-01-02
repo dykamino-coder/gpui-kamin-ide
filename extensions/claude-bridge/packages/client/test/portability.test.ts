@@ -57,7 +57,8 @@ it('bundles the entry and both examples for the browser without a Node built-in'
   // Telling that a server has stopped answering, before its link is dropped, adds about 2 kB.
   // The shorter pause while no connection opens at all is about 0.4 kB.
   // Coming back in time on a network that drops every few seconds adds about 0.9 kB.
-    expect(entry.text.length).toBeLessThan(127_500)
+  // Keeping a history page for the accepted session, and for the next one, adds about 0.6 kB.
+    expect(entry.text.length).toBeLessThan(128_000)
 }, 30_000)
 
 // scripts/pack.mjs leaves every other package external, so an import of one that

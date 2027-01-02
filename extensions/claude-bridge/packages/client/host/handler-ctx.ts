@@ -76,6 +76,7 @@ export function createHandlerCtx(host: HandlerCtxHost): HandlerCtx {
       history.cachedSubagentEntries.push(key, agentName, agentId, entries)
     },
     setCachedJsonlStatus: (status) => history.setStatus(status),
+    historyAnswered: (page) => history.asks.answered(page),
     setSegmentIndex: (index) => history.setSegmentIndex(index),
     isIntentionallyDisconnected: () => core.isIntentionallyDisconnected(),
     notifyAuthenticated: () => {

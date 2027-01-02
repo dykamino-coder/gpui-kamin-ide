@@ -39,7 +39,7 @@ RUN npm --prefix extensions/claude-bridge/workspace run build \
 FROM node:26.15.0-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f AS runtime
 RUN apt-get update && apt-get install -y --no-install-recommends \
       bash ca-certificates curl git jq python3 tini \
-    && curl --fail --silent --show-error --location \
+    && curl --fail --silent --show-error --location --retry 5 --retry-all-errors \
       https://packages.microsoft.com/config/debian/12/packages-microsoft-prod.deb -o /tmp/microsoft.deb \
     && dpkg -i /tmp/microsoft.deb && rm /tmp/microsoft.deb \
     && apt-get update && apt-get install -y --no-install-recommends powershell \
