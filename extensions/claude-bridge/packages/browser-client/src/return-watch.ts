@@ -22,6 +22,8 @@ export interface ReturnWatchOptions {
   connect(): void
   /** Asks on the open connection whether the host still answers. */
   check?(): void
+  /** Whether the host answers while it takes no connection. */
+  refuses?(now: boolean): void
   /** In [0, 1); tests pin it. */
   random?: () => number
 }
@@ -35,7 +37,7 @@ export interface ReturnWatch {
 }
 
 /** Only for a page: without a document nothing is watched. */
-export function watchReturn({ answers, connect, check, random = () => Math.random() }: ReturnWatchOptions): ReturnWatch {
+export function watchReturn({ answers, connect, check, refuses, random = () => Math.random() }: ReturnWatchOptions): ReturnWatch {
   const page = typeof document === 'undefined' ? undefined : document
   let away = false
   /** What the host said last. A host that answers and does not take the
@@ -55,6 +57,7 @@ export function watchReturn({ answers, connect, check, random = () => Math.rando
     const own = ++round
     const now = await within(answers().catch(() => false), ANSWER_MS, false)
     if (!away || own !== round) return
+    refuses?.(now)
     const back = now && !answered
     // A socket that began to open before can still hang: it gets its own answer.
     answered = now && !(back && opening)
@@ -68,6 +71,7 @@ export function watchReturn({ answers, connect, check, random = () => Math.rando
     plan(SOON_MS * random())
   }
   function end(): void {
+    if (away) refuses?.(false)
     away = false
     round++
     clearTimeout(timer)

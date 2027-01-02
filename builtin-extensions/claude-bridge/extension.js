@@ -57626,6 +57626,8 @@ var ReconnectSchedule = class {
   /** The network took the last connection, not the server. */
   cut = false;
   cutEarly = 0;
+  /** The server is there and answers other requests: what does not open is refused, not unreached. */
+  refused = false;
   /** A new attempt starts. */
   dialing() {
     this.reached = this.cut = false;
@@ -57657,7 +57659,7 @@ var ReconnectSchedule = class {
     return plan;
   }
   cap() {
-    return this.reached && !this.cut ? RECONNECT_MAX_MS : UNREACHED_MAX_MS;
+    return (this.reached ? !this.cut : this.refused) ? RECONNECT_MAX_MS : UNREACHED_MAX_MS;
   }
   cancel() {
     if (this.timer) clearTimeout(this.timer);
