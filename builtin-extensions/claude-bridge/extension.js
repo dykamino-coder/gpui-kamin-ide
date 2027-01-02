@@ -79016,6 +79016,20 @@ var WorkspaceRefusalRestores = class {
   }
 };
 
+// ../packages/host/main/ipc/draft-ahead.ts
+function draftAhead(read, tell3) {
+  return (tabId) => {
+    if (typeof tabId !== "string") return;
+    try {
+      const state = read(tabId);
+      if (!state?.revision) return;
+      const { text: text8, attachments } = state.value;
+      tell3(tabId, { ...state, value: { text: text8, ...attachments.some((item2) => item2.dataUri) ? {} : { attachments } } });
+    } catch {
+    }
+  };
+}
+
 // ../packages/host/main/ipc/draft-notices.ts
 init_host_compat();
 var DraftNotices = class {
@@ -79078,6 +79092,10 @@ function registerDraftsIPC(ctx) {
     notices2.stored(id);
   };
   const busy = (tab) => refusals.busy(tab) ?? current3?.drafts.busy(chats3.key(tab));
+  const ahead = draftAhead(
+    (tab) => busy(tab) ? void 0 : refusals.tell(chats3.key(tab), drafts().get(chats3.key(tab))),
+    (tab, state) => (ctx.published(tab, state), notices2.tell(tab))
+  );
   ipcMain.handle("workspace:draft:get", (_event, id) => {
     const tab = String(id), store5 = drafts(), key3 = chats3.key(tab);
     const read = () => {
@@ -79152,9 +79170,7 @@ function registerDraftsIPC(ctx) {
       for (const [id, sent] of inFlight3) if (!open2.has(id) || sent.until <= Date.now()) inFlight3.delete(id);
       return drafts().prune(chats3.live());
     }),
-    useChats: (next) => {
-      chats3 = next;
-    },
+    useChats: (next) => void (chats3 = next),
     bound: (tabId, beside = []) => {
       const moving = guard("file a draft under its chat", async () => {
         const target = chats3.key(tabId);
@@ -79175,7 +79191,8 @@ function registerDraftsIPC(ctx) {
       if (moving && busy(tabId)) void moving.then(notify);
       else notify();
     },
-    observe: (frame) => refusals.observe(frame),
+    observe: (frame) => (frame.channel === "tab:switched" && ahead(frame.args[0]), refusals.observe(frame)),
+    ahead,
     sent: (tabId, id) => guard("note a sent message", () => refusals.sent(tabId, id)),
     holds: (tabId) => isActive(drafts().get(chats3.key(tabId)).value),
     recovering: (tabId, notice) => notices2.expect(tabId, notice),
@@ -88188,6 +88205,7 @@ var WarmPool = class {
       if (this.pairs.tabs.get(sessionId) !== tabId) return;
       const connection = this.host.getTabManager().getConnection(tabId);
       if (!connection || connection.wasShown) return;
+      this.host.getDrafts()?.ahead(tabId);
       void connection.replayFromMirror().then(
         (painted) => {
           if (!connection.wasShown) connection.replayJsonlToRenderer({ mirrorPainted: painted > 0 });
