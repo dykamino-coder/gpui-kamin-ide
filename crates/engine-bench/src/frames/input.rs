@@ -40,7 +40,7 @@ pub(super) fn scrolled(
 
 /// A scroll run for memory only (`ENGINE_BENCH_SCROLL_MEMORY_ONLY=1`): it
 /// reads the working set of each step and neither keeps the step frames (nor
-/// touches their spare buffers, two frames a step) nor builds the fresh
+/// touches their spare buffers) nor builds the fresh
 /// documents of their check, so the bench adds nothing per step to the memory
 /// it reads (the JSON records the skipped check). Its per-step records (timings,
 /// work counters, samples, pixel differences) stop after `MEMORY_KEPT_STEPS`:

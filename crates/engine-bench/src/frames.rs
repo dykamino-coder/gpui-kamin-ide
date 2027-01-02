@@ -56,7 +56,7 @@ pub(super) struct Frames {
     /// Root-flow blocks replayed in the document before the frame (`Document::replayed_blocks`).
     before_blocks: u64,
     samples: Vec<Value>,
-    /// Scroll: a copy of every step frame and its root offset (`step_frames`).
+    /// Scroll: the first and latest step frames and offsets (`step_frames`).
     steps: super::step_frames::StepFrames,
 }
 
@@ -86,7 +86,7 @@ impl Frames {
             wheel_from: None,
             before_blocks: 0,
             samples: Vec::new(),
-            steps: super::step_frames::StepFrames::new(args.runs),
+            steps: super::step_frames::StepFrames::default(),
         })
     }
 
