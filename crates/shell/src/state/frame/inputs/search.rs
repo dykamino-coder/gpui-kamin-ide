@@ -43,8 +43,7 @@ impl Search {
         let input = cx.new(|cx| InputState::new(window, cx).placeholder(prompt));
         input.update(cx, |field, cx| field.focus(window, cx));
         let sub = cx.subscribe(&input, move |root, entity, event: &InputEvent, cx| {
-            // The symbol picker refreshes on every input event.
-            if !matches!(self, Self::Symbols) && !matches!(event, InputEvent::Change) {
+            if !matches!(event, InputEvent::Change) {
                 return;
             }
             let query = entity.read(cx).value().to_string();
@@ -77,8 +76,10 @@ impl Search {
                 if query.is_empty() {
                     s.ws_results.clear();
                     s.ws_says = None;
+                    s.ws_stale = false;
                     return None;
                 }
+                s.ws_stale = true;
                 s.ws_says = Some("Searching…");
                 Some((s.ws_gen, WS_DEBOUNCE_MS))
             }
@@ -157,7 +158,7 @@ mod tests {
             let (new, _) = Search::Symbols.begin(&mut r.sov, "日本").unwrap();
             assert_eq!(r.sov.ws_says, Some("Searching…"));
             r.apply(ShellEvent::WorkspaceSymbolsResults(new, Ok(vec![hit])), cx);
-            assert_eq!(r.sov.ws_results.len(), 1);
+            assert_eq!((r.sov.ws_results.len(), r.sov.ws_stale), (1, false));
             for (answer, says) in [
                 (Ok(Vec::new()), "No symbols"),
                 (Err(NOBODY_KNOWS), NOBODY_KNOWS),

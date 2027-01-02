@@ -52,7 +52,9 @@ impl RootView {
             return;
         }
         if self.sov.ws_open {
-            if let Some(hit) = self.sov.ws_results.get(self.ws_active_idx()) {
+            // The rows of the previous text stay until the answer comes, and are not what is asked for.
+            let hit = self.sov.ws_results.get(self.ws_active_idx());
+            if let Some(hit) = hit.filter(|_| !self.sov.ws_stale) {
                 let ev = match hit.line {
                     Some(l) => ShellEvent::Ed(EdEvent::OpenFileAt(hit.uri.clone(), l)),
                     None => ShellEvent::Ed(EdEvent::OpenFile(hit.uri.clone())),
@@ -110,18 +112,19 @@ mod tests {
         let root = cx.new(|cx| RootView::initial_state(tx, cx));
         let w = cx.add_window(|_, _| Blank);
         let mut cx = VisualTestContext::from_window(*w, cx);
-        let mut enter = |hits: Vec<SymbolHit>| {
+        let mut enter = |hits: Vec<SymbolHit>, stale: bool| {
             cx.update(|window, cx| {
                 root.update(cx, |r, cx| {
                     r.sov.ws_open = true;
                     r.sov.ws_results = hits;
+                    r.sov.ws_stale = stale;
                     r.press_enter(&PressEnter, window, cx);
                     (r.sov.ws_open, r.sov.ws_results.len())
                 })
             })
         };
         // Nothing to open yet: the search stays for the next letter.
-        assert_eq!(enter(vec![]), (true, 0));
+        assert_eq!(enter(vec![], false), (true, 0));
         assert!(rx.try_recv().is_err());
         let hit = SymbolHit {
             name: "apple".into(),
@@ -130,7 +133,10 @@ mod tests {
             uri: "a.txt".into(),
             line: Some(2),
         };
-        assert_eq!(enter(vec![hit]), (false, 0));
+        // The row of the previous text is on the screen and is not what was asked for.
+        assert_eq!(enter(vec![hit.clone()], true), (true, 1));
+        assert!(rx.try_recv().is_err());
+        assert_eq!(enter(vec![hit], false), (false, 0));
         assert!(
             matches!(rx.try_recv(), Ok(ShellEvent::Ed(EdEvent::OpenFileAt(path, 2))) if path == "a.txt")
         );
