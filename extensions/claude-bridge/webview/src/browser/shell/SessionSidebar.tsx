@@ -1,39 +1,109 @@
+//! Проекты и диалог удаления. Изменения открытого чата читает сама строка.
 import { Modal } from '../../components/ui/Modal'
 import { Button } from '../../components/ui/Button'
 import { Strip } from '../../components/ui/Strip'
-import type { ComponentChildren } from 'preact'
-import { useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { memo } from 'preact/compat'
+import { useComputed } from '@preact/signals'
+import { ProjectList, type Selection } from './ProjectList'
+import { SessionAge } from './SessionAge'
+import { createProjectIndex, sameSaved, sidebarExpanded, sidebarMembership, sidebarRows, type SidebarProject } from './sidebar-projects'
+import { useCallback, useMemo, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { SavedSession } from '@kamin/bridge-contracts/types'
 import { useSavedSessions } from '../../hooks/useSavedSessions'
 import { EngineIcon } from '../../components/common/EngineIcon'
-import { activeTabId, tabs, pinnedTabs } from '../../signals/tabs'
+import { activeTabId, pinnedTabs } from '../../signals/tabs'
 import { togglePinTab } from '../../lib/tabs-persist'
-import { shellState, updateShell } from './state'
+import { updateShell } from './state'
 import { sessionNames } from '../../signals/session-names'
 import { ChatMark } from './ChatMark'
 import { activateSession, newSession, renameSession, resumeSession } from './session-actions'
 import { letterForChat } from './panel-keys'
 
-function SessionAge({ createdAt }: { createdAt: string }) {
-  const minutes = Math.max(0, Math.floor((Date.now() - Date.parse(createdAt)) / 60000))
-  const label = !Number.isFinite(minutes) ? '' : minutes < 1 ? 'now' : minutes < 60 ? `${minutes}m` : minutes < 1440 ? `${Math.floor(minutes / 60)}h` : `${Math.floor(minutes / 1440)}d`
-  return <span class="session-time" title={createdAt}>{label}</span>
+type Actions = {
+  onOpen: () => void
+  onDelete: (session: SavedSession, button: HTMLButtonElement) => void
 }
 
-/** Chats added to a project's list by one press. */
+const LiveRow = memo(function LiveRow({ id, onOpen, selection }: Selection & { id: string; onOpen: () => void }) {
+  const tab = useComputed(() => sidebarRows.value.get(id)).value
+  const selected = useComputed(() => activeTabId.value === id).value
+  const pinned = useComputed(() => pinnedTabs.value.has(id)).value
+  const name = useComputed(() => sessionNames.value.get(id)).value
+  const row = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    if (!selected || !row.current) return
+    // Две строки могут обновиться в любом порядке при смене выбора.
+    const element = row.current
+    selection.current = element
+    return () => { if (selection.current === element) selection.current = null }
+  }, [selected, selection])
+  if (!tab) return null
+  const open = () => { activateSession(id); onOpen() }
+  return <div ref={row} class={'ws-session-row' + (selected ? ' selected' : '')} data-conversation={tab.conversationId}>
+    <Button size="bare" class="ws-session-open" onClick={open} onKeyDown={e => letterForChat(e, id, open)}
+      onDblClick={() => renameSession(id)} title={tab.sessionTitle || tab.label}>
+      <ChatMark chat={tab} sidebar />
+      <span>{name}</span><SessionAge createdAt={tab.createdAt} />
+    </Button>
+    <Button size="bare" class={'ws-row-pin' + (pinned ? ' pinned' : '')} aria-label={pinned ? 'Unpin session' : 'Pin session'}
+      onClick={() => togglePinTab(id)}><i class="fas fa-thumbtack" /></Button>
+  </div>
+})
+
+const SavedRow = memo(function SavedRow({ session, onOpen, onDelete }: Actions & { session: SavedSession }) {
+  return <div class="ws-session-row ws-saved" data-conversation={session.conversationId}>
+    <Button size="bare" class="ws-session-open" title={session.label}
+      onClick={() => { void resumeSession(session.conversationId, session.cwd || ''); onOpen() }}>
+      <EngineIcon engine={session.engine} muted /><span>{session.label || new Date(session.lastActivity).toLocaleDateString('en-CA')}</span>
+      <SessionAge createdAt={session.lastActivity} />
+    </Button>
+    <Button size="bare" class="ws-row-delete" aria-label={`Delete saved conversation ${session.label || session.conversationId}`}
+      title="Delete saved conversation" onClick={e => onDelete(session, e.currentTarget)}>
+      <i class="fas fa-trash" />
+    </Button>
+  </div>
+}, (a, b) => a.onOpen === b.onOpen && a.onDelete === b.onDelete && sameSaved(a.session, b.session))
+
 const PAST_CHATS = 20
 
-/** The newest chats of a project; the others are a press away. */
-function PastChats({ chats, row }: { chats: SavedSession[]; row: (chat: SavedSession) => ComponentChildren }) {
+function PastChats({ history, hidden, ...actions }: Pick<SidebarProject, 'history' | 'hidden'> & Actions) {
   const [shown, setShown] = useState(PAST_CHATS)
+  const chats = useMemo(() => {
+    const excluded = new Set(hidden)
+    return history.filter(chat => !excluded.has(chat.conversationId))
+      .sort((a, b) => b.lastActivity.localeCompare(a.lastActivity))
+  }, [history, hidden])
   const left = chats.length - shown
   return <>
-    {chats.slice(0, shown).map(row)}
+    {chats.slice(0, shown).map(session => <SavedRow key={session.conversationId} session={session} {...actions} />)}
     {left > 0 && <Button size="bare" class="ws-more" onClick={() => setShown(shown + PAST_CHATS)}>
       Show {Math.min(left, PAST_CHATS)} more <small>{left} left</small>
     </Button>}
   </>
 }
+
+type SectionProps = SidebarProject & Actions & Selection & { expanded: boolean }
+const ProjectSection = memo(function ProjectSection({ cwd, ids, history, hidden, expanded, selection, ...actions }: SectionProps) {
+  return <section class="ws-project">
+    <Button size="bare" class="ws-project-header" title={cwd || 'No folder'} aria-expanded={expanded}
+      onClick={() => updateShell({ type: 'project', cwd, expanded: !expanded })}>
+      <i class={'fas ' + (expanded ? 'fa-chevron-down' : 'fa-chevron-right')} />
+      <i class="far fa-folder" /><span>{cwd.split(/[\\/]/).filter(Boolean).pop() || 'No folder'}</span>
+      <small>{ids.length + history.length - hidden.length}</small>
+    </Button>
+    {ids.map(id => <LiveRow key={id} id={id} selection={selection} onOpen={actions.onOpen} />)}
+    {expanded && <PastChats history={history} hidden={hidden} {...actions} />}
+  </section>
+})
+
+const Projects = memo(function Projects({ projects, ...actions }: Actions & { projects: SidebarProject[] }) {
+  const selection = useRef<HTMLDivElement>(null)
+  const expanded = sidebarExpanded.value
+  return <ProjectList selection={selection}>
+    {!projects.length && <p class="ws-empty">No projects yet. Open a folder or start a session.</p>}
+    {projects.map(project => <ProjectSection key={project.cwd} {...project} selection={selection} expanded={expanded.has(project.cwd)} {...actions} />)}
+  </ProjectList>
+})
 
 export function SessionSidebar({ onOpen }: { onOpen?: () => void }) {
   const { savedSessions, removeSaved } = useSavedSessions()
@@ -60,12 +130,18 @@ export function SessionSidebar({ onOpen }: { onOpen?: () => void }) {
     opener.current?.removeAttribute('data-delete-opener')
     opener.current = null
   }, [pendingDelete])
-  const open = (id: string) => { activateSession(id); onOpen?.() }
-  const live = tabs.value
-  const opened = new Set(live.map(t => t.conversationId).filter(Boolean))
-  const saved = savedSessions.filter(s => !opened.has(s.conversationId))
-  const projects = [...new Set([...live.map(t => t.cwd || ''), ...saved.map(s => s.cwd || '')])]
-    .sort((a, b) => !a ? -1 : !b ? 1 : Number(live.some(t => t.cwd === b)) - Number(live.some(t => t.cwd === a)) || a.localeCompare(b))
+  const callback = useRef(onOpen)
+  callback.current = onOpen
+  const opened = useCallback(() => callback.current?.(), [])
+  const askDelete = useCallback((session: SavedSession, button: HTMLButtonElement) => {
+    opener.current = button
+    button.setAttribute('data-delete-opener', '')
+    button.focus({ preventScroll: true })
+    setPendingDelete(session)
+  }, [])
+  const index = useMemo(createProjectIndex, [])
+  const live = sidebarMembership.value
+  const projects = useMemo(() => index(live, savedSessions), [index, live, savedSessions])
   return <aside class="ws-sidebar" aria-label="Sessions and projects">
     <div class="ws-session-actions">
       <Strip items=".ws-session-actions > button" />
@@ -73,47 +149,7 @@ export function SessionSidebar({ onOpen }: { onOpen?: () => void }) {
       <Button size="bare" onClick={() => void newSession(false)}><i class="fas fa-plus" />No folder session</Button>
     </div>
     <div class="ws-section-label" ref={heading} tabIndex={-1}>Projects</div>
-    <div class="ws-projects">
-      <Strip items=".ws-session-row,.ws-project-header" />
-      {!projects.length && <p class="ws-empty">No projects yet. Open a folder or start a session.</p>}
-      {projects.map(cwd => {
-        const sessions = live.filter(t => (t.cwd || '') === cwd)
-        const history = saved.filter(s => (s.cwd || '') === cwd).sort((a, b) => b.lastActivity.localeCompare(a.lastActivity))
-        const expanded = shellState.value.expandedProjects.includes(cwd)
-        return <section key={cwd} class="ws-project">
-          <Button size="bare" class="ws-project-header" title={cwd || 'No folder'} aria-expanded={expanded}
-            onClick={() => updateShell({ type: 'project', cwd, expanded: !expanded })}>
-            <i class={'fas ' + (expanded ? 'fa-chevron-down' : 'fa-chevron-right')} />
-            <i class="far fa-folder" /><span>{cwd.split(/[\\/]/).filter(Boolean).pop() || 'No folder'}</span>
-            <small>{sessions.length + history.length}</small>
-          </Button>
-          {sessions.map(tab => <div class={'ws-session-row' + (activeTabId.value === tab.id ? ' selected' : '')} key={tab.id}>
-            <Button size="bare" class="ws-session-open" onClick={() => open(tab.id)} onKeyDown={e => letterForChat(e, tab.id, () => open(tab.id))} onDblClick={() => renameSession(tab.id)} title={tab.sessionTitle || tab.label}>
-              <ChatMark chat={tab} sidebar />
-              <span>{sessionNames.value.get(tab.id)}</span><SessionAge createdAt={tab.createdAt} />
-            </Button>
-            <Button size="bare" class={'ws-row-pin' + (pinnedTabs.value.has(tab.id) ? ' pinned' : '')} aria-label={pinnedTabs.value.has(tab.id) ? 'Unpin session' : 'Pin session'}
-              onClick={() => togglePinTab(tab.id)}><i class="fas fa-thumbtack" /></Button>
-          </div>)}
-          {expanded && <PastChats chats={history} row={session => <div class="ws-session-row ws-saved" key={session.conversationId}>
-            <Button size="bare" class="ws-session-open" title={session.label}
-              onClick={() => { void resumeSession(session.conversationId, cwd); onOpen?.() }}>
-              <EngineIcon engine={session.engine} muted /><span>{session.label || new Date(session.lastActivity).toLocaleDateString('en-CA')}</span>
-              <SessionAge createdAt={session.lastActivity} />
-            </Button>
-            <Button size="bare" class="ws-row-delete" aria-label={`Delete saved conversation ${session.label || session.conversationId}`}
-              title="Delete saved conversation" onClick={(e) => {
-                opener.current = e.currentTarget
-                e.currentTarget.setAttribute('data-delete-opener', '')
-                e.currentTarget.focus({ preventScroll: true })
-                setPendingDelete(session)
-              }}>
-              <i class="fas fa-trash" />
-            </Button>
-          </div>} />}
-        </section>
-      })}
-    </div>
+    <Projects projects={projects} onOpen={opened} onDelete={askDelete} />
     {pendingDelete && (
       <Modal title="Delete saved conversation" size="sm" showClose={false}
         initialFocus={cancelBtnRef} onClose={closeDeleteDialog} footer={<>
