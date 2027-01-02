@@ -1,9 +1,3 @@
-.sheet {
-  width: 650px;
-  container-type: inline-size;
-  overflow: hidden;
-  line-height: 1.45;
-}
 .body {
   flex: 1 1 auto;
   min-height: 0;
@@ -37,7 +31,7 @@
   --strip-tint: color-mix(in srgb, var(--text-primary) 6%, transparent);
 }
 .entry + .entry { border-top: 1px solid var(--divider-soft); }
-.sheet > .footer {
+[role="dialog"] > .footer {
   flex: none;
   padding: var(--space-5) var(--space-6);
   border-top: none;
@@ -48,6 +42,6 @@
   .heading h2 { font-size: var(--fs-lg); }
   .sign { display: none; }
   .body { padding: var(--space-4) var(--space-4) 0; padding-inline-end: calc(var(--space-4) - var(--scrollbar-track-width)); }
-  .sheet > .footer { padding: var(--space-4); }
+  [role="dialog"] > .footer { padding: var(--space-4); }
 }
 @media (forced-colors: active) { .plate { border: 1px solid CanvasText; } .footer .start { margin-left: 0; } }

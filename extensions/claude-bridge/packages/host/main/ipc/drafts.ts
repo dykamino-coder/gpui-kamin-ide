@@ -1,12 +1,12 @@
-// The host keeps each chat's draft, as the browser workspace host does. In
-// KaminIDE the chat panel's own document state dies with the panel, so a draft
-// kept there was lost when the panel closed. Same channels, same store (CAS by
+// The host keeps each chat's draft, as the browser workspace host does: in KaminIDE a draft
+// kept in the chat panel's own document died with it. Same channels, same store (CAS by
 // revision, one file per chat) and the same client in the webview.
 import { ipcMain } from '@kaminide/host-compat'
 import { isActive } from '../../draft-files'
 import { WorkspaceDrafts } from '../../draft-state'
 import { WorkspaceRefusalRestores } from '../../refusal-restores'
 import type { DraftNotice, Returned } from '../../draft-recovery'
+import { draftAhead } from './draft-ahead'
 import { DraftNotices } from './draft-notices'
 import { draftDigest, type SentSource } from './sent-source'
 import type { HostFrame } from '@kamin/bridge-contracts/workspace-protocol'
@@ -56,10 +56,11 @@ export interface NativeDrafts {
   bound(tabId: string, beside?: readonly string[]): void
   /** History reopened a recoverable workspace chat under a new tab id. */
   refile?(from: string, to: string): void | Promise<void>
-  /** Every frame the host sends its views: a refused message goes back into
-   *  its chat's draft here, with or without a panel open (refusal-restores.ts,
-   *  the browser host's mechanism). */
+  /** Every frame the host sends its views: a refused message goes back into its
+   *  chat's draft here, with or without a panel open (refusal-restores.ts). */
   observe(frame: HostFrame): void | Promise<void>
+  /** The pages hear a chat's draft with its rows, before they show it. */
+  ahead(tabId: string): void
   /** The chat a tab shows now (its store key). */
   chat(tabId: string): string
   /** The chat a person typed for in this tab, also when it is closed by now. */
@@ -74,9 +75,8 @@ export interface NativeDrafts {
   /** The message sent from sent is accepted: that draft is cleared, unless
    *  it changed since (a newer revision is the user's next text). */
   clearSent(tabId: string, sent: DraftRef): void | Promise<void>
-  /** A message was accepted while the store did not hold its text yet: the
-   *  page's save of exactly that text, based on the store as it is now, is
-   *  cleared when it lands (the message is on its way already). */
+  /** A message was accepted while the store did not hold its text yet: the page's save of
+   *  exactly that text, based on the store as it is now, is cleared when it lands. */
   expectSent(tabId: string, source: SentSource): void
   /** The tab's queued messages come back to the input (Escape, a dismissed
    *  queue row, a refusal): the next save is the user's text, never a late
@@ -96,8 +96,7 @@ export interface NativeDrafts {
 
 /** Drafts are scoped to the profile's server and token, like the browser host's. */
 const NATIVE_ROOT = 'kaminide-native'
-/** How long a save of an accepted message's text is still taken for the one
- *  the page had on its way when it sent. */
+/** How long a save of an accepted message's text is still taken for the one the page had on its way. */
 const IN_FLIGHT_MS = 5000
 
 export function registerDraftsIPC(ctx: DraftsIpcContext): NativeDrafts {
@@ -115,6 +114,8 @@ export function registerDraftsIPC(ctx: DraftsIpcContext): NativeDrafts {
     notices.stored(id)
   }
   const busy = (tab: string) => refusals.busy(tab) ?? current?.drafts.busy(chats.key(tab))
+  const ahead = draftAhead(tab => busy(tab) ? undefined : refusals.tell(chats.key(tab), drafts().get(chats.key(tab))),
+    (tab, state) => (ctx.published(tab, state), notices.tell(tab)))
   ipcMain.handle('workspace:draft:get', (_event: unknown, id: unknown) => {
     const tab = String(id), store = drafts(), key = chats.key(tab)
     const read = () => {
@@ -192,9 +193,7 @@ export function registerDraftsIPC(ctx: DraftsIpcContext): NativeDrafts {
       for (const [id, sent] of inFlight) if (!open.has(id) || sent.until <= Date.now()) inFlight.delete(id)
       return drafts().prune(chats.live())
     }),
-    useChats: (next) => {
-      chats = next
-    },
+    useChats: (next) => void (chats = next),
     bound: (tabId, beside = []) => {
       const moving = guard('file a draft under its chat', async () => {
         const target = chats.key(tabId)
@@ -215,7 +214,8 @@ export function registerDraftsIPC(ctx: DraftsIpcContext): NativeDrafts {
       if (moving && busy(tabId)) void moving.then(notify)
       else notify()
     },
-    observe: (frame) => refusals.observe(frame),
+    observe: (frame) => (frame.channel === 'tab:switched' && ahead((frame.args as unknown[])[0]), refusals.observe(frame)),
+    ahead,
     sent: (tabId, id) => guard('note a sent message', () => refusals.sent(tabId, id)),
     holds: (tabId) => isActive(drafts().get(chats.key(tabId)).value),
     recovering: (tabId, notice) => notices.expect(tabId, notice),

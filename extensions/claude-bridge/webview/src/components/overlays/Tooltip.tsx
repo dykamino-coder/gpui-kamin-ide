@@ -29,6 +29,12 @@ function place(box: HTMLElement, rect: DOMRect, beside: boolean): void {
   box.style.top = Math.max(edge, y) + 'px'
 }
 
+/** `data-tooltip-cut`: the hint repeats the text of the element, so it has a use only where that is cut. */
+function seenWhole(element: Element): boolean {
+  const text = element.hasAttribute('data-tooltip-cut') && element.firstElementChild
+  return !!text && text.getClientRects().length > 0 && text.scrollWidth <= text.clientWidth
+}
+
 export function Tooltip(): JSX.Element | null {
   useEffect(() => {
     const embedded = parent !== window
@@ -56,7 +62,7 @@ export function Tooltip(): JSX.Element | null {
       if (!current?.isConnected) return hide()
       const clock = clocks.get(current)?.()
       const text = clock?.text ?? current.getAttribute('data-tooltip')
-      if (!text) return hide()
+      if (!text || seenWhole(current)) return hide()
       const rect = current.getBoundingClientRect()
       if (embedded) postTooltip(text, rect)
       else {

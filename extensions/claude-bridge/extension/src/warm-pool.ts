@@ -111,6 +111,7 @@ export class WarmPool {
       // A first reveal (including a Zen pane) already requested its own
       // replay. A late broadcast would also invalidate other views.
       if (!connection || connection.wasShown) return
+      this.host.getDrafts()?.ahead(tabId)
       void connection.replayFromMirror().then(
         (painted) => { if (!connection.wasShown) connection.replayJsonlToRenderer({ mirrorPainted: painted > 0 }) },
         () => { if (!connection.wasShown) connection.replayJsonlToRenderer() },

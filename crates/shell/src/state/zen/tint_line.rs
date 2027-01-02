@@ -1,11 +1,11 @@
 //! The colour of a chat on the canvas: a line under its head that fades to both
-//! sides. It is under the page, so a menu of the page covers it, and takes no
-//! room in the layout.
+//! sides. The page draws it under its own hints and menus (`page_head::tint`,
+//! `.chat-header`); the program does on the cover of a page that is not there yet.
 
 use crate::colors::tint;
 use crate::ui::sessions::mark::own_color;
 use gpui::prelude::*;
-use gpui::{AnyElement, Bounds, Pixels, canvas, linear_color_stop, linear_gradient, px};
+use gpui::{AnyElement, Bounds, Pixels, Rgba, canvas, linear_color_stop, linear_gradient, px};
 use kamin_metrics::PANEL_HEAD;
 use kamin_model::Session;
 use kamin_theme::Palette;
@@ -17,9 +17,17 @@ const QUIET: f32 = 0.75;
 /// How far from each side it has its full colour.
 const FADE: f32 = 0.35;
 
-/// Lies in the box of the page. Nothing for a chat without a colour.
+/// Nothing for a chat without a colour.
+pub(super) fn line_color(session: &Session, active: bool, p: &Palette) -> Option<Rgba> {
+    Some(tint(
+        own_color(session, p)?,
+        if active { ACTIVE } else { QUIET },
+    ))
+}
+
+/// Lies in the box of the page, as the line of the page does.
 pub(super) fn tint_line(session: &Session, active: bool, p: &Palette) -> Option<AnyElement> {
-    let color = tint(own_color(session, p)?, if active { ACTIVE } else { QUIET });
+    let color = line_color(session, active, p)?;
     // The ends are the same colour without its alpha: another one would show.
     let clear = tint(color, 0.0);
     let fill = linear_gradient(

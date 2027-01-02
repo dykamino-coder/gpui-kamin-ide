@@ -89,6 +89,17 @@ body {
   margin-right: 4px;
 }
 .chat-header { flex-shrink: 0; width: 100%; }
+/* The colour of the chat, which the program tells its page in Zen. The hints and the menus
+   of the page lie over this line; a line of the program under the page showed through them.
+   A little over 2px: half a pixel of the screen counts up, as in the line of the program. */
+.chat-header::before {
+  content: '';
+  position: absolute;
+  inset: calc(var(--kamin-head, 48px) - 2.1px) 0 auto;
+  height: 2.1px;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, var(--kamin-head-tint, transparent) 35% 65%, transparent);
+}
 .chat-header-row {
   /* The host owns both ends. Only the content box is free for the page. */
   container: chat-head / inline-size;

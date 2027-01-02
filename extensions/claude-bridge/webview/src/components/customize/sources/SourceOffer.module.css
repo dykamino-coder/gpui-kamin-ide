@@ -1,4 +1,3 @@
-.picking { height: min(620px, 90vh); }
 .pickHead { flex: none; display: flex; align-items: flex-start; gap: var(--space-2); padding: var(--space-5) var(--space-5) var(--space-4); }
 .pickHead > div { min-width: 0; }
 .pickHead h2 { margin: 0; font-size: var(--fs-lg); font-weight: 560; line-height: 1.3; }

@@ -1,10 +1,10 @@
+import { Modal } from '../../components/ui/Modal'
 import { Button } from '../../components/ui/Button'
 import { Strip } from '../../components/ui/Strip'
 import type { ComponentChildren } from 'preact'
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { SavedSession } from '@kamin/bridge-contracts/types'
 import { useSavedSessions } from '../../hooks/useSavedSessions'
-import { escapePriority, useEscapeLayer } from '../../lib/escape-router'
 import { EngineIcon } from '../../components/common/EngineIcon'
 import { activeTabId, tabs, pinnedTabs } from '../../signals/tabs'
 import { togglePinTab } from '../../lib/tabs-persist'
@@ -12,7 +12,6 @@ import { shellState, updateShell } from './state'
 import { sessionNames } from '../../signals/session-names'
 import { ChatMark } from './ChatMark'
 import { activateSession, newSession, renameSession, resumeSession } from './session-actions'
-import { keepChatWriter, returnTarget } from '../../lib/chat-focus'
 import { letterForChat } from './panel-keys'
 
 function SessionAge({ createdAt }: { createdAt: string }) {
@@ -39,17 +38,27 @@ function PastChats({ chats, row }: { chats: SavedSession[]; row: (chat: SavedSes
 export function SessionSidebar({ onOpen }: { onOpen?: () => void }) {
   const { savedSessions, removeSaved } = useSavedSessions()
   const [pendingDelete, setPendingDelete] = useState<SavedSession | null>(null)
-  const dialogRef = useRef<HTMLDivElement>(null)
   const cancelBtnRef = useRef<HTMLButtonElement>(null)
-  const returnFocusRef = useRef<HTMLElement | null>(null)
-  const closeDeleteDialog = () => {
-    setPendingDelete(null)
-    returnTarget(returnFocusRef.current)?.focus({ preventScroll: true })
-    returnFocusRef.current = null
+  const heading = useRef<HTMLDivElement>(null)
+  const opener = useRef<HTMLButtonElement>(null)
+  const afterDelete = useRef<HTMLElement[]>([])
+  const closeDeleteDialog = () => setPendingDelete(null)
+  function confirmDelete() {
+    if (!pendingDelete || afterDelete.current.length) return
+    // Соседние строки сохраняют DOM-узлы по ключу разговора даже при смене порядка.
+    const row = opener.current?.closest('.ws-session-row')
+    const rows = Array.from(row?.closest('.ws-projects')?.querySelectorAll<HTMLElement>('.ws-session-open') ?? [])
+    const at = rows.findIndex(button => row?.contains(button))
+    afterDelete.current = [rows[at + 1], rows[at - 1], heading.current].filter((el): el is HTMLElement => !!el)
+    closeDeleteDialog()
+    removeSaved(pendingDelete.conversationId)
   }
-  useEscapeLayer(!!pendingDelete, escapePriority.dialog, closeDeleteDialog, () => dialogRef.current)
-  useEffect(() => {
-    if (pendingDelete) cancelBtnRef.current?.focus()
+  useLayoutEffect(() => {
+    if (pendingDelete) return
+    afterDelete.current.find(el => el.isConnected)?.focus()
+    afterDelete.current = []
+    opener.current?.removeAttribute('data-delete-opener')
+    opener.current = null
   }, [pendingDelete])
   const open = (id: string) => { activateSession(id); onOpen?.() }
   const live = tabs.value
@@ -63,7 +72,7 @@ export function SessionSidebar({ onOpen }: { onOpen?: () => void }) {
       <Button size="bare" onClick={() => void newSession(true)}><i class="fas fa-folder-plus" />New session (folder…)</Button>
       <Button size="bare" onClick={() => void newSession(false)}><i class="fas fa-plus" />No folder session</Button>
     </div>
-    <div class="ws-section-label">Projects</div>
+    <div class="ws-section-label" ref={heading} tabIndex={-1}>Projects</div>
     <div class="ws-projects">
       <Strip items=".ws-session-row,.ws-project-header" />
       {!projects.length && <p class="ws-empty">No projects yet. Open a folder or start a session.</p>}
@@ -93,8 +102,10 @@ export function SessionSidebar({ onOpen }: { onOpen?: () => void }) {
               <SessionAge createdAt={session.lastActivity} />
             </Button>
             <Button size="bare" class="ws-row-delete" aria-label={`Delete saved conversation ${session.label || session.conversationId}`}
-              title="Delete saved conversation" onMouseDown={keepChatWriter} onClick={(e) => {
-                returnFocusRef.current = returnTarget(document.activeElement) ?? e.currentTarget
+              title="Delete saved conversation" onClick={(e) => {
+                opener.current = e.currentTarget
+                e.currentTarget.setAttribute('data-delete-opener', '')
+                e.currentTarget.focus({ preventScroll: true })
                 setPendingDelete(session)
               }}>
               <i class="fas fa-trash" />
@@ -104,19 +115,13 @@ export function SessionSidebar({ onOpen }: { onOpen?: () => void }) {
       })}
     </div>
     {pendingDelete && (
-      <div ref={dialogRef} class="ws-delete-confirm" role="dialog" aria-modal="true" aria-label="Delete saved conversation"
-        onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); closeDeleteDialog() } }}>
-        <p>Delete saved conversation <strong>{pendingDelete.label || pendingDelete.conversationId}</strong>? This removes its history on the server and cannot be undone.</p>
-        <div class="ws-delete-confirm-actions">
+      <Modal title="Delete saved conversation" size="sm" showClose={false}
+        initialFocus={cancelBtnRef} onClose={closeDeleteDialog} footer={<>
           <Button buttonRef={cancelBtnRef} onClick={closeDeleteDialog}>Cancel</Button>
-          <Button variant="danger" onClick={() => {
-            const target = pendingDelete
-            setPendingDelete(null)
-            returnFocusRef.current = null
-            removeSaved(target.conversationId)
-          }}>Delete</Button>
-        </div>
-      </div>
+          <Button variant="danger" onClick={confirmDelete}>Delete</Button>
+        </>}>
+        Delete saved conversation <strong>{pendingDelete.label || pendingDelete.conversationId}</strong>? This removes its history on the server and cannot be undone.
+      </Modal>
     )}
   </aside>
 }

@@ -25,13 +25,11 @@ export function CompactSummaryEntry({ entry }: { entry: JsonlEntryData }): JSX.E
         {' '}
         {entry.timestamp && <JsonlTimestamp timestamp={entry.timestamp} />}
       </div>
-      <div style="padding:8px 12px;background:var(--bg-raised);border:1px solid var(--ring-soft);border-radius:var(--radius-md);margin-top:4px;color:var(--text-primary);font-size:var(--fs-sm)">
+      <div class="summary-text">
         {expanded ? (
           <div dangerouslySetInnerHTML={{ __html: renderMarkdown(text, { workspaceLinks: true }) }} />
         ) : (
-          <>
-            <div style="color:var(--text-secondary);line-height:1.55;white-space:pre-wrap">{preview}</div>
-          </>
+          <div class="summary-text-plain" style="color:var(--text-secondary)">{preview}</div>
         )}
         <Button aria-expanded={expanded}
           onClick={() => setExpanded(v => !v)} style="margin-top:var(--space-2)"

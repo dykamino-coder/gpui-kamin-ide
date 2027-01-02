@@ -22,6 +22,24 @@ it('a draft comes back with its chat after KaminIDE starts again, although the t
   expect(draft(after)).toBe('half a thought')
 })
 
+it('the rows that wait for the first switch to a chat come with its draft', async () => {
+  const tm = start()
+  k.active = k.sessions[1]
+  k.activeListener?.(k.active)
+  await type(tm.getActiveTabId()!, 'waits for me')
+  await settle()
+  k.sessions[1].metadata.bridge = { conversationId: 'conversation-b' }
+  k.active = k.sessions[0]
+  vi.useFakeTimers()
+  try {
+    const published = vi.fn()
+    const next = startProgram({ published }).tm
+    await vi.advanceTimersByTimeAsync(20_000)
+    const waiting = next.listTabs().find(tab => tab.id !== next.getActiveTabId())!.id
+    expect(published).toHaveBeenCalledWith(waiting, expect.objectContaining({ value: { text: 'waits for me', attachments: [] } }))
+  } finally { vi.useRealTimers() }
+})
+
 it('a draft typed before the chat had its session moves with it, and survives the next start', async () => {
   const tm = start()
   const created = tm.createTab({ ...cfg })

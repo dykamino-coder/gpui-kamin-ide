@@ -15,6 +15,7 @@
 /* A value has room to change without moving the next one. A row too narrow for
    that gives the room up first, and then wraps: no value is ever cut off. */
 .usage-limits-row { flex-wrap: wrap; row-gap: 4px; }
+.usage-limits-row > button { margin-block: -5px; }
 .usage-plan {
   flex: 1 1 auto;
   display: flex;
