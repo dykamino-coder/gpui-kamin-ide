@@ -9,7 +9,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import type { StartState } from '@kamin/bridge-contracts/types'
 
 import { bridge as host, flush, startPage, tab } from './init.test-support'
-import { askStartState, takeStartReplay } from '../lib/start-state'
+import { askStartState, startReplayDue, takeStartReplay } from '../lib/start-state'
 import { filePanelSplit, initFailure, hasToken } from '../signals/ui'
 import { tabScrollMemory, rememberScroll } from '../signals/scroll-memory'
 import { isTurnStepsOpen, toggleTurnSteps, turnStepsOpen, turnStepsMode } from '../signals/turn-steps'
@@ -124,9 +124,24 @@ it('the tab whose history the host already sends is not asked for a second time'
   const api = bridge({ getStartState: vi.fn(async () => ({ ...start, replayingTabId: 'b' })) })
   askStartState(api.getStartState)
   await startPage(api)
-  expect(takeStartReplay('a')).toBe(false)
   expect(takeStartReplay('b')).toBe(true)
   expect(takeStartReplay('b'), 'only once: a later refill asks again').toBe(false)
+})
+
+it('a chat the person has left, or one that is open as its folder changes, is not waited for later', async () => {
+  let changed = () => {}
+  const api = bridge({
+    getStartState: vi.fn(async () => ({ ...start, replayingTabId: 'b' })),
+    onWorkspaceFolderChanged: (run: () => void) => { changed = run; return () => {} },
+  })
+  askStartState(api.getStartState)
+  await startPage(api)
+  expect(takeStartReplay('a'), 'the first chat that opens is another one').toBe(false)
+  expect(startReplayDue('b')).toBe(false)
+  act(() => changed())
+  await flush()
+  expect(api.getStartState).toHaveBeenCalledTimes(2)
+  expect(startReplayDue('b'), 'its viewer is open: nobody takes this history').toBe(false)
 })
 
 it('restores this tab’s fold and anchor before showing it and flushes only changed keys on pagehide', async () => {

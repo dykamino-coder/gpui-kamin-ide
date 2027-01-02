@@ -30,7 +30,7 @@ it('keeps the held chat still when the next header takes a line back', () => {
     addEventListener() {}, removeEventListener() {},
   }
   const hook = useChatScrollPin('tab', [])
-  hook.containerRef.current = { inert: true, closest: () => host, querySelectorAll: () => [{}] } as unknown as HTMLDivElement
+  hook.containerRef.current = { inert: true, closest: () => host, querySelectorAll: () => [{ getBoundingClientRect: () => ({ top: 0, bottom: 2000 }) }] } as unknown as HTMLDivElement
   for (const effect of harness.effects) effect()
   for (let i = 0; i < 6; i++) for (const frame of frames.splice(0)) frame(now)
   expect(host.scrollTop).toBe(1425)

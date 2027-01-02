@@ -91,6 +91,14 @@ it('a network that drops every few seconds never makes the chat wait longer than
   })).toBe(RECONNECT_MAX_MS)
 })
 
+it('a server that answers and refuses the connection is left alone for longer than one that is away', () => {
+  const retry = new ReconnectSchedule(() => 0)
+  retry.refused = true
+  expect(longest(retry, 12, () => retry.lost())).toBe(RECONNECT_MAX_MS)
+  retry.refused = false
+  expect(longest(retry, 2, () => retry.lost())).toBe(UNREACHED_MAX_MS)
+})
+
 it('the port reports text, refuses what is not text, and a released socket retains nothing', () => {
   const ws = {
     readyState: 1,

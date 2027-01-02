@@ -89,7 +89,7 @@ export function hostConnection({ port, lost, over, answers, ...socketOptions }: 
       if (!socket) {
         const opened = createBrowserSocket({ ...socketOptions, onState: setState, onSilent: now => returning?.silent(now) })
         socket = opened
-        returning = watchReturn({ answers, connect: opened.connect, check: opened.check })
+        returning = watchReturn({ answers, connect: opened.connect, check: opened.check, refuses: opened.refuses })
         transport = createBridgeTransport(port(socket))
         for (const entry of subscriptions) entry.dispose = transport.sub(entry.channel, entry.listener)
         socket.connect()

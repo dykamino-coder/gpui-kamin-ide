@@ -139,6 +139,13 @@ function layOut(rows: RowEl[], at: number, offset: number, screen: number): void
   for (let i = at - 1; i >= 0 && topOf(at) - topOf(i + 1) < offset; i--) rows[i]!.setAttribute?.(NEAR_ATTR, '')
 }
 
+/** The same for a chat that stands at its end: a row that took its height after the
+ *  first frame moved every row above it. */
+export function layOutEnd(container: Rows, screen: number): void {
+  const rows = Array.from(container.querySelectorAll(`[${ROW_KEY_ATTR}]`))
+  if (rows.length) layOut(rows, rows.length - 1, screen, screen)
+}
+
 /** Put the anchored row back at its offset. False when nothing of it is drawn.
  *  Any write, even of the same number, ends a wheel step that is under way. */
 export function restoreAnchor(host: Host & { scrollTop: number }, container: Rows, anchor: ScrollAnchor): boolean {
