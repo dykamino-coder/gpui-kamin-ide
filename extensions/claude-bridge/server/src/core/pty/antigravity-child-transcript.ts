@@ -54,6 +54,7 @@ export function verifiedChildFile(input: string, parent: string, child: string) 
 
 export class AntigravityChildTranscript {
   private mapper?: AntigravityTranscript
+  private restoring?: Promise<void>
   private scheduled = false
   private final = false
   private delay = 100
@@ -82,6 +83,15 @@ export class AntigravityChildTranscript {
   /** A child this one started ended: its end goes into this child's journal. */
   childStopped(id: string, status: 'completed' | 'failed' | 'stopped') {
     this.flush()
+    if (this.restoring) {
+      void this.restoring
+        .then(() => {
+          if (!this.mapper) throw new Error('Child projection unavailable')
+          this.mapper.childStopped(id, status)
+        })
+        .catch(() => warnLog('AGY nested child end not recorded', { agentId: id }))
+      return
+    }
     if (this.mapper) this.mapper.childStopped(id, status)
     else warnLog('AGY nested child end not recorded', { agentId: id })
   }
@@ -99,6 +109,7 @@ export class AntigravityChildTranscript {
   }
 
   private flush() {
+    if (this.restoring) return
     try {
       const file = verifiedChildFile(conversationJournal(this.owner.input, this.parent), this.parent, this.child)
       if (file === null) return this.retry()
@@ -126,6 +137,21 @@ export class AntigravityChildTranscript {
         this.mapper = new AntigravityTranscript(file, base + '.jsonl', this.child, (why) =>
           warnLog('AGY child projection', { why }),
         )
+      }
+      if (this.mapper.needsRecovery || (this.final && !this.mapper.caughtUp)) {
+        this.restoring = this.mapper.restore().then(
+          () => {
+            this.restoring = undefined
+            if (this.mapper?.caughtUp) this.update()
+            else this.retry()
+          },
+          () => {
+            this.restoring = undefined
+            this.mapper = undefined
+            this.retry()
+          },
+        )
+        return
       }
       const before = this.mapper.bytesRead
       this.mapper.drain()

@@ -1,1 +1,1 @@
-export { chatCommands, skillCommands } from '@kamin/bridge-contracts/session-commands'
+export { chatCommands, skillCommands, takesEditorContext } from '@kamin/bridge-contracts/session-commands'

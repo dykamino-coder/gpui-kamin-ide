@@ -2,10 +2,8 @@
 // chat's transcript while agy runs. A chat whose agy died is completed here,
 // from the journal alone.
 import fs from 'node:fs'
-import { setImmediate } from 'node:timers/promises'
 import { nativeTranscriptPath } from '../conversation/native-paths'
 import { warnLog } from '../logging'
-import { retryBusy } from './antigravity-busy'
 import { prepareAntigravityHome } from './antigravity-home'
 import { antigravityImports } from './antigravity-journal'
 import { AGY_MODE_COMMANDS } from './antigravity-launch-modes'
@@ -25,10 +23,7 @@ export async function completeAntigravityTranscript(settingsDir: string, nativeI
     AGY_MODE_COMMANDS,
     antigravityImports(nativeId),
   )
-  // One bounded piece at a time: a long journal must not hold up the other chats.
-  for (let before = -1; before !== transcript.bytesRead;) {
-    before = transcript.bytesRead
-    await retryBusy(() => transcript.drain())
-    await setImmediate()
-  }
+  await transcript.restore()
+  if (!transcript.caughtUp)
+    throw new Error('Antigravity native transcript incomplete. Retry after the last step is written.')
 }

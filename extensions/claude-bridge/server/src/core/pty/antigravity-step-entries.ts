@@ -2,7 +2,7 @@
 import { generatorText, pendingImage, registerGenerator, generatorReply, type ImageJobs } from './antigravity-generator'
 import { hash } from 'node:crypto'
 import { resultOwner, toolResults, type PendingCall } from './antigravity-results'
-import { antigravityMedia } from './antigravity-media'
+import { antigravityMedia, generatedMedia } from './antigravity-media'
 import { contextMessage } from './antigravity-context-message'
 import { noteToolOverflow } from './antigravity-overflow'
 import type { ContentBlock, JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
@@ -231,8 +231,8 @@ export function projectStep(row: Record<string, unknown> & { type: string; statu
       }
       timestamp = stepCompletedAt(text) ?? timestamp
       const media = mediaBlocks()
-      const images = row.type === 'GENERATE_IMAGE' && !failed && !failure ? media.filter((b) => b.type === 'image') : []
-      const rest = images.length ? media.filter((b) => b.type !== 'image') : media
+      const images = row.type === 'GENERATE_IMAGE' && !failed && !failure ? media.filter(generatedMedia) : []
+      const rest = images.length ? media.filter((b) => !generatedMedia(b)) : media
       const blocks = toolResults([callId, ...(owner?.also ?? [])], result, rest, failed, owner?.agent)
       write({ ...base(id(), 'user'), message: { role: 'user', content: blocks } })
       if (images.length) writeImages(images)

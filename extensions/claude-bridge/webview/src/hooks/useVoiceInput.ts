@@ -4,7 +4,7 @@ import { useState, useCallback, useRef, useEffect } from 'preact/hooks'
 import { useBridge } from './useBridge'
 import { captureDraftOwner, draftOperations, startDraftOperation, type DraftOperation } from '../lib/draft-owner'
 import { ownErrors } from '../lib/own-errors'
-import { escapeRegex } from '@kamin/bridge-contracts/escape-regex'
+import { dictated } from '../lib/dictated'
 
 type VoiceState = 'idle' | 'countdown' | 'recording' | 'processing'
 
@@ -22,20 +22,6 @@ export interface VoiceInputHandlers {
 function getSupportedMimeType(): string {
   const types = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4']
   return types.find(t => MediaRecorder.isTypeSupported(t)) || ''
-}
-
-function sanitize(text: string): string {
-  const placeholders = [
-    'субтитры сделал dimatorzok', 'субтитры создавал dimatorzok',
-    'продолжение следует...', 'продолжение следует',
-    'звук не обнаружен', 'речь не распознана', 'ничего не распознано',
-    'no speech detected', 'speech not recognized',
-  ]
-  let cleaned = text
-  for (const phrase of placeholders) {
-    cleaned = cleaned.replace(new RegExp(escapeRegex(phrase), 'gi'), '')
-  }
-  return cleaned.trim()
 }
 
 export function useVoiceInput(): [VoiceInputState, VoiceInputHandlers] {
@@ -151,7 +137,7 @@ export function useVoiceInput(): [VoiceInputState, VoiceInputHandlers] {
         signal.throwIfAborted()
         if (result.error) throw new Error(result.error)
         recording = undefined; encoded = undefined
-        return { text: sanitize(result.text || '') }
+        return { text: dictated(result.text || '') }
       } finally {
         signal.removeEventListener('abort', abort)
         if (controlsMicrophone()) {

@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { setImmediate } from 'node:timers/promises'
+import { setImmediate, setTimeout } from 'node:timers/promises'
 import { afterEach, beforeEach, it, vi, expect } from 'vitest'
 import { CodexSubagentTranscripts } from '../codex/subagent-transcripts'
 import { restoreSubagentHistory } from '../codex/subagent-history'
@@ -174,18 +174,15 @@ it.each(['normal', 'output fault', 'last read fault', 'first read fault'])(
     let failed = false
     try {
       if (mode === 'output fault') {
-        const write = fs.writeFileSync
-        vi.spyOn(fs, 'writeFileSync').mockImplementation(
-          new Proxy(write, {
-            apply(target, self, args) {
-              if (!failed && typeof args[0] === 'number' && String(args[1]).includes('FINAL DATA')) {
-                failed = true
-                throw Object.assign(new Error('disk busy'), { code: 'EIO' })
-              }
-              return Reflect.apply(target, self, args)
-            },
-          }),
-        )
+        // The last read of a finished agent writes its rows by path, without holding the thread.
+        const append = fs.promises.appendFile
+        vi.spyOn(fs.promises, 'appendFile').mockImplementation(async (...args) => {
+          if (!failed && String(args[1]).includes('FINAL DATA')) {
+            failed = true
+            throw Object.assign(new Error('disk busy'), { code: 'EIO' })
+          }
+          return append(...args)
+        })
       }
       const offset = fs.statSync(log).size
       append(2, 'FINAL DATA')
@@ -205,15 +202,24 @@ it.each(['normal', 'output fault', 'last read fault', 'first read fault'])(
         )
       }
       projection.update(true)
-      await setImmediate()
-      expect(failed).toBe(mode !== 'normal')
-      expect(registeredTimerCounts().byKind[kind]).toBeTruthy()
-      await vi.waitFor(() => expect(registeredTimerCounts().byKind[kind]).toBeUndefined(), { timeout: 6000 })
-      await setImmediate()
-
-      const result = fs.readFileSync(published, 'utf8')
-      expect(result.match(/First/g)).toHaveLength(1)
-      expect(result.match(/FINAL DATA/g)).toHaveLength(1)
+      // The read takes several turns of the loop; afterwards a timer owns the check of the end.
+      await vi.waitFor(
+        () => {
+          expect(failed).toBe(mode !== 'normal')
+          expect(registeredTimerCounts().byKind[kind]).toBeTruthy()
+        },
+        { timeout: 3000, interval: 5 },
+      )
+      const settled = () => {
+        expect(registeredTimerCounts().byKind[kind]).toBeUndefined()
+        const result = fs.readFileSync(published, 'utf8')
+        expect(result.match(/First/g)).toHaveLength(1)
+        expect(result.match(/FINAL DATA/g)).toHaveLength(1)
+      }
+      // No timer alone is no end: none is registered while a read is under way.
+      await vi.waitFor(settled, { timeout: 6000 })
+      await setTimeout(300)
+      settled()
     } finally {
       stopped = true
     }
