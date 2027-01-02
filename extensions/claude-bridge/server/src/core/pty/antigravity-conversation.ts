@@ -1,6 +1,4 @@
 import { keepChoices } from './antigravity-keep-choices'
-// The conversation agy runs and its transcript in the chat: which one it is,
-// what of it the chat has read, and what Bridge adds to it.
 import { registeredTimers } from '../utils/registered-timers'
 import path from 'node:path'
 import { nativeTranscriptPath } from '../conversation/native-paths'
@@ -27,7 +25,6 @@ import { settleTerminalCommand } from './terminal-command-receipts'
 const timers = registeredTimers('core.pty.antigravity-conversation')
 
 interface Ports {
-  /** The chat moves inside its history: the next conversation is not a new one. */
   navigating(): boolean
   adopted(): void
 }
@@ -36,6 +33,7 @@ export class AntigravityConversation {
   readonly identity = new AntigravityConversationIdentity()
   /** A conversation agy named is not published yet: its tools wait. */
   publishing = false
+  private pending?: { id: string; done: Promise<void> }
   private waits: PersonWaits | undefined
   private committed: boolean
   private watching = false
@@ -55,34 +53,47 @@ export class AntigravityConversation {
     this.planner = new PlannerReader(chat.appDir)
   }
 
-  /** The conversation agy runs, from any hook or status line that names it.
-   *  Bridge derives the path of its transcript from the checked id instead of
-   *  reading a path from the payload, so a path agy reports in another form (it
-   *  never matched on the acceptance server: every hook was refused) cannot stop
-   *  the chat. */
-  adopt(payload: Record<string, unknown>): void {
+  adopt(payload: Record<string, unknown>): void | Promise<void> {
     const { chat } = this
-    const { settingsDir, host } = chat.launch
     const id = payload.conversationId ?? payload.conversation_id
     if (!id) return
     if (!validAntigravityId(id)) throw new Error('Invalid native id')
     if (chat.conversation?.nativeId === id && !this.publishing) return
+    if (this.pending) {
+      if (this.pending.id !== id) throw new Error('Conversation publication pending')
+      return this.pending.done
+    }
     this.publishing = true
-    // agy's /clear runs a new conversation in the same process (live 1.5.20); its next hook or
-    // status line names it. The one left keeps its projection, the new one gets its own.
     const left = chat.conversation?.nativeId
     if (left) {
       this.drain(true)
       chat.diagnostic('native conversation changed')
     }
-    const transcript = this.transcriptOf(id, noteTranscript(chat.appDir, settingsDir, id))
+    const transcript = this.transcriptOf(id, noteTranscript(chat.appDir, chat.launch.settingsDir, id))
+    if (!transcript.needsRestore) return this.publish(id, transcript)
+    const done = transcript
+      .restore()
+      .then(() => {
+        if (this.closed) throw new Error('Conversation closed')
+        this.publish(id, transcript)
+      })
+      .finally(() => {
+        this.pending = undefined
+      })
+    this.pending = { id, done }
+    return done
+  }
+
+  private publish(id: string, transcript: AntigravityTranscript) {
+    const { chat } = this
+    const left = chat.conversation?.nativeId
     const { session } = chat
     if (!session) throw new Error('Session not registered')
     // /clear starts an independent history: no compaction link leads to it.
     const navigating = this.ports.navigating()
     if (left && !navigating) leaveSharedConversation(session, id, true)
     transcript.waits = this.waits ??= new PersonWaits(session)
-    declareConversationIdentity(session, id, host.recordCompactLink, false)
+    declareConversationIdentity(session, id, chat.launch.host.recordCompactLink, false)
     if (left && this.watching && !session.conversation) session.jsonlWatcher?.followFixedTranscript?.(transcript.output)
     const previous = chat.conversation
     chat.conversation = { nativeId: id, transcript }
@@ -97,11 +108,7 @@ export class AntigravityConversation {
     this.identity.committed()
     this.publishing = false
     if (left) restartAntigravityHooks(session, id, navigating ? 'resume' : 'clear')
-    // A startup or previous-generation usage read can finish after adoption;
-    // its publication is discarded, so request one for the new owner too.
     this.ports.adopted()
-    // The new conversation is the receipt of a terminal-delivered /clear: without it
-    // the chat's queue kept /clear pending (live 02.12, terminal-command-receipts.ts).
     if (left) settleTerminalCommand(session, 'clear', id)
     keepChoices(this.chat, id)
   }
@@ -138,8 +145,6 @@ export class AntigravityConversation {
           .unref()
         return
       }
-      // The next drain reads again. One report per run of failures: the chat is
-      // told when the projection stops, not on every poll while it is down.
       const first = !this.failed
       this.failed = true
       if (first) {
@@ -156,8 +161,6 @@ export class AntigravityConversation {
     if (!this.failed && !this.retry) this.chat.conversation?.transcript.turnStarted()
   }
 
-  // A note about the turn in the chat's history (a system record, as ChatGPT has);
-  // without a journal it is a session message, so that the error is not lost.
   note(kind: string, level: 'info' | 'error', text: string, interrupted = false): void {
     const { conversation } = this.chat
     try {
@@ -216,10 +219,6 @@ export class AntigravityConversation {
     transcript.streaming = (entry) => {
       if (chat.session && chat.conversation?.transcript === transcript) return previewStream(chat.session, entry)
     }
-    // agy's /compact keeps the conversation and writes a compaction step
-    // (live 1.5.20, 02.12): that step is the receipt of the chat's /compact,
-    // and the boundary says it was asked for, as Claude's manual compaction.
-    // Projecting the step is Bridge's fact of the compaction: PostCompact.
     transcript.compactTrigger = () => {
       const { session } = chat
       const trigger = session && settleTerminalCommand(session, 'compact', id) ? 'manual' : 'auto'

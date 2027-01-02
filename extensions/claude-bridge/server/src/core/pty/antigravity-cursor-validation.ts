@@ -16,6 +16,7 @@ export function checkedCursor(saved: unknown): Cursor {
     Number(saved.input) < 0 ||
     Number(saved.output) < 0 ||
     !(saved.parent === null || typeof saved.parent === 'string') ||
+    !(saved.retryMedia === undefined || typeof saved.retryMedia === 'boolean') ||
     !validChildren(saved.children) ||
     !validChildren(saved.finishedImages) ||
     !(saved.calls === undefined || (Array.isArray(saved.calls) && saved.calls.every(isCall))) ||

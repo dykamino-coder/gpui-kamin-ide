@@ -39,7 +39,7 @@ export class AntigravityNavigation {
       from: string,
       to: string,
       opened: boolean,
-    ) => void,
+    ) => unknown,
     private readonly progress: (id: string, textAllowed: boolean) => void = () => {},
     private readonly sharedScreen?: TerminalInputScreen,
   ) {
@@ -155,7 +155,7 @@ export class AntigravityNavigation {
   /** Every phase is bounded, including an open picker or root awaiting text.
    * Only an owned, closed picker and a drained quiet journal establish the
    * successful no-change outcome; expiry alone is never success. */
-  poll(stamp: string, now = Date.now(), drained = true): void {
+  poll(stamp: string, now = Date.now(), drained = true): void | Promise<void> {
     const request = this.request
     if (!request) return
     if (!request.result) {
@@ -176,7 +176,11 @@ export class AntigravityNavigation {
         }
       }
     }
-    this.finish(request.id, request.result.outcome, request.from, request.result.to, request.opened)
+    const done = this.finish(request.id, request.result.outcome, request.from, request.result.to, request.opened)
+    if (done instanceof Promise)
+      return done.then(() => {
+        if (this.request === request) this.request = undefined
+      })
     this.request = undefined
   }
 

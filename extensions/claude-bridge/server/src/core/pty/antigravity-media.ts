@@ -1,14 +1,27 @@
+//! Чтение вложений из проверенной папки шага и ожидание вложений живого журнала.
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { mediaData } from '../conversation/media'
 import type { ContentBlock } from '@kamin/bridge-contracts/jsonl-types'
 
+export const unavailableText = 'Native tool media unavailable in the conversation journal.'
+const missingImages = new WeakSet<ContentBlock>()
+export function unavailableMedia(image: boolean): ContentBlock {
+  const block: ContentBlock = { type: 'text', text: unavailableText }
+  if (image) missingImages.add(block)
+  return block
+}
+export function generatedMedia(block: ContentBlock) {
+  return block.type === 'image' || missingImages.has(block)
+}
+
 /** Native media are offloaded beneath this conversation, never arbitrary file URIs. */
 export function antigravityMedia(
   input: string | undefined,
   row: Record<string, unknown>,
   diagnostic: (reason: string) => void,
+  history?: { missing(): void; readFile(file: string, mime: string, index: number): void },
 ): ContentBlock[] {
   if (!Array.isArray(row.media)) return []
   const blocks: ContentBlock[] = []
@@ -42,6 +55,11 @@ export function antigravityMedia(
       if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) throw new Error()
       const stat = fs.statSync(file)
       if (!stat.isFile()) throw new Error()
+      if (history) {
+        history.readFile(file, item.mime_type, blocks.length)
+        blocks.push(unavailableMedia(true))
+        continue
+      }
       const data = fs.readFileSync(file)
       blocks.push({
         type: 'image',
@@ -50,9 +68,10 @@ export function antigravityMedia(
     } catch (error) {
       // The native step can precede its offloaded file. Journal import must
       // retry that row, rather than persist an irreversible text replacement.
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw error
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT' && !history) throw error
+      history?.missing()
       diagnostic('native tool media unavailable or outside the conversation step')
-      blocks.push({ type: 'text', text: 'Native tool media unavailable in the conversation journal.' })
+      blocks.push(unavailableMedia(!!history && item?.mime_type?.startsWith?.('image/')))
     }
   }
   return blocks

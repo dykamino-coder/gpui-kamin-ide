@@ -37,10 +37,7 @@ const text = (row: Row) => row.message?.content[0]?.text
 
 function project(): AntigravityTranscript {
   const mapper = new AntigravityTranscript(input, output, 'native', () => {})
-  for (let before = -1; before !== mapper.bytesRead;) {
-    before = mapper.bytesRead
-    mapper.drain()
-  }
+  mapper.drain()
   return mapper
 }
 
@@ -155,7 +152,7 @@ it('keeps the offset and pending records after EIO in ledger flush', async () =>
   expect(fs.readFileSync(file, 'utf8')).toBe('0 a\n1 b\n2 c\n')
 })
 
-it.each(['{broken', '{}'])('resumes a damaged projection cursor and retains Bridge-only notes (%s)', (bad) => {
+it.each(['{broken', '{}'])('resumes a damaged projection cursor and retains Bridge-only notes (%s)', async (bad) => {
   fs.writeFileSync(input, history(2))
   const original = project()
   original.note('fixture', 'info', 'retained note')
@@ -163,7 +160,7 @@ it.each(['{broken', '{}'])('resumes a damaged projection cursor and retains Brid
   const ledger = fs.readFileSync(output + '.steps')
   fs.writeFileSync(output + '.cursor', bad)
   fs.appendFileSync(input, turn(2))
-  project()
+  await new AntigravityTranscript(input, output, 'native', () => {}).restore()
   project()
   expect(rows().map(text)).toEqual(['question 0', 'answer 1', 'question 2'])
   expect(fs.readFileSync(output, 'utf8').match(/retained note/g)).toHaveLength(1)
@@ -174,7 +171,7 @@ it.each(['{broken', '{}'])('resumes a damaged projection cursor and retains Brid
   expect(fs.readFileSync(path.join(dir, 'steps'))).toEqual(ledger)
 })
 
-it('keeps a damaged cursor in place on a failed ledger read and retries recovery', () => {
+it('keeps a damaged cursor in place on a failed ledger read and retries recovery', async () => {
   fs.writeFileSync(input, history(2))
   project()
   fs.writeFileSync(output + '.cursor', '{')
@@ -188,12 +185,12 @@ it('keeps a damaged cursor in place on a failed ledger read and retries recovery
     }),
   )
   try {
-    expect(project).toThrow('EIO')
+    await expect(new AntigravityTranscript(input, output, 'native', () => {}).restore()).rejects.toThrow('EIO')
     expect(fs.readFileSync(output + '.cursor', 'utf8')).toBe('{')
   } finally {
     spy.mockRestore()
   }
-  project()
+  await new AntigravityTranscript(input, output, 'native', () => {}).restore()
   expect(rows().map(text)).toEqual(['question 0', 'answer 1'])
 })
 

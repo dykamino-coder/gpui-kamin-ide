@@ -10,7 +10,7 @@ const SEAL_BYTES = 64
 const PASS_BYTES = 4 * 1024 * 1024
 
 export class NativeTranscriptFile {
-  private position: number
+  position: number
   private pending: Buffer[] = []
   /** Bytes really read: a test holds that nothing is read twice. */
   bytesRead = 0
@@ -71,7 +71,7 @@ export class NativeTranscriptFile {
   /** One pass over the new lines. `consume` gets a line and the offset after
    *  it; false leaves that line for the next pass. `cursor.input` follows the
    *  acknowledged lines. */
-  read(fd: number, cursor: Cursor, consume: (line: string, end: number) => false | void): void {
+  read(fd: number, cursor: Cursor, consume: (line: string, end: number) => false | void, deadline = Infinity): void {
     const buffer = Buffer.allocUnsafe(65536)
     for (let budget = PASS_BYTES; budget > 0;) {
       const n = fs.readSync(fd, buffer, 0, Math.min(buffer.length, budget), this.position)
@@ -79,8 +79,7 @@ export class NativeTranscriptFile {
       budget -= n
       this.bytesRead += n
       let start = 0
-      for (let i = 0; i < n; i++) {
-        if (buffer[i] !== 10) continue
+      for (let i = buffer.indexOf(10); i >= 0 && i < n; i = buffer.indexOf(10, start)) {
         const part = buffer.subarray(start, i)
         const line = (this.pending.length ? Buffer.concat([...this.pending, part]) : part).toString('utf8').trim()
         const end = this.position + i + 1
@@ -88,10 +87,15 @@ export class NativeTranscriptFile {
         this.pending = []
         cursor.input = end
         start = i + 1
+        if (performance.now() >= deadline) {
+          this.position += start
+          return
+        }
       }
       const rest = buffer.subarray(start, n)
       if (rest.length) this.pending.push(Buffer.from(rest))
       this.position += n
+      if (performance.now() >= deadline) return
     }
   }
 }

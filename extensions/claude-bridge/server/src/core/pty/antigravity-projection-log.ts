@@ -2,13 +2,14 @@
 // the cursor they were written up to and the ledger of projected steps, and the
 // entries Bridge itself adds between the steps of agy.
 import { commitSteps, recoverSteps } from './antigravity-step-commit'
-import { requireEmptyProjection } from './antigravity-projection-repair'
+import { finishPublication, requireEmptyProjection } from './antigravity-projection-repair'
 import { present } from '../utils/file-state'
 import fs from 'node:fs'
 import { appendRecord } from '../conversation/journal-record'
 import path from 'node:path'
 import { hash } from 'node:crypto'
 import { ENGINE_CONTEXT_SUBTYPE, ENGINE_COST_SUBTYPE } from '@kamin/bridge-contracts/engine-accounting'
+import { restoring } from './antigravity-output'
 export { appendAntigravityTranscriptMarker } from './antigravity-output'
 import { noteRowFields } from '../hooks/turn-end'
 import type { Cursor } from './antigravity-cursor'
@@ -19,9 +20,6 @@ import { StepLedger } from './antigravity-step-ledger'
 
 export abstract class AntigravityProjectionLog {
   protected cursor: Cursor = { input: 0, output: 0, parent: null }
-  /** Projected steps on disk in `${output}.steps`, read in pages: step_index →
-   *  digest of its line and the chat's last entry before it (its parent; null:
-   *  the root), where a /rewind to that step continues from. */
   protected damagedCursor = false
   protected reload = false
   protected ledger!: StepLedger
@@ -32,12 +30,15 @@ export abstract class AntigravityProjectionLog {
     readonly output: string,
     protected readonly nativeId: string,
   ) {
+    if (restoring.has(output)) throw new Error('Antigravity history recovery in progress')
     fs.mkdirSync(path.dirname(output), { recursive: true })
+    finishPublication(output)
     this.loadCheckpoint()
   }
 
   protected loadCheckpoint(): void {
     const { output } = this
+    this.damagedCursor = false
     this.previous = null
     this.cursor = { input: 0, output: 0, parent: null }
     this.ledger = StepLedger.fresh(output + '.steps')
@@ -56,7 +57,7 @@ export abstract class AntigravityProjectionLog {
       const prior = steps + '.prev'
       if (this.cursor.rewindUntil !== undefined && !this.sourceChanged()) {
         if (!present(prior)) throw new Error('Missing step ledger for pending rewind')
-        this.previous = StepLedger.load(prior)
+        this.previous = StepLedger.load(prior, !this.reload)
         // Replay the shared prefix if the cursor was saved before the first new ledger.
         if (!present(steps)) {
           this.cursor.input = 0
@@ -66,14 +67,14 @@ export abstract class AntigravityProjectionLog {
         if (present(steps)) fs.rmSync(prior)
         else fs.renameSync(prior, steps)
       }
-      // A source migration can have replaced the projection before its new
-      // checkpoint was saved. Repeating it must precede the old size check.
+      // У старых версий замена могла прерваться до записи нового курсора.
       if (!this.sourceChanged()) {
-        if (fs.statSync(output).size < this.cursor.output) throw new Error('Projection is truncated')
-        fs.truncateSync(output, this.cursor.output)
+        const length = fs.statSync(output).size
+        if (length < this.cursor.output) throw new Error('Projection is truncated')
+        if (length > this.cursor.output) fs.truncateSync(output, this.cursor.output)
       }
       // Read in pages: only a window of the newest steps stays in memory.
-      if (!this.sourceChanged() && present(steps)) this.ledger = StepLedger.load(steps)
+      if (!this.sourceChanged() && present(steps)) this.ledger = StepLedger.load(steps, !this.reload)
     } catch (error) {
       requireEmptyProjection(output, steps, error)
       this.cursor.source = this.input
