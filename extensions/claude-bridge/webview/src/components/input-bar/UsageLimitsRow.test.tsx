@@ -46,7 +46,9 @@ describe('status row under the chat input', () => {
     expect(ROW_HEIGHT).toBe(27)
     show('claude')
     const before = row().getAttribute('style')!
-    expect(before.replace(/\s+/g, '')).toContain(`min-height:${ROW_HEIGHT}px`)
+    // The row is taller by the place of its button and gives the same back below: it takes ROW_HEIGHT.
+    const [, tall, back] = before.replace(/\s+/g, '').match(/min-height:(\d+)px.*margin:0(?:px)?auto-(\d+)px/)!
+    expect(Number(tall) - Number(back)).toBe(ROW_HEIGHT)
     expect(row().textContent).toBe('')
     expect(before).not.toContain('flex-wrap:wrap')
     act(() => { setTabUsage('t1', claudeUsage()) })

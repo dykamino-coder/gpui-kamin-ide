@@ -202,3 +202,23 @@ it('delivers after the journal while a read and stale edit wait for the draft cl
   expect(await edit).toMatchObject({ accepted: false })
   expect(delivered).toBe(1)
 })
+
+it('tells the pages the draft of the chat that comes on the screen before the switch itself', async () => {
+  const { broadcast, drafts } = register(vi.fn(), ['tab-1', 'tab-2'])
+  const shown = (tab: string | null) => { broadcast.mockClear(); drafts.observe({ kind: 'event', channel: 'tab:switched', args: [tab, 1, 1] }); return broadcast.mock.calls }
+  expect(shown('tab-1')).toEqual([])
+  expect(shown(null)).toEqual([])
+  await call('workspace:draft:update', 'tab-1', 0, { text: 'four\nlines\nof\ntext', attachments: [] })
+  expect(shown('tab-1')).toEqual([['tab-1', call('workspace:draft:get', 'tab-1')]])
+  expect(shown('tab-2')).toEqual([])
+  const file = { path: '/workspace/file', name: 'file', ext: '' }
+  await call('workspace:draft:update', 'tab-1', 1, { text: 'with a file', attachments: [file] })
+  expect(shown('tab-1')).toEqual([['tab-1', call('workspace:draft:get', 'tab-1')]])
+  // A picture that is no reference stays with the host: a page that lacks it asks.
+  await call('workspace:draft:update', 'tab-1', 2, { text: 'with a picture', attachments: [{ ...file, dataUri: 'data:image/png;base64,AAAA' }] })
+  expect(shown('tab-1')).toEqual([['tab-1', { revision: 3, manifest: expect.any(String), value: { text: 'with a picture' } }]])
+  // The rows of a chat can come long before it is chosen.
+  broadcast.mockClear()
+  drafts.ahead('tab-1')
+  expect(broadcast.mock.calls).toEqual([['tab-1', expect.objectContaining({ revision: 3 })]])
+})
