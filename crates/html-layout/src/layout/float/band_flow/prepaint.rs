@@ -1,4 +1,4 @@
-//! Сборка каркаса BandFlow по измеренному плану в текущем кадре.
+//! The BandFlow frame built from its measured plan.
 use super::element::BandFlow;
 use super::{Probe, plan};
 use gpui::{
@@ -14,9 +14,8 @@ impl BandFlow {
         cx: &mut App,
     ) {
         let _ = bounds;
-        // Отдельное дерево сохраняет точное начало хоста. Коробки и текст
-        // округляются от общего абсолютного места, без переноса дробной
-        // части начала в padding или позиции детей.
+        // One tree preserves the host's exact origin: boxes and text snap
+        // from the same absolute place without moving its fractional part.
         let (vert, contain_floats) = (self.vert, self.contain_floats);
         let unr = window.layout_size_unrounded(*state);
         let cb = f32::from(if vert.is_some() {
@@ -50,23 +49,18 @@ impl BandFlow {
             }
         };
         self.built.clear();
-        // Все дети — ОДНИМ корнем: относительный каркас и абсолютные
-        // держатели по местам плана, как у статического хоста. Округление к
-        // физической точке идёт на абсолютных краях внутри одного дерева
-        // (`taffy.rs` `layout_bounds`), и соседние флоаты сходятся без щелей;
-        // корень на каждого ребёнка округлял бы размер отдельно от места
-        // (`units-005`: сто флоатов по `0.87em` с красными швами).
-        // Порядок отрисовки — порядок детей: флоаты пробега, потом хвост.
-        // Физический размер хоста: строчный `cb` и блочный `p.height`.
+        // One root snaps absolute edges (`taffy.rs` `layout_bounds`), so
+        // adjacent floats meet. Separate roots would snap size apart from
+        // position (`units-005`: a hundred 0.87em floats with red seams).
+        // The host's physical size follows its inline and block axes.
         let (pw, ph) = if vert.is_some() {
             (p.height, cb)
         } else {
             (cb, p.height)
         };
-        // CSS 2.1 прил. E: фоны блоков потока (шаг 4) — РАНЬШЕ флоатов
-        // (шаг 5): флоат лежит поверх блока, под которым стоит
-        // (`clear-004`); анонимные строчные прогоны (шаг 7) — поверх флоатов
-        // (`shape-outside-content-box-001`: атомы шире выреза).
+        // CSS 2.1 Appendix E: block backgrounds (step 4) precede floats
+        // (step 5, `clear-004`); inline runs (step 7) cover floats
+        // (`shape-outside-content-box-001`: atoms wider than the exclusion).
         // Kids far from the mask are skipped (`cull`): the plan holds every
         // kid for its size, this frame builds only the near ones.
         let work = self.plan.keeper().map(|k| k.work());
@@ -103,6 +97,6 @@ impl BandFlow {
         );
         el.prepaint_at(point(px(0.0), px(0.0)), window, cx);
         self.built.push(el);
-        self.culled = cull.and_then(|c| c.skipped());
+        self.culled = cull;
     }
 }
