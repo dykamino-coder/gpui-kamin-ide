@@ -137,7 +137,8 @@ test('console waits for both views until the lagging browser closes', { timeout:
     await panel.waitFor({ state: 'hidden', timeout: 3000 })
     await fast.evaluate(id => window.kaminBridge.openPermissionConsole(id), id)
     await panel.waitFor({ timeout: 3000 })
-    assert.equal((await layout()).active.main, 'console')
+    // The panel shows at once; the host stores the choice a moment later.
+    await fast.waitForFunction(async () => (await window.kaminBridge.invoke('workspace:shell:get')).active.main === 'console', null, { timeout: 3000 })
     assert.deepEqual(leaked, [])
   })
   await evidence.prove('exit', async () => {
