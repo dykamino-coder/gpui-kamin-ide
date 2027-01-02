@@ -52,7 +52,8 @@ export class WorkspaceDraftClient {
     return found
   }
   observe(id: string, incoming: WorkspaceDraftWireState): void {
-    const entry = this.entries.get(id)
+    // Told of an open chat before its input is: what an earlier page kept of it is met by a full read.
+    const entry = this.entries.get(id) ?? (this.retained?.has(id) && !this.choices?.read(id) ? this.entry(id) : undefined)
     if (!entry || incoming.revision <= entry.state.revision) return
     entry.seen = Math.max(entry.seen, incoming.revision)
     const attachments = incoming.value.attachments ??

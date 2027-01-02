@@ -104,7 +104,7 @@ function AwaySummaryBlock({ entry }: { entry: JsonlEntryData }): JSX.Element | n
         {' '}
         {entry.timestamp && <JsonlTimestamp timestamp={entry.timestamp} />}
       </div>
-      <div style="padding:8px 12px;background:var(--bg-raised);border:1px solid var(--ring-soft);border-radius:var(--radius-md);margin-top:4px;color:var(--text-primary);font-size:var(--fs-sm);line-height:1.55;white-space:pre-wrap">{content}</div>
+      <div class="summary-text summary-text-plain">{content}</div>
     </div>
   )
 }

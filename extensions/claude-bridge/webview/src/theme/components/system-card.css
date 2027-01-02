@@ -1,0 +1,15 @@
+/* What the program says in a card of its own: the answer of a command, a summary. */
+.jsonl-entry-system {
+  background: var(--bg-raised);
+  /* Drawn inside, so that the text stands as far from the edge as in a message. */
+  box-shadow: inset 0 0 0 1px var(--ring-soft);
+  padding: var(--chat-card-pad);
+}
+/* A summary is the text of its card, not a card in it. */
+.summary-text {
+  color: var(--text-primary);
+  font-size: var(--fs-sm);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.summary-text-plain { white-space: pre-wrap; }

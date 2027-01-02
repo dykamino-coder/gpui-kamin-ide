@@ -61,6 +61,7 @@ export function startProgram(
     getTabManager: () => tm,
     getConfigStore: () => ({ onDidChange: () => () => {}, get: () => cfg, getDefaultEngine: () => 'claude' }),
     getDrafts: () => drafts,
+    waitingChats: () => [],
   } as unknown as BridgeHost
   bridge = new SessionsBridge(host, vi.fn())
   bridge.install()

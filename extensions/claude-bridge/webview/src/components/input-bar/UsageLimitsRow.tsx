@@ -13,6 +13,9 @@ import { CHIP_HEIGHT, CHIP_LABEL_STYLE, CHIP_STYLE, METER_TRACK_STYLE, meterFill
  *  so a late usage snapshot does not push the chat input up. */
 const ROW_PADDING_TOP = 9
 const ROW_PADDING_X = 6
+/** The Compact button stands out of the line by this much above and below (widgets.css):
+ *  it comes when the chat is open already, and must not push the input up either. */
+const BUTTON_OVER = 5
 export const ROW_HEIGHT = ROW_PADDING_TOP + CHIP_HEIGHT
 
 const NO_PLAN_DATA = 'ChatGPT plan limits have not been reported to this chat. The Bridge dashboard shows the account limits.'
@@ -64,8 +67,8 @@ export function UsageLimitsRow(): JSX.Element | null {
       data-testid="usage-limits-row"
       style={`
         display:flex;align-items:center;gap:12px;overflow-x:auto;scrollbar-width:none;container:usage / inline-size;
-        padding:${ROW_PADDING_TOP}px ${ROW_PADDING_X}px 0;min-height:${ROW_HEIGHT}px;
-        max-width:var(--chat-max-width);width:100%;margin:0 auto;box-sizing:border-box;
+        padding:${ROW_PADDING_TOP}px ${ROW_PADDING_X}px ${BUTTON_OVER}px;min-height:${ROW_HEIGHT + BUTTON_OVER}px;
+        max-width:var(--chat-max-width);width:100%;margin:0 auto -${BUTTON_OVER}px;box-sizing:border-box;
         font-size:var(--fs-xs);line-height:1;color:var(--text-muted);
         font-variant-numeric:tabular-nums;
         white-space:nowrap;

@@ -28,6 +28,7 @@ function openAtEnd() {
   watchMutations()
   let top = 1500
   const host = {
+    getBoundingClientRect: () => ({ top: 0 }),
     get scrollTop() { return top },
     set scrollTop(value: number) { top = Math.min(1500, Math.max(0, value)) },
     scrollHeight: 2000, clientHeight: 500,
@@ -44,6 +45,7 @@ it.each([false, true])('measures only visible rows before the first frame (pendi
   vi.stubGlobal('requestAnimationFrame', () => 1)
   const height = vi.fn(() => 900)
   const host = {
+    getBoundingClientRect: () => ({ top: 0 }),
     scrollTop: 0, get scrollHeight() { return height() }, clientHeight: 500,
     addEventListener: listen, removeEventListener() {},
   }
@@ -59,6 +61,7 @@ it('asks for an older page when a late fold leaves no scroll range', () => {
   vi.stubGlobal('requestAnimationFrame', (cb: () => void) => frames.push(cb))
   vi.stubGlobal('window', WINDOW)
   const host = {
+    getBoundingClientRect: () => ({ top: 0 }),
     scrollTop: 0, scrollHeight: 832, clientHeight: 832,
     addEventListener: listen, removeEventListener() {},
   }
@@ -115,6 +118,7 @@ it('follows the shrinking viewport on attachment drop only while pinned', () => 
   })
   let top = 1500
   const host = {
+    getBoundingClientRect: () => ({ top: 0 }),
     get scrollTop() { return top },
     set scrollTop(value: number) { top = Math.min(this.scrollHeight - this.clientHeight, value) },
     scrollHeight: 2000, clientHeight: 500,
@@ -141,6 +145,7 @@ it('preserves the browser anchor when prepended content has estimated offscreen 
   vi.stubGlobal('window', WINDOW)
   watchMutations()
   const host = {
+    getBoundingClientRect: () => ({ top: 0 }),
     scrollTop: 900, scrollHeight: 2000, clientHeight: 500,
     addEventListener: listen,
     removeEventListener() {},

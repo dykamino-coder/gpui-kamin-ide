@@ -168,8 +168,10 @@ fn multiple(path: String, text: &Rope, marks: &[(usize, usize)]) -> Value {
 impl RootView {
     pub(super) fn sync_shown(&mut self, client: &Arc<WsClient>, cx: &gpui::App) {
         let open = self.sessions.iter().flat_map(|all| &all.sessions);
+        // A chat that is being opened asks for its file before the host lists it as open.
+        let opening = self.switching_to.as_deref();
         let now: Vec<_> = open
-            .filter(|session| session.open)
+            .filter(|session| session.open || opening == Some(session.id.as_str()))
             .filter_map(|session| Some((session.id.clone(), self.shown_in(session, cx)?)))
             .collect();
         let owners = &mut self.ed.owners;

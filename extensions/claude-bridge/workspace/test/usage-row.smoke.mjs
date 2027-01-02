@@ -70,4 +70,16 @@ test('no value under the input is cut off', { timeout: 60000 }, async t => {
   }
   // While the values fit, they stay on one line: nothing moves the input.
   assert.equal(new Set(heights).size, 1)
+  // The Compact button is taller than a value and comes when the chat is open already.
+  const compact = row.getByRole('button', { name: 'Compact' })
+  const top = () => row.evaluate(el => el.getBoundingClientRect().top)
+  cost(10.16)
+  usage([21], 37)
+  await compact.waitFor({ state: 'detached' })
+  const without = await top()
+  usage([21], 95)
+  await compact.waitFor()
+  assert.equal(await top(), without)
+  const [line, button] = await Promise.all([row.boundingBox(), compact.boundingBox()])
+  assert.ok(button.y >= line.y && button.y + button.height <= line.y + line.height, 'the button is whole')
 })

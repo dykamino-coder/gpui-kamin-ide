@@ -16,6 +16,18 @@ function fixture() {
   return { client, calls, rendered, saved: (next: WorkspaceDraftState) => { saved = next } }
 }
 describe('host-owned composer drafts', () => {
+  it('has the draft of an open chat at once when the host told of it before the input asked', () => {
+    const get = vi.fn(async () => state(3, 'told'))
+    const client = new WorkspaceDraftClient({ get, update: vi.fn() })
+    const rendered: string[] = []
+    client.observe('closed', state(3, 'of a closed chat'))
+    client.retain(['tab'])
+    client.observe('tab', state(3, 'told'))
+    client.watch('tab', draft => rendered.push(draft.text))
+    expect(rendered).toEqual(['told'])
+    expect(get).not.toHaveBeenCalled()
+    expect(client.ready('closed')).toBe(false)
+  })
   it('saves early typing once on a pristine host and asks before replacing any previous revision', async () => {
     const first = fixture()
     first.client.save('tab', value('during initial read'))

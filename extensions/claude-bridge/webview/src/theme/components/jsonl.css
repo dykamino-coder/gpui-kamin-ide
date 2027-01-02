@@ -1,4 +1,5 @@
 @import './assistant-caption.css';
+@import './system-card.css';
 /* ─── JSONL Entry Cards ──────────────────────── */
 .jsonl-entry {
   margin: var(--chat-msg-gap) 0;
@@ -37,11 +38,6 @@
   word-break: break-word;
 }
 .jsonl-entry-user .entry-text { color: var(--text-primary); }
-.jsonl-entry-system {
-  background: var(--bg-raised);
-  border: 1px solid var(--ring-soft);
-  padding: 8px 0 10px;
-}
 .jsonl-entry-system .entry-role { color: var(--text-disabled); }
 .jsonl-entry-system .entry-text {
   font-size: var(--fs-base);
@@ -115,6 +111,7 @@
 .tool-burst-expanded .jsonl-entry {
   background: transparent;
   border: none;
+  box-shadow: none;
   margin: 0;
   padding: 0;
   border-radius: 0;

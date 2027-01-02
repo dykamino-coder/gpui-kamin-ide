@@ -108,3 +108,78 @@ test('every message opens with one meta line, assistant icons sit in a fixed gut
     await page.mouse.move(0, 0)
   }
 })
+
+// A card of the program: what a command answered, and the summaries.
+const card = (uuid, subtype, content, more) => ({ type: 'system', subtype, uuid, _ord: ++ord, timestamp: at(), content, ...more })
+const command = (uuid, name, output) => card(uuid, 'local_command', `<command-name>${name}</command-name><local-command-stdout>${output}</local-command-stdout>`)
+
+test('the text of every card stands as far from its edge as in a message, and no card lies in a card', { timeout: 90000 }, async t => {
+  const long = Array.from({ length: 30 }, (_, i) => `line ${i + 1} of a long output ${'with more words '.repeat(i % 9)}`).join('\n')
+  const { page } = await userBubbleFixture(t, [
+    bubblePrompt('first', 'Rename it.', ++ord), command('rename', '/rename', 'Session renamed to: greeting-project-setup'), command('context', '/context', long),
+    card('away', 'away_summary', 'While you were away the tests passed and the branch was pushed.'),
+    { ...bubblePrompt('summary', 'This session is being continued from a previous conversation.\n\nThe user asked for a rename.', ++ord), isCompactSummary: true },
+    bubblePrompt('second', 'Check it.', ++ord), tool('c1', 'claude', 'claude-sonnet-5-5'), result('c1'), command('inside', '/status', 'All is well'),
+    tool('c2', 'claude', 'claude-sonnet-5-5'), result('c2'), answer('done', 'claude', 'claude-sonnet-5-5', 'Checked.'),
+  ])
+  await page.locator('.jsonl-entry-system').first().waitFor()
+  const steps = page.locator('button.turn-steps-summary[aria-expanded="false"]')
+  while (await steps.count()) await steps.first().click()
+  for (const theme of ['dark', 'light']) for (const width of [320, 1100]) {
+    await page.evaluate(name => document.documentElement.setAttribute('data-theme', name), theme)
+    await page.setViewportSize({ width, height: 2400 })
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    if (process.env.BUBBLE_EVIDENCE) await page.screenshot({ path: `${process.env.BUBBLE_EVIDENCE}/cards-${theme}-${width}.png`, fullPage: true })
+    const { message, cards } = await page.evaluate(() => {
+      const edge = el => {
+        const box = el.getBoundingClientRect(), drawn = [...el.querySelectorAll('*')].filter(e => !e.children.length || e.matches('i, svg')).map(e => e.getBoundingClientRect()).filter(r => r.width && r.height)
+        return { left: Math.round(Math.min(...drawn.map(r => r.left)) - box.left), right: Math.round(box.right - Math.max(...drawn.map(r => r.right))), pad: getComputedStyle(el).padding }
+      }
+      return { message: edge(document.querySelector('.user-bubble')), cards: [...document.querySelectorAll('.jsonl-entry-system')].map(el => ({ text: el.innerText.slice(0, 60), ...edge(el),
+        within: [...el.querySelectorAll('div')].filter(e => getComputedStyle(e).backgroundColor !== 'rgba(0, 0, 0, 0)' || parseFloat(getComputedStyle(e).borderLeftWidth)).length })) }
+    })
+    const at = `${theme} ${width}`
+    assert.ok(cards.length >= 4, `${at}: ${cards.length} cards`)
+    for (const { text, left, right, pad, within } of cards) {
+      assert.equal(left, message.left, `${at}: the left edge of ${text}`)
+      assert.ok(right >= message.left, `${at}: the right edge of ${text}: ${right}`)
+      assert.equal(pad, message.pad, `${at}: the padding of ${text}`)
+      assert.equal(within, 0, `${at}: a card inside ${text}`)
+    }
+  }
+})
+
+test('a hint of the page lies over the colour of its chat, and a name that is seen whole has none', { timeout: 90000 }, async t => {
+  const { page } = await userBubbleFixture(t, rows)
+  const name = text => page.evaluate(title => window.postMessage({ kind: 'event', channel: 'tab:list-changed',
+    args: [[{ id: 'bubble-fixture', status: 'connected', engine: 'claude', cwd: '/workspace', sessionTitle: title }], Date.now()] }, '*'), text)
+  const title = page.locator('.session-title'), hint = page.locator('.js-tooltip')
+  await page.setViewportSize({ width: 420, height: 800 })
+  await page.evaluate(() => { for (const [name, value] of [['--kamin-head', '48px'], ['--kamin-head-tint', 'rgb(0 200 80)']]) document.documentElement.style.setProperty(name, value) })
+  // One point of the page as it is painted.
+  const pixel = async (x, y) => {
+    const png = await page.screenshot({ clip: { x: Math.round(x), y, width: 1, height: 1 } })
+    return page.evaluate(async bytes => {
+      const context = new OffscreenCanvas(1, 1).getContext('2d')
+      context.drawImage(await createImageBitmap(new Blob([new Uint8Array(bytes)])), 0, 0)
+      return [...context.getImageData(0, 0, 1, 1).data]
+    }, [...png])
+  }
+  const apart = (a, b) => Math.max(...a.map((v, i) => Math.abs(v - b[i])))
+  await name('A name')
+  await title.filter({ hasText: /^A name$/ }).hover()
+  await page.waitForTimeout(100)
+  assert.equal(await hint.count(), 0, 'the name is seen whole')
+  await page.mouse.move(210, 600)
+  await name('A very long name of a chat that does not fit into the head of a narrow panel')
+  await title.filter({ hasText: 'A very long name' }).waitFor()
+  const line = 47
+  assert.ok(apart(await pixel(210, line), await pixel(210, line - 6)) > 40, 'the line is drawn')
+  await title.hover()
+  await hint.waitFor()
+  const box = await hint.boundingBox()
+  assert.ok(box.y < 46 && box.y + box.height > 50, `the hint lies over the line: ${JSON.stringify(box)}`)
+  // The edge of the hint is a little darker than its middle.
+  const through = apart(await pixel(box.x + 7, line), await pixel(box.x + 7, line + 5))
+  assert.ok(through < 5, `the line is seen through the hint: ${through}`)
+})
