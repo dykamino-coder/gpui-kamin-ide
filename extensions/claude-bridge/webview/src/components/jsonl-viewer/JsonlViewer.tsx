@@ -88,10 +88,7 @@ export function JsonlViewer(): JSX.Element {
   const { onNearTop } = older
   const receipts = currentTabId ? submissions.value.get(currentTabId) : undefined
   const sentHere = !!receipts?.some(item => Date.parse(item.timestamp) >= openedAt)
-  const more = older.above() && !older.status?.failed && !sentHere
-  const filled = useFilledOpening(currentTabId, held)
-  const filling = rows.waiting.current = filled.waits && more
-  useEffect(() => { if (filling) onNearTop(true) }, [filling, onNearTop, older.retries])
+  const { filling, useMeasured } = useFilledOpening(currentTabId, held, rows, older, older.above() && !older.status?.failed && !sentHere)
   const onScreen = first.preparing || filling ? NO_ROWS : currentEntries
   // Back at the bottom the cold pages go; useRestingTail bounds the live store.
   const atBottom = chatAtBottom.value
@@ -175,7 +172,7 @@ export function JsonlViewer(): JSX.Element {
   // up silently: a painted conversation is never hidden behind a loader again.
   const showCover = empty && !missing && !load.reason && (loadingUnderway || first.preparing || filling || unread)
   first.note(showCover, timeline.rows, viewport)
-  filled.useMeasured(containerRef, rows, more)
+  useMeasured(containerRef, loadingUnderway)
   const hold = useOldFrame(currentTabId, !empty, showCover)
   // The controls switch immediately. Until the rows switch too, keep
   // their original width so the old answer does not rewrap for a frame.
