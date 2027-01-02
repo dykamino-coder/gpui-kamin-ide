@@ -96,6 +96,26 @@ test('a chat whose newest records draw one line opens full, and that line stands
   assert.ok(empty <= 80 && gap <= 1, `late older rows left ${empty} px empty under the last one, ${gap} px to the end`)
 })
 
+// The header and the field belong to the next chat at once, the rows a moment later.
+test('the rows of the last chat stand still while a chat with a taller field comes', { timeout: 90_000 }, async t => {
+  const { page, last } = await openChats(t, {}, watchFrames)
+  const open = async id => { await page.evaluate(id => void window.bridgeCmd.switchTab(id), id); await last(id).waitFor(); await page.waitForTimeout(300) }
+  const field = page.locator('#prompt-input'), height = () => field.evaluate(el => el.getBoundingClientRect().height)
+  // The history of this chat did not come yet: the draft is all there is of it.
+  await page.evaluate(id => { window.__replayAfter = 1e6; void window.bridgeCmd.switchTab(id) }, CHATS[1])
+  await page.waitForFunction(() => !document.querySelector('.chat-panel [data-row-key]'))
+  await field.fill(Array.from({ length: 6 }, (_, i) => `line ${i} of a draft`).join('\n'))
+  const tall = await height()
+  await open(CHATS[0])
+  const low = await height()
+  assert.ok(tall > low + 40, `the field of the next chat is taller: ${low} to ${tall}`)
+  const before = await page.evaluate(id => { const now = window.__frames.splice(0).at(-1).seen; window.__replayAfter = 300; void window.bridgeCmd.switchTab(id); return now }, CHATS[1])
+  await last(CHATS[1]).waitFor()
+  const held = (await page.evaluate(() => window.__frames.splice(0))).filter(frame => frame.chat === CHATS[0])
+  assert.ok(held.length > 5, 'the last chat is held')
+  assert.deepEqual(held.flatMap(({ seen }, i) => Object.entries(seen).filter(([key, top]) => key in before && Math.abs(top - before[key]) > 1).map(([key, top]) => `frame ${i}: ${key} by ${top - before[key]}`)), [])
+})
+
 test('a chat whose connection came back keeps its rows, and the reader keeps the place', { timeout: 90_000 }, async t => {
   const { page } = await openChats(t, { browser: true }, watchFrames)
   await page.waitForTimeout(1000)

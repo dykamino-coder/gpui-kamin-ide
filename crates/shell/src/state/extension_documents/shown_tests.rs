@@ -269,6 +269,8 @@ fn a_closed_session_tells_its_file_as_soon_as_it_is_chosen(cx: &mut TestAppConte
     assert_eq!(news(), ("b".into(), Value::Null));
 
     root.update(cx, |root, cx| {
+        // The list of the host is here: a closed session can be chosen.
+        root.session_select.store.ready();
         root.apply(ShellEvent::ActivateSession("b".into()), cx);
         root.sync_focus(cx);
     });

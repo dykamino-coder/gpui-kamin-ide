@@ -57,7 +57,7 @@ function hostOfLongChats({ tabs, config, count, answer, browser, notes, tail, fa
     if (channel === 'workspace:sync') setTimeout(snapshot, 20)
     if (kind === 'invoke') queueMicrotask(() => window.postMessage({ kind: 'invoke-reply', id, generation, ok: true, result: replies[channel] ?? null }, '*'))
     if (channel === 'tab:switch') setTimeout(event, 0, 'tab:switched', args[0])
-    if (channel === 'jsonl:request-replay') setTimeout(replay, 20, args[0])
+    if (channel === 'jsonl:request-replay') setTimeout(replay, window.__replayAfter ?? 20, args[0])
     if (channel === 'jsonl:load-older') setTimeout(older, window.__olderAfter ?? 200, ...args)
   } })
 }
