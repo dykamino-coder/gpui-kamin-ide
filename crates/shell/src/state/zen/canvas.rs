@@ -4,7 +4,7 @@ use super::head::{BUTTONS, ring};
 use super::hold::Held;
 use super::order::ordered;
 use super::places::{Place, places};
-use super::tint_line::tint_line;
+use super::tint_line::{line_color, tint_line};
 use crate::activity::DynView;
 use crate::host::webview_documents::chat_view_of;
 use crate::root::RootView;
@@ -199,10 +199,10 @@ impl RootView {
         let active = self.active_session() == Some(&session.id);
         let stands = |(id, place): &(String, Place)| *id == session.id && *place == at;
         let loose = held || !self.zen.stand.iter().any(stands);
+        crate::web::page_head::tint(&view, line_color(session, active, p));
         let page = div()
             .relative()
             .size_full()
-            .children(tint_line(session, active, p))
             .children(page)
             .when(veil > 0.0, |chat| {
                 let line = tint_line(session, active, p);

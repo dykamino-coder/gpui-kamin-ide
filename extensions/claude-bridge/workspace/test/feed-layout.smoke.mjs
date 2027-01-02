@@ -148,3 +148,38 @@ test('the text of every card stands as far from its edge as in a message, and no
     }
   }
 })
+
+test('a hint of the page lies over the colour of its chat, and a name that is seen whole has none', { timeout: 90000 }, async t => {
+  const { page } = await userBubbleFixture(t, rows)
+  const name = text => page.evaluate(title => window.postMessage({ kind: 'event', channel: 'tab:list-changed',
+    args: [[{ id: 'bubble-fixture', status: 'connected', engine: 'claude', cwd: '/workspace', sessionTitle: title }], Date.now()] }, '*'), text)
+  const title = page.locator('.session-title'), hint = page.locator('.js-tooltip')
+  await page.setViewportSize({ width: 420, height: 800 })
+  await page.evaluate(() => { for (const [name, value] of [['--kamin-head', '48px'], ['--kamin-head-tint', 'rgb(0 200 80)']]) document.documentElement.style.setProperty(name, value) })
+  // One point of the page as it is painted.
+  const pixel = async (x, y) => {
+    const png = await page.screenshot({ clip: { x: Math.round(x), y, width: 1, height: 1 } })
+    return page.evaluate(async bytes => {
+      const context = new OffscreenCanvas(1, 1).getContext('2d')
+      context.drawImage(await createImageBitmap(new Blob([new Uint8Array(bytes)])), 0, 0)
+      return [...context.getImageData(0, 0, 1, 1).data]
+    }, [...png])
+  }
+  const apart = (a, b) => Math.max(...a.map((v, i) => Math.abs(v - b[i])))
+  await name('A name')
+  await title.filter({ hasText: /^A name$/ }).hover()
+  await page.waitForTimeout(100)
+  assert.equal(await hint.count(), 0, 'the name is seen whole')
+  await page.mouse.move(210, 600)
+  await name('A very long name of a chat that does not fit into the head of a narrow panel')
+  await title.filter({ hasText: 'A very long name' }).waitFor()
+  const line = 47
+  assert.ok(apart(await pixel(210, line), await pixel(210, line - 6)) > 40, 'the line is drawn')
+  await title.hover()
+  await hint.waitFor()
+  const box = await hint.boundingBox()
+  assert.ok(box.y < 46 && box.y + box.height > 50, `the hint lies over the line: ${JSON.stringify(box)}`)
+  // The edge of the hint is a little darker than its middle.
+  const through = apart(await pixel(box.x + 7, line), await pixel(box.x + 7, line + 5))
+  assert.ok(through < 5, `the line is seen through the hint: ${through}`)
+})

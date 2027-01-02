@@ -4,7 +4,7 @@
 
 pub(crate) mod foot;
 
-use gpui::{Bounds, Pixels};
+use gpui::{Bounds, Pixels, Rgba};
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 use std::time::Instant;
@@ -15,6 +15,8 @@ struct Head {
     taken: Option<[i32; 2]>,
     /// What the tab says after the name when another tab has the same name.
     folder: Option<String>,
+    /// The colour of its chat: the page draws the line of it under the head.
+    tint: Option<Rgba>,
     console: bool,
     /// What the person looks at in Zen: Console, although this page may be off the
     /// screen and draw none. Elsewhere nobody has said.
@@ -49,6 +51,12 @@ pub(crate) fn place(view: &str, panel: Bounds<Pixels>, free: Bounds<Pixels>) {
 
 pub(crate) fn name_folder(view: &str, folder: Option<&str>) {
     change(view, |head| head.folder = folder.map(str::to_owned));
+}
+
+/// The page draws it and not the program under it: the faint ground of a hint or a
+/// menu of the page lets through what is under the page (`keyed_sprite_fragment`).
+pub(crate) fn tint(view: &str, colour: Option<Rgba>) {
+    change(view, |head| head.tint = colour);
 }
 
 /// Только страница одного чата в видимой части холста рисует терминал.
@@ -134,6 +142,11 @@ fn rules(head: &Head) -> Vec<(&'static str, String)> {
     if let Some(folder) = &head.folder {
         rules.push(("--kamin-head-folder", css_text(&format!(" · {folder}"))));
     }
+    if let Some(colour) = head.tint {
+        let [r, g, b] = [colour.r, colour.g, colour.b].map(|v| (v * 255.0).round() as u8);
+        let value = format!("rgb({r} {g} {b} / {})", colour.a);
+        rules.push(("--kamin-head-tint", value));
+    }
     rules
 }
 
@@ -150,6 +163,9 @@ fn tell(view: &str, head: &Head) {
     let mut set = String::new();
     if head.folder.is_none() {
         set.push_str("s.removeProperty('--kamin-head-folder');");
+    }
+    if head.tint.is_none() {
+        set.push_str("s.removeProperty('--kamin-head-tint');");
     }
     for (name, value) in rules(head) {
         let value = serde_json::Value::from(value);
@@ -168,71 +184,6 @@ fn tell(view: &str, head: &Head) {
         &format!("{{const s=document.documentElement.style;{set}}}"),
     );
 }
+
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use gpui::{point, px, size};
-
-    #[test]
-    fn a_new_document_starts_with_the_place_it_has() {
-        let area = |x: f32, w: f32| Bounds::new(point(px(x), px(80.)), size(px(w), px(56.)));
-        assert_eq!(block("head-test"), "");
-        place("head-test", area(300., 700.), area(430.4, 520.));
-        assert_eq!(
-            block("head-test"),
-            "<style>:root{--kamin-head:56px;--kamin-head-left:130px;--kamin-head-right:50px;}</style>"
-        );
-    }
-
-    #[test]
-    fn a_page_goes_on_with_the_wait_of_its_panel() {
-        let ago = Instant::now() - std::time::Duration::from_secs(2);
-        waits("wait-test", Some(ago));
-        let head = block("wait-test");
-        assert!(head.starts_with("<script>window.__kaminWaited=2"), "{head}");
-        waits("wait-test", None);
-        assert_eq!(block("wait-test"), "");
-    }
-
-    #[test]
-    fn a_press_survives_page_replacement_and_scrolling() {
-        switched_writer("pressed", true);
-        console("pressed", true);
-        console("pressed", false);
-        assert!(block("pressed").contains("__kaminWriterSwitch=1"));
-        switched_writer("pressed", false);
-        assert!(block("pressed").contains("__kaminWriterSwitch=-2"));
-        assert!(!block("beside").contains("__kaminWriterSwitch"));
-    }
-
-    #[test]
-    fn console_is_local_to_a_visible_zen_page() {
-        console("zen-test", true);
-        assert!(block("zen-test").contains("__kaminZenConsole=true"));
-        assert_eq!(block("ordinary-test"), "");
-        console("zen-test", false);
-        assert_eq!(block("zen-test"), "");
-    }
-
-    #[test]
-    fn a_page_beyond_the_edge_knows_that_its_console_comes() {
-        mode("mode-test", true);
-        console("mode-test", false);
-        let head = block("mode-test");
-        assert!(head.contains("__kaminConsoleMode=true"), "{head}");
-        assert!(!head.contains("__kaminZenConsole"), "{head}");
-        mode("mode-test", false);
-        assert!(block("mode-test").contains("__kaminConsoleMode=false"));
-    }
-
-    #[test]
-    fn a_folder_with_quotes_stays_one_value() {
-        name_folder("name-test", Some("a\"}</style>"));
-        assert_eq!(
-            block("name-test"),
-            "<style>:root{--kamin-head-folder:\"\\20 \\b7 \\20 a\\22 \\7d \\3c \\2f style\\3e \";}</style>"
-        );
-        name_folder("name-test", None);
-        assert_eq!(block("name-test"), "");
-    }
-}
+mod tests;
