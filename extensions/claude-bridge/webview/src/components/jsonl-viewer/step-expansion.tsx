@@ -8,12 +8,14 @@ import { ThinkingBlock } from './ThinkingBlock'
  * reveals its nested content; an individual click remains the reader's choice. */
 export const StepExpansion = createContext<string | null>(null)
 
-export function useStepExpansion(part: string, fallback = false): [boolean, (open: boolean) => void] {
+export type Expansion = [boolean, (open: boolean) => void]
+
+export function useStepExpansion(part: string | null, fallback = false, scopedFallback = true): Expansion {
   const scope = useContext(StepExpansion)
   const [local, setLocal] = useState<{ open: boolean }>()
-  const key = scope === null ? null : stepChoiceKey(scope, part)
-  const choice = useMemo(() => computed(() => key === null ? undefined : turnStepsOpen.value.get(key)), [key])
-  const open = key === null ? local?.open ?? fallback : choice.value ?? true
+  const key = scope === null || part === null ? null : stepChoiceKey(scope, part)
+  const choice = useMemo(() => key === null ? null : computed(() => turnStepsOpen.value.get(key)), [key])
+  const open = choice ? choice.value ?? scopedFallback : local?.open ?? fallback
   return [open, (value) => {
     if (value === open) return
     if (key !== null) rememberStepChoice(key, value)

@@ -1,0 +1,22 @@
+.header {
+  cursor: pointer;
+  user-select: text;
+}
+
+:where(.header > .toggle) {
+  background: transparent;
+  padding: 0;
+  border: 0;
+  font: inherit;
+  color: inherit;
+  vertical-align: baseline;
+}
+
+.header:has(> .toggle:focus-visible) {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: -2px;
+}
+
+.header > .toggle:focus-visible { outline: none; }
+.header:global(.prompt-header) { color: var(--text-muted); font-size: 12.3px; }
+.header:global(.prompt-header) > .toggle { font-size: 12px; margin-right: 4px; }
