@@ -114,7 +114,7 @@ test('browser restores named open sessions, selection and pins after real host r
   await strip.getByRole('tab', { name: /pwd в файл/ }).waitFor()
   assert.equal(await page.evaluate(() => window.kaminBridge.getActiveTab()), first.id)
   const watcher = await observe()
-  await strip.locator(`[data-tab-id="${first.id}"]`).getByRole('button', { name: 'Close tab', exact: true }).press('Space')
+  await strip.locator(`[data-tab-id="${first.id}"]`).getByRole('button', { name: 'Disconnect (the pinned tab stays)', exact: true }).press('Space')
   await waitRead(async () => (await window.kaminBridge.listTabs()).length === 1)
   await evidence.prove('close', async () => {
     await watcher.waitForFunction(id => window.changes.closed.includes(id), first.id)

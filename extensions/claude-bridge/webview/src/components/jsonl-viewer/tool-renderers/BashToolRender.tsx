@@ -1,6 +1,7 @@
 import { Button } from '../../ui/Button'
 import type { JSX } from 'preact'
-import { useMemo, useState } from 'preact/hooks'
+import { useMemo } from 'preact/hooks'
+import type { Expansion } from '../step-expansion'
 import { useBridge } from '../../../hooks/useBridge'
 import { activeTabId } from '../../../signals/tabs'
 import { copyWithFeedback } from '../../../lib/clipboard'
@@ -66,8 +67,10 @@ export function BashToolRender({ input }: { input: BashInput }): JSX.Element {
 // Use-as-input still operate on the full text.
 const MAX_RESULT_RENDER_CHARS = 200_000
 
-export function BashResultRender({ text, isError }: { text: string; isError: boolean }): JSX.Element {
-  const [expanded, setExpanded] = useState(false)
+export function BashResultRender({ id, text, isError, detail }: {
+  id: string; text: string; isError: boolean; detail: Expansion
+}): JSX.Element {
+  const [expanded, setExpanded] = detail
   // Memoise the cap + parse so a scroll/hover re-render doesn't re-split MBs.
   const { renderText, hiddenChars, totalLines, segments } = useMemo(() => {
     const capped = text.length > MAX_RESULT_RENDER_CHARS
@@ -98,7 +101,7 @@ export function BashResultRender({ text, isError }: { text: string; isError: boo
   }
 
   return (
-    <div class={styles.result}>
+    <div id={id} class={styles.result}>
       {hiddenChars > 0 && (
         <div class={styles.note}>
           Output truncated — showing last {Math.round(renderText.length / 1000)}KB of {Math.round(text.length / 1000)}KB. Use Copy / Save for the full output.
@@ -116,7 +119,7 @@ export function BashResultRender({ text, isError }: { text: string; isError: boo
         <BlockAction icon="fa-share-nodes" label="Share" onClick={shareAsMarkdown} disabled={!text} title="Copy as markdown for paste into chat / docs" />
         <BlockAction icon="fa-angles-down" label="Use as input" onClick={useOutputAsInput} disabled={!text} title="Paste this output into the input bar (last 2000 chars)" />
         {totalLines > RESULT_PREVIEW_LINES && (
-          <Button size="compact" variant="ghost" onClick={() => setExpanded(!expanded)} type="button">
+          <Button size="compact" variant="ghost" aria-expanded={expanded} onClick={() => setExpanded(!expanded)} type="button">
             {expanded ? 'Collapse' : `Show all ${totalLines} lines`}
           </Button>
         )}

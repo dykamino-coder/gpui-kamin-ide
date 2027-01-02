@@ -70,6 +70,17 @@ pub(crate) fn release(
     let body = enabled(body).on_release(act);
     focusable(body, key, radius, rgba(p.accent_primary)).into_any_element()
 }
+/// `release` for a button that may appear under the pointer after a click.
+pub(crate) fn first_release(
+    body: Face,
+    key: &str,
+    radius: f32,
+    p: &Palette,
+    act: impl Fn(&mut gpui::Window, &mut gpui::App) + 'static,
+) -> AnyElement {
+    let body = enabled(body).on_first_release(act);
+    focusable(body, key, radius, rgba(p.accent_primary)).into_any_element()
+}
 /// For a strip cell that receives its focus ring after its icon and text,
 /// or an inline affordance whose keyboard target is the containing row.
 pub(crate) fn bind(

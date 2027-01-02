@@ -1,11 +1,14 @@
 import type { JSX } from 'preact'
-import { useState } from 'preact/hooks'
+import { useId } from 'preact/hooks'
+import type { Expansion } from '../step-expansion'
+import { ToolHeader } from '../ToolHeader'
 
 /** An Agent call (a subagent's start) from the history: a card with the name,
  *  the type and the description. A click opens the prompt, which is long and
  *  rarely needed; the live work of an agent is in the Agents panel. */
-export function AgentToolRender({ input }: { input: any }): JSX.Element {
-  const [promptOpen, setPromptOpen] = useState(false)
+export function AgentToolRender({ input, detail }: { input: any; detail: Expansion }): JSX.Element {
+  const [promptOpen, setPromptOpen] = detail
+  const id = useId()
   const name = typeof input?.name === 'string' ? input.name : ''
   const subagentType = typeof input?.subagent_type === 'string' ? input.subagent_type : ''
   const description = typeof input?.description === 'string' ? input.description : ''
@@ -27,15 +30,11 @@ export function AgentToolRender({ input }: { input: any }): JSX.Element {
       {description && <div style="color:var(--text-secondary);font-size:13px">{description}</div>}
       {prompt && (
         <div>
-          <span
-            onClick={(e) => { e.stopPropagation(); setPromptOpen(!promptOpen) }}
-            style="cursor:pointer;color:var(--text-muted);font-size:12.3px;user-select:none"
-          >
-            <i class={`fas fa-chevron-${promptOpen ? 'down' : 'right'}`} style="font-size:12px;margin-right:4px" />
+          <ToolHeader kind="prompt" bodyId={id} expanded={promptOpen} onChange={setPromptOpen}>
             prompt · {prompt.length} chars
-          </span>
+          </ToolHeader>
           {promptOpen && (
-            <div style="white-space:pre-wrap;font-size:13px;line-height:1.55;color:var(--text-secondary);margin-top:6px;max-height:300px;overflow-y:auto;border:1px solid var(--ring-soft);background:var(--bg-raised);border-radius:var(--radius-md);padding:10px 14px">
+            <div id={id} style="white-space:pre-wrap;font-size:13px;line-height:1.55;color:var(--text-secondary);margin-top:6px;max-height:300px;overflow-y:auto;border:1px solid var(--ring-soft);background:var(--bg-raised);border-radius:var(--radius-md);padding:10px 14px">
               {prompt}
             </div>
           )}

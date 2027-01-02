@@ -1,7 +1,8 @@
-import { compactNumber } from '@kamin/bridge-contracts/number-format'
+import { useId } from 'preact/hooks'
 import { resultChars, type ToolResult } from '@kamin/bridge-client/chat-view'
 import type { JSX } from 'preact'
-import { useStepExpansion } from './step-expansion'
+import { useStepExpansion, type Expansion } from './step-expansion'
+import { ResultHeader, ToolHeader } from './ToolHeader'
 import { JsonlToolIcon } from './JsonlToolIcon'
 import { EditToolRender } from './tool-renderers/EditToolRender'
 import { WriteToolRender } from './tool-renderers/WriteToolRender'
@@ -44,10 +45,12 @@ function summarizeToolInput(toolName: string, input: any): string {
     case 'TaskCreate': return input.subject ? truncate(input.subject, 60) : ''
     case 'TaskUpdate': return input.taskId ? `#${input.taskId} → ${input.status || '?'}` : ''
     default: {
-      const keys = Object.keys(input)
-      if (keys.length === 0) return ''
-      const first = input[keys[0]]
-      return typeof first === 'string' ? truncate(first, 50) : ''
+      for (const key in input) {
+        if (!Object.hasOwn(input, key)) continue
+        const first = input[key]
+        return typeof first === 'string' ? truncate(first, 50) : ''
+      }
+      return ''
     }
   }
 }
@@ -63,13 +66,13 @@ interface JsonlToolUseProps {
  *  that get their own body (Edit/MultiEdit with diff, Write with
  *  content, TodoWrite with checklist, Bash with $-prompt) still share
  *  the collapse header + result chrome of JsonlToolUse. */
-function renderToolBody(toolName: string, input: any): JSX.Element {
+function renderToolBody(toolName: string, input: any, detail: Expansion): JSX.Element {
   switch (toolName) {
     case 'Edit':
     case 'MultiEdit':
       return <EditToolRender input={input} />
     case 'Write':
-      return <WriteToolRender input={input} />
+      return <WriteToolRender input={input} detail={detail} />
     case 'TodoWrite':
       return <TodoWriteRender input={input} />
     case 'Bash':
@@ -94,7 +97,7 @@ function renderToolBody(toolName: string, input: any): JSX.Element {
     case 'AskUserQuestion':
       return <AskUserQuestionRender input={input} />
     case 'Agent':
-      return <AgentToolRender input={input} />
+      return <AgentToolRender input={input} detail={detail} />
     default:
       // Keys and values instead of raw JSON: the chat should show no
       // "unknown" blocks.
@@ -102,12 +105,12 @@ function renderToolBody(toolName: string, input: any): JSX.Element {
   }
 }
 
-function renderResultBody(toolName: string, result: ToolResult): JSX.Element {
+function renderResultBody(id: string, toolName: string, result: ToolResult, detail: Expansion): JSX.Element {
   if (typeof result.content === 'string' && (toolName === 'Bash' || toolName === 'PowerShell')) {
-    return <BashResultRender text={result.content} isError={result.isError} />
+    return <BashResultRender id={id} text={result.content} isError={result.isError} detail={detail} />
   }
   return (
-    <div class="result-body" style={result.isError ? 'color:var(--accent-red)' : undefined}>
+    <div id={id} class="result-body" style={result.isError ? 'color:var(--accent-red)' : undefined}>
       <ToolResultBlock block={{ type: 'tool_result', content: result.content, is_error: result.isError, _fullLen: result.fullLen }} opened />
     </div>
   )
@@ -119,13 +122,21 @@ function renderResultBody(toolName: string, result: ToolResult): JSX.Element {
 // summary already shows the command/subject, so a closed block keeps the
 // transcript tidy (the user opens the ones they care about).
 const AUTO_EXPAND_TOOLS = new Set(['Edit', 'MultiEdit', 'Write', 'TodoWrite', 'SendMessage'])
+const HAS_DETAIL = new Set(['Agent', 'Write', 'Bash', 'PowerShell'])
+const RICH_BODY = new Set(['Edit', 'MultiEdit', 'Write', 'TodoWrite', 'Bash', 'PowerShell',
+  'TaskCreate', 'TaskUpdate', 'AskUserQuestion', 'Agent'])
 
 export function JsonlToolUse({ toolName, toolUseId, input, result }: JsonlToolUseProps): JSX.Element {
   // Dispatch key = MCP-stripped short name. Falls through to the raw
   // name if there's no MCP prefix, so built-in tools work unchanged.
   const { short: shortName, server } = parseToolName(toolName)
   const [expanded, setExpanded] = useStepExpansion(`tool-${toolUseId}`, AUTO_EXPAND_TOOLS.has(shortName))
-  const [resultExpanded, setResultExpanded] = useStepExpansion(`result-${toolUseId}`)
+  const [resultExpanded, setResultExpanded] = useStepExpansion(result ? `result-${toolUseId}` : null)
+  // У этих инструментов есть ещё один уровень раскрытия внутри ввода или результата.
+  // Выбор остаётся у шага даже после размонтирования содержимого.
+  const detail = useStepExpansion(HAS_DETAIL.has(shortName) ? `detail-${toolUseId}` : null, false, false)
+  const id = useId()
+  const resultId = id + '-result'
   // ── Streaming-aware placeholders ─────────────────────────────────────
   // Live MITM-proxy stream: input arrives as `input_json_delta` chunks.
   // Until `content_block_stop` we cannot JSON.parse — so the synthesizer
@@ -164,17 +175,13 @@ export function JsonlToolUse({ toolName, toolUseId, input, result }: JsonlToolUs
     )
   }
   const summary = summarizeToolInput(shortName, input)
-  const isSpecialized = shortName === 'Edit' || shortName === 'MultiEdit' || shortName === 'Write'
-    || shortName === 'TodoWrite' || shortName === 'Bash' || shortName === 'PowerShell'
-    || shortName === 'TaskCreate' || shortName === 'TaskUpdate'
-    || shortName === 'AskUserQuestion' || shortName === 'Agent'
 
   return (
     <div
       class={`block-tool-use ${expanded ? 'expanded' : ''}`}
       data-tool-use-id={toolUseId}
     >
-      <div class="tool-header" onClick={() => setExpanded(!expanded)}>
+      <ToolHeader kind="tool" bodyId={id} expanded={expanded} onChange={setExpanded}>
         <span class="tool-icon">
           <JsonlToolIcon toolName={shortName} />
         </span>
@@ -187,26 +194,17 @@ export function JsonlToolUse({ toolName, toolUseId, input, result }: JsonlToolUs
         )}
         {summary && <span class="tool-summary">{summary}</span>}
         {result?.isError && !expanded && <span class="tool-failed">failed</span>}
-        <span class="tool-arrow"><i class="fas fa-chevron-right" /></span>
-      </div>
-      <div class={isSpecialized ? 'tool-body tool-body-rich' : 'tool-body'}>
-        {renderToolBody(shortName, input)}
-      </div>
-      {result && !result.answeredLater && (
+      </ToolHeader>
+      {expanded && (
+        <div id={id} class={RICH_BODY.has(shortName) ? 'tool-body tool-body-rich' : 'tool-body'}>
+          {renderToolBody(shortName, input, detail)}
+        </div>
+      )}
+      {expanded && result && !result.answeredLater && (
         <div class={`tool-result-inline ${resultExpanded ? 'expanded' : ''}`}>
-          <div
-            class="result-header"
-            onClick={() => setResultExpanded(!resultExpanded)}
-          >
-            <span class="result-arrow">
-              <i class={result.isError ? 'fas fa-circle-xmark' : 'fas fa-chevron-right'} style={result.isError ? 'color:var(--accent-red)' : undefined} />
-            </span>
-            {' '}Result{' '}
-            <span style={`color:${result.isError ? 'var(--accent-red)' : 'var(--text-disabled)'};font-size:var(--fs-xs)`}>
-              {compactNumber(result.fullLen ?? resultChars(result.content))} chars
-            </span>
-          </div>
-          {resultExpanded && renderResultBody(shortName, result)}
+          <ResultHeader bodyId={resultId} expanded={resultExpanded} onChange={setResultExpanded}
+            error={result.isError} length={result.fullLen ?? resultChars(result.content)} />
+          {resultExpanded && renderResultBody(resultId, shortName, result, detail)}
         </div>
       )}
     </div>
