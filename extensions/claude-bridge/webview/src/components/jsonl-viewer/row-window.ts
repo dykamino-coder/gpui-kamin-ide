@@ -22,6 +22,8 @@ export interface RowWindow {
   /** Older rows that are held and not drawn. */
   readonly hidden: { current: number }
   readonly drawn: { current: number }
+  /** Rows are here and wait behind the cover for the ones above them (filled-opening.ts). */
+  readonly waiting: { current: boolean }
   /** Set until the enlarged window is on the screen: a burst of scroll events grows it once. */
   readonly growing: { current: boolean }
   /** `fill`: the rows do not reach the end of the screen yet. */
@@ -40,7 +42,7 @@ export function useRowWindow(): RowWindow {
     const growing = { current: false }
     const grow = (rows: number) => setCap((now) => Math.max(now, projected.current) + rows)
     return {
-      setCap, floor, projected, hidden: { current: 0 }, drawn, growing,
+      setCap, floor, projected, hidden: { current: 0 }, drawn, waiting: { current: false }, growing,
       growHeld(fill) {
         growing.current = true
         if (fill) floor.current = Math.max(floor.current, drawn.current + RENDER_CAP_STEP)

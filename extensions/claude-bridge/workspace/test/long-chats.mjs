@@ -5,7 +5,7 @@ export const CHATS = Array.from({ length: 10 }, (_, i) => `chat-${i}`)
 export const ROWS = 4000
 
 /** A host with ten long chats. The page makes their rows, so nothing but the page holds them. */
-function hostOfLongChats({ tabs, config, count, answer, browser, notes, failed }) {
+function hostOfLongChats({ tabs, config, count, answer, browser, notes, tail, failed }) {
   const answerOf = answer && new Function(`return (${answer})`)()
   // Four rows a turn: a question, a call, its result, an answer. The first
   // guess of their heights is far from the real ones, which is what moves the view.
@@ -22,7 +22,7 @@ function hostOfLongChats({ tabs, config, count, answer, browser, notes, failed }
     'tabs:restore-state': [], 'session:get-saved': [], 'layout:get': {}, 'skills:list': [], 'mcp:status': [], 'hooks:list-pending-plugin-approvals': [],
     'base-prompt:get': '', 'notifications:get': {}, 'terminal:get-prefs': {}, 'view:start': { config, tabs, persisted: [], activeTabId: tabs[0].id } }
   const event = (channel, ...args) => window.postMessage({ kind: 'event', channel, args }, '*')
-  const replay = (tab, first = notes ? count : 0) => {
+  const replay = (tab, first = notes ? count - tail : 0) => {
     // In batches, as a host sends them: the rows on the screen are replaced as they come.
     for (let from = first; from < count + notes; from += 500) event('jsonl-entries', tab, Array.from({ length: Math.min(500, count + notes - from) }, (_, i) => row(tab, from + i)))
     event('jsonl-status', tab, { status: 'watching', replayComplete: true })
@@ -58,7 +58,7 @@ function hostOfLongChats({ tabs, config, count, answer, browser, notes, failed }
     if (kind === 'invoke') queueMicrotask(() => window.postMessage({ kind: 'invoke-reply', id, generation, ok: true, result: replies[channel] ?? null }, '*'))
     if (channel === 'tab:switch') setTimeout(event, 0, 'tab:switched', args[0])
     if (channel === 'jsonl:request-replay') setTimeout(replay, 20, args[0])
-    if (channel === 'jsonl:load-older') setTimeout(older, 200, ...args)
+    if (channel === 'jsonl:load-older') setTimeout(older, window.__olderAfter ?? 200, ...args)
   } })
 }
 
@@ -74,7 +74,7 @@ export function watchFrames() {
     const { top, bottom } = host.getBoundingClientRect()
     const seen = [...rows].map(row => [row.dataset.rowKey, row.getBoundingClientRect()]).filter(([, box]) => box.bottom > top && box.top < bottom)
     window.__frames.push({ seen: Object.fromEntries(seen.map(([key, box]) => [key, Math.round(box.top)])), chat: rows[0]?.dataset.rowKey.match(/chat-\d+/)[0], last: rows[rows.length - 1]?.dataset.rowKey, text: rows.length ? '' : host.textContent.trim(),
-      gap: Math.round(host.scrollHeight - host.scrollTop - host.clientHeight), mark: mark ? Math.round(mark.getBoundingClientRect().top) : null })
+      empty: Math.round(bottom - Math.max(top, ...seen.map(([, box]) => box.bottom))), gap: Math.round(host.scrollHeight - host.scrollTop - host.clientHeight), mark: mark ? Math.round(mark.getBoundingClientRect().top) : null })
   }
   const frame = () => {
     observer?.disconnect()
@@ -87,8 +87,8 @@ export function watchFrames() {
 
 /** `answer`: the text of the answer of a turn. `browser`: the page of the browser host, which asks for snapshots.
  *  `failed`: every turn ends with the card of an error.
- *  `notes`: that many rows that draw nothing end each chat, and are all the host sends: the rest is paged in. */
-export async function openChats(t, { answer, browser: browserHost, notes = 0, failed = false } = {}, ...scripts) {
+ *  `notes`: that many rows that draw nothing end each chat, and are all the host sends with the `tail` rows before them: the rest is paged in. */
+export async function openChats(t, { answer, browser: browserHost, notes = 0, tail = 0, failed = false } = {}, ...scripts) {
   const server = await serveShippedPage()
   t.after(() => new Promise(done => server.close(done)))
   const browser = await chromium.launch()
@@ -97,7 +97,7 @@ export async function openChats(t, { answer, browser: browserHost, notes = 0, fa
   page.setDefaultTimeout(8000)
   const config = { serverUrl: 'ws://fixture.invalid', token: '[fixture]', cwd: '/workspace' }
   const tabs = CHATS.map(id => ({ id, status: 'connected', engine: 'claude', cwd: '/workspace', sessionTitle: id, conversationId: `conversation-${id}` }))
-  await page.addInitScript(hostOfLongChats, { tabs, config, count: ROWS, answer: answer?.toString(), browser: !!browserHost, notes, failed })
+  await page.addInitScript(hostOfLongChats, { tabs, config, count: ROWS, answer: answer?.toString(), browser: !!browserHost, notes, tail, failed })
   for (const script of scripts) await page.addInitScript(script)
   await page.goto(`http://127.0.0.1:${server.address().port}`)
   const last = id => page.locator(`.chat-panel [data-row-key="${id}-${ROWS - 1}"]`)
