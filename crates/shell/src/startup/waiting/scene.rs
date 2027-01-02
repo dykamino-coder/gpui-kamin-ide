@@ -119,6 +119,12 @@ impl Scene {
         self.drawn.is_some()
     }
 
+    /// The compositor has the picture: a window shown before that is empty.
+    pub(super) fn taken(&self) -> Result<()> {
+        // SAFETY: a plain call. It waits for a frame, on the thread of this window.
+        unsafe { self.device.WaitForCommitCompletion() }
+    }
+
     pub(super) fn commit(&self) -> Result<()> {
         (self.drawn.as_ref()).map_or(Ok(()), |(_, tree)| tree.commit())
     }

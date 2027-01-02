@@ -79,7 +79,8 @@ pub(super) fn run(wait: impl FnOnce() -> bool, over: impl Fn() -> bool) {
             // The stage may be another one since the words were written.
             scene(|scene| {
                 scene.began = shown;
-                scene.say()
+                scene.say()?;
+                scene.taken()
             });
             cloak(hwnd, false);
             crate::web::startup_log("[start] ring shown".into());
