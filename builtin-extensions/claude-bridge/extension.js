@@ -7534,7 +7534,7 @@ async function exportTranscripts(http2, token, sink, report2) {
   const headers = { Authorization: "Bearer " + token };
   const listed = await http2.call("dashboard.transcripts", { headers }).catch(() => ({ ok: false, status: 0, data: null }));
   if (!listed.ok) return { success: false, error: "List failed (HTTP " + listed.status + ")" };
-  const items2 = listed.data?.transcripts;
+  const { transcripts: items2, unread: unread2 } = listed.data ?? {};
   if (!Array.isArray(items2)) return { success: false, error: "Invalid transcript list" };
   const seen = /* @__PURE__ */ new Set();
   const errors = [];
@@ -7553,7 +7553,9 @@ async function exportTranscripts(http2, token, sink, report2) {
     else done += 1;
     report2({ ...state, fileIndex: fileIndex + 1 });
   }
-  return errors.length ? { success: false, count: done, error: errors.length + "/" + items2.length + " failed: " + errors.slice(0, 3).join("; ") } : { success: true, count: done };
+  const problems = errors.length ? [errors.length + "/" + items2.length + " failed: " + errors.slice(0, 3).join("; ")] : [];
+  if (unread2) problems.push("Some conversations may be missing: the server could not read " + unread2 + " of its folders or files");
+  return problems.length ? { success: false, count: done, error: problems.join(". ") } : { success: true, count: done };
 }
 async function exportOne(state, ranges, sink) {
   let finished3 = false;
@@ -77041,6 +77043,7 @@ function chatCommands(info, skills2 = []) {
     }))
   ];
 }
+var PROMPTS = new Set(BRIDGE_PROMPT_COMMANDS.map(({ name }) => name));
 function sessionHelp(commands10) {
   return [
     "Conversation commands",
