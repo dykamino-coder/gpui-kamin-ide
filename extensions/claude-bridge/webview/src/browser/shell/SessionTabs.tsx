@@ -19,6 +19,21 @@ function dropTab(id: string, strip: HTMLElement, x: number): void {
   if (beside) moveTopTab(id, beside, !next)
 }
 
+function forgetSleeping(id: string): void {
+  ghostPinnedTabs.value = ghostPinnedTabs.value.filter(pin => pin.id !== id)
+  scheduleSaveTabsState()
+}
+
+/** The sign tells what becomes of the tab: a plug leaves a pinned one asleep in
+ *  the strip, a cross takes it away. */
+function CloseTab({ id }: { id: string }) {
+  const pinned = pinnedTabs.value.has(id)
+  const label = pinned ? 'Disconnect (the pinned tab stays)' : 'Close tab'
+  return <Button size="bare" aria-label={label} title={label} onClick={e => { e.stopPropagation(); closeSession(id) }}>
+    <i class={'fas ' + (pinned ? 'fa-unplug' : 'fa-xmark')} />
+  </Button>
+}
+
 export function SessionTabs({ onOpen }: { onOpen?: () => void }) {
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null)
   const opener = useRef<HTMLElement | null>(null)
@@ -43,11 +58,15 @@ export function SessionTabs({ onOpen }: { onOpen?: () => void }) {
         dropTab(id, e.currentTarget, e.clientX)
       }}
       onWheel={e => { if (!e.deltaX) e.currentTarget.scrollLeft += e.deltaY }}>
-      {ghostPinnedTabs.value.map(g => <Button size="bare" class="ws-session-tab sleeping" role="tab" aria-selected="false" key={'ghost-' + g.id}
+      {ghostPinnedTabs.value.map(g => <div class="ws-session-tab sleeping" role="tab" aria-selected="false" tabIndex={0} key={'ghost-' + g.id}
         title={g.cwd} onClick={() => void wakeSession(g)}
-        onContextMenu={e => { e.preventDefault(); ghostPinnedTabs.value = ghostPinnedTabs.value.filter(p => p.id !== g.id); scheduleSaveTabsState() }}>
+        onKeyDown={e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); void wakeSession(g) } }}
+        onContextMenu={e => { e.preventDefault(); forgetSleeping(g.id) }}>
         <ChatMark chat={g} pinned /><span>{sessionNames.value.get(g.id)}</span>
-      </Button>)}
+        {/* It stands where the plug was: a double click there must not cost the pin. */}
+        <Button size="bare" aria-label="Unpin and close tab" title="Unpin and close tab"
+          onClick={e => { e.stopPropagation(); if (e.detail <= 1) forgetSleeping(g.id) }}><i class="fas fa-xmark" /></Button>
+      </div>)}
       {list.map(tab => <div key={tab.id} class={'ws-session-tab' + (active === tab.id ? ' selected' : '')}
         role="tab" aria-selected={active === tab.id} tabIndex={0} data-tab-id={tab.id} title={tab.cwd}
         draggable onDragStart={e => { e.dataTransfer?.setData('application/x-workspace-session', tab.id) }}
@@ -63,7 +82,7 @@ export function SessionTabs({ onOpen }: { onOpen?: () => void }) {
           <ChatMark chat={tab} pinned={pinnedTabs.value.has(tab.id)} />
         </Button>
         <span>{sessionNames.value.get(tab.id)}</span>
-        <Button size="bare" aria-label="Close tab" onClick={e => { e.stopPropagation(); closeSession(tab.id) }}><i class="fas fa-xmark" /></Button>
+        <CloseTab id={tab.id} />
       </div>)}
     </div>
     <Button size="bare" class="ws-icon ws-new-tab" aria-label="New session" title="New session" onClick={() => void newSession(false)}><i class="fas fa-plus" /></Button>

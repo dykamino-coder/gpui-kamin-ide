@@ -18,7 +18,6 @@ pub(crate) struct Space {
 struct Demand {
     name: f32,
     suffix: f32,
-    plug: bool,
 }
 
 fn demand(tab: &Session, names: &TabNames<'_>, mut measure: impl FnMut(&str) -> f32) -> Demand {
@@ -28,7 +27,6 @@ fn demand(tab: &Session, names: &TabNames<'_>, mut measure: impl FnMut(&str) -> 
         suffix: title
             .folder
             .map_or(0., |folder| measure(&format!(" · {folder}"))),
-        plug: tab.open,
     }
 }
 
@@ -67,29 +65,31 @@ fn measured(
     distribute(row, &titles)
 }
 
+/// What a tab has besides its title, at the tightest.
+const CHROME: f32 = MIN_CHROME + RESERVED - MAX_PULL;
+
 fn distribute(row: f32, titles: &[Demand]) -> Vec<Space> {
     if titles.is_empty() {
         return Vec::new();
     }
     let budget = row.floor() - titles.len() as f32 * CHIP_GAP;
     // Compute minimums, not preferred spacing. Insets restore the full
-    // gap whenever the measured title fits. A single awake chat should
-    // not steal those pixels from its sleeping neighbours.
-    let chrome = |t: &Demand| MIN_CHROME + if t.plug { RESERVED - MAX_PULL } else { 0. };
-    let names = titles.iter().map(|t| chrome(t) + t.name).sum::<f32>();
+    // gap whenever the measured title fits. Every tab has its button, so a
+    // chat that falls asleep moves nothing.
+    let names = titles.iter().map(|t| CHROME + t.name).sum::<f32>();
     let labels = names + titles.iter().map(|t| t.suffix).sum::<f32>();
     // A common level, limited by each title's needs. When all labels
     // fit, spare space restores equal tabs (up to their normal width).
     // Otherwise sacrifice the folder suffix before any chat name.
     let bounds = |t: &Demand| {
-        let name = chrome(t) + t.name;
+        let name = CHROME + t.name;
         let label = name + t.suffix;
         if budget >= labels {
             (label, CHIP_W.max(label))
         } else if budget >= names {
             (name, label)
         } else {
-            (chrome(t), name)
+            (CHROME, name)
         }
     };
     let width = |t: &Demand, level: f32| {
@@ -166,7 +166,6 @@ mod tests {
         let mut tabs = [Demand {
             name: 65.,
             suffix: 0.,
-            plug: true,
         }; 8];
         tabs[0].suffix = 45.;
         tabs[1].suffix = 49.;
@@ -174,7 +173,7 @@ mod tests {
         let widths = distribute(budget, &tabs);
         assert!(widths.iter().map(|w| w.width + CHIP_GAP).sum::<f32>() <= budget);
         for w in widths {
-            assert!(w.width >= MIN_CHROME + w.text + RESERVED - MAX_PULL);
+            assert!(w.width >= CHROME + w.text);
         }
     }
 
@@ -183,17 +182,14 @@ mod tests {
         let mut tabs = [Demand {
             name: 72.,
             suffix: 240.,
-            plug: false,
         }; 8];
-        tabs[1].plug = true;
         tabs[3].suffix = 0.;
         let widths = distribute((CHIP_MIN_W + CHIP_GAP) * 8., &tabs);
         for (tab, w) in tabs.iter().zip(&widths) {
-            let available = w.width - MIN_CHROME - if tab.plug { RESERVED - MAX_PULL } else { 0. };
-            assert!(available >= tab.name);
+            assert!(w.width - CHROME >= tab.name);
         }
         assert!((widths[0].width - widths[1].width).abs() <= 1.);
-        assert_eq!(widths[3].width, MIN_CHROME + tabs[3].name);
+        assert_eq!(widths[3].width, CHROME + tabs[3].name);
     }
 
     #[test]
@@ -201,21 +197,14 @@ mod tests {
         for count in 1..=20 {
             for extra in [0., 1.5, 50., 999.] {
                 let row = count as f32 * (CHIP_MIN_W + CHIP_GAP) + extra;
-                for plug in [false, true] {
-                    let mut tabs = vec![
-                        Demand {
-                            name: 65.,
-                            suffix: 0.,
-                            plug: false
-                        };
-                        count
-                    ];
-                    tabs[0].plug = plug;
-                    let widths = distribute(row, &tabs);
-                    let base = widths[0].width;
-                    assert!(widths[1..].iter().all(|w| (base - w.width).abs() <= 1.));
-                    assert!(widths.iter().map(|w| w.width + CHIP_GAP).sum::<f32>() <= row);
-                }
+                let tab = Demand {
+                    name: 65.,
+                    suffix: 0.,
+                };
+                let widths = distribute(row, &vec![tab; count]);
+                let base = widths[0].width;
+                assert!(widths[1..].iter().all(|w| (base - w.width).abs() <= 1.));
+                assert!(widths.iter().map(|w| w.width + CHIP_GAP).sum::<f32>() <= row);
             }
         }
     }
