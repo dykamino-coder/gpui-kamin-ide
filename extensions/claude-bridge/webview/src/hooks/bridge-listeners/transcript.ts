@@ -18,7 +18,7 @@ import {
 import { setSegmentIndex, dropSegmentIndex, segmentIndexByTab, type SegmentIndex } from '../../signals/all-segments'
 import { setReplayProgress } from '../../signals/replay-progress'
 import { heldForReplacement, noteReplacementStatus } from '../../signals/transcript-replacement'
-import { touchTab } from '../../signals/jsonl-eviction'
+import { rowsArrived } from '../../signals/jsonl-eviction'
 import { settleSegmentNav } from '../../signals/segment-nav'
 import { projectTabTasks } from '../../signals/jsonl-project'
 import { acceptToolUsage, recordToolUsage, resetToolUsage } from '../../signals/tool-usage'
@@ -85,7 +85,7 @@ export function listenToTranscript(
     if (tools) recordToolUsage(tabId, entries)
     // Keeps a background tab that's mid-response at the top of the recency
     // order, so memory eviction takes the genuinely idle ones first.
-    touchTab(tabId)
+    rowsArrived(tabId, entries.length)
     // Agent-tree parsing only where the tree/tiles actually render (chat +
     // Agents section). On console/plan/todos it built a tree nobody shows —
     // pure waste, and it walked `entries` (the FULL batch, not the slim slice).
