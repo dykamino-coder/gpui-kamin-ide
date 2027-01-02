@@ -50,7 +50,14 @@ impl Retained {
                     };
                     replay
                         .and_then(boxes)
-                        .inspect_err(|miss| self.slot.missed(*miss))
+                        .inspect_err(|miss| {
+                            self.slot.missed(*miss);
+                            if matches!(miss, FrameMiss::Scroll(gpui::ScrollRefusal::Interest)) {
+                                self.builder
+                                    .distant
+                                    .set(std::mem::take(&mut record.distant));
+                            }
+                        })
                         .ok()
                 });
                 if let Some(Some(replay)) = replay {
@@ -167,6 +174,11 @@ impl Retained {
             });
             record.layered = layered;
             record.layer = self.builder.store.layer_version();
+            record.distant = self
+                .flow
+                .as_ref()
+                .map(|flow| flow.scroll.finish())
+                .unwrap_or_default();
             if let Some(flow) = &self.flow {
                 flow.finish();
             }

@@ -9,6 +9,7 @@ use std::rc::Rc;
 
 /// The frame build the element runs itself when the replay did not fit.
 pub(super) struct Builder {
+    pub(super) distant: Cell<crate::layout::reuse::scroll::Snapshots>,
     pub(super) state: Rc<DocState>,
     pub(super) nodes: Rc<Vec<Node>>,
     /// The number of tree `nodes` (`Document::tree`).
@@ -86,6 +87,19 @@ impl Builder {
                 .set(Some(crate::layout::reuse::Counters::read(&self.opts.cx))),
         }
         let flow = FlowReuse::new(self.store.clone(), &self.nodes, allow, drawn, again, hover);
+        if let (Some(flow), Some(root)) = (&flow, &self.state.root_scroll) {
+            let previous = if allow && !again {
+                self.distant.take()
+            } else {
+                Default::default()
+            };
+            flow.scroll.begin(
+                &root.handle,
+                previous,
+                self.state.scrolling.margin(),
+                &self.nodes,
+            );
+        }
         let mut opts = self.opts.clone();
         opts.cx.contracts.reuse = flow.clone();
         let tree = div()

@@ -51,6 +51,7 @@ fn profile(counters: &kamin_html::work::Snapshot) -> Value {
             Counter::FloatChildBuilds,
             Counter::FloatChildrenCulled,
             Counter::FarSubtreesCulled,
+            Counter::ScrollLeavesReused,
             Counter::FarRefusedOutside,
             Counter::FarRefusedScrollport,
             Counter::FarRefusedLines,

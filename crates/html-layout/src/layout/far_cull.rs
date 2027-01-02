@@ -97,6 +97,7 @@ pub fn owner(e: &Element, c: &Computed, cx: &super::cx::LayoutCx) -> Option<gpui
         cx.scroll.sticky.as_ref(),
     );
     let id = e.node_id;
+    let snapshots = cx.contracts.reuse.as_ref().and_then(|r| r.scroll.capture());
     Some(Box::new(move |rect, layout, window| {
         use super::fragment::line_admission::Lines;
         if record.scrollport() {
@@ -106,6 +107,9 @@ pub fn owner(e: &Element, c: &Computed, cx: &super::cx::LayoutCx) -> Option<gpui
         if window.render_context::<Lines>().is_some() {
             crate::work::add!(FarRefusedLines, 1);
             return None;
+        }
+        if let Some(capture) = snapshots {
+            capture.culled(id, layout, rect, window);
         }
         record.keep(rect);
         // A block record in the making learns the subtree's lines from layout.

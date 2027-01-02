@@ -79,6 +79,7 @@ impl Inputs {
 
 #[derive(Default)]
 pub(super) struct Record {
+    pub(super) distant: crate::layout::reuse::scroll::Snapshots,
     /// One embedding snapshot per live element, preserved across DOM generations.
     pub(super) placement: Option<super::placement::Placement>,
     pub(super) inputs: Option<Rc<Inputs>>,

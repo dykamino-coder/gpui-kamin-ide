@@ -47,6 +47,7 @@ vocabulary!(Counter {
     FloatChildBuilds => "float_child_builds",
     FloatChildrenCulled => "float_children_culled",
     FarSubtreesCulled => "far_subtrees_culled",
+    ScrollLeavesReused => "scroll_leaves_reused",
     FarRefusedOutside => "far_refused_outside",
     FarRefusedScrollport => "far_refused_scrollport",
     FarRefusedLines => "far_refused_lines",

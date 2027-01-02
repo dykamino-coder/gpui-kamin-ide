@@ -107,13 +107,16 @@ impl Document {
                             }
                             _ => Err(super::record::FrameMiss::Resources.noted()),
                         };
-                        let replay = replay
-                            .inspect_err(|miss| self.retained.missed(*miss))
-                            .is_ok();
-                        if replay {
-                            return;
-                        }
+                        let Err(miss) = replay else { return };
+                        self.retained.missed(miss);
                         let mut builder = self.frame_builder(opts, &Some(key.clone()));
+                        // Only a coverage miss passed all frame input checks.
+                        if matches!(
+                            miss,
+                            super::record::FrameMiss::Scroll(gpui::ScrollRefusal::Interest)
+                        ) {
+                            builder.distant.set(std::mem::take(&mut record.distant));
+                        }
                         builder.phases = self.frame_attempt(opts, true);
                         let before = window.next_frame_callback_count();
                         let (tree, flow, layout_inputs) =
@@ -178,6 +181,7 @@ impl Document {
         key: &Option<FrameKey>,
     ) -> Builder {
         Builder {
+            distant: Default::default(),
             state: self.state.clone(),
             nodes: self.nodes.clone(),
             tree: self.tree,

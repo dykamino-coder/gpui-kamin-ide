@@ -86,7 +86,20 @@ impl Element for ScrollArea {
             });
         }
         let paint_bounds = self.paint_bounds(bounds, child.3, window);
-        child.5.recorded(window.scroll_interest_margin());
+        let mut margin = window.scroll_interest_margin();
+        if self.root.is_some() && margin > gpui::px(0.) {
+            // At either end of a long document some of the two-sided
+            // prepaint budget is unreachable. Spend it on the other side
+            // instead. Descendant scroll nodes need the same coverage.
+            let range = window.layout_content_size_unrounded(child.3).height
+                - window.layout_size_unrounded(child.3).height;
+            if range > margin * 2. {
+                let y = -child.1.offset().y;
+                let nearer = y.min(range - y).max(gpui::px(0.));
+                margin += (margin - nearer).max(gpui::px(0.));
+            }
+        }
+        child.5.recorded(margin);
         if let (Some(parent), Some(tree)) = (&self.parent_extent, self.tree.as_deref()) {
             parent.record_border_box(
                 tree.node_id,
@@ -128,7 +141,7 @@ impl Element for ScrollArea {
             // HTML paint snaps final edges, rather than snapping the offset
             // separately from each descendant's layout box.
             window.with_exact_element_offset(gpui::point(gpui::px(0.0), gpui::px(0.0)), |window| {
-                child.0.prepaint(window, cx)
+                window.with_scroll_interest_margin(margin, |window| child.0.prepaint(window, cx))
             });
         }
         if let Some(tree) = self.tree.as_deref()

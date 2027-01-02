@@ -167,6 +167,17 @@ pub(super) async fn blocks_flow(
                 flow.built(n);
                 continue;
             }
+            let distant = opts.cx.contracts.reuse.as_ref().and_then(|r| {
+                r.scroll
+                    .block(e, opts, out.len(), edge || under_tf || ordered_context)
+            });
+            if let Some(el) = distant.as_ref().and_then(|block| block.replay(opts)) {
+                out.push(el);
+                if let Some(flow) = &reuse {
+                    flow.built(n);
+                }
+                continue;
+            }
             let mark = reuse.as_ref().map(|flow| flow.mark(e, opts, out.len()));
             let tracked = reuse
                 .as_ref()
@@ -185,6 +196,9 @@ pub(super) async fn blocks_flow(
                 &mut out,
             )
             .await;
+            if let Some(block) = distant {
+                block.record(opts, &mut out);
+            }
             if let (Some(flow), Some(mark)) = (&reuse, mark) {
                 flow.give_back(&mark, opts);
                 flow.record(e, edge, mark, opts, &mut out);

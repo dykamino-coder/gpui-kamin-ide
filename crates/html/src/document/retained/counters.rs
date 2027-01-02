@@ -80,6 +80,11 @@ impl Document {
         self.reuse.stats.get().far
     }
 
+    #[cfg(test)]
+    pub(crate) fn scroll_leaves(&self) -> u64 {
+        self.reuse.stats.get().scroll_leaves
+    }
+
     /// The kid work of the band hosts (`layout::float::BandWork`).
     #[cfg(test)]
     pub(crate) fn band_work(&self) -> &crate::layout::float::BandWork {

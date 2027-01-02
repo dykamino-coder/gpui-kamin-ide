@@ -21,6 +21,8 @@ pub struct ReuseStats {
     /// Far blocks laid out from their kept layout subtree without a build
     /// (`far`).
     pub far: u64,
+    /// Distant blocks that needed no build on a scroll interest miss.
+    pub scroll_leaves: u64,
     /// Elements of box contents replayed at any depth (`content`), apart
     /// from the root flow's blocks.
     pub contents: u64,

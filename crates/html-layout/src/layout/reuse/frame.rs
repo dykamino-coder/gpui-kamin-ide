@@ -13,9 +13,8 @@ impl FlowReuse {
     /// поддеревом раскладки проверяются тоже (`validate_replays`).
     pub fn validate(&self, window: &mut Window) -> bool {
         let scale = window.scale_factor();
-        // Past the screen by the interest margin of a document under its root
-        // scroller: a scrolled replay may show what is recorded there.
-        let margin = window.scroll_interest_margin();
+        // A scrolled replay can show the root's whole prepaint region.
+        let margin = window.scroll_interest_margin().max(self.scroll.margin());
         let mask = window.content_mask().bounds;
         let screen_mask = mask.dilate(margin);
         let screen = Bounds {
@@ -111,7 +110,7 @@ impl FlowReuse {
         let mut all = self.store.refused.take();
         all.extend(refused);
         self.store.refused.set(all);
-        self.validate_replays(window) && ok
+        self.validate_replays(window) && ok && self.scroll.valid(window)
     }
 
     /// После краски дерева: записи устоявшихся блоков этого кадра завершаются
@@ -182,6 +181,7 @@ impl FlowReuse {
         stats.recorded += recorded;
         stats.skipped += skipped;
         stats.replayed += replayed;
+        stats.scroll_leaves += self.scroll.reused();
         self.store.stats.set(stats);
     }
 
