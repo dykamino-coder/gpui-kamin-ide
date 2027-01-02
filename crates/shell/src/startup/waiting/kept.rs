@@ -6,10 +6,13 @@ use super::ring::layer::Layer;
 use std::sync::mpsc::Receiver;
 use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
+use windows::Win32::Graphics::Direct3D11::ID3D11Device;
 
 pub(super) struct Kept {
     /// When it came up; `None` while nobody has seen it.
     pub(super) began: Option<Instant>,
+    /// The pictures of both windows are made with it.
+    pub(super) d3d: ID3D11Device,
     pub(super) stand: Stand,
     /// Behind the ring: the ground of the window and the cross.
     pub(super) behind: [Layer; 2],
@@ -87,6 +90,7 @@ mod tests {
         };
         Kept {
             began: None,
+            d3d: crate::startup::waiting::scene::software().unwrap(),
             stand,
             behind: [stand.ground(), stand.cross()],
             loads: stand.state(false),

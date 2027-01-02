@@ -80,6 +80,7 @@ pub(super) fn run(wait: impl FnOnce() -> bool, over: impl Fn() -> bool) {
                 scene.began = shown;
                 scene.say()
             });
+            super::heard::UP.store(super::moves(), Ordering::Relaxed);
             cloak(hwnd, false);
             crate::web::startup_log("[start] ring shown".into());
             SetTimer(Some(hwnd), LONG, 4000, None);

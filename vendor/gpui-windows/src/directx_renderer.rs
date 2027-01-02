@@ -788,7 +788,6 @@ impl DirectXRenderer {
         let tree = self.direct_composition.as_ref()?;
         Some(crate::Composition {
             device: tree.comp_device.clone(),
-            d3d: self.devices.as_ref()?.device.clone(),
             root: tree.comp_root.clone(),
             content: tree.comp_visual.clone(),
             size,

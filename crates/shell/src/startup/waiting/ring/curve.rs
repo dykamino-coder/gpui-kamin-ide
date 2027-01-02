@@ -26,16 +26,6 @@ impl Curves<'_> {
         Ok(it)
     }
 
-    /// To and fro between two values, `seconds` there and back.
-    pub(super) fn sway(&self, from: f32, to: f32, seconds: f32) -> Result<IDCompositionAnimation> {
-        let it = self.animation()?;
-        let phase = (self.since / f64::from(seconds)).fract() as f32 * 360.0 - 90.0;
-        let (middle, half) = ((from + to) / 2.0, (to - from) / 2.0);
-        // SAFETY: as above.
-        unsafe { it.AddSinusoidal(0.0, middle, half, 1.0 / seconds, phase)? };
-        Ok(it)
-    }
-
     /// Once from one value to another, slower and slower. `begin` and `lasts` are
     /// seconds from the first picture.
     pub(super) fn ease(

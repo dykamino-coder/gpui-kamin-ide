@@ -3,14 +3,14 @@
 //! ring stays, where the chat is to come, and answers when it is there.
 
 use super::{
+    heard::{ENOUGH, HEARS, THERE, UP},
     kept,
     place::{moved, notices, place, spot},
     ring::{art::State, tree::Tree},
 };
-use crate::host::webview_documents::CHAT_VIEW_ID;
 use crate::root::RootView;
-use gpui::{AsyncApp, Entity, IntoElement, prelude::*};
-use std::sync::atomic::{AtomicBool, Ordering};
+use gpui::{AsyncApp, Entity};
+use std::sync::atomic::Ordering;
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 use windows::Win32::Graphics::DirectComposition::{IDCompositionDevice, IDCompositionVisual};
@@ -21,40 +21,6 @@ const PATIENCE: Duration = Duration::from_secs(3);
 const ADDRESS: Duration = Duration::from_millis(400);
 /// The compositor has taken what was given to it a frame ago.
 const FRAME: Duration = Duration::from_millis(17);
-
-/// The ring is over the window.
-static UP: AtomicBool = AtomicBool::new(false);
-/// The chat is on its page and takes letters, or there is none to wait for.
-static THERE: AtomicBool = AtomicBool::new(false);
-/// The person is doing something: a menu may open below it.
-static ENOUGH: AtomicBool = AtomicBool::new(false);
-
-pub(crate) fn chat_is_there() {
-    THERE.store(true, Ordering::Relaxed);
-}
-
-/// Whether the ring stands for the sign of the wait for this page.
-pub(crate) fn stands_for(view: &str) -> bool {
-    UP.load(Ordering::Relaxed) && (view.starts_with(CHAT_VIEW_ID) || view == "claudeBridge")
-}
-
-/// Hears a press anywhere in the window, and takes nothing of it.
-pub(crate) fn listener() -> Option<impl IntoElement> {
-    UP.load(Ordering::Relaxed).then(|| {
-        gpui::canvas(
-            |_, _, _| {},
-            |_, (), window, _| {
-                window.on_mouse_event(|_: &gpui::MouseDownEvent, phase, _, _| {
-                    if phase == gpui::DispatchPhase::Capture {
-                        ENOUGH.store(true, Ordering::Relaxed);
-                    }
-                });
-            },
-        )
-        .absolute()
-        .inset_0()
-    })
-}
 
 /// Whether the ring goes now, and if so whether with the green answer.
 fn goes(there: bool, disturbed: bool, waited: Duration) -> Option<bool> {
@@ -89,7 +55,7 @@ impl Cover {
             let moves = super::moves();
             let mut tree = Tree::new(
                 device,
-                &to.d3d,
+                &kept.d3d,
                 size,
                 &kept.behind,
                 &kept.loads,
@@ -130,6 +96,21 @@ impl Cover {
 
     /// Opens the window, waits for the chat in its panel, and goes.
     pub(super) async fn go(
+        self,
+        first: gpui_windows::FirstFrame,
+        root: Entity<RootView>,
+        cx: &mut AsyncApp,
+    ) {
+        let device = self.device.clone();
+        self.stay(first, root, cx).await;
+        // The compositor lets go of the pictures, and with them of the software
+        // that made them, only at the commit after the one that took them away.
+        cx.background_executor().timer(FRAME * 3).await;
+        // SAFETY: a plain call. With a lost device there is nothing to let go.
+        let _ = unsafe { device.Commit() };
+    }
+
+    async fn stay(
         mut self,
         first: gpui_windows::FirstFrame,
         root: Entity<RootView>,
@@ -149,8 +130,11 @@ impl Cover {
                 }
             })
         });
+        // The first picture knows of the ring, unless that came up after it.
         UP.store(true, Ordering::Relaxed);
-        root.update(cx, |_, cx| cx.notify());
+        if !HEARS.load(Ordering::Relaxed) {
+            root.update(cx, |_, cx| cx.notify());
+        }
         let mut open = self.tree.open().is_ok();
         let (mut at, mut ring, mut line, mut green) = (None, None, None, false);
         let ready = loop {

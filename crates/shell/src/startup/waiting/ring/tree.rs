@@ -10,6 +10,7 @@ use windows::core::{Interface as _, Result};
 
 pub(crate) struct Tree {
     pub(super) device: IDCompositionDevice,
+    pub(super) surfaces: IDCompositionSurfaceFactory,
     pub(super) context: ID3D11DeviceContext,
     pub(crate) root: IDCompositionVisual,
     pub(super) whole: IDCompositionEffectGroup,
@@ -43,7 +44,8 @@ pub(super) const SIGN: usize = 4;
 const LIGHTS: f64 = 0.5;
 
 impl Tree {
-    /// `since`: seconds since the first picture of this launch.
+    /// The pictures are made with `d3d` and gone with the tree. `since`: seconds
+    /// since the first picture of this launch.
     pub(crate) fn new(
         device: &IDCompositionDevice,
         d3d: &ID3D11Device,
@@ -81,6 +83,7 @@ impl Tree {
             }
             let mut it = Self {
                 device: device.clone(),
+                surfaces: (device.cast::<IDCompositionDevice2>()?).CreateSurfaceFactory(d3d)?,
                 context: d3d.GetImmediateContext()?,
                 root,
                 whole,
@@ -98,7 +101,8 @@ impl Tree {
                 moves,
             };
             let [ground, cross] = behind;
-            it.ground(&back, ground, since)?;
+            // It is still: one that moves is a whole window for every frame.
+            over(&back, &it.soft(ground, Vec::new())?)?;
             over(&back, &it.still(cross)?)?;
             it.loads = it.state(state, since, None)?;
             Ok(it)

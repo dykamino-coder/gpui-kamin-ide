@@ -4,7 +4,6 @@
 
 use super::*;
 use std::cell::OnceCell;
-use windows::Win32::Graphics::Direct3D11::ID3D11Device;
 use windows::Win32::Graphics::DirectComposition::{IDCompositionDevice, IDCompositionVisual};
 
 type Target = OnceCell<Weak<WindowsWindowInner>>;
@@ -61,10 +60,10 @@ impl LaunchPlacement {
 }
 
 /// The picture of a window as the compositor has it. Something can be laid over
-/// `content` under `root`, and is committed by who lays it.
+/// `content` under `root`, and is committed by who lays it. Its pictures belong
+/// to a device of their own: what that of the window has taken it never gives back.
 pub struct Composition {
     pub device: IDCompositionDevice,
-    pub d3d: ID3D11Device,
     pub root: IDCompositionVisual,
     pub content: IDCompositionVisual,
     /// Of the client area, in pixels.

@@ -36,23 +36,11 @@ pub(super) struct Scene {
 
 impl Scene {
     pub(super) fn new(hwnd: HWND, dark: bool) -> Result<Self> {
-        let mut d3d = None;
+        let d3d = software()?;
         // SAFETY: plain calls; the thread that owns the window makes them.
         unsafe {
-            D3D11CreateDevice(
-                None,
-                D3D_DRIVER_TYPE_WARP,
-                HMODULE::default(),
-                D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_SINGLETHREADED,
-                None,
-                D3D11_SDK_VERSION,
-                Some(&mut d3d),
-                None,
-                None,
-            )?;
-            let d3d: ID3D11Device = d3d.ok_or_else(windows::core::Error::from_thread)?;
             let device: IDCompositionDevice =
-                DCompositionCreateDevice(&d3d.cast::<IDXGIDevice>()?)?;
+                DCompositionCreateDevice2(&d3d.cast::<IDXGIDevice>()?)?;
             let target = device.CreateTargetForHwnd(hwnd, true)?;
             Ok(Self {
                 d3d,
@@ -102,6 +90,7 @@ impl Scene {
         self.green = Some(green);
         kept::keep(Kept {
             began: self.began,
+            d3d: self.d3d.clone(),
             stand,
             behind,
             loads,
@@ -149,5 +138,43 @@ impl Scene {
 
     pub(super) fn commit(&self) -> Result<()> {
         (self.drawn.as_ref()).map_or(Ok(()), |(_, tree)| tree.commit())
+    }
+}
+
+impl Drop for Scene {
+    /// The compositor lets go of the pictures, and with them of the software
+    /// that made them, only at the commit after the one that took them away.
+    fn drop(&mut self) {
+        // SAFETY: plain calls on live objects, on the thread of the window.
+        unsafe {
+            let _ = self.target.SetRoot(None);
+            let _ = self.device.Commit();
+            self.drawn = None;
+            let _ = self.device.WaitForCommitCompletion();
+            let _ = self.device.Commit();
+        }
+    }
+}
+
+/// The thread of the program goes on with it.
+pub(super) fn software() -> Result<ID3D11Device> {
+    let mut d3d = None;
+    // SAFETY: plain calls.
+    unsafe {
+        D3D11CreateDevice(
+            None,
+            D3D_DRIVER_TYPE_WARP,
+            HMODULE::default(),
+            D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+            None,
+            D3D11_SDK_VERSION,
+            Some(&mut d3d),
+            None,
+            None,
+        )?;
+        let d3d: ID3D11Device = d3d.ok_or_else(windows::core::Error::from_thread)?;
+        let both: ID3D11Multithread = d3d.GetImmediateContext()?.cast()?;
+        let _ = both.SetMultithreadProtected(true);
+        Ok(d3d)
     }
 }

@@ -8,6 +8,8 @@ mod cover;
 #[cfg(windows)]
 mod front;
 #[cfg(windows)]
+mod heard;
+#[cfg(windows)]
 mod kept;
 #[cfg(windows)]
 mod opening;
@@ -25,9 +27,9 @@ mod stand;
 mod window;
 
 #[cfg(windows)]
-pub(crate) use cover::{chat_is_there, listener, stands_for};
-#[cfg(windows)]
 pub(crate) use front::focus_main;
+#[cfg(windows)]
+pub(crate) use heard::{chat_is_there, listener, stands_for};
 
 #[cfg(not(windows))]
 pub(crate) fn chat_is_there() {}
@@ -181,8 +183,12 @@ pub(crate) fn opened(
         )
         .await;
         over();
-        if let Some((cover, root)) = cover.zip(root) {
+        let Some(root) = root else { return };
+        if let Some(cover) = cover {
             cover.go(first, root, cx).await;
+        } else if heard::UP.swap(false, std::sync::atomic::Ordering::Relaxed) {
+            // There is no ring over the window: the panel has its own sign.
+            root.update(cx, |_, cx| cx.notify());
         }
     })
     .detach();

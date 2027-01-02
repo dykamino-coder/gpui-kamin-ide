@@ -8,30 +8,6 @@ use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::core::{Interface as _, Result};
 
 impl Tree {
-    /// It drifts below the ring.
-    pub(super) fn ground(
-        &self,
-        back: &IDCompositionVisual,
-        layer: &Layer,
-        since: f64,
-    ) -> Result<()> {
-        let curves = self.curves(since);
-        // SAFETY: plain calls on live objects of one device.
-        unsafe {
-            let mut steps = Vec::new();
-            if self.moves {
-                let turns = self.around(layer)?;
-                turns.SetAngle(&curves.sway(-4.0, 6.0, 38.0)?)?;
-                let goes = self.device.CreateTranslateTransform()?;
-                let (x, y) = (self.window.0 as f32, self.window.1 as f32);
-                goes.SetOffsetX(&curves.sway(-0.04 * x, 0.05 * x, 26.0)?)?;
-                goes.SetOffsetY(&curves.sway(-0.03 * y, 0.04 * y, 34.0)?)?;
-                steps.extend([Some(turns.cast()?), Some(goes.cast()?)]);
-            }
-            over(back, &self.soft(layer, steps)?)
-        }
-    }
-
     /// Turns around the middle of the layer.
     pub(super) fn around(&self, layer: &Layer) -> Result<IDCompositionRotateTransform> {
         let (w, h) = layer.seen();
@@ -80,7 +56,7 @@ impl Tree {
         let (w, h) = layer.size;
         // SAFETY: the pixels cover the whole surface and outlive the copy.
         unsafe {
-            let surface = self.device.CreateSurface(
+            let surface = self.surfaces.CreateSurface(
                 w,
                 h,
                 DXGI_FORMAT_B8G8R8A8_UNORM,
