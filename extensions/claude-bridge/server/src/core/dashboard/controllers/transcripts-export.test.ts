@@ -56,3 +56,31 @@ it.each([false, true])('scopes listing and byte ranges to the owner (hidden toke
   fs.writeFileSync(file, 'replaced')
   expect((await request('mine', '/one?offset=0&len=5')).status).toBe(409)
 })
+
+it('tells of a folder it could not read instead of passing the rest off as everything', async () => {
+  root = fs.mkdtempSync(path.join(os.tmpdir(), 'export-'))
+  vi.stubEnv('HOME', root)
+  vi.stubEnv('USERPROFILE', root)
+  vi.resetModules()
+  const { SESSIONS_BASE } = await import('../../pty/session-paths')
+  const { registerTranscriptExportRoutes } = await import('./transcripts-export')
+  for (const name of ['a', 'b']) {
+    const file = transcriptPathOf(path.join(SESSIONS_BASE, owner, name), name)
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, '12345')
+  }
+  const refused = path.dirname(transcriptPathOf(path.join(SESSIONS_BASE, owner, 'b'), 'b'))
+  const readdir = fs.promises.readdir
+  const spy = vi.spyOn(fs.promises, 'readdir').mockImplementation((async (dir: string, options: never) => {
+    if (dir === refused) throw Object.assign(new Error('denied'), { code: 'EACCES' })
+    return readdir(dir, options)
+  }) as never)
+  try {
+    const app = new Hono()
+    registerTranscriptExportRoutes(app)
+    const answer = await app.request('/api/dashboard/transcripts', { headers: { authorization: 'Bearer mine' } })
+    expect(await answer.json()).toEqual({ transcripts: [{ conversationId: 'a', size: 5 }], unread: 1 })
+  } finally {
+    spy.mockRestore()
+  }
+})

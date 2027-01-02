@@ -13,8 +13,8 @@ use serde_json::{Value, json};
 use std::{collections::HashMap, ops::Range, path::Path, sync::Arc};
 
 /// The host takes 40 000 characters of a selection and marks a longer one as cut,
-/// so one more is sent of it.
-const LONGEST: usize = 40_001;
+/// so more is sent of it: two units, since the next character may be a pair.
+const LONGEST: usize = 40_002;
 
 /// What was published of each session last. Only what an extension can see is
 /// compared: typing and a caret that moves within its line are no news.

@@ -82,7 +82,7 @@ export async function exportTranscripts(http: BridgeHttp, token: string, sink: T
   const headers = { Authorization: 'Bearer ' + token }
   const listed = await http.call('dashboard.transcripts', { headers }).catch((): HttpAnswer => ({ ok: false, status: 0, data: null }))
   if (!listed.ok) return { success: false, error: 'List failed (HTTP ' + listed.status + ')' }
-  const items = (listed.data as { transcripts?: Transcript[] } | null)?.transcripts
+  const { transcripts: items, unread } = (listed.data ?? {}) as { transcripts?: Transcript[]; unread?: number }
   if (!Array.isArray(items)) return { success: false, error: 'Invalid transcript list' }
   const seen = new Set<string>()
   const errors: string[] = []
@@ -102,7 +102,10 @@ export async function exportTranscripts(http: BridgeHttp, token: string, sink: T
     else done += 1
     report({ ...state, fileIndex: fileIndex + 1 })
   }
-  return errors.length ? { success: false, count: done, error: errors.length + '/' + items.length + ' failed: ' + errors.slice(0, 3).join('; ') } : { success: true, count: done }
+  const problems = errors.length ? [errors.length + '/' + items.length + ' failed: ' + errors.slice(0, 3).join('; ')] : []
+  // What the server could not list is missing from the copy just as what failed on the way.
+  if (unread) problems.push('Some conversations may be missing: the server could not read ' + unread + ' of its folders or files')
+  return problems.length ? { success: false, count: done, error: problems.join('. ') } : { success: true, count: done }
 }
 
 /** One transcript into `sink`: the error that failed it, or null when the

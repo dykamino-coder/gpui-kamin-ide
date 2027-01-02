@@ -228,6 +228,7 @@ impl RootView {
             ShellEvent::WorkspaceSymbolsResults(g, hits) if self.sov.ws_gen == g => {
                 self.sov.ws_says = Some(hits.as_ref().err().copied().unwrap_or("No symbols"));
                 self.sov.ws_results = hits.unwrap_or_default();
+                self.sov.ws_stale = false;
             }
             // Сюда диспетчер чужого не пришлёт
             _ => {}
