@@ -5,8 +5,8 @@ import { join } from "node:path"
 import type { KaminProject, KaminSession } from "../../api/types.js"
 import { JsonStore } from "../json-store.js"
 import { repairSessions } from "./store-repairs.js"
-import { TabJournal } from "./tab-journal.js"
 import type { Receipt } from "./strip-action.js"
+import { TabJournal } from "./tab-journal.js"
 
 export interface Persisted {
   projects: KaminProject[]

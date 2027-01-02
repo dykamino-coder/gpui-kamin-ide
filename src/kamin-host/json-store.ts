@@ -1,11 +1,11 @@
-//! РћРґРёРЅ Р°СЃРёРЅС…СЂРѕРЅРЅС‹Р№ РїРёСЃР°С‚РµР»СЊ РЅР° С„Р°Р№Р», Р°С‚РѕРјР°СЂРЅР°СЏ Р·Р°РјРµРЅР° Рё СЃРѕС…СЂР°РЅРµРЅРёРµ РїСЂРё РІС‹С…РѕРґРµ.
-import type { StoreJournal } from "./store-journal.js"
+//! Один асинхронный писатель на файл, атомарная замена и сохранение при выходе.
 import { randomUUID } from "node:crypto"
 import { rmSync, writeFileSync } from "node:fs"
 import { rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { beginWrite, confirmWrites } from "./confirm-writes.js"
 import { renameWithRetry, renameWithRetrySync } from "./rename.js"
+import type { StoreJournal } from "./store-journal.js"
 import { cleanStoreTemps, loadWithRetry, notice, recover, retainPrevious, retainPreviousAsync, type Repair } from "./store-recovery.js"
 
 const FLUSH_DEBOUNCE_MS = 200
@@ -74,7 +74,7 @@ export class JsonStore<T extends object> {
   }
 
   private checkpoint(): void {
-    if (this.journal && !this.memoryOnly) { this.journal.checkpoint(); this.dirty = true }
+    if (!this.memoryOnly && this.journal?.checkpoint()) this.dirty = true
   }
 
   set(patch: Partial<T>, ids?: readonly string[]): void {
@@ -133,11 +133,12 @@ export class JsonStore<T extends object> {
    * once. The last one of the process rechecks all stores after the slowest one
    * settles, since another may have been edited in the meantime. */
   static async flushAll(closing = false): Promise<boolean> {
-    for (const store of JsonStore.pending) store.checkpoint()
+    if (!closing) for (const store of JsonStore.pending) store.checkpoint()
     if (!closing) return await confirmWrites([...JsonStore.pending].map(async store => await store.settle()))
     while (JsonStore.pending.size) {
       const saved = await confirmWrites([...JsonStore.pending].map(async store => {
         if (store.memoryOnly) return false
+        store.checkpoint()
         await store.flush()
         return !store.dirty || !store.warned
       }), closing)
@@ -166,7 +167,7 @@ export class JsonStore<T extends object> {
         } else {
           write.renaming = true
           await renameWithRetry(tmp, this.path)
-          await this.journal?.saved()
+          if (this.journal) await this.journal.saved()
           if (this.warned) notice(this.path, "saved", "Pending changes have been saved.")
           this.warned = false
           this.good = true

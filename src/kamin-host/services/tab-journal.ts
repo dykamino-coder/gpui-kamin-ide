@@ -8,8 +8,10 @@ import { ticket } from "./strip-action.js"
 
 const digest = (bytes: Buffer | string) => createHash("sha256").update(bytes).digest("hex")
 const IDLE_MS = 60_000
-const MAX_BYTES = 1024 * 1024
-type Tab = { id: string; open: boolean; lastOpened: number }
+const MAX_BYTES = 1_048_576
+const HASH_LENGTH = 64
+const PRIVATE = 0o600
+interface Tab { id: string; open: boolean; lastOpened: number }
 type Entry = Pick<Persisted, "activeSessionId" | "activeRevision" | "stripReceipt"> & { tabs: Tab[] }
 
 export class TabJournal {
@@ -17,6 +19,7 @@ export class TabJournal {
   private base = ""
   private offset = 0
   private full = false
+  private appending = false
   private readonly tabs = new Map<string, Tab>()
   private idle?: ReturnType<typeof setTimeout>
 
@@ -38,18 +41,18 @@ export class TabJournal {
     // открытии после 1.1.13 хеш изменённого снимка уже другой.
     this.offset = 0
     while (this.offset < data.length) {
-      const end = data.indexOf(10, this.offset)
+      const end = data.indexOf("\n", this.offset)
       if (end < 0) break
       const line = data.subarray(this.offset, end).toString()
-      const body = line.slice(65)
-      if (line.slice(0, 64) !== digest(this.base + ":" + String(this.offset) + ":" + body)) break
-      let entry: Entry
-      try { entry = JSON.parse(body) as Entry } catch { break }
+      const body = line.slice(HASH_LENGTH + 1)
+      if (line.slice(0, HASH_LENGTH) !== digest(`${this.base}:${String(this.offset)}:${body}`)) break
+      let entry: Entry | null
+      try { entry = JSON.parse(body) as Entry | null } catch { break }
       if (!entry || !Array.isArray(entry.tabs) ||
           !(entry.activeSessionId === null || byId.has(entry.activeSessionId)) ||
           !Number.isSafeInteger(entry.activeRevision) ||
           (entry.stripReceipt !== undefined && !ticket(entry.stripReceipt)) ||
-          !entry.tabs.every(t => t && byId.has(t.id) && typeof t.open === "boolean" && Number.isFinite(t.lastOpened))) break
+          !entry.tabs.every((t: Tab | null) => t && byId.has(t.id) && typeof t.open === "boolean" && Number.isFinite(t.lastOpened))) break
       for (const t of entry.tabs) {
         const row = byId.get(t.id)
         if (row) { row.open = t.open; row.lastOpened = t.lastOpened }
@@ -77,10 +80,11 @@ export class TabJournal {
     }
   }
 
-  checkpoint(): void {
+  checkpoint(): boolean {
     clearTimeout(this.idle)
     this.full = true
     this.tabs.clear()
+    return this.appending || this.offset > 0
   }
 
   append(state: Persisted): Promise<void> | undefined {
@@ -88,13 +92,14 @@ export class TabJournal {
     const { activeSessionId, activeRevision = 0, stripReceipt } = state
     const body = JSON.stringify({ activeSessionId, activeRevision, stripReceipt, tabs: [...this.tabs.values()] })
     this.tabs.clear()
-    const checksum = digest(this.base + ":" + String(this.offset) + ":" + body)
-    return this.write(Buffer.from(checksum + " " + body + "\n"))
+    const checksum = digest(`${this.base}:${String(this.offset)}:${body}`)
+    this.appending = true
+    return this.write(Buffer.from(`${checksum} ${body}\n`)).finally(() => { this.appending = false })
   }
 
   private async write(line: Buffer): Promise<void> {
     const start = this.offset
-    const file = await open(this.path, start ? "r+" : "w", 0o600)
+    const file = await open(this.path, start ? "r+" : "w", PRIVATE)
     try {
       // Срезаем оборванный хвост до добавления, никогда не трогаем целые строки.
       if (start) {

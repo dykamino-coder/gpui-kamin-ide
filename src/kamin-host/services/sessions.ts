@@ -1,9 +1,9 @@
 //! Одна публикация на изменение, включая подтверждение повторного выбора.
-import { frameFor, type Listener } from "./session-frame.js"
 import type { KaminSession, SessionsSnapshot } from "../../api/types.js"
 import type { JsonStore } from "../json-store.js"
 import { loadSessions, reconcile, seedSessions, type Persisted } from "./seed-sessions.js"
-import { appendSession, nextOpen, projectFor } from "./session-records.js"
+import { frameFor, type Listener } from "./session-frame.js"
+import { appendSession, liveIndicators, nextOpen, projectFor } from "./session-records.js"
 import { ordered } from "./strip-action.js"
 
 let sequence = 0
@@ -166,16 +166,16 @@ export function updateSession(id: string, patch: { name?: string; pinned?: boole
   const cur = state().sessions.find((s) => s.id === id)
   if (!cur) return null
   const merged: Partial<KaminSession> = {}
-  // Merge metadata FIRST so a same-call flag change (e.g. clearing nameSetByUser
-  // alongside a name) is visible to the name guard below. Always an object.
+  // A same-call change to nameSetByUser must be visible to the name guard.
   const nextMeta: Record<string, unknown> = { ...cur.metadata, ...patch.metadata }
   if (typeof patch.pinned === 'boolean') merged.pinned = patch.pinned
   if (patch.metadata !== undefined) merged.metadata = nextMeta
   // Auto-title (the Bridge's only caller with `name`) must not clobber a name
-  // the user set by hand вЂ” unless that stickiness has been explicitly cleared.
+  // the user set by hand — unless that stickiness has been explicitly cleared.
   if (patch.name !== undefined && nextMeta.nameSetByUser !== true) merged.name = patch.name
   patchSession(id, merged)
-  emit(false, [id])
+  if (liveIndicators(patch)) publish(false, undefined, [id])
+  else emit(false, [id])
   return state().sessions.find((s) => s.id === id) ?? null
 }
 
@@ -189,7 +189,7 @@ export function deleteSession(id: string): SessionsSnapshot {
 }
 
 /** Delete a whole project (folder group) + every session under it. Empty or
- *  not вЂ” the sessions' server-side PTYs detach and are reaped server-side. */
+ *  not — the sessions' server-side PTYs detach and are reaped server-side. */
 export function deleteProject(projectId: string): SessionsSnapshot {
   const active = getActiveSession()
   const removedActive = active?.projectId === projectId
@@ -200,7 +200,7 @@ export function deleteProject(projectId: string): SessionsSnapshot {
   return snapshot()
 }
 
-/** Move `id` to sit before `beforeId` in the stored order (null в†’ to the end).
+/** Move `id` to sit before `beforeId` in the stored order (null → to the end).
  *  The renderer's titlebar tab strip reorders by dragging; the array order is
  *  the source of truth for tab order. */
 export function moveSessionBefore(id: string, beforeId: string | null): SessionsSnapshot {
@@ -238,7 +238,7 @@ export function setActiveSession(id: string | null, reply?: unknown, again?: unk
 }
 
 /** Publish one strip change and one selection. Bridge owns SessionEnd for
- *  each open в†’ closed transition, whether the user chose one chat or many. */
+ *  each open → closed transition, whether the user chose one chat or many. */
 function closeTabs(match: (row: KaminSession) => boolean): SessionsSnapshot {
   const current = state()
   const closing = new Set(current.sessions.filter(match).map(row => row.id))

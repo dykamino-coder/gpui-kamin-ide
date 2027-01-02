@@ -4,8 +4,8 @@ import { join } from "node:path"
 import { afterEach, expect, it, vi } from "vitest"
 import { JsonStore } from "../json-store.js"
 import { testDirectories } from "../test-directories.js"
-import * as sessions from "./sessions.js"
 import { loadSessions, type Persisted } from "./seed-sessions.js"
+import * as sessions from "./sessions.js"
 
 const tmp = testDirectories()
 const row = (id: string) => ({ id, projectId: "p", name: id, createdAt: 1, lastOpened: 1, open: true })
@@ -28,13 +28,17 @@ afterEach(async () => {
 })
 
 const saved = async (log: string, lines = 1) => {
-  await vi.waitFor(() => expect(readFileSync(log, "utf8").split("\n")).toHaveLength(lines + 1))
+  await vi.waitFor(() => { expect(readFileSync(log, "utf8").split("\n")).toHaveLength(lines + 1); })
 }
 
 it.each([2, 1500])("journals a numbered switch without replacing the %i-row legacy file", async count => {
   const { dir, base, log, original } = boot(count)
   const select = sessions.strip(() => sessions.setActiveSession("1", "active-only", "open", 1))
   const receipt = select({ strip: "test", order: 1 })
+  sessions.updateSession("1", { metadata: { bridgeShowing: false } })
+  sessions.updateSession("1", { metadata: { bridgeWorking: true, bridgeStatus: "connected" } })
+  sessions.updateSession("1", { metadata: { bridgeShowing: true } })
+  expect(sessions.getActiveSession()?.metadata?.bridgeShowing).toBe(true)
   await saved(log)
   expect(readFileSync(log).length).toBeLessThan(400)
   expect(readFileSync(base, "utf8")).toBe(original)
@@ -81,7 +85,7 @@ it("folds pending selections into a rename and into the explicit save barrier", 
   sessions.renameSession("0", "new")
   sessions.setSessionPinned("1", true)
   sessions.moveSessionBefore("1", "0")
-  await vi.waitFor(() => expect(existsSync(log)).toBe(false))
+  await vi.waitFor(() => { expect(existsSync(log)).toBe(false); })
   expect(JSON.parse(readFileSync(base, "utf8"))).toMatchObject({
     sessions: [{ id: "1", pinned: true }, { id: "0", name: "new" }], activeSessionId: "1",
   })
@@ -106,7 +110,7 @@ it("falls back to an atomic full save when the append is refused", async () => {
   const { base, log } = boot()
   mkdirSync(log)
   sessions.setActiveSession("1")
-  await vi.waitFor(() => expect(JSON.parse(readFileSync(base, "utf8"))).toMatchObject({ activeSessionId: "1" }),
+  await vi.waitFor(() => { expect(JSON.parse(readFileSync(base, "utf8"))).toMatchObject({ activeSessionId: "1" }); },
     { timeout: 3000 })
 })
 
@@ -115,9 +119,9 @@ it("compacts a quiet journal without waiting for shutdown", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
   sessions.setActiveSession("1")
   await vi.advanceTimersByTimeAsync(200)
-  await vi.waitFor(() => expect(vi.getTimerCount()).toBeGreaterThan(0))
+  await vi.waitFor(() => { expect(vi.getTimerCount()).toBeGreaterThan(0); })
   expect(existsSync(log)).toBe(true)
   await vi.advanceTimersByTimeAsync(61_000)
   vi.useRealTimers()
-  await vi.waitFor(() => expect(JSON.parse(readFileSync(base, "utf8"))).toMatchObject({ activeSessionId: "1" }))
+  await vi.waitFor(() => { expect(JSON.parse(readFileSync(base, "utf8"))).toMatchObject({ activeSessionId: "1" }); })
 })
