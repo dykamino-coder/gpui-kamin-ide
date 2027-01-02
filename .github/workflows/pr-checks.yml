@@ -799,8 +799,8 @@ jobs:
           }
       - run: python scripts/check_event_routing.py
 
-      # Report only: which restored build units the test build reads.
       - name: Report restored build units the test job reads
+        if: github.event_name == 'workflow_dispatch'
         shell: pwsh
         run: |
           $live = Join-Path $env:RUNNER_TEMP 'live-test.jsonl'
