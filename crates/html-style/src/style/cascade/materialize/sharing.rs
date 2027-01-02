@@ -175,6 +175,7 @@ mod tests {
                 parent: left,
                 generation: super::super::stored(super::super::inputs(vcx), true),
                 computed: before,
+                unwalked: false,
             }));
             assert!(slot.get(own, &right, super::super::inputs(vcx)).is_none());
         }

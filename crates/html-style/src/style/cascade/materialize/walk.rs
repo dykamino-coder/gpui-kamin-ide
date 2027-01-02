@@ -53,10 +53,11 @@ pub(super) fn walk(
         };
         // Равные входы позволяют разделить значение, но ссылка наследования
         // должна указывать на текущего родителя, включая новый кадр каскада.
-        let republished = !e
-            .style
-            .published()
-            .is_some_and(|old| old.ptr_eq(&computed.handle));
+        let republished = !slot
+            .0
+            .borrow()
+            .as_ref()
+            .is_some_and(|old| !old.unwalked && old.computed.handle.ptr_eq(&computed.handle));
         changed |= republished;
         *dirty |= republished;
         if republished
@@ -70,6 +71,7 @@ pub(super) fn walk(
                 parent: parent.clone(),
                 generation: super::stored(generation, reads),
                 computed: computed.clone(),
+                unwalked: false,
             }));
         }
         if e.marks.lends_style {

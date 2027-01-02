@@ -32,7 +32,7 @@ pub use stage_memo::{OwnKey, StageMemo};
 use styled::styled;
 mod used;
 mod walk;
-pub use recompute::{recompute_onto, rematerialize};
+pub use recompute::{recompute_onto, recompute_rewritten, rematerialize};
 use walk::walk;
 
 /// Место материализованного стиля при каскадном стиле элемента (`dom::SharedStyle`): копия
