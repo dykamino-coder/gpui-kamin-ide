@@ -1,6 +1,7 @@
-import { compactNumber } from '@kamin/bridge-contracts/number-format'
 import type { JSX } from 'preact'
-import { useState } from 'preact/hooks'
+import { useId } from 'preact/hooks'
+import { useStepExpansion } from './step-expansion'
+import { ResultHeader } from './ToolHeader'
 
 interface JsonlToolResultProps {
   toolUseId?: string
@@ -12,23 +13,14 @@ interface JsonlToolResultProps {
   initiallyExpanded?: boolean
 }
 
-export function JsonlToolResult({ content, isError, fullLen, initiallyExpanded = false }: JsonlToolResultProps): JSX.Element {
-  const [expanded, setExpanded] = useState(initiallyExpanded)
+export function JsonlToolResult({ toolUseId, content, isError, fullLen, initiallyExpanded = false }: JsonlToolResultProps): JSX.Element {
+  const id = useId()
+  const [expanded, setExpanded] = useStepExpansion(toolUseId ? `result-${toolUseId}` : null, initiallyExpanded, initiallyExpanded)
 
   return (
     <div class={`block-tool-result ${expanded ? 'expanded' : ''}`}>
-      <div class="result-header" onClick={() => setExpanded(!expanded)}>
-        <span class="result-arrow">
-          <i class={isError ? 'fas fa-circle-xmark' : 'fas fa-chevron-right'} style={isError ? 'color:var(--accent-red)' : undefined} />
-        </span>
-        {' '}Result{' '}
-        <span style={`color:${isError ? 'var(--accent-red)' : 'var(--text-disabled)'};font-size:var(--fs-xs)`}>
-          {compactNumber(fullLen ?? content.length)} chars
-        </span>
-      </div>
-      <div class="result-body" style={isError ? 'color:var(--accent-red)' : undefined}>
-        {expanded ? content : ''}
-      </div>
+      <ResultHeader bodyId={id} expanded={expanded} onChange={setExpanded} error={isError} length={fullLen ?? content.length} />
+      {expanded && <div id={id} class="result-body" style={isError ? 'color:var(--accent-red)' : undefined}>{content}</div>}
     </div>
   )
 }
