@@ -158,7 +158,7 @@ export function ToolResultBlock({ block, opened = false }: { block: ContentBlock
       {text && (hasCliXmlTags(text)
         ? <CliXmlContent text={text} />
         : opened ? <div>{text}</div>
-        : <JsonlToolResult content={text} isError={block.is_error} fullLen={block._fullLen} />)}
+        : <JsonlToolResult toolUseId={block.tool_use_id} content={text} isError={block.is_error} fullLen={block._fullLen} />)}
     </>
   )
 }
