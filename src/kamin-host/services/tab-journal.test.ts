@@ -45,6 +45,28 @@ it.each([2, 1500])("journals a numbered switch without replacing the %i-row lega
   expect(loadSessions(dir).get()).toMatchObject({ activeSessionId: "1", activeRevision: 1, stripReceipt: receipt })
 })
 
+it("does not replace the file when a switch repeats what the chat already has", async () => {
+  const { dir, base, log } = boot()
+  const layout = { sidebar: { open: true, width: 290 }, panels: ["chat", "tools"] }
+  const metadata = { bridge: { conversationId: "c" }, bridgePermissionSelection: null }
+  sessions.setSessionState("1", { layout } as never)
+  sessions.updateSession("1", { name: "one", metadata })
+  expect(await JsonStore.flushAll()).toBe(true)
+  const full = readFileSync(base, "utf8")
+  expect(JSON.parse(full)).toMatchObject({ sessions: [{}, { name: "one", layout, metadata }] })
+
+  sessions.setActiveSession("1")
+  sessions.setSessionState("1", structuredClone({ layout }) as never)
+  sessions.updateSession("1", { name: "one" })
+  sessions.updateSession("1", { metadata: { ...structuredClone(metadata), bridgeShowing: true } })
+  await saved(log)
+  expect(readFileSync(base, "utf8")).toBe(full)
+
+  sessions.updateSession("1", { metadata: { bridge: { conversationId: "d" } } })
+  await vi.waitFor(() => { expect(readFileSync(base, "utf8")).toContain("\"d\"") })
+  expect(loadSessions(dir).get().activeSessionId).toBe("1")
+})
+
 it("keeps the previous complete close through every cut of the reopen", async () => {
   const { log, original } = boot()
   sessions.deactivateSession("0")

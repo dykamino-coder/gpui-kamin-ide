@@ -3,7 +3,7 @@ import type { KaminSession, SessionsSnapshot } from "../../api/types.js"
 import type { JsonStore } from "../json-store.js"
 import { loadSessions, reconcile, seedSessions, type Persisted } from "./seed-sessions.js"
 import { frameFor, type Listener } from "./session-frame.js"
-import { appendSession, liveIndicators, nextOpen, projectFor } from "./session-records.js"
+import { appendSession, changesSaved, nextOpen, projectFor } from "./session-records.js"
 import { ordered } from "./strip-action.js"
 
 let sequence = 0
@@ -131,35 +131,37 @@ export function newNoFolderSession(): KaminSession {
 function patchSession(id: string, patch: Partial<KaminSession>): void {
   state().sessions = state().sessions.map((s) => (s.id === id ? { ...s, ...patch } : s))
 }
+/** Tell everyone, but write the list only when something it keeps is different. */
+function change(id: string, patch: Partial<KaminSession>): SessionsSnapshot {
+  const save = state().sessions.some((s) => s.id === id && changesSaved(s, patch))
+  patchSession(id, patch)
+  if (save) emit(false, [id])
+  else publish(false, undefined, [id])
+  return snapshot()
+}
 
 export function renameSession(id: string, name: string): SessionsSnapshot {
   // Bridge не должен менять явно заданное имя.
   const cur = state().sessions.find((s) => s.id === id)
-  patchSession(id, { name, metadata: { ...cur?.metadata, nameSetByUser: true } })
-  emit(false, [id]); return snapshot()
+  return change(id, { name, metadata: { ...cur?.metadata, nameSetByUser: true } })
 }
 /** Persist a session's restorable UI state (open files + panel layout + web URL).
  *  Shallow-merge: only the provided slices are written (the sync sends all three). */
-export function setSessionState(
-  id: string,
-  state: Pick<KaminSession, "editorState" | "layout" | "webUrl">,
-): SessionsSnapshot {
-  patchSession(id, state); emit(false, [id]); return snapshot()
+export function setSessionState(id: string, state: Pick<KaminSession, "editorState" | "layout" | "webUrl">): SessionsSnapshot {
+  return change(id, state)
 }
 export function setSessionColor(id: string, color: string | null): SessionsSnapshot {
+  if (color) return change(id, { color })
   // Clear by omitting the key (exactOptionalPropertyTypes forbids color: undefined).
   state().sessions = state().sessions.map((s) => {
-    if (s.id !== id) return s
-    const next = { ...s }
-    if (color) next.color = color
-    else delete next.color
-    return next
+    const { color: cleared, ...rest } = s
+    return s.id === id && cleared ? rest : s
   })
   emit(false, [id])
   return snapshot()
 }
 export function setSessionPinned(id: string, pinned: boolean): SessionsSnapshot {
-  patchSession(id, { pinned }); emit(false, [id]); return snapshot()
+  return change(id, { pinned })
 }
 /** Update pin state and shallow-merge `name`/`metadata` (the Phase-3 Bridge-VSIX control path). */
 export function updateSession(id: string, patch: { name?: string; pinned?: boolean; metadata?: Record<string, unknown> }): KaminSession | null {
@@ -173,9 +175,7 @@ export function updateSession(id: string, patch: { name?: string; pinned?: boole
   // Auto-title (the Bridge's only caller with `name`) must not clobber a name
   // the user set by hand — unless that stickiness has been explicitly cleared.
   if (patch.name !== undefined && nextMeta.nameSetByUser !== true) merged.name = patch.name
-  patchSession(id, merged)
-  if (liveIndicators(patch)) publish(false, undefined, [id])
-  else emit(false, [id])
+  change(id, merged)
   return state().sessions.find((s) => s.id === id) ?? null
 }
 
