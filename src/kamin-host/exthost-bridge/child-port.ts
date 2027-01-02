@@ -3,6 +3,7 @@ import type { ChildProcess } from "node:child_process"
 import { endProcessTree } from "../../../extensions/claude-bridge/packages/host/process-tree.js"
 import type { KaminSession, SessionsSnapshot } from "../../api/types.js"
 import type { HostFs, WatchEvent } from "../../exthost/host-services.js"
+import type { Listener } from "../services/session-frame.js"
 import type { MessagePortLike } from "../port.js"
 import { SLOW_FRAME_MS, isRpcFrame } from "../protocol.js"
 import { RpcPeerDisconnectedError } from "../rpc.js"
@@ -31,7 +32,7 @@ export interface ParentDeps {
   sessions: {
     list: () => SessionsSnapshot | null
     getActive: () => KaminSession | null
-    onChange: (fn: (s: SessionsSnapshot) => void) => void
+    onChange: (fn: Listener) => void
     onActiveChange: (fn: (s: KaminSession | null) => void) => void
     create: (projectId?: string, name?: string) => KaminSession
     setActive: (id: string) => void

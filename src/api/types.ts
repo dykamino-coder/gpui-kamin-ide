@@ -213,6 +213,7 @@ export interface KaminSession {
 /** Full sessions/projects state — broadcast to the renderer as `kamin:sessions:changed`
  *  and returned by `kamin:sessions:list`. */
 export interface SessionsSnapshot {
+  sequence?: number
   projects: KaminProject[]
   sessions: KaminSession[]
   activeSessionId: string | null
