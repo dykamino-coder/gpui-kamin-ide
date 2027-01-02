@@ -69,11 +69,13 @@ fn an_old_picture_of_a_chat_never_comes_on_the_screen(cx: &mut TestAppContext) {
             "typed meanwhile, it is kept for the chat"
         );
         assert!(outdated::current(&c, 1));
-        root.change_zen(ZenEvent::Current(c), cx);
+        root.change_zen(ZenEvent::Current(c.clone()), cx);
         assert!(!root.zen_shown(), "the other one is still behind");
         assert!(outdated::current(&d, 1));
         root.change_zen(ZenEvent::Current(d), cx);
         assert!(root.zen_shown() && root.zen.passage.is_none());
+        held::type_in(&c, "y");
+        assert_eq!(held::waiting(), "xy", "and stays in one piece");
     });
 }
 
@@ -112,16 +114,130 @@ fn a_chat_seen_as_a_console_stands_anew_each_time(cx: &mut TestAppContext) {
             root.zen.console = console;
             root.zen.on = true;
             root.zen.there.insert(view.clone(), (1, 1));
-            root.set_zen(false, cx);
+            root.set_zen(false, None, cx);
             assert_eq!(root.zen.there.contains_key(&view), !console);
         }
     });
 }
 
-// The one test that leaves the canvas: what the panel has missed is one for the
-// whole process, and tests run side by side.
+/// What the panel has missed is one for the whole process, and tests run side by
+/// side: those that leave the canvas wait for each other.
+fn panel() -> std::sync::MutexGuard<'static, ()> {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let one = ONE.lock();
+    one.unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// On the canvas, and the panel of the chat has an old picture.
+fn with_late_panel(
+    cx: &mut TestAppContext,
+    chats: &[&str],
+    missed: u64,
+    run: impl FnOnce(&mut RootView, &mut gpui::Context<RootView>),
+) {
+    let _one = panel();
+    let root = open(cx, chats);
+    root.update(cx, |root, cx| {
+        root.change_zen(ZenEvent::Toggle, cx);
+        held::leave();
+        outdated::missed(CHAT_VIEW_ID, missed);
+        run(root, cx);
+        assert!(root.zen_shown(), "the panel is still behind");
+        assert!(outdated::current(CHAT_VIEW_ID, missed));
+        root.change_zen(ZenEvent::Current(CHAT_VIEW_ID.into()), cx);
+        assert!(!root.zen_shown());
+    });
+}
+
+fn active(root: &RootView) -> Option<&str> {
+    root.active_session().map(String::as_str)
+}
+
+/// Whose the text is in the end.
+fn texts() -> Vec<String> {
+    held::leave();
+    held::drafts()
+}
+
+#[gpui::test]
+fn letters_after_open_alone_are_for_that_chat(cx: &mut TestAppContext) {
+    with_late_panel(cx, &["alone-a", "alone-b"], 21, |root, cx| {
+        root.change_zen(ZenEvent::Alone("alone-b".into()), cx);
+        // The page he wrote in before still has the keyboard.
+        held::type_in(&chat_view_of("alone-a"), "he");
+        assert_eq!(held::waiting(), "he");
+        root.ask_for_chat();
+        // The list of the host still names the chat before.
+        let mut list = serde_json::to_value(root.sessions.as_ref().unwrap()).unwrap();
+        list["activeSessionId"] = serde_json::json!("alone-a");
+        root.apply(ShellEvent::Sessions(list), cx);
+        held::type_in(&chat_view_of("alone-a"), "llo");
+        assert!(held::drafts().is_empty());
+    });
+    assert_eq!(held::waiting(), "hello", "in one piece, for its page");
+    assert_eq!(texts(), ["alone-b: hello"]);
+}
+
+#[gpui::test]
+fn a_later_choice_on_the_way_back_wins(cx: &mut TestAppContext) {
+    for (card, chats) in [
+        (false, ["later-a", "later-b", "later-c"]),
+        (true, ["later-d", "later-e", "later-f"]),
+    ] {
+        let [a, b, c] = chats;
+        with_late_panel(cx, &chats, 31 + u64::from(card), |root, cx| {
+            root.change_zen(ZenEvent::Alone(b.into()), cx);
+            held::type_in(&chat_view_of(a), "for b");
+            let chosen = c.to_owned();
+            if card {
+                root.change_zen(ZenEvent::Pick(chosen), cx);
+            } else {
+                root.apply(ShellEvent::ActivateSession(chosen), cx);
+            }
+            held::type_in(&chat_view_of(c), "for c");
+        });
+        assert_eq!(held::waiting(), "for c");
+        let texts = texts();
+        let own = texts.iter().rev().take(2).rev();
+        assert!(own.eq([&format!("{b}: for b"), &format!("{c}: for c")]));
+    }
+}
+
+#[gpui::test]
+fn letters_on_the_way_back_wait_for_the_panel_of_the_same_chat(cx: &mut TestAppContext) {
+    with_late_panel(cx, &["same-a", "same-b"], 41, |root, cx| {
+        root.change_zen(ZenEvent::Toggle, cx);
+        held::type_in(&chat_view_of("same-a"), "he");
+        // The person presses the card he is in once more.
+        root.change_zen(ZenEvent::Pick("same-a".into()), cx);
+        held::type_in(&chat_view_of("same-a"), "llo");
+        assert_eq!(active(root), Some("same-a"));
+    });
+    assert_eq!(held::waiting(), "hello");
+    assert_eq!(texts(), ["same-a: hello"]);
+}
+
+#[gpui::test]
+fn a_tab_on_the_way_in_takes_the_letters_that_follow(cx: &mut TestAppContext) {
+    let root = open(cx, &["way-a", "way-b"]);
+    let late = chat_view_of("way-a");
+    outdated::missed(&late, 1);
+    root.update(cx, |root, cx| {
+        root.change_zen(ZenEvent::Toggle, cx);
+        held::type_in(CHAT_VIEW_ID, "for a");
+        root.apply(ShellEvent::ActivateSession("way-b".into()), cx);
+        held::type_in(CHAT_VIEW_ID, "for");
+        assert!(!root.zen_shown() && outdated::current(&late, 1));
+        root.change_zen(ZenEvent::Current(late), cx);
+        assert!(root.zen_shown());
+        held::type_in(&chat_view_of("way-a"), " b");
+    });
+    assert_eq!(texts(), ["way-a: for a", "way-b: for b"]);
+}
+
 #[gpui::test]
 fn the_way_back_waits_for_the_panel_of_the_chat(cx: &mut TestAppContext) {
+    let _one = panel();
     let root = open(cx, &["passage-g", "passage-h"]);
     root.update(cx, |root, cx| {
         root.change_zen(ZenEvent::Toggle, cx);

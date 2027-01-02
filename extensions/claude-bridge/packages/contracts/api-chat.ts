@@ -3,7 +3,7 @@ import type { SubmissionAction, SubmissionUpdate } from '@kamin/bridge-submissio
 import type { McpActivity } from './mcp-types.js'
 import type { SessionUsage } from './engine-types.js'
 import type { ConversationCostTotals } from './conversation-cost.js'
-import type { SessionActivityUpdate } from '@kamin/bridge-client/protocol'
+import type { SessionActivityUpdate, TurnStopState } from '@kamin/bridge-client/protocol'
 import type { RefusalRestore, WorkspaceDraft, WorkspaceDraftState, WorkspaceDraftUpdate, WorkspaceDraftWireReply } from './workspace-draft.js'
 
 /** Commands and updates shared by the IDE chat and embedded workspace clients. */
@@ -47,6 +47,8 @@ export interface ChatApi extends SubmissionApi {
   sendInput(tabId: string, data: string): void
   /** Abort upstream + SIGINT CLI; optional host queue IDs only dismiss restored display rows. */
   interruptSession(tabId: string, dismissedQueueIds?: string[]): void
+  /** The person has read that a Stop was lost. */
+  dismissStop(tabId: string): void
   /** The user is typing in a chat its server put to sleep: start the CLI now. */
   warmSession(tabId: string): void
   /** Submit a full user message via server-side paste + quiet-window Enter gate. */
@@ -87,4 +89,6 @@ export interface ChatApi extends SubmissionApi {
   onSessionCost(callback: (tabId: string, cost: ConversationCostTotals) => void): () => void
   // ─── Session activity (OSC spinner) ──────────────────────
   onSessionActivity(callback: (tabId: string, data: SessionActivityUpdate) => void): () => void
+  /** What became of the person's Stop of the running turn, the same for every view of the chat. */
+  onSessionStop(callback: (tabId: string, stop: TurnStopState | null) => void): () => void
 }

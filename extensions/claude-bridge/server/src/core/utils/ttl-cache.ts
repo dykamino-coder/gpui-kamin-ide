@@ -8,7 +8,7 @@ export class TtlCache<T> {
   constructor(private ttlMs: number) {}
 
   get(force = false): T | null {
-    if (force || !this.value || (Date.now() - this.lastAt) >= this.ttlMs) return null
+    if (force || !this.value || Date.now() - this.lastAt >= this.ttlMs) return null
     return this.value
   }
 

@@ -92,7 +92,7 @@ export class SessionCliControl {
       () => session.pty.write('\x1b]7501;?\x1b\\'),
       options.programStatusApp,
     )
-    const turns = [() => state.busy(), () => this.stop.request(), (told?: boolean) => this.dialog.epoch(told), this.stop] as const
+    const turns = [() => state.busy(), () => this.stop.request(), this.dialog.epoch, this.stop] as const
     if (this.holdQueue)
       this.submissions = new CliSubmissions(
         session,

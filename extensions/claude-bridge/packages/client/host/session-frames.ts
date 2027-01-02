@@ -29,15 +29,17 @@ function pickAfterEnd(ctx: ReadyHandlerCtx, error: string): void {
 const REPLAY_MS = 1000
 
 /** Before the page sees the chat connected: the turn it remembers is not known to run. */
-function workReturned(ctx: ReadyHandlerCtx, sessionId: string): void {
+function workReturned(ctx: ReadyHandlerCtx, sessionId: string, lastStop?: string | null): void {
+  ctx.activity?.stop.back(lastStop)
   const update = ctx.activity?.returned(sessionId)
   if (!update) return
   emitPageEvent(ctx.window.webContents, 'session:activity', ctx.tabId, update)
-  setTimeout(() => workSettled(ctx), REPLAY_MS)
+  // A server that names the last Stop also says when it has sent all: it is waited for.
+  if (lastStop === undefined) setTimeout(() => workSettled(ctx, true), REPLAY_MS)
 }
 
-export function workSettled(ctx: ReadyHandlerCtx): void {
-  const update = ctx.activity?.settled()
+export function workSettled(ctx: ReadyHandlerCtx, silent = false): void {
+  const update = ctx.activity?.settled(silent)
   if (update) emitPageEvent(ctx.window.webContents, 'session:activity', ctx.tabId, update)
 }
 
@@ -71,7 +73,7 @@ export function sessionFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean {
         emitPageEvent(ctx.window.webContents, 'session:activity', ctx.tabId, idle)
         ctx.notifyActivity(false, true)
       }
-      if (msg.reattached) workReturned(ctx, msg.sessionId)
+      if (msg.reattached) workReturned(ctx, msg.sessionId, msg.lastStop)
       const inputBytes = (msg as { inputBytes?: unknown }).inputBytes
       ctx.setState({
         status: 'authenticated',

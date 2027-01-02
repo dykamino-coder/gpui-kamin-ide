@@ -38,7 +38,7 @@ export {
   type RunningCommand,
   type ShellSnapshot,
 } from './session/command-report.js'
-export { type SessionActivityUpdate } from './session/session-activity.js'
+export { type SessionActivityUpdate, type TurnStopState } from './session/session-activity.js'
 export { type SessionActivityFrame } from './session/session-activity-frame.js'
 export { matchesRange, type HistoryRange } from './session/history-range.js'
 export { shortFailureLabel, knownFailure, failureLabel, type TransportFailure } from './session/transport-failure.js'

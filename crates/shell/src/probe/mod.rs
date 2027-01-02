@@ -20,9 +20,9 @@ pub mod input;
 #[cfg(feature = "probe")]
 pub mod keyboard;
 pub mod keys;
-pub mod registry;
 #[cfg(feature = "probe")]
 pub mod memory;
+pub mod registry;
 #[cfg(feature = "probe")]
 pub mod resources;
 pub mod shot;

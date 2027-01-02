@@ -21,20 +21,20 @@ function parse(): ParsedArgs {
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]
-    if ((arg === "--port" || arg === "-p") && argv[i + 1]) {
+    if ((arg === '--port' || arg === '-p') && argv[i + 1]) {
       result.port = parseInt(argv[++i]!, 10)
-    } else if ((arg === "--host" || arg === "-H") && argv[i + 1]) {
+    } else if ((arg === '--host' || arg === '-H') && argv[i + 1]) {
       result.host = argv[++i]!
-    } else if (arg === "--log-level" && argv[i + 1]) {
+    } else if (arg === '--log-level' && argv[i + 1]) {
       const val = argv[++i]! as LogLevel
       if (VALID_LOG_LEVELS.has(val)) {
         result.logLevel = val
       }
-    } else if (arg === "--debug" || arg === "-d") {
+    } else if (arg === '--debug' || arg === '-d') {
       result.debug = true
-    } else if (arg === "--verbose" || arg === "-v") {
+    } else if (arg === '--verbose' || arg === '-v') {
       result.verbose = true
-    } else if (arg === "--help" || arg === "-h") {
+    } else if (arg === '--help' || arg === '-h') {
       result.help = true
     }
   }

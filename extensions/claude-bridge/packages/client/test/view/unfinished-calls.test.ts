@@ -33,6 +33,19 @@ it.each([['a line', `Error: ${STOPPED_CALL}`], ['blocks', [{ type: 'text', text:
   expect(results.get('q')).toMatchObject({ content: 'Not answered before the chat stopped.', isError: true })
 })
 
+/** What each engine leaves in the journal of a call cut by the Stop button, and by "interrupt and send": the same words. */
+const cut = [
+  ['claude', '[Tool call did not complete: the turn was ended to deliver the message that follows. Nothing refused it; re-run it if still needed.]'],
+  ['codex', `Error: ${STOPPED_CALL}`],
+  ['antigravity', `Error: ${STOPPED_CALL}`],
+] as const
+it.each(cut)('%s: a call cut by Stop, with a message after it or without, is not said to make way for one', (_, text) => {
+  for (const after of [[], [prompt('the next message')]]) {
+    const said = buildToolResultMap([call('a', 'Bash'), result('a', text), ...after]).get('a')
+    expect(said).toMatchObject({ content: expect.stringMatching(/^Stopped (before it finished|while it ran)\. It may have run in part\.$/), isError: true })
+  }
+})
+
 const stopped = 'The tool was stopped while running, not refused before it ran. It may have run in part or in full, ' +
   'and its changes may have been written. No permission prompt was involved. Work it started elsewhere (a remote ' +
   'command, a background process) may still be running, so check before starting the same work again. ' +

@@ -1,5 +1,5 @@
 import { Button } from '../ui/Button'
-import { useState } from 'preact/hooks'
+import { useRef, useState } from 'preact/hooks'
 import type { JSX } from 'preact'
 import { plainNotice, turnEndNotice, type TurnEndAction } from '@kamin/bridge-client/chat-view'
 import type { JsonlEntryData } from '../../types/jsonl'
@@ -51,6 +51,12 @@ export function TurnErrorNotice({ entry, text }: { entry: JsonlEntryData; text: 
   const action = notice?.action ?? 'retry'
   const tabId = activeTabId.value
   const retry = action === 'retry' ? offeredRetry(tabId, entry) : null
+  // Once the chat has moved on the offer is not seen, but keeps its place: the
+  // lines above it would jump under the eyes of the person who writes.
+  const offer = retry ? 'button' : action === 'retry' && !chatMovedOn(tabId, entry) ? 'line' : null
+  const stood = useRef(offer)
+  if (offer) stood.current = offer
+  const past = offer ? '' : ' turn-error-past'
   function act(): void {
     if (action === 'switch-model') modelMenuRequest.value = { at: Date.now() }
     else if (action === 'sign-in')
@@ -65,11 +71,11 @@ export function TurnErrorNotice({ entry, text }: { entry: JsonlEntryData; text: 
         {limit && <span class="turn-error-title">Usage limit</span>}
         <span class="turn-error-text">{message}</span>
         {notice?.resets && <span class="turn-error-reset">{resetText(notice.resets)}</span>}
-        {tabId && retry
-          ? <Button size="compact" class="turn-error-action" onClick={() => retryTurn(bridge, tabId, entry)}
-              title="Send the message again. Commands this turn already ran may run a second time.">Retry</Button>
-          : action === 'retry'
-          ? !chatMovedOn(tabId, entry) && <span class="turn-error-next">{ACTION_LABEL.retry}</span>
+        {action === 'retry'
+          ? stood.current === 'button'
+            ? <Button size="compact" class={`turn-error-action${past}`} disabled={!offer} onClick={() => tabId && retryTurn(bridge, tabId, entry)}
+                title="Send the message again. Commands this turn already ran may run a second time.">Retry</Button>
+            : stood.current && <span class={`turn-error-next${past}`}>{ACTION_LABEL.retry}</span>
           : <Button size="compact" class="turn-error-action" onClick={act}>{ACTION_LABEL[action]}</Button>}
         {details && <ErrorDetails key={entry.uuid} text={details} />}
       </span>

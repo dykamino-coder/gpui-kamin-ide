@@ -15,7 +15,7 @@ import type { devCli } from './dev-cli'
 import type { EngineLaunch } from './engine-driver'
 import { noteToolContext } from './claude-call-context'
 import { streamDelta, streamEntry } from './stream-delivery'
-import { bindRequest, questionAtDispatch, userText, type Origin } from './interrupted-preview'
+import { bindRequest, questionAtDispatch, type Origin } from './interrupted-preview'
 import { sendToClient } from './session-io'
 import { startupStep } from './session-startup'
 import { sessionCliControl } from './cli-control-registry'
@@ -33,6 +33,13 @@ function isHidden(entry: SynthAssistantEntry, settings: StreamingSettings): bool
   if (settings.showThinkingStream || !entry.__streaming) return false
   const { content } = entry.message
   return content.length > 0 && content.every((block) => block.type === 'thinking' || block.type === 'redacted_thinking')
+}
+
+/** The texts of a message, each as the CLI sent it. */
+function texts(message: unknown): string[] {
+  const content = (message as { content?: unknown } | undefined)?.content
+  if (typeof content === 'string') return [content]
+  return Array.isArray(content) ? content.flatMap((block) => (typeof block?.text === 'string' ? [block.text] : [])) : []
 }
 
 /** Frames for the clients of both protocols. A current one gets the whole answer
@@ -81,7 +88,7 @@ export class LiveAnswerFrames {
 
   /** What the CLI asks for itself. An answer to the chat's own side question goes to its receipt. */
   private aside(message: unknown): Pick<NativeMitmOptions, 'onSnapshot' | 'onEntryUpdate'> {
-    const onEntryUpdate = sessionCliControl(this.session())?.dialog.side.answer(userText(message))
+    const onEntryUpdate = sessionCliControl(this.session())?.dialog.side.answer(texts(message))
     return onEntryUpdate ? { onSnapshot() {}, onEntryUpdate } : this.answer({ reason: 'request-not-inspected' })
   }
 

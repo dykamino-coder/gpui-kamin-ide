@@ -1,19 +1,21 @@
 import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 import { turnRetry, type TurnRetry } from '@kamin/bridge-client/chat-view'
 import { conversationRecordKind } from '@kamin/bridge-contracts/conversation-records'
+import { typedCommand } from '@kamin/bridge-submissions'
 import { getJsonlEntries } from '../signals/jsonl'
 import { submissions } from '../signals/submissions'
 import { showToast } from '../signals/toasts'
 import type { JsonlEntryData } from '../types/jsonl'
 import { rememberOriginal, sendMessageToTab } from './send-message'
 
-/** A message on its way that the transcript does not have yet. One that waited
- *  behind the cut turn and came back unconfirmed has its own Retry and does not count. */
+/** A message that the transcript does not have yet, on its way or just taken. One that
+ *  waited behind the cut turn and came back unconfirmed has its own Retry and does not
+ *  count, and neither does a command of the CLI: it is no turn. */
 function sentSince(tabId: string, notice: JsonlEntryData): boolean {
   const cutAt = Date.parse(notice.timestamp ?? '')
-  return !!submissions.value.get(tabId)?.some(item => !item.committed && (
-    ['queued', 'sending', 'native', 'fallback'].includes(item.state ?? '') ||
-    (item.state === 'uncertain' && Date.parse(item.timestamp ?? '') > cutAt)))
+  return !!submissions.value.get(tabId)?.some(item => !item.rejected && typedCommand(item.text) === undefined && (
+    (!item.committed && ['queued', 'sending', 'native', 'fallback'].includes(item.state ?? '')) ||
+    ((item.committed || item.state === 'uncertain') && Date.parse(item.timestamp ?? '') > cutAt)))
 }
 
 /** The user wrote after this notice (Retry included): it asks for nothing more. */

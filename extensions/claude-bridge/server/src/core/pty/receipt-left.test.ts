@@ -37,7 +37,8 @@ it('takes all that was asked along with the conversation the chat leaves', () =>
   tell('next', 'for the new chat', 'queued')
   declareConversationIdentity(session, 'new', undefined, false)
 
-  for (const id of ['side', 'asking', 'command', 'message']) expect(last(id)).toMatchObject({ state: 'cancelled', left: true })
+  for (const id of ['side', 'asking', 'command', 'message'])
+    expect(last(id)).toMatchObject({ state: 'cancelled', left: true })
   for (const id of ['refused', 'doubt', 'clear', 'next']) expect(last(id)?.left).toBeUndefined()
   // The answer of the old chat comes late, or a client returns: it stays gone.
   tell('asking', '/btw and this', 'read', { ...over, localResponse: 'late' })

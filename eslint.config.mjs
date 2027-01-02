@@ -24,6 +24,8 @@ export default tseslint.config(
       "src-tauri/**",
       // Дев-скрипты стенда (probe/installer) — plain JS вне ts-project.
       "scripts/**",
+      // The one rule for Bridge: plain JS outside of the type projects.
+      "eslint.promises.config.mjs",
       "target/**",
       "vendor/**",
       "crates/**",

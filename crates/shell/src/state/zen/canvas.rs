@@ -42,7 +42,9 @@ impl RootView {
         let active = self.active_session().cloned();
         let comes = self.sessions.is_some() && std::mem::take(&mut self.zen.comes);
         let known = |id: &String| self.zen.stand.iter().any(|(chat, _)| chat == id);
-        if !comes && let Some(new) = active.clone().filter(|id| !known(id) && order.contains(id)) {
+        if !(comes || self.zen_leaves())
+            && let Some(new) = active.clone().filter(|id| !known(id) && order.contains(id))
+        {
             // The person has just opened it.
             self.zen_front(&new);
         } else if (w, h) != self.zen.size && self.zen.reveal.is_none() {

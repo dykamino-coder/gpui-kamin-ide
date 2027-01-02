@@ -1047,6 +1047,17 @@
     }
   },
   {
+    "id": "api:dismissStop",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "send:session:stop-dismiss"
+    ],
+    "sources": {
+      "packages/contracts/api-chat.ts": 1
+    }
+  },
+  {
     "id": "api:warmSession",
     "status": "supported-in-browser-host",
     "provider": "routes",
@@ -1971,6 +1982,17 @@
     ],
     "sources": {
       "packages/contracts/api-history.ts": 1
+    }
+  },
+  {
+    "id": "api:onSessionStop",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "event:session:stop"
+    ],
+    "sources": {
+      "packages/contracts/api-chat.ts": 1
     }
   },
   {

@@ -12,6 +12,9 @@ export function registerSessionInputIpc(ctx: Pick<SessionsIpcContext, 'getTabMan
   ipcMain.on('session:interrupt', (_event: IpcMainEvent, tabId: string) => {
     tm()?.acts.interruptSession(tabId)
   })
+  ipcMain.on('session:stop-dismiss', (_event: IpcMainEvent, tabId: string) => {
+    tm()?.acts.dismissStop(tabId)
+  })
   // Escape in the chat: stop the turn and return the queue (see escapeSession).
   ipcMain.on('session:escape', (_event: IpcMainEvent, tabId: string) => {
     tm()?.acts.escapeSession(tabId)
