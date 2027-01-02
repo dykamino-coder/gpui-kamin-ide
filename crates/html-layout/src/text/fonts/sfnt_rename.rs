@@ -10,9 +10,14 @@
 
 use std::hash::{Hash, Hasher};
 
-/// Name ids that carry the family (1, 16, 21), the full name (4) and the
-/// PostScript name (6); the rest (style names, `fvar`/`STAT` ids) are kept.
-const FAMILY_IDS: [u16; 5] = [1, 4, 6, 16, 21];
+/// Name ids that carry the family (1), the full name (4) and the PostScript
+/// name (6); the rest (style names, `fvar`/`STAT` ids) are kept.
+const FAMILY_IDS: [u16; 3] = [1, 4, 6];
+
+/// The typographic (16, 17) and weight-stretch-style (21, 22) names are dropped:
+/// the platform puts what is left of such a style name, "Display" of
+/// "Display Light", into the family. The weight and width are in `OS/2`.
+const DROPPED_IDS: [u16; 4] = [16, 17, 21, 22];
 
 /// A family name derived from the file bytes: equal files share it.
 pub(crate) fn unique_family(bytes: &[u8]) -> String {
@@ -37,6 +42,9 @@ pub(crate) fn renamed(bytes: &[u8], family: &str) -> Option<Vec<u8>> {
     }
     let name = tables.iter_mut().find(|(tag, _)| tag == b"name")?;
     name.1 = name_table(&name.1, family)?;
+    if let Some((_, stat)) = tables.iter_mut().find(|(tag, _)| tag == b"STAT") {
+        super::sfnt_stat::elide_other_axes(stat);
+    }
     tables.sort_by_key(|(tag, _)| *tag);
     Some(assemble(be32(0)?, tables))
 }
@@ -52,7 +60,7 @@ fn name_table(table: &[u8], family: &str) -> Option<Vec<u8>> {
         let field = |k: usize| be16(rec + k);
         let (platform, encoding, language) = (field(0)?, field(2)?, field(4)?);
         let (id, len, off) = (field(6)?, field(8)?, field(10)?);
-        if language >= 0x8000 {
+        if language >= 0x8000 || DROPPED_IDS.contains(&id) {
             continue;
         }
         let text = if FAMILY_IDS.contains(&id) {
@@ -162,6 +170,7 @@ mod tests {
             name_record(1, "Hanken Grotesk"),
             name_record(2, "Bold"),
             name_record(16, "Hanken Grotesk"),
+            name_record(17, "Display Bold"),
         ];
         let bytes = font(&records);
         let unique = unique_family(&bytes);
@@ -174,6 +183,11 @@ mod tests {
         );
         let style: Vec<u8> = "Bold".encode_utf16().flat_map(u16::to_be_bytes).collect();
         assert!(out.windows(style.len()).any(|w| w == style.as_slice()));
+        let display: Vec<u8> = "Display"
+            .encode_utf16()
+            .flat_map(u16::to_be_bytes)
+            .collect();
+        assert!(!out.windows(display.len()).any(|w| w == display.as_slice()));
         // The whole file sums to the OpenType magic once the adjustment is in.
         assert_eq!(checksum(&out), 0xB1B0_AFBA);
         assert_eq!(renamed(&bytes[..20], &unique), None);
