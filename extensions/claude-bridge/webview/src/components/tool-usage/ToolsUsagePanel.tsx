@@ -8,6 +8,7 @@ import { askHost } from '../../lib/page-shown'
 import { useEffect, useState } from 'preact/hooks'
 import { activeTabId } from '../../signals/tabs'
 import { initializing } from '../../signals/ui'
+import { linkLost } from '../../signals/lost-link'
 import { toolUsageForTab, toolUsageScope, toolUsageVersion } from '../../signals/tool-usage'
 import { JsonlToolIcon } from '../jsonl-viewer/JsonlToolIcon'
 import { JsonlEntry } from '../jsonl-viewer/JsonlEntry'
@@ -92,6 +93,8 @@ function SessionToolUsage({ tabId }: { tabId: string | null }): JSX.Element {
   if (!tabId && initializing.value) return <WaitingCue since={0} title="Loading tool history…" />
   if (!tabId) return <EmptyState title="No active session." />
   if (usage.length === 0) {
+    // Nothing comes without the server, for as long as it is away.
+    if (scope === 'loading' && linkLost(tabId)) return <EmptyState title="No connection to the Bridge server." />
     if (scope === 'loading') return <WaitingCue title="Loading tool history…" />
     if (scope === 'window') return <EmptyState title="No calls in the loaded window." />
     return <EmptyState title="No tool calls yet." />
