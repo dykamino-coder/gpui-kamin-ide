@@ -48,7 +48,7 @@ export class CliDialog {
    *  nothing of Bridge's is typing: a menu its own paste opened (completion of
    *  a command) or its own preparation's panel is not the user's to close.
    *  `told`: what the chat may say of it, and a side question's panel it may not. */
-  epoch(told = false): string | undefined {
+  readonly epoch = (told = false): string | undefined => {
     if (told && this.side.own) return undefined
     const { blocked, panel } = this.shown()
     const open = blocked || (panel && !getSessionInputSnapshot(this.session).activeKind)

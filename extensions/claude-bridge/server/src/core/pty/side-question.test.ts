@@ -143,7 +143,11 @@ it('an answer that had begun keeps its words, and says that they are not all', (
   }
   const late = begun('Yes, but')
   control.closeIdleDialog()
-  const stopped = { state: 'read', localResponse: 'Yes, but', localResponseTitle: 'Side question · stopped before the end' }
+  const stopped = {
+    state: 'read',
+    localResponse: 'Yes, but',
+    localResponseTitle: 'Side question · stopped before the end',
+  }
   expect(row()).toMatchObject(stopped)
   late(said('Yes, but not'))
   expect(row()).toMatchObject(stopped)
@@ -157,9 +161,16 @@ it('an answer that had begun keeps its words, and says that they are not all', (
   control.dialog.side.answer(['what is this'])!(said('Yes, if it rains'))
   expect(row('broken')).toMatchObject({ localResponse: 'Yes, if it rains', localResponseTitle: 'Side question' })
   mod.onInputState('ready')
-  begun('Yes, when', 'lost')(Object.assign(said('Yes, when'), { message: { ...entry.message, content: said('Yes, when').message.content } }))
+  begun(
+    'Yes, when',
+    'lost',
+  )(Object.assign(said('Yes, when'), { message: { ...entry.message, content: said('Yes, when').message.content } }))
   vi.advanceTimersByTime(30_000)
-  expect(row('lost')).toMatchObject({ state: 'read', localResponse: 'Yes, when', localResponseTitle: 'Side question · cut short' })
+  expect(row('lost')).toMatchObject({
+    state: 'read',
+    localResponse: 'Yes, when',
+    localResponseTitle: 'Side question · cut short',
+  })
   mod.onInputState('ready')
   begun('Yes', 'whole')(said('Yes, it is'))
   expect(row('whole')).toMatchObject({ localResponse: 'Yes, it is', localResponseTitle: 'Side question' })
@@ -197,7 +208,10 @@ it('without an answer Bridge closes its panel all the same: the chat asks nothin
 })
 
 it.each([
-  ['beside stand-ins for the results of tools that run', ['<system-reminder>Side</system-reminder>\n\n', 'what is this']],
+  [
+    'beside stand-ins for the results of tools that run',
+    ['<system-reminder>Side</system-reminder>\n\n', 'what is this'],
+  ],
   ['after words of the CLI in the same text', ['You are a separate instance.\nThe question:\nwhat is this']],
   ['before a reminder', ['what is this\n<system-reminder>Later</system-reminder>']],
 ])('knows its question %s', (_, request) => {

@@ -24,7 +24,7 @@ describe('dedupeByUuid', () => {
       ['m', 's1', 'assistant'],
       ['m#tool0', 's1', 'tool_use'],
     ]
-    expect(dedupeByUuid(rows).map(r => r[0])).toEqual(['m#tool0', 'm#tool1', 'm'])
+    expect(dedupeByUuid(rows).map((r) => r[0])).toEqual(['m#tool0', 'm#tool1', 'm'])
   })
 
   it('returns an empty batch unchanged', () => {

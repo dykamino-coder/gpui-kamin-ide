@@ -1,13 +1,15 @@
 import { describe, it, expect } from 'vitest'
 import { withStatsWrite, statsWriteDepth } from './write-lock'
 
-const tick = () => new Promise<void>(resolve => setTimeout(resolve, 0))
+const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
 
 describe('withStatsWrite', () => {
   it('runs writers strictly one after another, in submission order', async () => {
     const log: string[] = []
     let release!: () => void
-    const gate = new Promise<void>(resolve => { release = resolve })
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
 
     const first = withStatsWrite(async () => {
       log.push('first:start')
@@ -31,7 +33,9 @@ describe('withStatsWrite', () => {
   })
 
   it('returns the writer result and lets the next writer run after a failure', async () => {
-    const failed = withStatsWrite(async () => { throw new Error('commit failed') })
+    const failed = withStatsWrite(async () => {
+      throw new Error('commit failed')
+    })
     const next = withStatsWrite(async () => 42)
 
     await expect(failed).rejects.toThrow('commit failed')

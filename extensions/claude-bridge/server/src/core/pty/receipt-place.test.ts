@@ -21,7 +21,8 @@ it('a command keeps the answer it was asked beside, also for a client that comes
     streamEntry(session, { type: 'assistant', isSidechain, message: { id, content: [] }, __streaming: streaming })
   const tell = (id: string, text: string, state: 'queued' | 'sending' | 'read') =>
     publishSubmission(session, { id, text, state, localResponse: '' })
-  const place = (id: string) => frames.filter((f) => f.type === 'session:submission' && f.id === id).at(-1)?.afterMessage
+  const place = (id: string) =>
+    frames.filter((f) => f.type === 'session:submission' && f.id === id).at(-1)?.afterMessage
 
   write('first', true)
   // It waits: what is written when it leaves the queue counts.

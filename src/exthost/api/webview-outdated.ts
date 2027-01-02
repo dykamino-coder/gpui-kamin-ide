@@ -4,6 +4,8 @@
 // Each time has a number: the word of an earlier time ends nothing of a later one.
 import { transportLog } from "./webview-transport-log.js"
 
+const LONGEST_DELAY_MS = 1000
+
 export class Outdated {
   private mark = 0
   private missed = false
@@ -58,8 +60,8 @@ export class Outdated {
     this.posting = false
     this.pending = !accepted
     if (accepted) return
-    this.timer = setTimeout(() => this.retry(), this.delay)
-    this.timer.unref?.()
-    this.delay = Math.min(1000, this.delay * 2)
+    this.timer = setTimeout(() => { this.retry() }, this.delay)
+    this.timer.unref()
+    this.delay = Math.min(LONGEST_DELAY_MS, this.delay * 2)
   }
 }

@@ -11,8 +11,8 @@ import type { HookExecutionResult, HookEvent, HookSource } from './types'
 const LOG_DIR = path.join(os.homedir(), '.claude', 'open-claude-bridge', 'data', 'hooks')
 
 export interface HookExecutionRecord {
-  ts: number                    // unix-ms
-  tokenId?: string              // API-token owner; legacy rows may omit it
+  ts: number // unix-ms
+  tokenId?: string // API-token owner; legacy rows may omit it
   sessionId: string
   hookId: string
   event: HookEvent | string
@@ -22,7 +22,7 @@ export interface HookExecutionRecord {
   outcome: HookExecutionResult['outcome']
   exitCode: number
   durationMs: number
-  stdoutPreview?: string        // first 256 chars
+  stdoutPreview?: string // first 256 chars
   stderrPreview?: string
 }
 
@@ -44,7 +44,9 @@ export function appendExecution(rec: HookExecutionRecord): void {
     try {
       await fsp.mkdir(LOG_DIR, { recursive: true })
       await fsp.appendFile(todayFile(), line, 'utf-8')
-    } catch { /* swallow — audit log must never crash dispatch */ }
+    } catch {
+      /* swallow — audit log must never crash dispatch */
+    }
   })
 }
 
@@ -52,7 +54,7 @@ export function appendExecution(rec: HookExecutionRecord): void {
 export async function readRecentExecutions(limit = 200, tokenId?: string): Promise<HookExecutionRecord[]> {
   try {
     const files = (await fsp.readdir(LOG_DIR))
-      .filter(f => f.endsWith('.jsonl'))
+      .filter((f) => f.endsWith('.jsonl'))
       .sort()
       .reverse()
     const out: HookExecutionRecord[] = []
@@ -63,7 +65,9 @@ export async function readRecentExecutions(limit = 200, tokenId?: string): Promi
         try {
           const record = JSON.parse(line) as HookExecutionRecord
           if (!tokenId || record.tokenId === tokenId) out.push(record)
-        } catch { /* skip corrupt */ }
+        } catch {
+          /* skip corrupt */
+        }
         if (out.length >= limit) return out
       }
     }
@@ -80,13 +84,22 @@ export async function clearLog(tokenId: string): Promise<void> {
         if (!f.endsWith('.jsonl')) continue
         const filePath = path.join(LOG_DIR, f)
         const content = await fsp.readFile(filePath, 'utf-8')
-        const kept = content.split('\n').filter(Boolean).filter((line) => {
-          try { return (JSON.parse(line) as HookExecutionRecord).tokenId !== tokenId } catch { return true }
-        })
+        const kept = content
+          .split('\n')
+          .filter(Boolean)
+          .filter((line) => {
+            try {
+              return (JSON.parse(line) as HookExecutionRecord).tokenId !== tokenId
+            } catch {
+              return true
+            }
+          })
         if (kept.length === 0) await fsp.unlink(filePath)
         else await fsp.writeFile(filePath, `${kept.join('\n')}\n`, 'utf-8')
       }
-    } catch { /* ignore — nothing to clear */ }
+    } catch {
+      /* ignore — nothing to clear */
+    }
   })
   await writeChain
 }

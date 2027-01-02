@@ -215,10 +215,14 @@ export function capabilityInventory(base = fileURLToPath(new URL('../../', impor
     const array = node.initializer.arguments?.[0]
     if (!array || !ts.isArrayLiteralExpression(array)) throw new Error('Unclassified tool registry entries')
     for (const entry of array.elements) {
-      if (!ts.isArrayLiteralExpression(entry) || !literal(entry.elements[0]) || !name(entry.elements[1])) throw new Error('Unclassified tool handler')
+      if (!ts.isArrayLiteralExpression(entry)) throw new Error('Unclassified tool handler')
+      // A handler may stand behind one check: inFolder(bashExecute).
+      const value = entry.elements[1]
+      const handler = name(value && ts.isCallExpression(value) && value.arguments.length === 1 ? value.arguments[0] : value)
+      if (!literal(entry.elements[0]) || !handler) throw new Error('Unclassified tool handler')
       const item = add('tool', literal(entry.elements[0])!, registry, entry)
       if (item.handler) throw new Error(`Duplicate tool ${item.name}`)
-      item.handler = name(entry.elements[1])
+      item.handler = handler
     }
   })
   if (!foundRegistry) throw new Error('Missing tool registry')

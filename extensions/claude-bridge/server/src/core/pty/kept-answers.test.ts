@@ -81,6 +81,9 @@ it.each([
     publishOpeningWindow(ws, { tokenId: token, sessionId: 's', names: [name], asleep: false })
     return ['side', 'after'].map((id) => of(id)?.localResponse)
   }
-  expect(['X', 'S'].map(opened)).toEqual([[undefined, undefined], [undefined, undefined]])
+  expect(['X', 'S'].map(opened)).toEqual([
+    [undefined, undefined],
+    [undefined, undefined],
+  ])
   expect(opened('Z')).toEqual([undefined, 'because'])
 })
