@@ -36,6 +36,17 @@ it('keeps a record the near line is not about', () => {
   expect(told([failed('a'), { ...said('b'), hookRecord: 'x' }]).map(([uuid]) => uuid)).toEqual(['a', 'b'])
 })
 
+// Live on 3121: each start of the program wrote the line again, and a chat
+// nobody had written in since was a column of them.
+it('tells the same failure of a start hook once until something is said', () => {
+  const start = (uuid: string, stderr = 'boom') => failed(uuid, { hookEvent: 'SessionStart', stderr })
+  const line = (uuid: string) => said(uuid, 'SessionStart')
+  const shown = (rows: ChatRow[]) => told(rows).map(([uuid]) => uuid)
+  expect(shown([start('a'), message('m'), start('b'), start('c', 'other'), start('d'), start('e')])).toEqual(['a', 'm', 'c', 'e'])
+  expect(shown([line('a'), line('b'), message('m'), line('c')]), 'lines of the server alone').toEqual(['b', 'm', 'c'])
+  expect(shown([failed('a'), failed('b')]), 'each of the others is of its own message').toEqual(['a', 'b'])
+})
+
 it('says in plain words what only the CLI recorded', () => {
   const [row] = groupChatSegment([failed('a')])
   expect(row).toMatchObject({ uuid: 'a', parentUuid: 'p', type: 'system', level: 'warning' })
