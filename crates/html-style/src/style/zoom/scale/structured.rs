@@ -3,28 +3,13 @@
 //! фильтра, дорожки сетки (`minmax`, авто-повтор, списки `grid-auto-*`);
 //! доли и `fr` остаются как есть.
 
-use crate::style::computed::{BorderImageWidth, Computed, Track, TrackSize};
+use crate::style::computed::{BorderImageWidth, Computed, Track};
 use crate::style::values::value::Len;
 
 fn track(t: &mut Track, k: f32) {
     match t {
         Track::Px(v) | Track::FitPx(v) => *v *= k,
         _ => {}
-    }
-}
-
-fn tracks(t: &mut TrackSize, k: f32) {
-    match t {
-        TrackSize::Single(t) => track(t, k),
-        TrackSize::MinMax(a, b) => {
-            track(a, k);
-            track(b, k);
-        }
-        TrackSize::AutoRepeat { tracks: ts, .. } => {
-            for t in ts {
-                tracks(t, k);
-            }
-        }
     }
 }
 
@@ -49,38 +34,8 @@ pub(super) fn scale(c: &mut Computed, k: f32) {
     if let Some(filter) = &mut c.reset_effects.filter {
         filter.blur *= k;
     }
-    for list in {
-        let group_0 = &mut *c.reset_grid;
-        [
-            &mut group_0.grid_tracks,
-            &mut group_0.grid_rows,
-            &mut group_0.auto_repeat_body_cols,
-            &mut group_0.auto_repeat_body_rows,
-        ]
-    }
-    .into_iter()
-    .flatten()
-    {
-        for t in list {
-            tracks(t, k);
-        }
-    }
-    for t in {
-        let group_0 = &mut *c.reset_grid;
-        [&mut group_0.grid_auto_cols, &mut group_0.grid_auto_rows]
-    }
-    .into_iter()
-    .flatten()
-    {
-        tracks(t, k);
-    }
-    let grid = &mut *c.reset_grid;
-    for t in grid
-        .grid_auto_cols_list
-        .iter_mut()
-        .chain(grid.grid_auto_rows_list.iter_mut())
-    {
-        tracks(t, k);
+    for t in c.reset_grid.tracks_mut() {
+        t.each(&mut |t| track(t, k));
     }
     for value in {
         let group_0 = &mut *c.reset_grid;
@@ -112,6 +67,7 @@ pub(super) fn scale(c: &mut Computed, k: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::style::computed::TrackSize;
 
     #[test]
     fn zoom_keeps_fractions_and_scales_nested_absolute_lengths() {

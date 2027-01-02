@@ -41,21 +41,25 @@ pub(in crate::style::computed) fn parse_tracks(
         match Len::parse(t, vcx) {
             Some(Len::Px(px)) => Some(Track::Px(px)),
             Some(Len::Pct(p)) => Some(Track::Pct(p)),
-            // Единицы шрифта откладываются: раньше они роняли разбор, а с
-            // ним и ВЕСЬ список дорожек — сетка выходила из равных долей.
-            Some(l @ (Len::Em(_) | Len::Ch(_) | Len::Ex(_) | Len::Ic(_))) => Some(Track::Font(l)),
-            // `calc(100% - 2rem)`, `min(100%, 25ch)`: the grid's size is known
-            // only to layout (css-grid-2 §7.2.1 `<length-percentage>`).
-            // Viewport and container units are not folded into track sizes
-            // (no viewport step for tracks yet): such a size stays invalid.
-            Some(l @ (Len::Calc(_) | Len::Math(_))) if !viewport_terms(l, vcx) => {
-                Some(Track::Len(l))
-            }
+            // The font, the viewport and the grid's size are not known here:
+            // the length waits for them (`Track::fold`, layout).
+            Some(
+                l @ (Len::Em(_)
+                | Len::EmPx(..)
+                | Len::Ch(_)
+                | Len::Ex(_)
+                | Len::Ic(_)
+                | Len::Lh(_)
+                | Len::LhPx(..)
+                | Len::Vw(_)
+                | Len::Vh(_)
+                | Len::Calc(_)
+                | Len::Math(_)),
+            ) => Some(Track::Len(l)),
             // A percentage mixed with a length keeps its sum to layout.
-            None => match Len::parse_mixed(t, vcx) {
-                Some(l @ Len::Calc(_)) if !viewport_terms(l, vcx) => Some(Track::Len(l)),
-                _ => None,
-            },
+            None => Len::parse_mixed(t, vcx)
+                .filter(|l| matches!(l, Len::Calc(_)))
+                .map(Track::Len),
             _ => None,
         }
     }
@@ -85,6 +89,7 @@ pub(in crate::style::computed) fn parse_tracks(
             let hi = match single(inner, vcx).unwrap_or(Track::Auto) {
                 Track::Px(v) => Track::FitPx(v),
                 Track::Pct(v) => Track::FitPct(v),
+                Track::Len(l) => Track::Fit(l),
                 other => other,
             };
             return Some(TrackSize::MinMax(Track::Auto, hi));
@@ -147,15 +152,6 @@ pub(in crate::style::computed) fn parse_tracks(
 /// Use the same boundaries for sizes and names so their positions agree.
 pub(super) fn tokenize_tracks(v: &str) -> Vec<String> {
     line_name_tokens(v)
-}
-
-/// Whether a calc sum or a math tree has viewport or container terms.
-fn viewport_terms(l: Len, vcx: ValueCx<'_>) -> bool {
-    match l {
-        Len::Calc(i) => crate::style::values::value::calc_get(i, vcx).has_viewport_terms(),
-        Len::Math(_) => l.math_any(vcx, |s| s.has_viewport_terms()),
-        _ => false,
-    }
 }
 
 /// The two arguments of a function split at the comma outside nested

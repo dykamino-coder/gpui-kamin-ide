@@ -88,15 +88,19 @@ impl Computed {
                 .font_adjustment()
                 .map(|_| self.glyph_units(&family, own_px, vcx)),
         };
-        for list in {
-            let grid = &mut *self.reset_grid;
-            [grid.grid_tracks.as_mut(), grid.grid_rows.as_mut()]
-        }
-        .into_iter()
-        .flatten()
-        {
-            for t in list.iter_mut() {
-                t.resolve_font(grid_font, vcx);
+        let track_length = |l: Len| match l {
+            Len::Em(_)
+            | Len::EmPx(..)
+            | Len::Ch(_)
+            | Len::Ex(_)
+            | Len::Ic(_)
+            | Len::Lh(_)
+            | Len::LhPx(..) => Len::Px(l.to_px(None, grid_font, vcx).unwrap_or(0.0)),
+            _ => l.fold_font_len(grid_font, vcx),
+        };
+        if self.reset_grid.tracks().any(|t| t.waits(&|_| true)) {
+            for t in self.reset_grid.tracks_mut() {
+                t.fold(track_length);
             }
         }
         let base = match self.inh.font.font_size {
