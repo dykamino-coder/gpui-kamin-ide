@@ -1,6 +1,7 @@
 //! One older-page request shared by scroll-up and a mounted gap.
 import { matchesRange, type HistoryRange } from '@kamin/bridge-contracts/history-range'
 import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
+import { reconnectNonce } from '../../signals/connection'
 import { pageStart } from './fill-viewport'
 
 export type OlderPage = Parameters<Parameters<KaminBridgeApi['onOlderPage']>[0]>[1]
@@ -32,6 +33,7 @@ export function olderPageRequest(bridge: KaminBridgeApi, request: Request) {
     state = 'done'
     window.clearTimeout(timer)
     stop()
+    stopLink()
   }
 
   function send() {
@@ -68,6 +70,14 @@ export function olderPageRequest(bridge: KaminBridgeApi, request: Request) {
     if (page.unavailable) return unavailable()
     cancel()
     request.received({ ...page, nextPos: pageStart(page, before) })
+  })
+
+  // The connection it went over is gone, and its answer with it.
+  const link = reconnectNonce.peek()
+  const stopLink = reconnectNonce.subscribe((now) => {
+    if (now === link || state !== 'waiting') return
+    state = 'delayed'
+    send()
   })
 
   return { send, cancel, active: () => state !== 'done' }

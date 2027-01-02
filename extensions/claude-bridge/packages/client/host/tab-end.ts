@@ -88,6 +88,7 @@ export function disconnectTab<S extends TabSocket>(tab: TabSession<S>, asked: Di
   if (opts.endSession) link.attempt = 0
   if (retryingSync) tab.enterState({ status: 'disconnected' })
   else tab.setState({ status: 'disconnected' })
+  if (!opts.reconnecting) history.asks.left()
   if (opts.endSession) tab.stored.sessionEnded()
 }
 

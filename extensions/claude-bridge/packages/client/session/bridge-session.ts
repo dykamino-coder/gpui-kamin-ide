@@ -61,7 +61,7 @@ export class BridgeSession extends SessionEvents {
       retry: () => this.core.retryStoredConversation(),
     }, this.life))
     // Page requests go the way every frame does: refused while the identity is on hold.
-    const history = (this.history = this.pager = new SessionHistory((frame) => this.core.send(frame), this.life, this.fault))
+    const history = (this.history = this.pager = new SessionHistory((frame) => this.core.send(frame), this.life, () => this.sessionId !== undefined ? 'here' : this.core.link.socket ? 'coming' : 'none', this.fault))
     this.replies = new SessionReplies({ conversationId: () => conversation.id, replayComplete: () => history.replayComplete }, this.fault)
     this.tools = new SessionToolCalls(options.toolCall, (frame) => this.core.sendSerialized(frame), (frame) => this.core.send(frame))
     this.target = {
