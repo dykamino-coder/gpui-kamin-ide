@@ -157,6 +157,7 @@ impl Chains {
             vcx: context.scheme.map_or(vcx, |s| vcx.with_scheme(s)),
             // Targets are few: each is cascaded, none shares a style.
             parent_share: 0,
+            referred: false,
         };
         Some((visit, &context.path))
     }

@@ -12,6 +12,8 @@ use super::reuse_tests::{settled, update};
 use super::tests::{frame, open};
 use gpui::{TestAppContext, VisualTestContext, px, size};
 
+mod shared;
+
 fn window(cx: &mut VisualTestContext, height: f32) {
     cx.simulate_resize(size(px(400.), px(height)));
     frame(cx);

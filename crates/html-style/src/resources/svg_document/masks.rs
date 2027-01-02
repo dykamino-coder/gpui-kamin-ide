@@ -1,15 +1,27 @@
 //! SVG-ресурсы принадлежат документу; отложенные группы хранят неизменяемые определения.
 
+use super::shared::{SharedElements, Source};
 use crate::dom::Node;
 use crate::values::ValueCx;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::rc::Rc;
 use std::sync::Arc;
 
 #[derive(Default)]
 pub struct MaskResources {
-    definitions: RefCell<Arc<MaskDefinitions>>,
+    collected: RefCell<Collected>,
+    /// The elements drawings name in hidden parts of the document.
+    apart: Cell<Vec<Source>>,
     prepared: Cell<bool>,
+}
+
+/// What one walk of the tree has found.
+#[derive(Default)]
+struct Collected {
+    definitions: Arc<MaskDefinitions>,
+    shared: Rc<SharedElements>,
+    generation: u64,
 }
 
 #[derive(Default)]
@@ -28,11 +40,34 @@ impl MaskDefinitions {
 
 impl MaskResources {
     pub fn definitions(&self) -> Arc<MaskDefinitions> {
-        self.definitions.borrow().clone()
+        self.collected.borrow().definitions.clone()
+    }
+
+    /// The build of the document gives what its walk styled apart
+    /// (`dom::walk::referred`).
+    pub(crate) fn set_apart(&self, apart: Vec<Source>) {
+        self.apart.set(apart);
+    }
+
+    /// What the drawings of the document take from one another.
+    pub fn shared(&self) -> Rc<SharedElements> {
+        self.collected.borrow().shared.clone()
+    }
+
+    /// The content of every definition: a box is drawn with them, but its own
+    /// values do not tell that one has changed.
+    pub fn generation(&self) -> u64 {
+        self.collected.borrow().generation
+    }
+
+    /// The definitions hold for a tree with other values of `node`.
+    pub fn apart_from(&self, node: u64) -> bool {
+        !self.collected.borrow().shared.holds(node)
     }
 
     pub fn markup(&self, id: &str) -> Option<String> {
-        self.definitions.borrow().get(id).map(|d| d.markup.clone())
+        let collected = self.collected.borrow();
+        collected.definitions.get(id).map(|d| d.markup.clone())
     }
 
     pub fn prepare(&self, nodes: &[Node], vcx: ValueCx<'_>) {
@@ -54,17 +89,7 @@ impl MaskResources {
                     && let Some(id) = e.attr("id")
                 {
                     let mut markup = String::new();
-                    let ids = crate::resources::svg_document::ClipIds::for_document(e);
-                    for c in &e.children {
-                        if let Node::Element(el) = c {
-                            crate::resources::svg_document::serialize::write_in(
-                                el,
-                                &mut markup,
-                                &ids,
-                                vcx,
-                            );
-                        }
-                    }
+                    super::serialize::write_children(e, &mut markup, vcx);
                     out.0.insert(
                         id.to_string(),
                         MaskDefinition {
@@ -92,9 +117,33 @@ impl MaskResources {
         }
         let mut definitions = MaskDefinitions::default();
         walk(nodes, &mut definitions, vcx);
-        *self.definitions.borrow_mut() = Arc::new(definitions);
+        let apart = self.apart.take();
+        let shared = SharedElements::of(nodes, &apart, vcx);
+        self.apart.set(apart);
+        *self.collected.borrow_mut() = Collected {
+            generation: content_hash(&definitions, &shared),
+            definitions: Arc::new(definitions),
+            shared: Rc::new(shared),
+        };
         self.prepared.set(true);
     }
+}
+
+/// Equal content gives an equal number, in whatever order the maps hold it;
+/// a document without definitions has zero.
+fn content_hash(definitions: &MaskDefinitions, shared: &SharedElements) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let hash = |content: (&str, &str, bool)| {
+        let mut hasher = DefaultHasher::new();
+        content.hash(&mut hasher);
+        hasher.finish()
+    };
+    let own = definitions.0.iter();
+    let own = own.map(|(id, d)| hash((id, &d.markup, d.alpha)));
+    let taken = shared
+        .markups()
+        .map(|(id, markup)| hash((id, markup, false)));
+    own.chain(taken).fold(0, u64::wrapping_add)
 }
 
 #[cfg(test)]

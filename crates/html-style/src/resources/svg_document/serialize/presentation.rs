@@ -19,11 +19,30 @@ use crate::dom::Element;
 /// only a declaration of its own keeps its value there. Elements without one
 /// inherit in the rasterizer's tree as in ours. A `style` declaration wins
 /// over the rules of an SVG `<style>` the rasterizer reads again.
-pub(in crate::resources::svg_document) fn export_presented(e: &Element) -> Option<String> {
+pub(in crate::resources::svg_document) fn export_presented(
+    e: &Element,
+    cx: super::SerializeCx,
+) -> Option<String> {
     let decls: Vec<String> = crate::dom::SVG_PRESENTED
         .iter()
         .filter_map(|p| {
-            let value = (p.computed)(e)?;
+            let value = (p.computed)(e, cx.color).or_else(|| {
+                if p.name == "color" && cx.boundary {
+                    return Some(crate::style::values::svg_paint::rgba(cx.color));
+                }
+                // Native inheritance already carries the resolved paint until
+                // a color declaration changes its used value.
+                let own = e.style.cascaded();
+                if !own.declares_color() {
+                    return None;
+                }
+                let paint = match p.name {
+                    "fill" => cx.fill?,
+                    "stroke" => cx.stroke?,
+                    _ => return None,
+                };
+                Some(paint.to_svg(cx.color))
+            })?;
             let value = if p.name == "stroke-width" {
                 non_scaling_width(e, value)
             } else {
@@ -88,7 +107,8 @@ pub(in crate::resources::svg_document) fn style_value(
         .filter(|d| !is_presented(&d.name) && !drop(&d.name))
         .map(|d| {
             let important = if d.important { "!important" } else { "" };
-            format!("{}:{}{important}", d.name, d.value)
+            let value = super::super::shared::references::exported(&d.name, &d.value);
+            format!("{}:{value}{important}", d.name)
         })
         .collect();
     kept.extend(exported.map(str::to_owned));

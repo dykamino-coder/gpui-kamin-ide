@@ -46,6 +46,8 @@ pub(crate) struct KeyEnv {
     pub(super) text: Rc<gpui::TextStyle>,
     pub(super) normal_line_height: f32,
     pub(super) fonts: u64,
+    /// The SVG definitions of the document (`MaskResources::generation`).
+    pub(super) definitions: u64,
 }
 
 impl KeyEnv {
@@ -68,6 +70,7 @@ impl KeyEnv {
             text: inputs.text(&inner.text),
             normal_line_height: inner.normal_line_height,
             fonts: inner.cx.doc().values.font_generation(),
+            definitions: inner.cx.doc().values.masks.generation(),
         }
     }
 
@@ -83,6 +86,7 @@ impl KeyEnv {
             && (Rc::ptr_eq(&self.text, &other.text) || *self.text == *other.text)
             && self.normal_line_height == other.normal_line_height
             && self.fonts == other.fonts
+            && self.definitions == other.definitions
     }
 }
 

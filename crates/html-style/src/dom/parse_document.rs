@@ -157,6 +157,8 @@ pub fn convert_restyling(
         invalidation,
     )?;
     let nodes = super::finish_document::finish(&tree, &admission, out, vcx)?;
+    let apart = referred(&dom.document, &tree, &doc, &nodes, vcx)?;
+    vcx.doc.masks.set_apart(apart);
     if let Some(keep) = marked {
         keep.keep_has(tree.take_has());
     }

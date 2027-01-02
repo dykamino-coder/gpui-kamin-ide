@@ -152,7 +152,8 @@ pub(super) fn enter<'a>(
             vcx,
         )
     };
-    let hidden = style.reset_box_layout.display == Some(Display::None);
+    // What a drawing refers to is shown by it (`super::referred`).
+    let hidden = !visit.referred && style.reset_box_layout.display == Some(Display::None);
     if hidden && tag == "html" {
         out.push(Node::Element(Element {
             marks: Default::default(),

@@ -8,11 +8,13 @@ mod leave;
 mod marker;
 mod pending;
 mod probe;
+mod referred;
 pub use probe::{Chains, Probed, ProbedRest, probe};
 mod sibling_survey;
 mod subtree;
 pub use ancestor::element_attrs;
 pub(super) use engine::walk_children;
+pub(super) use referred::referred;
 pub use subtree::{Subtree, shallow, subtree};
 
 mod text_nodes;

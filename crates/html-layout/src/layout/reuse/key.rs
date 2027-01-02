@@ -58,6 +58,8 @@ pub(crate) struct FlowKey {
     pub(super) text: gpui::TextStyle,
     pub(super) normal_line_height: f32,
     pub(super) fonts: u64,
+    /// The SVG definitions of the document (`MaskResources::generation`).
+    pub(super) definitions: u64,
 }
 
 /// The `html`/`body` boxes give the flow the same layout inputs. Their
@@ -91,6 +93,7 @@ impl FlowKey {
             && self.text == other.text
             && self.normal_line_height == other.normal_line_height
             && self.fonts == other.fonts
+            && self.definitions == other.definitions
     }
 
     /// The `html`/`body` boxes of this key were compared with those of the

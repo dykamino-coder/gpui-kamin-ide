@@ -1,5 +1,6 @@
 //! CSS-операнды группы svg_math; значение за общим COW-указателем.
 use super::super::*;
+use crate::style::values::svg_paint::SvgPaint;
 use crate::style::values::value::Len;
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ResetSvgMath {
@@ -7,11 +8,11 @@ pub struct ResetSvgMath {
     /// Только внешний svg может быть size query container (css-contain-2 §2).
     pub svg_no_css_box: bool,
     /// `fill` для SVG-фигур (CSS-презентация, SVG 2).
-    pub svg_fill: Option<String>,
+    pub svg_fill: Option<SvgPaint>,
     /// `stroke` и `stroke-width` фигуры (SVG 2 §presentation attributes):
     /// правила из `<style>` с селекторами до растеризатора иначе не доедут —
     /// он видит только сериализованную разметку.
-    pub svg_stroke: Option<String>,
+    pub svg_stroke: Option<SvgPaint>,
     pub svg_stroke_width: Option<String>,
     /// CSS-геометрия фигуры (SVG 2 §Geometry properties): `x` и `y`.
     /// Ширина и высота уже живут в `width`/`height`.

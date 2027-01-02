@@ -36,7 +36,12 @@ pub fn serialize_viewport(
     } else {
         e
     };
-    let ids = crate::resources::svg_document::ClipIds::for_document(e);
+    let shared = vcx.doc.masks.shared();
+    let imports = shared.imports(e);
+    let mut ids = crate::resources::svg_document::ClipIds::for_document(e);
+    for s in &imports {
+        ids.include(&s.root);
+    }
     let mut out = String::new();
     // Канва с запасом влево/вверх (`nx`, `ny` — переполнение в минус).
     let (cw, ch) = (w + nx, h + ny);
@@ -78,8 +83,14 @@ pub fn serialize_viewport(
     let (w0, h0) = viewport;
     let grown = w > w0 + 0.5 || h > h0 + 0.5 || shifted;
     // The root's presented properties come from the cascade (`export_presented`).
-    let exported = super::export_presented(e);
+    let mut cx = SerializeCx::root(e);
+    cx.view_box = view_box_ratio(e).unwrap_or(viewport);
+    let mut doc = super::Instances::with_imports(e, cx.view_box, &imports, Some(&shared), vcx);
+    let exported = super::export_presented(e, cx);
     for (k, v) in &e.attrs {
+        if k == "id" && !doc.canonical(e) {
+            continue;
+        }
         if k == "width" || k == "height" || super::is_presented(k) {
             continue;
         }
@@ -114,23 +125,27 @@ pub fn serialize_viewport(
                 continue;
             }
         }
-        escape_attr(v, &mut out);
+        escape_attr(&super::super::shared::references::exported(k, v), &mut out);
         out.push('"');
     }
     super::write_presented_style(e, exported.as_deref(), &mut out);
     out.push('>');
     // Опорная коробка `view-box` для CSS-обрезки детей (`synth_clip`): корень
     // пишется здесь, а не в `write_element`.
-    let cx = SerializeCx {
-        view_box: view_box_ratio(e).unwrap_or(viewport),
-        in_clip: false,
-    };
     for child in &e.children {
         match child {
             Node::Text(t) => escape_text(t, &mut out),
-            Node::Element(el) => write_with(el, &mut out, &ids, cx, vcx),
+            Node::Element(el) => write_with(el, &mut out, &ids, cx, &mut doc, vcx),
         }
     }
+    if !imports.is_empty() {
+        out.push_str("<defs>");
+        for source in imports {
+            super::imports::write(source, &mut out, &ids, &mut doc, vcx);
+        }
+        out.push_str("</defs>");
+    }
+    doc.finish(&mut out, &ids, vcx);
     out.push_str("</svg>");
     out
 }

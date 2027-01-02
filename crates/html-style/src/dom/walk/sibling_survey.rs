@@ -35,6 +35,9 @@ pub(super) struct Visit<'a> {
     pub vcx: ValueCx<'a>,
     /// Номер разделения стиля родителя (`element_sharing`); 0 — без разделения.
     pub parent_share: u64,
+    /// Entered for a drawing that refers to it or into it (`referred`): its
+    /// `display: none` does not count.
+    pub referred: bool,
 }
 impl Visit<'_> {
     pub fn handle(&self) -> &Handle {

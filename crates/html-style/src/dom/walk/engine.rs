@@ -40,6 +40,7 @@ pub(super) fn visits<'a>(
             depth,
             vcx,
             parent_share,
+            referred: false,
         };
         pos += usize::from(survey.spots[index].index != 0);
         jobs.push(visit, &admission)?;
@@ -104,6 +105,7 @@ pub(super) fn descend<'a>(
                         depth: p.visit.depth + 1,
                         vcx: p.visit.vcx,
                         parent_share: 0,
+                        referred: false,
                     },
                     &admission,
                 )?;

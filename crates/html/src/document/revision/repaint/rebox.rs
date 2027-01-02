@@ -56,7 +56,7 @@ pub(super) struct Unit {
     /// The source elements the walks of the old and the new subtree built.
     dropped: Vec<usize>,
     built: Vec<usize>,
-    /// The old or the new subtree holds SVG masks or clip paths, which the
+    /// The old or the new subtree holds or names SVG definitions, which the
     /// document indexes by id over the whole tree (`masks`).
     pub(super) masks: bool,
 }
