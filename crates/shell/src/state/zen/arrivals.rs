@@ -16,14 +16,17 @@ const PARALLEL: usize = 3;
 const FADE: Duration = Duration::from_millis(140);
 
 pub(super) struct Arrival {
+    /// The person waits for the chat from here, also while others start first.
+    since: Instant,
     began: Option<Instant>,
     loaded: Option<Instant>,
     fading: Option<Instant>,
 }
 
 impl Arrival {
-    fn new(began: Option<Instant>) -> Self {
+    fn new(since: Instant, began: Option<Instant>) -> Self {
         Self {
+            since,
             began,
             loaded: None,
             fading: None,
@@ -39,6 +42,12 @@ impl Arrival {
             && self
                 .loaded
                 .is_none_or(|at| now.duration_since(at) < PATIENCE)
+    }
+
+    /// The cover of the chat stands, or it is going.
+    fn covers(&self, now: Instant) -> bool {
+        self.fading
+            .is_none_or(|since| now.duration_since(since) < FADE)
     }
 
     fn veil(&mut self, now: Instant, there: bool, loaded: bool) -> f32 {
@@ -100,7 +109,7 @@ impl Zen {
             if !self.is_here(view) && !self.late.contains_key(view) {
                 let running = load != PanelLoad::Untracked;
                 self.late
-                    .insert(view.clone(), Arrival::new(running.then_some(now)));
+                    .insert(view.clone(), Arrival::new(now, running.then_some(now)));
             }
         }
     }
@@ -144,6 +153,22 @@ impl Zen {
 
     pub(super) fn waits_to_start(&self, view: &str) -> bool {
         self.late.get(view).is_some_and(|slot| slot.began.is_none())
+    }
+
+    /// Since when the person waits for the chat on the page `view`.
+    pub(in crate::state) fn waits_since(&self, view: &str) -> Option<Instant> {
+        self.late.get(view).map(|slot| slot.since)
+    }
+
+    /// The cover over `view` has the sign of the wait: what is under it has none.
+    pub(in crate::state) fn covers(&self, view: &str, now: Instant) -> bool {
+        self.late.get(view).is_some_and(|slot| slot.covers(now))
+    }
+
+    /// A cover is going: for so short a time the common tick is too rare.
+    pub(super) fn uncovers(&self, now: Instant) -> bool {
+        let goes = |slot: &Arrival| slot.fading.is_some() && slot.covers(now);
+        self.late.values().any(goes)
     }
 
     pub(super) fn veil(&mut self, view: &str, now: Instant) -> f32 {

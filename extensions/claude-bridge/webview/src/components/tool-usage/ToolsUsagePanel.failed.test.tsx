@@ -11,6 +11,7 @@ vi.mock('../../signals/tabs', () => ({ activeTabId: { value: 't' }, tabs: { valu
 import { ToolsUsagePanel } from './ToolsUsagePanel'
 import { activeTabId } from '../../signals/tabs'
 import { initializing } from '../../signals/ui'
+import { workspaceLink } from '../../signals/lost-link'
 import { recordToolUsage, resetToolUsage } from '../../signals/tool-usage'
 
 const root = document.createElement('div')
@@ -37,9 +38,20 @@ it('does not deny the open chat before the chats are known', () => {
     initializing.value = true
     act(() => render(<ToolsUsagePanel />, root))
     expect(root.textContent).toBe('Loading tool history…')
+    expect(root.querySelector('[data-orb]'), 'the sign of a wait, not a line').not.toBeNull()
     act(() => { initializing.value = false })
     expect(root.textContent).toBe('No active session.')
   } finally {
     activeTabId.value = chat
   }
+})
+
+it('says why it waits without a connection, and nothing turns', () => {
+  act(() => render(<ToolsUsagePanel />, root))
+  expect(root.querySelector('[data-orb]')).not.toBeNull()
+  act(() => workspaceLink('silent'))
+  expect(root.textContent).toBe('No connection to the Bridge server.')
+  expect(root.querySelector('[data-orb]')).toBeNull()
+  act(() => workspaceLink('open'))
+  expect(root.querySelector('[data-orb]')).not.toBeNull()
 })

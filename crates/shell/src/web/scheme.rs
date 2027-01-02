@@ -73,10 +73,12 @@ fn html_reply(
     );
     let head = super::page_head::block(view_id);
     let motion = super::gpu_mode::reduced_motion_block();
+    let still = super::gpu_mode::still_block();
+    let said = crate::ui::orb::block(view_id);
     reply(
         "text/html",
         format!(
-            "<script>window.__kaminIncarnation={incarnation};</script>{theme}{head}{motion}{html}"
+            "<script>window.__kaminIncarnation={incarnation};</script>{theme}{head}{motion}{still}{said}{html}"
         )
         .into_bytes(),
     )

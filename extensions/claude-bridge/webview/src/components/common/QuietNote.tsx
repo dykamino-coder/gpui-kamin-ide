@@ -1,6 +1,6 @@
 import type { ComponentChildren, JSX } from 'preact'
 import { QUIET_MS } from '../../lib/wait-clock'
-import styles from './WaitingCue.module.css'
+import styles from './Orb.module.css'
 
 /** What a small place waits for. Its space is there at once, the words only when it takes time. */
 export function QuietNote({ children, style = '' }: { children: ComponentChildren; style?: string }): JSX.Element {

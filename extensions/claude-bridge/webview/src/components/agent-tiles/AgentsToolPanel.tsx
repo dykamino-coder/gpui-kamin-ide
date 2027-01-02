@@ -1,3 +1,4 @@
+import { Orb } from '../common/Orb'
 import { Button } from '../ui/Button'
 import { useBridge } from '../../hooks/useBridge'
 import { askHost } from '../../lib/page-shown'
@@ -221,7 +222,7 @@ function AgentReader({ info, onBack }: { info: AgentInfo; onBack: () => void }):
           {entries.length === 0
             ? <div class={styles.empty}>
                 <span role="status" class={styles.emptyHint}>
-                  {!waiting ? 'No messages from this agent yet.' : delayed ? 'No messages received yet.' : 'Loading agent history…'}
+                  {!waiting ? 'No messages from this agent yet.' : delayed ? 'No messages received yet.' : <Orb title="Loading agent history…" />}
                 </span>
                 {waiting && delayed && <Button class={styles.back} onClick={() => retry(n => n + 1)}>
                   <i class="fas fa-rotate-right" aria-hidden="true" /> Retry

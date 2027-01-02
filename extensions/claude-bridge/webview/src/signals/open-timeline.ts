@@ -5,10 +5,9 @@
 // replay never reported completion, or the view never bound to the tab. The
 // three have different fixes and nothing on screen told them apart, so a report
 // could only ever be "it hung". Marks are recorded per tab, FIRST occurrence
-// wins (this is the open, not a running log), and the cover renders them — a
-// screenshot of the hang is then a full diagnosis, with no devtools involved.
+// wins (this is the open, not a running log). The panel shows only its sign; the
+// marks are in the state that `lib/command-api.ts` gives, and in `__openTimeline`.
 import type { EngineSwitchTiming } from '@kamin/bridge-contracts/engine-switch-timing'
-import { signal } from '@preact/signals'
 
 export interface OpenMark {
   /** Stable phase id, e.g. `mcp-ready`. */
@@ -32,9 +31,6 @@ export function lastEngineSwitch(id: string | null | undefined): EngineSwitchTim
   return id ? switches.get(id) : undefined
 }
 
-/** Bumped on every new mark so components re-render without subscribing to the
- *  Map itself (a Map mutation is invisible to a signal). */
-export const openTimelineTick = signal(0)
 
 /** Record `phase` for `tab` the first time it happens. Later repeats are
  *  ignored: a replay that emits 200 progress events must not bury the shape of
@@ -47,7 +43,6 @@ export function markOpen(tabId: string | null | undefined, phase: string): void 
   if (!origins.has(tabId)) origins.set(tabId, now)
   marks.push({ phase, at: now - (origins.get(tabId) ?? now) })
   timelines.set(tabId, marks)
-  openTimelineTick.value++
 }
 
 export function getOpenTimeline(tabId: string | null | undefined): OpenMark[] {
@@ -60,7 +55,6 @@ export function resetOpenTimeline(tabId: string | null | undefined): void {
   switches.delete(tabId)
   if (!timelines.delete(tabId)) return
   origins.delete(tabId)
-  openTimelineTick.value++
 }
 
 function secs(ms: number): string {

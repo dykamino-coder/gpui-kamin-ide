@@ -30,6 +30,13 @@ pub(crate) fn under_head() -> gpui::Corners<gpui::Pixels> {
     }
 }
 
+/// The place of a page. Under a cover it is laid out and not drawn: the cover has
+/// no ground of its own, both stand on that of the panel.
+pub(crate) fn page_place(page: impl IntoElement, covered: bool) -> gpui::Div {
+    let place = div().size_full().child(page);
+    if covered { place.opacity(0.0) } else { place }
+}
+
 /// Covers a page that is loading, switching chats or showing an error.
 pub(crate) fn panel_overlay() -> gpui::Div {
     div()
@@ -44,8 +51,8 @@ pub fn webview_body_dyn(
     alive: bool,
     has_html: bool,
     placeholder: (&'static str, crate::ui::panel_placeholder::SlotIcon),
-    // Ожидание resolve: (сколько, попытка, бюджет исчерпан). None = вью жив.
-    load: Option<(std::time::Duration, u32, bool)>,
+    // Ожидание resolve: (сколько, бюджет исчерпан). None = вью жив.
+    load: Option<(std::time::Duration, bool)>,
     tx: &smol::channel::Sender<ShellEvent>,
     p: &'static Palette,
 ) -> AnyElement {
@@ -77,12 +84,12 @@ pub fn webview_body_dyn(
     // Оригинал (`ContributedContainerBody.tsx:87,139`) показывает скелет, пока
     // НЕТ html; случай «alive, но html ещё не пришёл» падал в плейсхолдер
     // ПУСТОГО слота
-    let load = load.or((!has_html).then_some((std::time::Duration::ZERO, 0, false)));
-    if let Some((waited, tries, exhausted)) = load {
+    let load = load.or((!has_html).then_some((std::time::Duration::ZERO, false)));
+    if let Some((waited, exhausted)) = load {
         let body = if exhausted {
             crate::ui::webview_skeleton::load_error(&id, tx, p)
         } else {
-            crate::ui::webview_skeleton::skeleton(&id, waited, tries, p)
+            crate::ui::webview_skeleton::skeleton(&id, waited)
         };
         return div().relative().size_full().child(body).into_any_element();
     }

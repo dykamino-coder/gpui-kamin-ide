@@ -60,7 +60,7 @@ Bridge|Hook Summary|Show the event, scope and supported engines of a hook.|i|com
 Bridge|Hook Test|Exercise a hook and read the result.|b|components/customize/hooks/HookTestRunner.tsx|disabled, empty, error, loading, rest|C 10  ·  T 10  ·  M 10  ·  S 3.6  ·  L –|Bridge button colour · Design;Page · Chat · Test hook · Cost|2|command|
 Bridge|Image Progress|Show the progress of an image request.|l|components/jsonl-viewer/ImageProgress.tsx|rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –|Page · Chat · Image progress · Style|1|progress|
 Bridge|List Skeleton|Reserve space for a pending list.|l|components/ui/ListSkeleton.tsx|chosen, empty, loading, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –|Page · Chat · Waiting rows · Style|10|skeleton|
-Bridge|Loading Cue|Show determinate progress or a pending operation.|l|components/common/LoadingCue.tsx|disabled, loading, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –|Page · Chat · Loading cue · Style|6|progress|
+Bridge|Waiting Ball|Turn quietly while a page waits for its content.|l|components/common/Orb.tsx|loading, rest|C 10  ·  T 10  ·  M –  ·  S –  ·  L –||4|progress|
 Bridge|Logs|Read and filter Bridge log messages.|t|components/customize/logs/LogsPanel.tsx|chosen, disabled, empty, error, hover, pressed, rest|C 10  ·  T 10  ·  M 10  ·  S 3.6  ·  L –|Bridge button colour · Design|1|container|
 Bridge|Loop Warning|Flag repeated engine activity.|i|components/chat-header/LoopWarning.tsx|chosen, error, rest|C 10  ·  T 10  ·  M 10  ·  S 3.6  ·  L –|Bridge button colour · Design|1|read|
 Bridge|Markdown|Render message text, links, tables and code blocks.|i|utils/markdown-html.ts|disabled, rest|C 9.1  ·  T 10  ·  M –  ·  S –  ·  L –||11|read|

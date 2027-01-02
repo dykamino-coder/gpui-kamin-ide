@@ -49,10 +49,10 @@ impl RootView {
             CoverFrame::Hidden => None,
             CoverFrame::Failed => Some(sign::page_error(id, &self.tx, p)),
             CoverFrame::Quiet | CoverFrame::Shown => {
-                if cover.needs_tick(frame, now) {
+                if cover.needs_tick(frame) {
                     self.schedule_loader_tick(cx);
                 }
-                Some(sign::skeleton(id, waited, u32::from(!has_html), p))
+                Some(sign::skeleton(id, waited))
             }
         }
     }

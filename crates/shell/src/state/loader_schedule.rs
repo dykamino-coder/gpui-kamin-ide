@@ -21,6 +21,11 @@ impl PanelCover {
         }
     }
 
+    /// The person waits since `start`, and the panel is asked only now.
+    pub(super) fn began(&mut self, start: Instant) {
+        self.waits_since.get_or_insert(start);
+    }
+
     pub(super) fn frame(&mut self, phase: PanelLoad, now: Instant) -> CoverFrame {
         if phase != PanelLoad::Untracked {
             self.untracked_since = None;
@@ -51,12 +56,11 @@ impl PanelCover {
         }
     }
 
-    /// After the reason appears, callbacks and the recovery deadlines own
-    /// the wait. Only an untracked view still needs the shell timeout.
-    pub(super) fn needs_tick(&self, frame: CoverFrame, now: Instant) -> bool {
-        matches!(frame, CoverFrame::Quiet | CoverFrame::Shown)
-            && (self.untracked_since.is_some()
-                || self.waited(now).as_secs() < crate::ui::webview_skeleton::EXPLAIN_AFTER_S)
+    /// The sign is due after the quiet part and then turns by itself (`ui::orb`).
+    /// Callbacks and the recovery deadlines own the rest of the wait; only an
+    /// untracked view still needs the shell timeout.
+    pub(super) fn needs_tick(&self, frame: CoverFrame) -> bool {
+        frame == CoverFrame::Quiet || (frame == CoverFrame::Shown && self.untracked_since.is_some())
     }
 
     pub(super) fn waits_since(&self) -> Option<Instant> {
@@ -87,18 +91,18 @@ pub(super) fn should_retry(tries: u32, elapsed: Option<Duration>) -> bool {
 mod tests {
     use super::*;
     #[test]
-    fn waiting_becomes_stationary_and_wakes_only_for_a_due_retry() {
+    fn the_window_wakes_only_for_the_sign_and_for_a_deadline() {
         let mut panel = PanelCover::default();
         let start = Instant::now();
         let frame = panel.frame(PanelLoad::Loading, start);
-        assert!(panel.needs_tick(frame, start));
-        let now = start + Duration::from_secs(5);
+        assert!(panel.needs_tick(frame));
+        let now = start + Duration::from_secs(1);
         let frame = panel.frame(PanelLoad::Loading, now);
-        assert!(!panel.needs_tick(frame, now));
+        assert!(!panel.needs_tick(frame));
         let frame = panel.frame(PanelLoad::Untracked, now);
-        assert!(panel.needs_tick(frame, now));
+        assert!(panel.needs_tick(frame));
         let frame = panel.frame(PanelLoad::Failed, now);
-        assert!(!panel.needs_tick(frame, now));
+        assert!(!panel.needs_tick(frame));
         assert_eq!(interval(45), RARE);
         assert_eq!(interval(46), RARE);
     }

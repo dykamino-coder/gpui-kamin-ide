@@ -193,6 +193,29 @@ pub fn reduce_motion() -> bool {
     reduce_motion_env().unwrap_or(false)
 }
 
+/// Nothing may move without end: over a remote desktop, and when the animations
+/// are off in the settings of Windows.
+#[cfg(windows)]
+pub fn stands_still() -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::*;
+    let mut moves = windows::core::BOOL::from(true);
+    // SAFETY: Windows writes one BOOL.
+    let _ = unsafe {
+        SystemParametersInfoW(
+            SPI_GETCLIENTAREAANIMATION,
+            0,
+            Some(std::ptr::from_mut(&mut moves).cast()),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    };
+    !moves.as_bool() || reduce_motion()
+}
+
+#[cfg(not(windows))]
+pub fn stands_still() -> bool {
+    reduce_motion()
+}
+
 /// Offer the launch only to a window that is staying open.
 pub fn forward_to_running_instance(folder: Option<&Path>) -> bool {
     let mut asked = None;

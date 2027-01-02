@@ -172,6 +172,7 @@ impl RootView {
         for view in std::mem::replace(&mut self.zen.all, kept) {
             if !self.zen.all.contains(&view) {
                 crate::web::page_head::console(&view, false);
+                crate::ui::orb::silent(&view, false);
                 self.zen.warm.retain(|id| id != &view);
                 self.zen.there.remove(&view);
                 self.zen.late.remove(&view);
@@ -184,11 +185,15 @@ impl RootView {
 /// Stands on one chat until it is there: its name and the `line` of its colour
 /// are where the page has them.
 pub(super) fn cover(
+    view: &str,
     name: String,
     line: Option<AnyElement>,
-    opacity: f32,
+    (opacity, waited): (f32, Duration),
     p: &'static Palette,
 ) -> AnyElement {
+    // The sign goes with the cover, unless the panel under it goes on with it.
+    let goes = ready(view) || crate::web::panel_load(view) == PanelLoad::Failed;
+    let shown = if goes { opacity } else { 1.0 };
     crate::ui::webview_body::panel_overlay()
         .rounded(px(kamin_metrics::panel_body_radius()))
         .opacity(opacity)
@@ -210,21 +215,11 @@ pub(super) fn cover(
                         .debug_selector(|| "cover-name".into())
                         .min_w_0()
                         .truncate()
-                        .child(name.clone()),
+                        .child(name),
                 ),
         )
-        .child(
-            div()
-                .absolute()
-                .inset_0()
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(crate::ui::waiting::waiting(
-                    gpui::SharedString::from(format!("zenwait:{name}")),
-                    22.0,
-                    crate::colors::rgba(p.text_muted),
-                )),
+        .children(
+            (waited >= kamin_metrics::WAIT_QUIET).then(|| crate::ui::orb::orb(view, waited, shown)),
         )
         .into_any_element()
 }

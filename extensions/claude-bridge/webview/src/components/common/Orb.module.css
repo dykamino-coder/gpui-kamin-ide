@@ -1,0 +1,58 @@
+/* What lies under the sheet of pictures is cut off as well. */
+.orb {
+  position: relative;
+  flex: none;
+  overflow: hidden;
+  color: var(--text-secondary);
+}
+
+.orb,
+.said {
+  animation: appear var(--motion-slow) linear var(--quiet) both;
+}
+
+.orb > canvas {
+  display: block;
+}
+
+.title {
+  position: absolute;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.waiting {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sign {
+  position: relative;
+}
+
+.said {
+  position: absolute;
+  /* In Zen only the chosen card says it (`ui/orb/said.rs`). */
+  visibility: var(--kamin-wait-said, visible);
+  top: calc(100% + 10px);
+  left: calc(50% - 100px);
+  width: 200px;
+  text-align: center;
+  color: var(--text-secondary);
+  font-size: var(--fs-sm);
+  line-height: 20px;
+}
+
+.quiet {
+  animation: appear var(--motion-normal) var(--quiet) both;
+}
+
+@keyframes appear {
+  from { opacity: 0; }
+}

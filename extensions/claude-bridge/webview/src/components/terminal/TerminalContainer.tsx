@@ -13,7 +13,7 @@ import { snd, sub } from '../../lib/bridge-transport'
 import { askHost } from '../../lib/page-shown'
 import { isBrowserHost } from '../../lib/webview-api'
 import { SESSION_LIMIT_NOTICE, waitingForSessionSlot } from '../../lib/session-admission'
-import { LoadingCue } from '../common/LoadingCue'
+import { Orb } from '../common/Orb'
 import { ConsoleHistory } from './ConsoleHistory'
 import { keepConsoleKeys, takeConsoleKeys } from './ConsoleKeys'
 
@@ -118,7 +118,7 @@ export function TerminalContainer({ tabId, active, fill = false, zen = false, on
           {atSessionLimit ? (
             <><strong>Session limit reached</strong><span>{SESSION_LIMIT_NOTICE}</span></>
           ) : move ? (
-            <LoadingCue compact title={engineSwitchLabel(move.step, engineInfo(move.engine).name, engineInfo(tab?.engine).name)} />
+            <><Orb /><span>{engineSwitchLabel(move.step, engineInfo(move.engine).name, engineInfo(tab?.engine).name)}</span></>
           ) : tab?.status === 'error' ? (
             <span>{tab.error || 'Session connection failed.'}</span>
           ) : <span>Not connected.</span>}

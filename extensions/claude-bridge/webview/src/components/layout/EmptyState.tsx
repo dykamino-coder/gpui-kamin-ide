@@ -35,7 +35,7 @@ export function RestoringContent({ console }: { console?: boolean }): JSX.Elemen
   useLoading()
   return (
     <div style={`flex:1;display:flex;flex-direction:column;box-sizing:border-box;${console ? '' : 'padding-bottom:var(--wait-foot)'}`}>
-      <WaitingCue compact={console} since={0} title={console ? 'Connecting to session…' : 'Loading conversation…'} />
+      <WaitingCue chat={!console} since={0} title={console ? 'Connecting to session…' : 'Loading conversation…'} />
     </div>
   )
 }

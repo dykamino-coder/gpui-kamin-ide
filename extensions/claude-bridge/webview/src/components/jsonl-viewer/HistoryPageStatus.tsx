@@ -4,7 +4,7 @@ import type { RefObject } from 'preact'
 import { useEffect, useRef } from 'preact/hooks'
 import { workspaceOnline } from '../../signals/connection'
 import { tabs } from '../../signals/tabs'
-import { LoadingCue } from '../common/LoadingCue'
+import { Orb } from '../common/Orb'
 import { Button } from '../ui/Button'
 import styles from './JsonlViewer.module.css'
 
@@ -32,7 +32,7 @@ export function HistoryPageStatus({ tab, failed, retry, older, frame }: Props) {
       <span>{older ? 'Older messages could not be loaded.' : 'Missing messages could not be loaded.'}</span>
       <Button variant="secondary" icon="fa-rotate" onClick={retry}>Retry</Button>
     </>
-  ) : <LoadingCue compact title={older ? 'Loading older messages…' : 'Loading missing messages…'} />
+  ) : <Orb title={older ? 'Loading older messages…' : 'Loading missing messages…'} />
   const role = failed ? 'alert' : 'status'
   if (older) return <div class={styles.empty + ' ' + styles.pageCue} role={role}>{cue}</div>
   return (
