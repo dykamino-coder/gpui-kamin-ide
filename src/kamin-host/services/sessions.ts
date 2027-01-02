@@ -67,8 +67,8 @@ function emit(activeChanged: boolean, ids?: readonly string[], tabs = false, cho
 function publish(activeChanged: boolean, choice?: number, ids?: readonly string[]): void {
   sequence++
   const snap = snapshot()
-  broadcast("kamin:sessions:changed", choice ? { ...snap, shellChoice: choice } : snap)
   const frame = frameFor(snap, ids)
+  broadcast("kamin:sessions:changed", choice ? { ...frame, shellChoice: choice } : frame)
   for (const fn of changeListeners) fn(snap, frame)
   if (activeChanged) {
     const active = getActiveSession()

@@ -56,7 +56,10 @@ pub(crate) fn delete_session(
         } else {
             // Ничего на сервере нет: удаление только из списка KaminIDE.
             client
-                .request(LOCAL_DELETE, vec![serde_json::json!(id)])
+                .request(
+                    LOCAL_DELETE,
+                    vec![serde_json::json!(id), serde_json::json!("ack")],
+                )
                 .map(|_| serde_json::json!({ "ok": true }))
         };
     }

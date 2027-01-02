@@ -27,6 +27,21 @@ pub(crate) fn dispatch(method: &str, work: impl FnOnce() + Send + 'static) {
     }
 }
 
+/// A successful reply needs no second copy of the ordered change event.
+pub(super) fn acknowledge(method: &str, args: &mut Vec<Value>) {
+    let arity = match method {
+        "kamin:sessions:delete" => 1,
+        "kamin:sessions:setPinned"
+        | "kamin:sessions:rename"
+        | "kamin:sessions:setColor"
+        | "kamin:sessions:reorder" => 2,
+        _ => return,
+    };
+    if args.len() == arity {
+        args.push(Value::from("ack"));
+    }
+}
+
 /// The order is assigned by the worker, never by a second thread at retry.
 pub(super) fn request(
     method: &str,
