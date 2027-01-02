@@ -65,6 +65,8 @@ test('browser restores named open sessions, selection and pins after real host r
   fixture.send(first.conversationId, { type: 'session:title', title: 'pwd в файл' })
   const strip = page.getByRole('tablist', { name: 'Open sessions', exact: true })
   await strip.getByRole('tab', { name: /pwd в файл/ }).waitFor()
+  // While a chat opens the page keeps every key for it, until the person presses a tab.
+  await strip.locator('[data-tab-id]').click()
   await strip.getByRole('button', { name: 'Pin tab', exact: true }).press('Enter')
   await waitRead(async id => (await window.kaminBridge.restoreTabsState()).some(t => t.id === id && t.pinned), first.id)
   const peer = await observe()

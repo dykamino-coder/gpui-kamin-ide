@@ -29,6 +29,8 @@ test('shell session actions and dock commits survive another page and zero brows
   const strip = page.getByRole('tablist', { name: 'Open sessions', exact: true })
   await strip.locator('[data-tab-id]').waitFor()
   const first = await strip.locator('[data-tab-id]').getAttribute('data-tab-id')
+  // While a chat opens the page keeps every key for it, until the person presses a tab.
+  await strip.locator('[data-tab-id]').click()
   await strip.getByRole('button', { name: 'Pin tab', exact: true }).press('Enter')
   await waitForHost(page, 15000, async id => (await window.kaminBridge.restoreTabsState()).some(t => t.id === id && t.pinned), first)
   await page.getByRole('button', { name: 'New session', exact: true }).click()
