@@ -15,6 +15,13 @@ let asking: Promise<void> | undefined
 let finish: (() => void) | undefined
 
 export const savedTabsWereRead = (): boolean => read
+/** A list asked for again, as for another folder, is older than a pin or a move
+ *  that is not on disk yet, or was made since: the page is about to write its own. */
+type Pins = { dirty: number; saved: number }
+let asked: number | null = null
+const onDisk = ({ dirty, saved }: Pins): number | null => dirty === saved ? dirty : null
+export const asksSavedTabs = (pins: Pins): void => { asked = onDisk(pins) }
+export const takesSavedTabs = (pins: Pins): boolean => !read || (asked !== null && asked === onDisk(pins))
 export const savedTabsRead = (): void => {
   read = true
   finish?.()

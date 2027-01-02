@@ -18,8 +18,8 @@ import { askReading, bindReading, dropReplies, takeReading, watchReading, type R
 import { hydrateTurnSteps } from '../signals/turn-steps'
 import { hostEditorSelection, hydrateAttachActiveFile } from '../signals/file-viewer'
 import { keepModelNames } from '../signals/agent'
-import { applyRestoredState, failTabsRestore } from '../lib/tabs-persist'
-import { TabsAccountChanged, ensureSavedTabs, savedTabsRead, savedTabsWereRead } from '../lib/tabs-read'
+import { applyRestoredState, failTabsRestore, tabsPersistState } from '../lib/tabs-persist'
+import { TabsAccountChanged, asksSavedTabs, ensureSavedTabs, savedTabsRead, savedTabsWereRead, takesSavedTabs } from '../lib/tabs-read'
 import { showStartTabs } from './start-tabs'
 import type { WebviewRole, ToolsSection } from './useBridgeListeners'
 import { setFrameRetentionProvider } from '../lib/host-ready'
@@ -116,6 +116,7 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
     async function readStart(): Promise<void> {
       if (config && existingTabs) return
       const ask = askReading()
+      asksSavedTabs(tabsPersistState.peek())
       const asked = takeStartState()
       if (!asked && !bridge.getStartState) return
       stage = 'view:start'
@@ -179,12 +180,11 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
       if (existingTabs.length > 0) showStartTabs(existingTabs, startWorking)
       stopWatching?.()
       if (!disposed && role === 'chat') stopWatching = watchReading(bridge, existingTabs)
-      // The active chat must not wait for a lost reply about pins. An older
-      // host sends them separately. A concurrent save shares the same read.
+      // No chat waits for a lost reply about pins. An older host sends them separately; a save shares the read.
       if (role === 'chat') {
         if (persisted === null) missingPins('the saved tabs could not be read')
         else if (persisted === undefined) readPins()
-        else if (persisted.length) applyRestoredState(persisted)
+        else if (persisted.length && takesSavedTabs(tabsPersistState.peek())) applyRestoredState(persisted)
         else savedTabsRead()
         persisted = undefined
       }
