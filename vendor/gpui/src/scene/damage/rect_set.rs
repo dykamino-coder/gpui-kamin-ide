@@ -15,7 +15,9 @@ use crate::{Bounds, ScaledPixels, point, size};
 use smallvec::{SmallVec, smallvec};
 
 /// The most rectangles a set holds.
-pub const DAMAGE_RECTS: usize = 64;
+/// The panel fixtures need up to 34. At 32, rebuilding the set adds
+/// 15-16k pixels on thin edges. At 40 and 64 the results are identical.
+pub const DAMAGE_RECTS: usize = 40;
 
 /// The pixels a union may add, as the distance of one tile it may bridge:
 /// both double each time a set has too many rectangles.
@@ -90,6 +92,40 @@ impl RectSet {
         let r = [side(x0, -FAR), side(y0, -FAR), side(x1, FAR), side(y1, FAR)];
         if r[0] >= r[2] || r[1] >= r[3] {
             return;
+        }
+        // KaminIDE patch: the common one or two edits fit inline. Keep the
+        // original one-tile gap budget here, without building a split list.
+        match self.rects.as_mut_slice() {
+            [] => {
+                self.rects.push(r);
+                return;
+            }
+            [o] => {
+                let tile = DAMAGE_TILE as f32;
+                let small = |a: &[f32; 4]| a[2] - a[0] <= tile && a[3] - a[1] <= tile;
+                let pair = small(o) && small(&r);
+                if !overlap(o, &r) {
+                    let budget = if pair {
+                        f64::from(DAMAGE_TILE * DAMAGE_TILE)
+                    } else {
+                        WASTE
+                    };
+                    if (o[0] - r[2]).max(r[0] - o[2]) <= tile
+                        && (o[1] - r[3]).max(r[1] - o[3]) <= tile
+                        && area(&union(o, &r)) - area(o) - area(&r) <= budget
+                    {
+                        *o = union(o, &r);
+                    } else {
+                        self.rects.push(r);
+                    }
+                    return;
+                }
+                if pair {
+                    *o = union(o, &r);
+                    return;
+                }
+            }
+            _ => {}
         }
         self.put(r);
         while self.rects.len() > DAMAGE_RECTS {
