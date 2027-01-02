@@ -36,7 +36,7 @@ pub fn serialize_viewport(
     } else {
         e
     };
-    let ids = crate::resources::svg_document::ClipIds::for_document(e);
+    let ids = crate::resources::svg_document::ClipIds::for_values(e, vcx);
     let mut out = String::new();
     // Канва с запасом влево/вверх (`nx`, `ny` — переполнение в минус).
     let (cw, ch) = (w + nx, h + ny);
@@ -78,7 +78,10 @@ pub fn serialize_viewport(
     let (w0, h0) = viewport;
     let grown = w > w0 + 0.5 || h > h0 + 0.5 || shifted;
     // The root's presented properties come from the cascade (`export_presented`).
-    let exported = super::export_presented(e);
+    let mut cx = SerializeCx::root(e, vcx);
+    cx.view_box = view_box_ratio(e).unwrap_or(viewport);
+    let mut doc = super::Instances::new(e, cx.view_box, vcx);
+    let exported = super::export_presented(e, cx);
     for (k, v) in &e.attrs {
         if k == "width" || k == "height" || super::is_presented(k) {
             continue;
@@ -96,12 +99,10 @@ pub fn serialize_viewport(
         out.push_str(k);
         out.push_str("=\"");
         if grown && k.eq_ignore_ascii_case("viewbox") {
-            let p: Vec<f32> = v
-                .split([' ', ','])
-                .filter(|s| !s.is_empty())
-                .filter_map(|s| s.parse().ok())
-                .collect();
-            if p.len() == 4 && w0 > 0.0 && h0 > 0.0 {
+            if let Some(p) = crate::dom::resource_facts::view_box(v)
+                && w0 > 0.0
+                && h0 > 0.0
+            {
                 let (ux, uy) = (p[2] / w0, p[3] / h0);
                 out.push_str(&format!(
                     "{} {} {} {}",
@@ -121,16 +122,13 @@ pub fn serialize_viewport(
     out.push('>');
     // Опорная коробка `view-box` для CSS-обрезки детей (`synth_clip`): корень
     // пишется здесь, а не в `write_element`.
-    let cx = SerializeCx {
-        view_box: view_box_ratio(e).unwrap_or(viewport),
-        in_clip: false,
-    };
     for child in &e.children {
         match child {
             Node::Text(t) => escape_text(t, &mut out),
-            Node::Element(el) => write_with(el, &mut out, &ids, cx, vcx),
+            Node::Element(el) => write_with(el, &mut out, &ids, cx, &mut doc, vcx),
         }
     }
+    doc.finish(&mut out, &ids, vcx);
     out.push_str("</svg>");
     out
 }

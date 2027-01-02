@@ -25,12 +25,17 @@ impl SvgFacts {
 
 /// Природное соотношение сторон, выраженное двумя сторонами viewport.
 pub fn view_box_ratio(e: &Element) -> Option<(f32, f32)> {
-    e.attr("viewBox").and_then(|vb| {
-        let p: Vec<f32> = vb
-            .split([' ', ','])
-            .filter(|s| !s.is_empty())
-            .filter_map(|s| s.parse().ok())
-            .collect();
-        (p.len() == 4 && p[2] > 0.0 && p[3] > 0.0).then(|| (p[2], p[3]))
-    })
+    let [_, _, w, h] = view_box(e.attr("viewBox")?)?;
+    Some((w, h))
+}
+
+/// Read exactly four SVG list numbers, using the rasterizer's tokenizer.
+pub(crate) fn view_box(raw: &str) -> Option<[f32; 4]> {
+    let mut list = svgtypes::NumberListParser::from(raw);
+    let mut rect = [0.; 4];
+    for value in &mut rect {
+        *value = list.next()?.ok()? as f32;
+    }
+    (list.next().is_none() && rect.iter().all(|v| v.is_finite()) && rect[2] > 0. && rect[3] > 0.)
+        .then_some(rect)
 }

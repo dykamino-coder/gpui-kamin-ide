@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 #[derive(Default)]
 pub struct MaskResources {
+    pub(crate) reserved_prefix: Cell<usize>,
     definitions: RefCell<Arc<MaskDefinitions>>,
     prepared: Cell<bool>,
 }
@@ -54,17 +55,7 @@ impl MaskResources {
                     && let Some(id) = e.attr("id")
                 {
                     let mut markup = String::new();
-                    let ids = crate::resources::svg_document::ClipIds::for_document(e);
-                    for c in &e.children {
-                        if let Node::Element(el) = c {
-                            crate::resources::svg_document::serialize::write_in(
-                                el,
-                                &mut markup,
-                                &ids,
-                                vcx,
-                            );
-                        }
-                    }
+                    super::serialize::write_children(e, &mut markup, vcx);
                     out.0.insert(
                         id.to_string(),
                         MaskDefinition {

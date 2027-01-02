@@ -4,15 +4,35 @@ use super::escape_attr;
 use crate::dom::Element;
 
 #[allow(clippy::too_many_arguments)]
-pub fn write_attributes(
+pub(super) fn write_attributes(
     e: &Element,
     out: &mut String,
     combined: &Option<String>,
     clip_id: &Option<String>,
     attr_bad: bool,
     exported: Option<&str>,
+    copy: bool,
+    new_id: Option<String>,
+    redirected: bool,
+    size: Option<super::viewport::Overrides>,
 ) {
+    if let Some(id) = new_id {
+        out.push_str(&format!(" id=\"{id}\""));
+    }
+    let patches = size.unwrap_or_default();
+    if let Some(w) = patches.width {
+        out.push_str(&format!(" width=\"{w}\""));
+    }
+    if let Some(h) = patches.height {
+        out.push_str(&format!(" height=\"{h}\""));
+    }
     for (k, v) in &e.attrs {
+        if patches.replaces(k) {
+            continue;
+        }
+        if (copy && k == "id") || (redirected && matches!(k.as_str(), "href" | "xlink:href")) {
+            continue;
+        }
         // The cascade resolved the presented properties (`super::export_presented`).
         if super::is_presented(k) {
             continue;
@@ -53,15 +73,17 @@ pub fn write_attributes(
                     // `clip-path` из `style=` уже ушёл синтезированным
                     // `<clipPath>`: в usvg объявление `style` перебивает
                     // презентационный атрибут и погасило бы нашу ссылку.
-                    matches!(
-                        name,
-                        "transform"
-                            | "transform-origin"
-                            | "transform-box"
-                            | "translate"
-                            | "rotate"
-                            | "scale"
-                    ) || (clip_id.is_some() && name == "clip-path")
+                    patches.replaces(name)
+                        || matches!(
+                            name,
+                            "transform"
+                                | "transform-origin"
+                                | "transform-box"
+                                | "translate"
+                                | "rotate"
+                                | "scale"
+                        )
+                        || (clip_id.is_some() && name == "clip-path")
                 },
                 exported,
             ))
@@ -78,4 +100,36 @@ pub fn write_attributes(
         out.push('"');
     }
     super::write_presented_style(e, exported, out);
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn write_paint(e: &Element, out: &mut String, sized: bool) {
+    let has = |name: &str| e.attrs.iter().any(|(k, _)| k == name);
+    if !sized && e.tag != "svg" {
+        if let Some(crate::style::values::value::Len::Px(w)) = e.style.used().reset_box_layout.width
+            && !has("width")
+        {
+            out.push_str(&format!(" width=\"{w}\""));
+        }
+        if let Some(crate::style::values::value::Len::Px(h)) =
+            e.style.used().reset_box_layout.height
+            && !has("height")
+        {
+            out.push_str(&format!(" height=\"{h}\""));
+        }
+    }
+    // `fill`, `stroke` and `stroke-width` go out with the presented
+    // properties (`presentation::export_presented`).
+    if e.tag != "svg" {
+        if let Some(crate::style::values::value::Len::Px(x)) = e.style.used().reset_svg_math.svg_x
+            && !has("x")
+        {
+            out.push_str(&format!(" x=\"{x}\""));
+        }
+        if let Some(crate::style::values::value::Len::Px(y)) = e.style.used().reset_svg_math.svg_y
+            && !has("y")
+        {
+            out.push_str(&format!(" y=\"{y}\""));
+        }
+    }
 }

@@ -161,7 +161,7 @@ fn serialized_presentation(gradient: bool) {
                 markup[7].replace("stop-color=\"red\"", "stop-color=\"lime\""),
             ]
         } else {
-            vec![markup[7].replace("fill:#397", "fill:red")]
+            vec![markup[7].replace("fill:rgba(51,153,119,1)", "fill:red")]
         };
         for changed in changes {
             assert_ne!(changed, markup[7]);

@@ -5,4 +5,5 @@ pub mod composite;
 pub mod float_shape;
 pub mod position_area;
 pub mod rounded_box;
+pub mod svg_paint;
 pub mod value;

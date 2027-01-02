@@ -109,6 +109,23 @@ fn clip_body(
     Some(path)
 }
 
+fn has_shape(c: &crate::style::computed::Computed) -> bool {
+    c.reset_mask.clip_polygon.is_some()
+        || c.reset_mask.clip_inset.is_some()
+        || c.reset_mask.clip_bare_box
+        || c.reset_mask.clip_shape.as_deref().is_some_and(|s| {
+            s.starts_with("shape:") || s.starts_with("pathdef:") || s.starts_with("shapedef:")
+        })
+}
+
+/// Upper bound before the clip geometry and instance viewport are known.
+pub(super) fn may_synthesize(e: &Element) -> bool {
+    !e.tag.eq_ignore_ascii_case("svg")
+        && (has_shape(&e.style.used())
+            || e.attr("clip-path")
+                .is_some_and(|v| !v.trim_start().starts_with("url(")))
+}
+
 /// CSS-обрезка базовой фигурой на SVG-ребёнке (css-masking-1 §5.1): usvg
 /// понимает у `clip-path` только `url()`, поэтому фигура синтезируется
 /// `<clipPath clipPathUnits="userSpaceOnUse">` ПЕРЕД элементом, а элемент
@@ -129,19 +146,11 @@ pub(super) fn synth_clip(
     if e.tag.eq_ignore_ascii_case("svg") || cx.in_clip {
         return None;
     }
-    let has = |c: &crate::style::computed::Computed| {
-        c.reset_mask.clip_polygon.is_some()
-            || c.reset_mask.clip_inset.is_some()
-            || c.reset_mask.clip_bare_box
-            || c.reset_mask.clip_shape.as_deref().is_some_and(|s| {
-                s.starts_with("shape:") || s.starts_with("pathdef:") || s.starts_with("shapedef:")
-            })
-    };
     // Каскад сильнее презентационного атрибута; атрибут разбирается тем же
     // `apply_one`, что и CSS-объявление.
     let parsed: crate::style::computed::Computed;
     let own = e.style.used();
-    let (c, view_box): (&crate::style::computed::Computed, bool) = if has(&own) {
+    let (c, view_box): (&crate::style::computed::Computed, bool) = if has_shape(&own) {
         (&*own, false)
     } else {
         let raw = e
@@ -152,7 +161,7 @@ pub(super) fn synth_clip(
         parsed = fresh;
         (&parsed, raw.contains("view-box"))
     };
-    if !has(c) {
+    if !has_shape(c) {
         return None;
     }
     // Коробки SVG-элемента (css-masking-1): content/padding -> fill-box,

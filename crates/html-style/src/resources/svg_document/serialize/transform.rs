@@ -6,7 +6,11 @@ use crate::dom::Element;
 use crate::resources::svg_document::clip::reference_box;
 
 #[allow(clippy::too_many_arguments)]
-pub fn element_transform(e: &Element, viewport: (f32, f32)) -> (Option<String>, bool) {
+pub(in crate::resources::svg_document) fn element_transform(
+    e: &Element,
+    cx: super::SerializeCx<'_>,
+    vcx: crate::values::ValueCx<'_>,
+) -> (Option<String>, bool) {
     let attr_of = |name: &str| {
         e.attrs
             .iter()
@@ -28,7 +32,7 @@ pub fn element_transform(e: &Element, viewport: (f32, f32)) -> (Option<String>, 
         _ => None,
     };
     let (bx, by, bw, bh) = ref_box.unwrap_or_else(|| {
-        let (w, h) = viewport;
+        let (w, h) = cx.view_box;
         (0.0, 0.0, w, h)
     });
     let from_box = |v: f32, o: f32| if ref_box.is_some() { o + v } else { v };
@@ -101,10 +105,14 @@ pub fn element_transform(e: &Element, viewport: (f32, f32)) -> (Option<String>, 
         .translate
         .filter(|_| e.tag != "svg")
         .and_then(|(x, y)| {
-            let axis = |l: crate::style::values::value::Len, base: f32| match l {
-                crate::style::values::value::Len::Px(v) => v,
-                crate::style::values::value::Len::Pct(k) => k * base,
-                _ => 0.0,
+            let axis = |l: crate::style::values::value::Len, base: f32| {
+                crate::style::computed::LenCx {
+                    basis: Some(base),
+                    font: Some(cx.font),
+                    viewport: Some(e.style.used().viewport_cx(vcx.viewport, vcx)),
+                }
+                .px(l.fold_font_len(cx.font, vcx), vcx)
+                .unwrap_or(0.)
             };
             let (dx, dy) = (axis(x, bw), axis(y, bh));
             (dx != 0.0 || dy != 0.0).then_some((dx, dy))
@@ -165,7 +173,14 @@ pub fn element_transform(e: &Element, viewport: (f32, f32)) -> (Option<String>, 
 mod tests {
     //! Regression checks for the SVG reference box and CTM assembly.
 
-    use super::element_transform;
+    fn element_transform(e: &Element, view_box: (f32, f32)) -> (Option<String>, bool) {
+        let doc = crate::values::DocumentValues::detached(Default::default());
+        let cx = super::super::SerializeCx {
+            view_box,
+            ..Default::default()
+        };
+        super::element_transform(e, cx, doc.values())
+    }
     use crate::dom::{Element, Node, parse};
     use crate::style::values::value::Len;
 

@@ -92,6 +92,12 @@ pub fn convert_restyling(
         mut layers,
         reads_attr,
     } = super::document_rules::document_rules(input, extra_css, media, &admission, vcx)?;
+    values
+        .masks
+        .reserved_prefix
+        .set(crate::resources::svg_document::ClipIds::rule_prefix(
+            &doc.rules,
+        ));
     let vars = VarMap::new();
     let mut out = vec![];
     let mut tree = TreeIndex::new(values.clone(), xhtml);
