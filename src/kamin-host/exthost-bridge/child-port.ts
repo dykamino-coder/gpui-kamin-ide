@@ -3,10 +3,10 @@ import type { ChildProcess } from "node:child_process"
 import { endProcessTree } from "../../../extensions/claude-bridge/packages/host/process-tree.js"
 import type { KaminSession, SessionsSnapshot } from "../../api/types.js"
 import type { HostFs, WatchEvent } from "../../exthost/host-services.js"
-import type { Listener } from "../services/session-frame.js"
 import type { MessagePortLike } from "../port.js"
 import { SLOW_FRAME_MS, isRpcFrame } from "../protocol.js"
 import { RpcPeerDisconnectedError } from "../rpc.js"
+import type { Listener } from "../services/session-frame.js"
 
 /** Kill an exthost child AND its descendants (the language servers extensions
  *  fork — gopls, rust-analyzer, volar…). Without this, a crash-respawn stacks a

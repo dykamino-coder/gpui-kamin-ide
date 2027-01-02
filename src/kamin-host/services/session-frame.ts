@@ -1,8 +1,8 @@
 //! Номер публикации независим от activeRevision: переименование тоже меняет список.
 import type { KaminProject, KaminSession, SessionsSnapshot } from "../../api/types.js"
 
-type Change = { id: string; index: number; row?: KaminSession; project?: KaminProject }
-export type SessionDelta = {
+interface Change { id: string; index: number; row?: KaminSession; project?: KaminProject }
+export interface SessionDelta {
   sequence: number
   activeSessionId: string | null
   activeRevision: number
@@ -38,14 +38,16 @@ export function applyFrame(previous: SessionsSnapshot | null, frame: SessionFram
   let { sessions, projects } = previous
   if (delta) {
     const { id, index, row, project } = delta
-    const from = sessions.findIndex(s => s.id === id)
+    if (row ? row.id !== id || index < 0 || !Number.isInteger(index) : index !== -1) return null
     sessions = sessions.slice()
-    if (from >= 0) sessions.splice(from, 1)
-    if (row) {
-      if (row.id !== id || index < 0 || index > sessions.length) return null
-      sessions.splice(index, 0, row)
-      if (project && !projects.some(p => p.id === project.id)) projects = [...projects, project]
+    if (row && sessions[index]?.id === id) sessions[index] = row
+    else {
+      const from = sessions.findIndex(s => s.id === id)
+      if (from >= 0) sessions.splice(from, 1)
+      if (index > sessions.length) return null
+      if (row) sessions.splice(index, 0, row)
     }
+    if (row && project && !projects.some(p => p.id === project.id)) projects = [...projects, project]
   }
   return { sequence, activeSessionId, activeRevision, sessions, projects }
 }
