@@ -155,11 +155,9 @@ export abstract class AntigravityHistory extends AntigravityProjectionLog {
       if (this.history?.missing) this.cursor.retryMedia = true
       this.cursor.seal = this.native.sealAt(fd, this.cursor.input)
       const commit = () => {
-        if (this.replay) this.ledger.flush()
-        else {
-          commitSteps(this.output, this.cursor, this.ledger)
-          if (!this.previous) fs.rmSync(`${this.output}.steps.prev`, { force: true })
-        }
+        if (this.replay) return this.ledger.flushReplay()
+        commitSteps(this.output, this.cursor, this.ledger)
+        if (!this.previous) fs.rmSync(`${this.output}.steps.prev`, { force: true })
       }
       const writing = flush()
       if (writing)
@@ -167,7 +165,7 @@ export abstract class AntigravityHistory extends AntigravityProjectionLog {
           this.reload = true
           throw error
         })
-      commit()
+      return commit()
     } catch (error) {
       // The reader and step ledger may be ahead of the failed write.
       if (checkpoint && (error as NodeJS.ErrnoException).code === 'SQLITE_BUSY')

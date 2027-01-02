@@ -90,12 +90,12 @@ export async function migrateSource({ input, output, cursor, damaged, project }:
         if (record.parent !== undefined) record.parent = index.parent(record.parent)
         ledger.set(i, record)
         if (performance.now() >= deadline) {
-          ledger.flush()
+          await ledger.flushReplay()
           await setImmediate()
           deadline = performance.now() + 4
         }
       }
-      ledger.flush()
+      await ledger.flushReplay()
     }
     await setImmediate()
     const saved: Cursor = {
