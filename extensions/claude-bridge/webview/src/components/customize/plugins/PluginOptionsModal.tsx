@@ -1,10 +1,11 @@
 import field from '@kamin/bridge-ui/Field.module.css'
+import { useDialogSave } from '../../ui/useDialogSave'
 import { Modal } from '../../ui/Modal'
 import { Field, Select, TextInput, TextArea } from '../../ui/Field'
 import { Switch } from '../../ui/Switch'
 import { Button } from '../../ui/Button'
 import type { JSX } from 'preact'
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import { usePluginFeedback } from './PluginFeedback'
 import { useBridge } from '../../../hooks/useBridge'
 import { showToast } from '../../../signals/toasts'
@@ -39,12 +40,13 @@ export function PluginOptionsModal({ pluginId, pluginName, onClose, onSaved }: P
   const bridge = useBridge()
   const confirm = usePluginFeedback()
   const [schema, setSchema] = useState<Record<string, OptionSchema>>({})
+  const initial = useRef<Record<string, unknown>>({})
   const [values, setValues] = useState<Record<string, unknown>>({})
   const [sensitiveKeys, setSensitiveKeys] = useState<Set<string>>(new Set())
   const [loading, setLoading] = useState(true)
   const [loadFailed, setLoadFailed] = useState<string | null>(null)
   const [retry, setRetry] = useState(0)
-  const [saving, setSaving] = useState(false)
+  const { saving, submit } = useDialogSave(message => showToast({ type: 'error', title: pluginName, message }))
 
   useEffect(() => {
     let active = true
@@ -61,6 +63,7 @@ export function PluginOptionsModal({ pluginId, pluginName, onClose, onSaved }: P
         if (k in (values ?? {})) merged[k] = values[k]
         else if ((s as OptionSchema)?.default !== undefined) merged[k] = (s as OptionSchema).default
       }
+      initial.current = merged
       setValues(merged)
       setSensitiveKeys(new Set(sensitiveKeys ?? []))
       setLoading(false)
@@ -99,18 +102,12 @@ export function PluginOptionsModal({ pluginId, pluginName, onClose, onSaved }: P
       payload[k] = v
     }
 
-    setSaving(true)
-    try {
-      const result = await ownErrors(bridge).savePluginOptions(pluginId, payload)
+    return submit(() => ownErrors(bridge).savePluginOptions(pluginId, payload), result => {
       if (!result?.ok) throw new Error('Could not save plugin options')
       confirm(`${pluginName} · Options saved${result.restartRequired ? '. Reopen existing chats to apply.' : ''}`)
       onSaved?.()
       onClose()
-    } catch (err) {
-      showToast({ type: 'error', title: pluginName, message: errorText(err) })
-    } finally {
-      setSaving(false)
-    }
+    })
   }
 
   function renderField(key: string, s: OptionSchema): JSX.Element {
@@ -165,9 +162,17 @@ export function PluginOptionsModal({ pluginId, pluginName, onClose, onSaved }: P
   }
 
   const entries = Object.entries(schema)
+  const dirty = entries.some(([key, field]) => {
+    const before = initial.current[key]
+    const after = values[key]
+    if (before === after) return false
+    if (field.type === 'boolean') return Boolean(before) !== Boolean(after)
+    if (field.multiple) return JSON.stringify(before ?? []) !== JSON.stringify(after ?? [])
+    return String(before ?? '') !== String(after ?? '')
+  })
 
   return (
-    <Modal title={pluginName + ' — configuration'} onClose={onClose}
+    <Modal title={pluginName + ' — configuration'} onClose={onClose} busy={saving} dirty={dirty}
       footer={<>
         <Button onClick={onClose} disabled={saving}>Cancel</Button>
         <Button variant="primary" onClick={handleSave} disabled={saving || loading || !!loadFailed || entries.length === 0}>
