@@ -1,25 +1,40 @@
-//! One wait from launch to the first visible frame. Acquiring the profile
-//! changes the message, but the web runtime and the first draw can still
-//! take time. The notice runs on its own thread through both.
+//! From the launch to the chat in front of the person: one picture, a ring of
+//! light. It has a window of its own until the program has drawn, and goes on
+//! over the window of the program until the chat is there. A wait for the
+//! profile is said in it. The first window runs on its own thread.
 
 #[cfg(windows)]
+mod cover;
+#[cfg(windows)]
+mod kept;
+#[cfg(windows)]
 mod opening;
-mod picture;
+#[cfg(windows)]
+mod ring;
 #[cfg(windows)]
 pub(crate) use opening::Opening;
 #[cfg(windows)]
 mod stand;
 #[cfg(windows)]
 mod window;
-#[cfg(windows)]
-mod words;
 
+#[cfg(windows)]
+pub(crate) use cover::{chat_is_there, shield};
+#[cfg(windows)]
+use ring::art::Layer;
 #[cfg(windows)]
 pub(crate) use window::focus_main;
 
 #[cfg(not(windows))]
+pub(crate) fn chat_is_there() {}
+#[cfg(not(windows))]
+pub(crate) fn shield() -> Option<gpui::Empty> {
+    None
+}
+
+#[cfg(not(windows))]
 mod window {
-    pub(super) fn run(_over: std::sync::mpsc::Receiver<()>) {}
+    pub(super) fn run(_wait: impl FnOnce() -> bool, _over: impl Fn() -> bool) {}
     pub(super) fn tell(_what: super::Tell) {}
     pub(super) fn come_forward() {}
 }
@@ -27,7 +42,8 @@ mod window {
 use std::sync::{Mutex, PoisonError, mpsc};
 use std::time::Duration;
 
-/// A shorter wait is not announced.
+/// A shorter wait for the profile is not announced: the launch may go to a
+/// program that runs already.
 const SILENT: Duration = Duration::from_millis(400);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -46,24 +62,30 @@ pub(crate) fn show(stage: Stage) {
     if *current != stage {
         *current = stage;
         window::tell(Tell::Changed);
+        if stage == Stage::Starting
+            && let Some(waits) = &*WAITS.lock().unwrap_or_else(PoisonError::into_inner)
+        {
+            let _ = waits.send(());
+        }
     }
 }
 
 impl Stage {
-    fn words(self) -> (&'static str, &'static str) {
+    /// Nothing but the name while the program starts, unless that takes `long`.
+    fn words(self, long: bool) -> Option<(&'static str, &'static str)> {
         match self {
-            Self::Legacy => (
-                "An older KaminADE may be using this profile",
-                "Close the older program to continue.",
-            ),
-            Self::Waiting => (
+            Self::Legacy => Some((
+                "An older KaminADE\nmay be using this profile",
+                "Close the older program\nto continue.",
+            )),
+            Self::Waiting => Some((
                 "Waiting for this profile",
-                "Cannot open safely yet. Waiting for exclusive access.",
-            ),
-            Self::Starting => (
+                "Cannot open safely yet.\nWaiting for exclusive access.",
+            )),
+            Self::Starting => long.then_some((
                 "Starting KaminADE",
-                "Startup continues if you close this window.",
-            ),
+                "Startup continues if you\nclose this window.",
+            )),
         }
     }
 
@@ -94,9 +116,8 @@ pub(crate) fn begin() {
     let spawned = std::thread::Builder::new()
         .name("waiting-window".into())
         .spawn(move || {
-            if lasts(&over, SILENT) {
-                window::run(over);
-            }
+            let ended = || over.try_recv() == Err(mpsc::TryRecvError::Disconnected);
+            window::run(|| lasts(&over, SILENT), ended);
         });
     match spawned {
         Ok(_) => *waits = Some(tell),
@@ -109,20 +130,48 @@ pub(crate) fn again() {
     window::come_forward();
 }
 
+/// The program starts here, or the wait for that lasts.
 fn lasts(over: &mpsc::Receiver<()>, moment: Duration) -> bool {
-    over.recv_timeout(moment) == Err(mpsc::RecvTimeoutError::Timeout)
+    over.recv_timeout(moment) != Err(mpsc::RecvTimeoutError::Disconnected)
+}
+
+/// Windows can be told to move nothing, and over a remote desktop every frame
+/// goes through the network.
+#[cfg(windows)]
+fn moves() -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::*;
+    let mut on = windows::core::BOOL::from(true);
+    // SAFETY: Windows writes one BOOL.
+    let _ = unsafe {
+        SystemParametersInfoW(
+            SPI_GETCLIENTAREAANIMATION,
+            0,
+            Some(std::ptr::from_mut(&mut on).cast()),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    };
+    on.as_bool() && !crate::win_integration::reduce_motion()
 }
 
 #[cfg(windows)]
-pub(crate) fn opened(first: gpui_windows::FirstFrame, opening: Opening, cx: &gpui::AsyncApp) {
+pub(crate) fn opened(
+    first: gpui_windows::FirstFrame,
+    opening: Opening,
+    root: Option<gpui::Entity<crate::root::RootView>>,
+    cx: &gpui::AsyncApp,
+) {
+    let cover = cover::Cover::lay(&first);
     cx.spawn(async move |cx| {
         let focus = super::focus();
         until_visible(
-            || opening.reveal(&first, focus),
+            || cover.as_ref().is_none_or(|it| it.on_screen()) && opening.reveal(&first, focus),
             |delay| cx.background_executor().timer(delay),
         )
         .await;
         over();
+        if let Some((cover, root)) = cover.zip(root) {
+            cover.go(first, root, cx).await;
+        }
     })
     .detach();
 }
@@ -192,12 +241,17 @@ mod tests {
 
     #[test]
     fn closing_the_notice_only_cancels_a_wait() {
-        assert!(Stage::Legacy.words().0.contains("older"));
-        assert!(Stage::Legacy.words().1.contains("Close"));
+        let words = |stage: Stage| stage.words(true).unwrap();
+        assert!(words(Stage::Legacy).0.contains("older"));
+        assert!(words(Stage::Legacy).1.contains("Close"));
         assert!(Stage::Legacy.can_cancel());
-        assert!(!Stage::Waiting.words().0.contains("older"));
+        assert!(!words(Stage::Waiting).0.contains("older"));
         assert!(Stage::Waiting.can_cancel());
-        assert!(Stage::Starting.words().0.contains("Starting"));
+        assert!(words(Stage::Starting).0.contains("Starting"));
+        assert!(
+            Stage::Starting.words(false).is_none(),
+            "a usual start has only the name"
+        );
         assert!(!Stage::Starting.can_cancel());
     }
 
@@ -205,6 +259,11 @@ mod tests {
     fn only_a_wait_that_lasts_is_shown() {
         let (tell, wait) = mpsc::channel();
         assert!(lasts(&wait, Duration::from_millis(1)));
+        tell.send(()).unwrap();
+        assert!(
+            lasts(&wait, Duration::from_secs(5)),
+            "the program starts here"
+        );
         drop(tell);
         assert!(!lasts(&wait, Duration::from_secs(5)));
     }

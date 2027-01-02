@@ -56,17 +56,6 @@ pub(crate) fn show(picture: Option<Picture>) -> Option<Picture> {
     )
 }
 
-/// What the last run left behind its window, in BGRA, and how much its panels
-/// hide of it, from 0 to 1.
-pub(crate) fn kept_pixels(
-    layout: &serde_json::Value,
-    dark: bool,
-) -> Option<(image::RgbaImage, f32)> {
-    let look = Look::on_disk(layout);
-    let pixels = kept::pixels(&look, dark)?;
-    Some((pixels, look.panels / 100.0))
-}
-
 /// Only boot may need a cached picture synchronously for the first frame.
 /// A preview during a drag never touches the disk cache.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

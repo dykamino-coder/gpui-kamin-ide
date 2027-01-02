@@ -62,7 +62,7 @@ pub fn application() -> gpui::Application {
     let platform = WindowsPlatform::new(false).expect("failed to initialize Windows platform");
     gpui::Application::with_platform(std::rc::Rc::new(platform))
 }
-pub use window::first_frame::{FirstFrame, LaunchPlacement};
+pub use window::first_frame::{Composition, FirstFrame, LaunchPlacement};
 // KaminIDE patch: kept group images that differed from their redraw.
 pub use directx_renderer::group_scrub_mismatches;
 // KaminIDE patch: stand-only whole-frame check of damage redraw.

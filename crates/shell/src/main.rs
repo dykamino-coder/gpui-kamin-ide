@@ -231,7 +231,7 @@ fn main() {
             }
             opened?;
             #[cfg(windows)]
-            startup::waiting::opened(first_frame, opening, cx);
+            startup::waiting::opened(first_frame, opening, view_slot.clone(), cx);
             // Насос событий host_link → RootView (foreground)
             if let Some(view) = view_slot {
                 for event in first {

@@ -54,13 +54,6 @@ pub(crate) fn kept_theme() -> Option<(String, bool, serde_json::Value)> {
     theme_of(crate::layout_store::load_raw_key, kept_text)
 }
 
-/// The same as it is on the disk now.
-pub(crate) fn theme_on_disk(layout: &serde_json::Value) -> Option<(bool, serde_json::Value)> {
-    let text = || std::fs::read_to_string(theme_cache_path()).ok();
-    let (_, dark, theme) = theme_of(|key| layout.get(key).cloned(), text)?;
-    Some((dark, theme))
-}
-
 fn theme_of(
     get: impl Fn(&str) -> Option<serde_json::Value>,
     text: impl FnOnce() -> Option<String>,

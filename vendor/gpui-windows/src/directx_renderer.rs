@@ -779,6 +779,18 @@ impl DirectXRenderer {
         self.unpresented
     }
 
+    /// KaminIDE patch: what is laid over the picture of the window.
+    pub(crate) fn composition(&self, size: (u32, u32)) -> Option<crate::Composition> {
+        let tree = self.direct_composition.as_ref()?;
+        Some(crate::Composition {
+            device: tree.comp_device.clone(),
+            d3d: self.devices.as_ref()?.device.clone(),
+            root: tree.comp_root.clone(),
+            content: tree.comp_visual.clone(),
+            size,
+        })
+    }
+
     /// KaminIDE patch: the first frame retired. A later draw can miss the gate
     /// or take its count before startup checks. With maximum latency one,
     /// queuing a second frame through the gate proves the first retired.
