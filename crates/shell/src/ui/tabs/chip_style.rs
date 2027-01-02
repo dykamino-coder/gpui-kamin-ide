@@ -29,18 +29,14 @@ const NORMAL: Insets = Insets {
 const GAP: f32 = super::chip_action::GAP;
 pub(super) const MIN_CHROME: f32 = m::SPACE_2 + crate::ui::sessions::mark::SLOT + GAP + m::SPACE_1;
 
-/// The smallest readable gap before the plug is half a spacing unit.
+/// The smallest readable gap before the button is half a spacing unit.
 pub(super) const MAX_PULL: f32 = GAP - m::SPACE_1 / 2.;
 
 /// Keep the tile gap even when the label includes a folder. If both
-/// margins are already tight, only the plug can move closer.
-pub(super) fn insets(width: f32, name: f32, plug: bool) -> Insets {
+/// margins are already tight, only the button can move closer.
+pub(super) fn insets(width: f32, name: f32) -> Insets {
     let slot = crate::ui::sessions::mark::SLOT;
-    let action = if plug {
-        super::chip_action::RESERVED
-    } else {
-        0.0
-    };
+    let action = super::chip_action::RESERVED;
     let used = NORMAL.left + slot + GAP + name.ceil() + action + NORMAL.right;
     let mut missing = (used - width).ceil().max(0.0);
     let mut trim = |space: f32, min: f32| {
@@ -51,7 +47,7 @@ pub(super) fn insets(width: f32, name: f32, plug: bool) -> Insets {
     Insets {
         right: trim(NORMAL.right, m::SPACE_1),
         left: trim(NORMAL.left, m::SPACE_2),
-        pull: if plug { missing.min(MAX_PULL) } else { 0. },
+        pull: missing.min(MAX_PULL),
     }
 }
 
@@ -100,10 +96,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_short_title_fits_beside_the_plug_when_tabs_are_tight() {
+    fn a_short_title_fits_beside_the_button_when_tabs_are_tight() {
         for width in 127..=220 {
             let width = width as f32;
-            let Insets { left, right, pull } = insets(width, 65.0, true);
+            let Insets { left, right, pull } = insets(width, 65.0);
             let marks = crate::ui::sessions::mark::SLOT + super::super::chip_action::SIDE;
             let title = width - marks - left - right - 2.0 * GAP + pull;
             assert!(title >= 65.0, "title space at {width}: {title}");
@@ -114,22 +110,14 @@ mod tests {
     fn only_a_title_that_would_be_cut_can_borrow_space() {
         for width in 115..=220 {
             let width = width as f32;
-            for plug in [true, false] {
-                let action = if plug {
-                    super::super::chip_action::RESERVED
-                } else {
-                    0.0
-                };
-                let spare = width
-                    - crate::ui::sessions::mark::SLOT
-                    - NORMAL.left
-                    - NORMAL.right
-                    - GAP
-                    - action;
-                assert_eq!(insets(width, spare, plug), NORMAL);
-                assert_ne!(insets(width, spare + 0.1, plug), NORMAL);
-            }
-            assert_eq!(insets(width, 54.0, false), NORMAL);
+            let spare = width
+                - crate::ui::sessions::mark::SLOT
+                - NORMAL.left
+                - NORMAL.right
+                - GAP
+                - super::super::chip_action::RESERVED;
+            assert_eq!(insets(width, spare), NORMAL);
+            assert_ne!(insets(width, spare + 0.1), NORMAL);
         }
     }
 }

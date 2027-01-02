@@ -86,7 +86,7 @@ test('shell session actions and dock commits survive another page and zero brows
   // Pinning uses the shared client persistence contract, rather than browser storage.
   assert.equal((await page.evaluate(() => window.kaminBridge.restoreTabsState())).find(t => t.id === first)?.pinned, true)
   assert.equal(await page.evaluate(() => localStorage.length + sessionStorage.length), 0)
-  await page.getByRole('tablist', { name: 'Open sessions', exact: true }).locator(`[data-tab-id="${first}"]`).getByRole('button', { name: 'Close tab', exact: true }).press('Space')
+  await page.getByRole('tablist', { name: 'Open sessions', exact: true }).locator(`[data-tab-id="${first}"]`).getByRole('button', { name: 'Disconnect (the pinned tab stays)', exact: true }).press('Space')
   await waitForHost(page, 15000, async () => (await window.kaminBridge.listTabs()).length === 1)
   await page.evaluate(id => { window.__firstPinned = id }, first)
   await page.getByRole('tablist', { name: 'Open sessions', exact: true }).locator('.sleeping').click()

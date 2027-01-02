@@ -119,6 +119,19 @@ export const tabOrder = signal<Map<string, string[]>>(new Map())
 /** Linear ordering for the top TabsBar strip — ignores folder grouping, one
  *  list for the whole strip. Unknown ids fall to the end. */
 export const topTabsOrder = signal<string[]>([])
+
+// Перенос и отрисовка используют один порядок, включая ещё не сохранённые чаты.
+export const orderedTopTabs = computed(() => {
+  const live = new Map(tabs.value.map(tab => [tab.id, tab]))
+  const ordered: TabInfo[] = []
+  for (const id of topTabsOrder.value) {
+    const tab = live.get(id)
+    if (tab) ordered.push(tab)
+    live.delete(id)
+  }
+  return ordered.concat([...live.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt)))
+})
+
 /** Pinned sessions that are no longer live (tab was closed / never reopened
  *  after an app restart). Kept around so the top TabsBar can render them as
  *  "sleeping" chips — click revives the session via resume. When a live tab
