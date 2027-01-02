@@ -19,6 +19,8 @@ const SIDE: f32 = (kamin_metrics::PANEL_HEAD - BUTTON) / 2.0;
 const START: f32 = SIDE - kamin_metrics::PANEL_EDGE;
 pub(super) const BUTTONS: f32 = 2.0 * BUTTON + SIDE + kamin_metrics::SPACE_1;
 pub(super) const NAME: f32 = SIDE + 40.0;
+/// The arrow of the name and the button of the page stand between it and the buttons.
+pub(super) const AFTER_NAME: f32 = BUTTONS + 91.0;
 
 impl RootView {
     /// The open chats in the order of their tabs, each named as its tab.

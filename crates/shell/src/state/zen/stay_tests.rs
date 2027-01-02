@@ -93,3 +93,38 @@ fn twenty_live_chats_survive_scrolling_and_a_trip_to_the_editor() {
     assert!(!zen.warm.contains(&page(8)));
     assert!(!zen.warm.contains(&page(44)));
 }
+
+struct Covered(&'static str);
+
+impl gpui::Render for Covered {
+    fn render(
+        &mut self,
+        _: &mut gpui::Window,
+        _: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        let p = kamin_theme::ThemeKind::Dark.palette();
+        div()
+            .relative()
+            .size_full()
+            .child(cover(self.0.into(), None, 1.0, p))
+    }
+}
+
+#[gpui::test]
+fn a_long_name_on_the_cover_is_one_line_before_the_buttons(cx: &mut gpui::TestAppContext) {
+    cx.update(crate::startup::configure);
+    let long =
+        "Investigate why the payment reconciliation job stops after the second page of results";
+    let heights = ["Short", long].map(|name| {
+        let (_, view) = cx.add_window_view(|_, _| Covered(name));
+        view.simulate_resize(gpui::size(px(460.0), px(400.0)));
+        view.update(|window, cx| window.draw(cx).clear(cx));
+        let bounds = view.debug_bounds("cover-name").unwrap();
+        assert!(
+            f32::from(bounds.right()) <= 460.0 - super::super::head::BUTTONS,
+            "{bounds:?}"
+        );
+        f32::from(bounds.size.height)
+    });
+    assert_eq!(heights[0], heights[1], "one line");
+}
