@@ -1,6 +1,7 @@
 //! Create projects and sessions only against a loaded native snapshot.
 import { randomUUID } from "node:crypto"
 import { normalize } from "node:path"
+import { isDeepStrictEqual } from "node:util"
 import type { KaminProject, KaminSession } from "../../api/types.js"
 import type { Persisted } from "./seed-sessions.js"
 
@@ -42,7 +43,12 @@ export function nextOpen(rows: readonly KaminSession[], preferredProject?: strin
 // Bridge reports visibility twice per activation. These indicators describe
 // this process only. They may ride along on a later snapshot, like before.
 const indicators = new Set(["bridgeShowing", "bridgeWorking", "bridgeStatus", "bridgeProblem", "bridgeAsks"])
-export function liveIndicators(patch: Partial<KaminSession>): boolean {
-  return patch.name === undefined && patch.pinned === undefined && !!patch.metadata &&
-    Object.keys(patch.metadata).every(key => indicators.has(key))
+const lasting = (metadata: KaminSession["metadata"]) =>
+  Object.fromEntries(Object.entries(metadata ?? {}).filter(([key]) => !indicators.has(key)))
+
+/** A switch repeats the layout, permissions, name and conversation the chat already has. */
+export function changesSaved(row: KaminSession, patch: Partial<KaminSession>): boolean {
+  return Object.entries(patch).some(([key, value]) => key === "metadata"
+    ? !isDeepStrictEqual(lasting(row.metadata), lasting(patch.metadata))
+    : !isDeepStrictEqual(row[key as keyof KaminSession], value))
 }
