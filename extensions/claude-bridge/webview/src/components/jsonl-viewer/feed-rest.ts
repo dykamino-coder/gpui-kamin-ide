@@ -17,15 +17,25 @@ export function createFeedRest(host: HTMLElement, list: HTMLElement, moved: (top
   // A window the person made taller shows more of the chat, not room.
   const frame = host.closest('[data-chat-column]') ?? host
   const inset = parseFloat(getComputedStyle(host).paddingBottom) || 0
+  const edge = parseFloat(getComputedStyle(list).paddingBottom) || 0
   let room = 0
   let marks: { key: string; top: number }[] = []
   let size = ''
   let tall = 0
+  let free = 0
 
   function keep(next: number): void {
     if (next === room) return
     room = next
     space!.style.height = room ? `${room}px` : ''
+  }
+
+  /** What a chat shorter than the screen leaves empty under its last row: the list is
+   *  as tall as the screen then. Rows that come above take it, not the room. */
+  function unfilled(): number {
+    const last = list.lastElementChild
+    const left = last ? list.getBoundingClientRect().bottom - edge - last.getBoundingClientRect().bottom : 0
+    return left < 1 ? 0 : left
   }
 
   function stay(down: number): void {
@@ -55,7 +65,8 @@ export function createFeedRest(host: HTMLElement, list: HTMLElement, moved: (top
     // Rows that took another height above the screen push its rows and the end alike.
     // A part of a pixel is the rounding of the scroll: taken from the room in
     // every frame, it let the rows slide.
-    const grown = Math.abs(under - down) < 1 ? 0 : under - down
+    const end = under + Math.max(0, free - unfilled()) - down
+    const grown = Math.abs(end) < 1 ? 0 : end
     if (scrolled && (under >= 1 || down < 1)) return
     keep(Math.max(0, room - grown))
     if (follows || grown < 0) stay(down)
@@ -66,6 +77,7 @@ export function createFeedRest(host: HTMLElement, list: HTMLElement, moved: (top
     marks = []
     tall = host.scrollHeight
     const { top, bottom } = host.getBoundingClientRect()
+    free = unfilled()
     const rows = list.querySelectorAll(ROWS)
     for (let i = rows.length - 1; i >= 0 && marks.length < MARKS; i--) {
       const box = rows[i]!.getBoundingClientRect()
