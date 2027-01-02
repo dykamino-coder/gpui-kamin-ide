@@ -51,7 +51,7 @@ export class AntigravityHookEvents {
     private readonly parts: Parts,
   ) {}
 
-  handle(event: string, payload: Payload): object | undefined {
+  handle(event: string, payload: Payload): object | undefined | Promise<object | undefined> {
     const { chat } = this
     const { conversation } = this.parts
     if (!chat.session) throw new Error('Session not registered')
@@ -62,12 +62,24 @@ export class AntigravityHookEvents {
     if (!own && event !== 'PreToolUse' && event !== 'PostToolUse') return undefined
     if (own)
       try {
-        conversation.adopt(payload)
+        const pending = conversation.adopt(payload)
+        if (pending)
+          return pending.then(
+            () => this.dispatch(event, payload, own),
+            () => {
+              chat.diagnostic('conversation recovery failed', { event })
+              return publicationPending(event)
+            },
+          )
       } catch (error) {
         chat.diagnostic('invalid hook or status payload', { event, error: (error as Error).message.slice(0, 120) })
         return publicationPending(event)
       }
-    if (conversation.publishing) return publicationPending(event)
+    return this.dispatch(event, payload, own)
+  }
+
+  private dispatch(event: string, payload: Payload, own: boolean) {
+    if (this.parts.conversation.publishing) return publicationPending(event)
     if (event === 'PreToolUse') return this.toolDecision(payload, own)
     if (event === 'PostToolUse') return this.toolResult(payload)
     if (event === 'PreInvocation') this.turnStarted()

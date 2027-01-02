@@ -1,155 +1,135 @@
-// Moving a projection from one native file of a conversation to another:
-// older versions projected transcript.jsonl, whose DONE rows are previews, and
-// transcript_full.jsonl holds the same steps whole.
-import { projectionSidecars } from './antigravity-step-commit'
+//! Собираем замену отдельно. До готовности журнала, указателя и индекса
+//! видна прежняя история, в том числе при ошибке проекции.
+import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
+import { setImmediate } from 'node:timers/promises'
+import Database from 'better-sqlite3'
+import { present } from '../utils/file-state'
 import type { Cursor } from './antigravity-cursor'
-import type { AntigravityEntry } from './antigravity-step-entries'
-import { StepLedger, stepRecordLine } from './antigravity-step-ledger'
+import { migrationIndex } from './antigravity-history-merge'
+import { NativeTranscriptFile } from './antigravity-native-file'
+import { backupDamaged, finishPublication } from './antigravity-projection-repair'
+import { StepLedger } from './antigravity-step-ledger'
 
-/** How a projection made only to compare names its entries. */
 export interface Replay {
   legacyOffsets: boolean
-  /** The step and entry each uuid stands for, whatever file it came from. */
-  origins: Map<string, string>
+  indexOnly: boolean
+  record(uuid: string, identity: string): void
 }
 
-/** A native file projected whole. */
 interface Projected {
   cursor: Cursor
   ledger: StepLedger
   caughtUp: boolean
 }
 
-interface Migration {
+export interface Migration {
   input: string
   output: string
   cursor: Cursor
-  project(source: string, output: string, replay: Replay): Projected
+  damaged: boolean
+  project(source: string, output: string, replay: Replay): Promise<Projected>
 }
 
-const readRows = (file: string): AntigravityEntry[] =>
-  fs
-    .readFileSync(file, 'utf8')
-    .split('\n')
-    .filter(Boolean)
-    .map((line) => JSON.parse(line))
+function stamp(file: string) {
+  if (!present(file)) return ''
+  const { size, mtimeNs, ino } = fs.statSync(file, { bigint: true })
+  return `${size}:${mtimeNs}:${ino}`
+}
 
-/** Keep non-native entries at their anchors. The old checkpoint remains
- * authoritative until the new projection and ledger both exist. */
-export function migrateSource({ input, output, cursor, project }: Migration): { cursor: Cursor; ledger: StepLedger } {
-  const temporary: string[] = []
-  const replay = (source: string, suffix: string, legacyOffsets = false) => {
-    const target = `${output}.migrate-${suffix}`
-    const files = ['', ...projectionSidecars].map((end) => target + end)
-    temporary.push(...files)
-    for (const file of files) fs.rmSync(file, { force: true })
-    const origins = new Map<string, string>()
-    return { ...project(source, target, { origins, legacyOffsets }), origins, rows: readRows(target) }
-  }
+export async function migrateSource({ input, output, cursor, damaged, project }: Migration) {
+  if (!present(input)) throw new Error('Full native transcript unavailable for migration')
+  const snapshot = () => [output, output + '.cursor', output + '.steps'].map(stamp).join('/')
+  const before = snapshot()
+  const work = output + '.migrate-' + randomUUID()
+  fs.mkdirSync(work, { mode: 0o700 })
+  const publish = path.join(work, 'publish')
+  const next = path.join(publish, 'next')
+  const stage = path.join(work, 'full')
+  let db: Database.Database | undefined
   try {
-    if (!fs.existsSync(input)) throw new Error('Full native transcript unavailable for migration')
+    fs.mkdirSync(publish)
+    db = new Database(path.toNamespacedPath(path.join(work, 'index.db')))
+    const index = migrationIndex(db)
     const prior = cursor.source ?? path.join(path.dirname(input), 'transcript.jsonl')
-    const old = replay(prior, 'old', true)
-    const stable = replay(prior, 'stable')
-    const full = replay(input, 'full')
-    if (!full.caughtUp || (!full.rows.length && (old.rows.length || stable.rows.length)))
-      throw new Error('Full native transcript incomplete for migration')
-    const origins = new Map([...old.origins, ...stable.origins, ...full.origins])
-    const { merged, parent } = splice(readRows(output), full.rows, origins, cursor.parent)
-    const encoded = merged.map((entry) => JSON.stringify(entry) + '\n').join('')
-    fs.writeFileSync(`${output}.migrate`, encoded, { mode: 0o600 })
-    fs.renameSync(`${output}.migrate`, output)
-    return {
-      ledger: moveLedger(full.ledger, `${output}.steps`, parent),
-      cursor: {
-        ...full.cursor,
-        source: input,
-        output: Buffer.byteLength(encoded),
-        parent: parent(full.cursor.parent),
-        costUsd: cursor.costUsd,
-        contextTokens: cursor.contextTokens,
-        title: cursor.title,
-        thinkingExpanded: cursor.thinkingExpanded,
-      },
+    const replay = async (source: string, target: string, indexOnly: boolean, legacyOffsets = false) => {
+      await setImmediate()
+      return project(source, target, {
+        legacyOffsets,
+        indexOnly,
+        record: (uuid, key) => index.record(uuid, key, !indexOnly),
+      })
     }
+    if (prior !== input && present(prior)) await replay(prior, path.join(work, 'old'), true)
+    const full = await replay(input, stage, false)
+    if (!full.caughtUp) throw new Error('Full native transcript incomplete for migration')
+    // Только старые записи без номера шага могли именоваться по концу строки.
+    if (index.indexless && present(prior)) await replay(prior, path.join(work, 'legacy'), true, true)
+    let merged: boolean
+    const handles: number[] = []
+    const open = (file: string, mode = 'r') => {
+      const fd = fs.openSync(file, mode, 0o600)
+      handles.push(fd)
+      return fd
+    }
+    try {
+      const existing = present(output) ? open(output) : open(path.join(work, 'empty'), 'w+')
+      merged = await index.merge(existing, open(stage), next, cursor.parent, !!full.cursor.retryMedia)
+    } finally {
+      for (const fd of handles) fs.closeSync(fd)
+    }
+    let ledger = full.ledger
+    if (!merged) {
+      fs.renameSync(stage, next)
+      ledger.moveTo(next + '.steps')
+    } else {
+      ledger = StepLedger.fresh(next + '.steps')
+      let deadline = performance.now() + 4
+      for (const [i, record] of full.ledger.records()) {
+        if (record.parent !== undefined) record.parent = index.parent(record.parent)
+        ledger.set(i, record)
+        if (performance.now() >= deadline) {
+          ledger.flush()
+          await setImmediate()
+          deadline = performance.now() + 4
+        }
+      }
+      ledger.flush()
+    }
+    await setImmediate()
+    const saved: Cursor = {
+      ...full.cursor,
+      source: input,
+      output: fs.statSync(next).size,
+      parent: index.parent(full.cursor.parent),
+      costUsd: cursor.costUsd,
+      contextTokens: cursor.contextTokens,
+      title: cursor.title,
+      thinkingExpanded: cursor.thinkingExpanded,
+    }
+    fs.writeFileSync(next + '.cursor', JSON.stringify(saved), { mode: 0o600 })
+    if (damaged) await backupDamaged(output)
+    // Замена последней ссылки на большой файл может синхронно освобождать
+    // сотни МБ. Временную ссылку удалит асинхронная уборка каталога.
+    if (present(output)) await fs.promises.link(output, path.join(work, 'retired')).catch(() => {})
+    // Дописанные строки прочтём следующим проходом. Смену ветки под
+    // восстановленным префиксом нельзя публиковать как готовую историю.
+    const native = new NativeTranscriptFile(input, saved.input)
+    const fd = fs.openSync(input, 'r')
+    try {
+      if (native.rewritten(fd, fs.fstatSync(fd).size, saved))
+        throw new Error('Native transcript changed during migration')
+    } finally {
+      fs.closeSync(fd)
+    }
+    if (snapshot() !== before) throw new Error('Projection changed during migration')
+    fs.renameSync(publish, output + '.ready')
+    finishPublication(output)
+    ledger.file = output + '.steps'
+    return { cursor: saved, ledger }
   } finally {
-    for (const file of temporary) fs.rmSync(file, { force: true })
+    db?.close()
+    await fs.promises.rm(work, { recursive: true, force: true })
   }
-}
-
-/** The full native entries with the entries of Bridge (`existing` without an
- *  origin) after the native entry they followed. `parent` is where an entry
- *  that continued from `uuid` continues from now. */
-function splice(
-  existing: AntigravityEntry[],
-  full: AntigravityEntry[],
-  origins: Map<string, string>,
-  last: string | null,
-): { merged: AntigravityEntry[]; parent: (uuid: string | null) => string | null } {
-  const byIdentity = new Map(full.map((entry) => [origins.get(entry.uuid)!, entry]))
-  const existingNative = new Map<string, AntigravityEntry>()
-  const anchored = new Map<string | null, AntigravityEntry[]>()
-  const retained = new Set<string>()
-  let anchor: string | null = null
-  for (const entry of existing) {
-    const identity = origins.get(entry.uuid)
-    if (identity) {
-      if (byIdentity.has(identity)) anchor = identity
-      existingNative.set(identity, entry)
-    } else if (!retained.has(entry.uuid)) {
-      retained.add(entry.uuid)
-      const list = anchored.get(anchor) ?? []
-      list.push(entry)
-      anchored.set(anchor, list)
-    }
-  }
-  // A syntactically complete prefix is still not the full source. Keep
-  // the existing projection and cursor until every known native entry is
-  // represented; a format migration must never masquerade as a rewind.
-  if ([...existingNative.keys()].some((identity) => !byIdentity.has(identity)))
-    throw new Error('Full native transcript incomplete for migration')
-  const remap = (uuid: string | null) => (uuid && byIdentity.get(origins.get(uuid)!)?.uuid) || uuid
-  const byUuid = new Map(existing.map((entry) => [entry.uuid, entry]))
-  const chain = new Set<string>()
-  for (let uuid = last; uuid && !chain.has(uuid); uuid = byUuid.get(uuid)?.parentUuid ?? null) chain.add(uuid)
-  // Native parentage is authoritative. Retained Bridge chain entries are
-  // spliced after their native anchor, including before newly discovered
-  // turns which were never present in the old projection.
-  const tails = new Map<string | null, string>()
-  const parent = (uuid: string | null) => tails.get(remap(uuid)) ?? remap(uuid)
-  const merged: AntigravityEntry[] = []
-  const append = (entry: AntigravityEntry) => merged.push({ ...entry, parentUuid: parent(entry.parentUuid ?? null) })
-  const observations = (identity: string | null, nativeUuid: string | null) => {
-    for (const entry of anchored.get(identity) ?? []) {
-      append(entry)
-      if (chain.has(entry.uuid)) tails.set(nativeUuid, entry.uuid)
-    }
-  }
-  observations(null, null)
-  for (const entry of full) {
-    const identity = origins.get(entry.uuid)!
-    const compactMetadata = existingNative.get(identity)?.compactMetadata
-    append(compactMetadata ? { ...entry, compactMetadata } : entry)
-    observations(identity, entry.uuid)
-  }
-  return { merged, parent }
-}
-
-/** The ledger of the full source in the projection's place, with the parents
- *  the merge gave, page by page. */
-function moveLedger(full: StepLedger, steps: string, parent: (uuid: string | null) => string | null): StepLedger {
-  const fd = fs.openSync(`${steps}.next`, 'w', 0o600)
-  try {
-    for (const [index, record] of full.records())
-      fs.writeSync(
-        fd,
-        stepRecordLine(index, record.parent === undefined ? record : { ...record, parent: parent(record.parent) }),
-      )
-  } finally {
-    fs.closeSync(fd)
-  }
-  fs.renameSync(`${steps}.next`, steps)
-  return StepLedger.load(steps)
 }

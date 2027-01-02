@@ -1,12 +1,8 @@
-// The projected steps of one Antigravity conversation: step_index → digest of
-// its line and the chat entry it continues from. The ledger lives in
-// `${projection}.steps`, one record per line in projection order
-// ("<step_index> <digest> [<parent>|-]"); memory holds only a window of the
-// newest records and a sparse page index, so a long history is read in pages
-// instead of whole. Records reach the file only through flush(), which the
-// projection commits together with its cursor (antigravity-step-commit.ts).
+//! Индекс шагов на диске. В памяти остаются окно последних шагов и границы страниц.
+//! Только flush() фиксирует изменения вместе с курсором проекции.
 import { fileSize } from '../utils/file-state'
 import fs from 'node:fs'
+import { setImmediate } from 'node:timers/promises'
 import { LedgerPages } from './antigravity-ledger-pages'
 import { keepLatest } from '@kamin/bridge-contracts/keep-latest'
 
@@ -84,10 +80,26 @@ export class StepLedger {
   private constructor(public file: string) {}
 
   /** The ledger in `file`, read once in chunks: only its window and pages stay. */
-  static load(file: string): StepLedger {
+  static load(file: string, deferLarge = false): StepLedger {
     const ledger = new StepLedger(file)
-    for (const [text, offset] of lines(file)) ledger.adopt(text, offset)
+    if (deferLarge && fileSize(file) > 512 * 1024) ledger.deferred = true
+    else for (const [text, offset] of lines(file)) ledger.adopt(text, offset)
     return ledger
+  }
+
+  deferred = false
+
+  async prepare() {
+    if (!this.deferred) return
+    let deadline = performance.now() + 4
+    for (const [text, offset] of lines(this.file)) {
+      this.adopt(text, offset)
+      if (performance.now() >= deadline) {
+        await setImmediate()
+        deadline = performance.now() + 4
+      }
+    }
+    this.deferred = false
   }
 
   /** A ledger that ignores what `file` holds now and replaces it at the next flush. */

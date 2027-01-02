@@ -164,24 +164,24 @@ export class AntigravityTerminalCommands {
     if (this.chat.session) terminalCommandProgress(this.chat.session, id, text, allowText)
   }
 
-  private rewound(id: string, outcome: NavigationOutcome, from: string, to: string): void {
+  private async rewound(id: string, outcome: NavigationOutcome, from: string, to: string): Promise<void> {
     const { session } = this.chat
     if (!session) return
     const refused = outcome === 'unconfirmed' || outcome === 'busy'
     if (!refused) latchTerminalCommandOutcome(session, id, { committed: true })
-    if (outcome === 'new-conversation') this.conversation.adopt({ conversationId: to })
+    if (outcome === 'new-conversation') await this.conversation.adopt({ conversationId: to })
     if (refused) refuseTerminalCommand(session, 'rewind', unconfirmed(outcome), id)
     else settleTerminalCommand(session, 'rewind', from, Date.now(), id)
     if (outcome === 'history-cleared') this.clearedRewind = id
     else this.rewindLog.cancel(id)
   }
 
-  private resumed(id: string, outcome: NavigationOutcome, from: string, to: string): void {
+  private async resumed(id: string, outcome: NavigationOutcome, from: string, to: string): Promise<void> {
     const { session } = this.chat
     if (!session) return
     if (outcome === 'new-conversation' || outcome === 'applied') {
       latchTerminalCommandOutcome(session, id, { committed: true })
-      this.conversation.adopt({ conversationId: to })
+      await this.conversation.adopt({ conversationId: to })
       settleTerminalCommand(session, 'resume', to, Date.now(), id)
     } else if (outcome === 'unchanged') {
       latchTerminalCommandOutcome(session, id, { committed: true })
@@ -204,7 +204,7 @@ export class AntigravityTerminalCommands {
     if (chat.exited) return
     if (fork) {
       if (fork.requestId === this.clearedRewind) {
-        this.conversation.adopt({ conversationId: fork.to })
+        await this.conversation.adopt({ conversationId: fork.to })
         rewindLog.cancel(fork.requestId)
         this.clearedRewind = undefined
       } else rewind.confirm(fork)
@@ -217,8 +217,8 @@ export class AntigravityTerminalCommands {
       (!chat.conversation || (chat.conversation === owner && !!observation?.caughtUp))
     const checkpoint = `${rewindLog.checkpoint}:${resumeLog.checkpoint}:${owner?.nativeId}:${observation?.checkpoint}`
     try {
-      rewind.poll(checkpoint, Date.now(), drained)
-      resume.poll(checkpoint, Date.now(), drained)
+      await rewind.poll(checkpoint, Date.now(), drained)
+      await resume.poll(checkpoint, Date.now(), drained)
     } catch {
       chat.diagnostic('navigation publication unavailable; retrying')
     }

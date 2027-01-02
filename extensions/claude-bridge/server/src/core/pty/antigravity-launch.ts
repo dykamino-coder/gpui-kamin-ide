@@ -79,7 +79,7 @@ export async function launchAntigravity(launch: EngineLaunch): Promise<PtySessio
     // engine card is this chat's news too, or an idle chat keeps an old figure.
     onAntigravityUsage(() => parts.usage.publish(), chat.ended)
     connectOutput(chat, session, parts)
-    if (config.resumeConversationId) parts.conversation.adopt({ conversationId: config.resumeConversationId })
+    if (config.resumeConversationId) await parts.conversation.adopt({ conversationId: config.resumeConversationId })
     if (!config.model)
       void loadAntigravityDefaultModel()
         .then((id) => parts.statusLine.defaultModel(id, false))

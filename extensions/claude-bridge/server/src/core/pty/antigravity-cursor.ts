@@ -8,6 +8,8 @@ export const validChildren = (ids: unknown) =>
  *  a hook), so it shows once. */
 export type Cursor = {
   source?: string
+  /** При повторном открытии можно заменить временные подписи вложений. */
+  retryMedia?: boolean
   ordinal?: number
   input: number
   output: number
