@@ -65,6 +65,37 @@ for (const failed of [false, true]) test(`the rows of an opened chat stand still
   }
 })
 
+// The newest records can be a hundred lines of bookkeeping and one warning of a hook.
+test('a chat whose newest records draw one line opens full, and that line stands still', { timeout: 90_000 }, async t => {
+  const { page, last } = await openChats(t, { notes: 7, tail: 1, answer: turn => `Short answer ${turn}` }, watchFrames)
+  const check = async (chat, what) => {
+    await page.waitForTimeout(1500)
+    const drawn = (await page.evaluate(() => window.__frames.splice(0))).filter(frame => frame.chat === chat), key = `${chat}-${ROWS - 1}`
+    assert.ok(drawn.length, `${what}: the chat was drawn`)
+    assert.deepEqual(drawn.filter(frame => frame.empty > 80).map(frame => frame.empty), [], `${what}: an empty screen under the last row`)
+    assert.deepEqual(drawn.map(frame => frame.seen[key]).filter((top, i, all) => !(Math.abs(top - all.at(-1)) <= 1)), [], `${what}: the last row moved to ${drawn.at(-1).seen[key]}`)
+  }
+  await check(CHATS[0], 'page load')
+  for (const [chat, what] of [[CHATS[1], 'first opening'], [CHATS[2], 'first opening'], [CHATS[1], 'return']]) {
+    await page.evaluate(id => { window.__frames.splice(0); void window.bridgeCmd.switchTab(id) }, chat)
+    await last(chat).waitFor()
+    await check(chat, `${what} of ${chat}`)
+  }
+  // A chat that was closed says that its history is complete before the rows are here.
+  await page.evaluate(id => { window.__frames.splice(0); void window.bridgeCmd.switchTab(id); window.__ended(id) }, CHATS[3])
+  await last(CHATS[3]).waitFor()
+  await check(CHATS[3], 'opening of a closed chat')
+  // The older rows take longer than a cover may: they come above what is shown by then.
+  await page.evaluate(id => { window.__olderAfter = 4500; void window.bridgeCmd.switchTab(id) }, CHATS[4])
+  await last(CHATS[4]).waitFor()
+  const alone = await page.evaluate(() => window.__frames.at(-1))
+  assert.equal(Object.keys(alone.seen).length, 1, 'the newest row does not wait for ever')
+  await page.locator(`.chat-panel [data-row-key="${CHATS[4]}-${ROWS - 5}"]`).waitFor()
+  await page.waitForTimeout(500)
+  const { empty, gap } = await page.evaluate(() => window.__frames.at(-1))
+  assert.ok(empty <= 80 && gap <= 1, `late older rows left ${empty} px empty under the last one, ${gap} px to the end`)
+})
+
 test('a chat whose connection came back keeps its rows, and the reader keeps the place', { timeout: 90_000 }, async t => {
   const { page } = await openChats(t, { browser: true }, watchFrames)
   await page.waitForTimeout(1000)
