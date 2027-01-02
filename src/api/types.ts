@@ -210,9 +210,9 @@ export interface KaminSession {
   metadata?: Record<string, unknown>
 }
 
-/** Full sessions/projects state — broadcast to the renderer as `kamin:sessions:changed`
- *  and returned by `kamin:sessions:list`. */
+/** Initial state and recovery via `kamin:sessions:list`. Single changes carry a delta. */
 export interface SessionsSnapshot {
+  sequence?: number
   projects: KaminProject[]
   sessions: KaminSession[]
   activeSessionId: string | null

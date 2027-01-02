@@ -6,6 +6,7 @@ import type { KaminProject, KaminSession } from "../../api/types.js"
 import { JsonStore } from "../json-store.js"
 import { repairSessions } from "./store-repairs.js"
 import type { Receipt } from "./strip-action.js"
+import { TabJournal } from "./tab-journal.js"
 
 export interface Persisted {
   projects: KaminProject[]
@@ -18,7 +19,7 @@ export interface Persisted {
 }
 
 export function loadSessions(dataDir: string) {
-  return new JsonStore<Persisted>(dataDir, "sessions", { projects: [], sessions: [], activeSessionId: null }, repairSessions)
+  return new JsonStore<Persisted>(dataDir, "sessions", { projects: [], sessions: [], activeSessionId: null }, repairSessions, new TabJournal(dataDir))
 }
 
 export function reconcile(store: JsonStore<Persisted>) {

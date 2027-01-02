@@ -1,10 +1,12 @@
-//! Native session mutations publish snapshots to the shell and extension listeners.
+//! Одна публикация на изменение, включая подтверждение повторного выбора.
 import type { KaminSession, SessionsSnapshot } from "../../api/types.js"
 import type { JsonStore } from "../json-store.js"
 import { loadSessions, reconcile, seedSessions, type Persisted } from "./seed-sessions.js"
-import { appendSession, nextOpen, projectFor } from "./session-records.js"
+import { frameFor, type Listener } from "./session-frame.js"
+import { appendSession, liveIndicators, nextOpen, projectFor } from "./session-records.js"
 import { ordered } from "./strip-action.js"
 
+let sequence = 0
 let store: JsonStore<Persisted>
 // Through which shell click the current decision is ordered, even when
 // closing the last session left no session to carry the answer.
@@ -14,12 +16,13 @@ export const strip = ordered(() => store)
 export const sessionsAvailable = (): boolean => store.available
 let broadcast: (channel: string, payload: unknown) => void = () => { /* set in initSessions */ }
 
-const changeListeners = new Set<(snap: SessionsSnapshot) => void>()
+const changeListeners = new Set<Listener>()
 const activeListeners = new Set<(session: KaminSession | null) => void>()
 
 export function initSessions(dataDir: string, bc: (channel: string, payload: unknown) => void): void {
   const source = loadSessions(dataDir)
   store = source
+  sequence = 0
   shellThrough = undefined
   broadcast = bc
   const start = (late: boolean) => {
@@ -52,21 +55,21 @@ export function reimportBridgeSessions(): number {
 
 function snapshot(): SessionsSnapshot {
   const { projects, sessions, activeSessionId, activeRevision = 0 } = state()
-  return { projects, sessions, activeSessionId, activeRevision }
+  return { projects, sessions, activeSessionId, activeRevision, sequence }
 }
 
-function emit(activeChanged: boolean, choice?: number): void {
+function emit(activeChanged: boolean, ids?: readonly string[], tabs = false, choice?: number): void {
   if (activeChanged) state().activeRevision = (state().activeRevision ?? 0) + 1
-  store.set(state())
-  publish(activeChanged, choice)
+  store.set(state(), tabs ? ids : undefined)
+  publish(activeChanged, choice, ids)
 }
 
-// The shell listens over WS. The extension host also needs both in-process
-// buses, including an active selection after a delayed initial snapshot.
-function publish(activeChanged: boolean, choice?: number): void {
+function publish(activeChanged: boolean, choice?: number, ids?: readonly string[]): void {
+  sequence++
   const snap = snapshot()
-  broadcast("kamin:sessions:changed", choice ? { ...snap, shellChoice: choice } : snap)
-  for (const fn of changeListeners) fn(snap)
+  const frame = frameFor(snap, ids)
+  broadcast("kamin:sessions:changed", choice ? { ...frame, shellChoice: choice } : frame)
+  for (const fn of changeListeners) fn(snap, frame)
   if (activeChanged) {
     const active = getActiveSession()
     // Only the activation carries the shell click. Never persist it in a session.
@@ -80,7 +83,7 @@ function publish(activeChanged: boolean, choice?: number): void {
 
 export function listSessions(): SessionsSnapshot { return snapshot() }
 
-export function onSessionsChange(fn: (snap: SessionsSnapshot) => void): { dispose(): void } {
+export function onSessionsChange(fn: Listener): { dispose(): void } {
   changeListeners.add(fn); return { dispose: () => { changeListeners.delete(fn) } }
 }
 export function onActiveSessionChange(fn: (session: KaminSession | null) => void): { dispose(): void } {
@@ -104,7 +107,7 @@ const addSession = (projectId: string, name?: string) => appendSession(state(), 
 export function newSessionInFolder(folderPath: string): KaminSession {
   const proj = findOrCreateProject(folderPath)
   const session = addSession(proj.id)
-  emit(true)
+  emit(true, [session.id])
   return session
 }
 
@@ -114,14 +117,14 @@ export function newSession(projectId?: string, name?: string): KaminSession {
   let pid = projectId ?? getActiveSession()?.projectId ?? state().projects[0]?.id
   pid ??= findOrCreateProject(null).id
   const session = addSession(pid, name)
-  emit(true)
+  emit(true, [session.id])
   return session
 }
 
 /** New session in the synthetic "No folder" project (created on demand). */
 export function newNoFolderSession(): KaminSession {
   const session = addSession(findOrCreateProject(null).id)
-  emit(true)
+  emit(true, [session.id])
   return session
 }
 
@@ -130,12 +133,10 @@ function patchSession(id: string, patch: Partial<KaminSession>): void {
 }
 
 export function renameSession(id: string, name: string): SessionsSnapshot {
-  // An explicit user rename is sticky: mark it so the Bridge's CLI auto-title
-  // (updateSession below) can't silently overwrite it. Cleared when the user
-  // asks to regenerate the title from chat (metadata.nameSetByUser = false).
+  // Bridge не должен менять явно заданное имя.
   const cur = state().sessions.find((s) => s.id === id)
   patchSession(id, { name, metadata: { ...cur?.metadata, nameSetByUser: true } })
-  emit(false); return snapshot()
+  emit(false, [id]); return snapshot()
 }
 /** Persist a session's restorable UI state (open files + panel layout + web URL).
  *  Shallow-merge: only the provided slices are written (the sync sends all three). */
@@ -143,7 +144,7 @@ export function setSessionState(
   id: string,
   state: Pick<KaminSession, "editorState" | "layout" | "webUrl">,
 ): SessionsSnapshot {
-  patchSession(id, state); emit(false); return snapshot()
+  patchSession(id, state); emit(false, [id]); return snapshot()
 }
 export function setSessionColor(id: string, color: string | null): SessionsSnapshot {
   // Clear by omitting the key (exactOptionalPropertyTypes forbids color: undefined).
@@ -154,19 +155,18 @@ export function setSessionColor(id: string, color: string | null): SessionsSnaps
     else delete next.color
     return next
   })
-  emit(false)
+  emit(false, [id])
   return snapshot()
 }
 export function setSessionPinned(id: string, pinned: boolean): SessionsSnapshot {
-  patchSession(id, { pinned }); emit(false); return snapshot()
+  patchSession(id, { pinned }); emit(false, [id]); return snapshot()
 }
 /** Update pin state and shallow-merge `name`/`metadata` (the Phase-3 Bridge-VSIX control path). */
 export function updateSession(id: string, patch: { name?: string; pinned?: boolean; metadata?: Record<string, unknown> }): KaminSession | null {
   const cur = state().sessions.find((s) => s.id === id)
   if (!cur) return null
   const merged: Partial<KaminSession> = {}
-  // Merge metadata FIRST so a same-call flag change (e.g. clearing nameSetByUser
-  // alongside a name) is visible to the name guard below. Always an object.
+  // A same-call change to nameSetByUser must be visible to the name guard.
   const nextMeta: Record<string, unknown> = { ...cur.metadata, ...patch.metadata }
   if (typeof patch.pinned === 'boolean') merged.pinned = patch.pinned
   if (patch.metadata !== undefined) merged.metadata = nextMeta
@@ -174,7 +174,8 @@ export function updateSession(id: string, patch: { name?: string; pinned?: boole
   // the user set by hand — unless that stickiness has been explicitly cleared.
   if (patch.name !== undefined && nextMeta.nameSetByUser !== true) merged.name = patch.name
   patchSession(id, merged)
-  emit(false)
+  if (liveIndicators(patch)) publish(false, undefined, [id])
+  else emit(false, [id])
   return state().sessions.find((s) => s.id === id) ?? null
 }
 
@@ -183,7 +184,7 @@ export function deleteSession(id: string): SessionsSnapshot {
   const victim = state().sessions.find((s) => s.id === id)
   state().sessions = state().sessions.filter((s) => s.id !== id)
   if (wasActive) state().activeSessionId = nextOpen(state().sessions, victim?.projectId)
-  emit(wasActive)
+  emit(wasActive, [id])
   return snapshot()
 }
 
@@ -210,11 +211,10 @@ export function moveSessionBefore(id: string, beforeId: string | null): Sessions
   if (idx < 0) rest.push(moved)
   else rest.splice(idx, 0, moved)
   state().sessions = rest
-  emit(false)
+  emit(false, [id])
   return snapshot()
 }
 
-// The shell receives the full list through sessions:changed and needs only the selection in the reply.
 // `again` (Retry of a switch the chat never confirmed) re-announces the active session to its owner.
 export function setActiveSession(id: string | null): SessionsSnapshot
 export function setActiveSession(id: string | null, reply: unknown, again?: unknown, choice?: unknown): Pick<SessionsSnapshot, "activeSessionId">
@@ -226,11 +226,11 @@ export function setActiveSession(id: string | null, reply?: unknown, again?: unk
   if (allowed && session !== undefined && (state().activeSessionId !== id || (session && !session.open) || again === "again")) {
     state().activeSessionId = id
     if (session) patchSession(session.id, { lastOpened: Date.now(), open: true })
-    emit(true, typeof choice === "number" && Number.isSafeInteger(choice) ? choice : undefined)
+    emit(true, session ? [session.id] : [], true, typeof choice === "number" && Number.isSafeInteger(choice) ? choice : undefined)
   } else if (typeof choice === "number" && Number.isSafeInteger(choice)) {
     // Refused click on a session that has closed. Re-announce the decision
     // to its page without recording a different selection or opening a tab.
-    publish(true, choice)
+    publish(true, choice, [])
   }
   const { activeSessionId, activeRevision } = snapshot()
   const answer = choice === undefined ? { activeSessionId } : { activeSessionId, activeRevision }
@@ -247,7 +247,7 @@ function closeTabs(match: (row: KaminSession) => boolean): SessionsSnapshot {
   const rows = current.sessions.map(row => closing.has(row.id) ? { ...row, open: false } : row)
   current.sessions = rows
   if (switchTab) current.activeSessionId = nextOpen(rows)
-  emit(switchTab)
+  emit(switchTab, [...closing], true)
   return snapshot()
 }
 

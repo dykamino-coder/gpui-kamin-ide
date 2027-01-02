@@ -5,7 +5,6 @@ import { join } from "node:path"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { testDirectories } from "../test-directories.js"
 import * as sessions from "./sessions.js"
-
 const tmp = testDirectories()
 
 let dir: string
@@ -111,7 +110,8 @@ describe("sessions service", () => {
       const snap = kind === "session" ? sessions.deleteSession(active.id)
         : kind === "project" ? sessions.deleteProject(active.projectId) : sessions.closeUnpinned()
       expect(snap.activeSessionId).toBe(other.id)
-      expect(bc).toHaveBeenCalledExactlyOnceWith("kamin:sessions:changed", snap)
+      expect(bc).toHaveBeenCalledExactlyOnceWith("kamin:sessions:changed", kind === "project" ? snap :
+        expect.objectContaining({ sequence: snap.sequence, activeSessionId: other.id, delta: expect.objectContaining({ id: active.id }) as unknown }))
       expect(onActive).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: other.id, open: true }))
       expect(sessions.deleteSession(other.id).activeSessionId).toBeNull()
       expect(onActive).toHaveBeenLastCalledWith(null)

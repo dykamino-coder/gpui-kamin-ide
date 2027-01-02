@@ -38,3 +38,11 @@ export function nextOpen(rows: readonly KaminSession[], preferredProject?: strin
   }
   return first
 }
+
+// Bridge reports visibility twice per activation. These indicators describe
+// this process only. They may ride along on a later snapshot, like before.
+const indicators = new Set(["bridgeShowing", "bridgeWorking", "bridgeStatus", "bridgeProblem", "bridgeAsks"])
+export function liveIndicators(patch: Partial<KaminSession>): boolean {
+  return patch.name === undefined && patch.pinned === undefined && !!patch.metadata &&
+    Object.keys(patch.metadata).every(key => indicators.has(key))
+}
