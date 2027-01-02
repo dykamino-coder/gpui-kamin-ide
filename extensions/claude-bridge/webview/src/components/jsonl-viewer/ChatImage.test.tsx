@@ -6,7 +6,8 @@ import { entryIsVisible, groupChatSegment } from '@kamin/bridge-client/chat-view
 import { HistoryImage } from './HistoryImage'
 import { AssistantEntry } from './AssistantEntry'
 import { UserEntry } from './UserEntry'
-import { splitUploads, UploadImage } from './UploadImage'
+import { splitUploads } from '../../lib/split-uploads'
+import { UploadImage } from './UploadImage'
 import { AttachmentItem } from '../input-bar/AttachmentItem'
 
 const root = document.createElement('div')

@@ -63,7 +63,7 @@ export interface ServiceBootOptions {
   broadcast: (channel: string, payload: unknown) => void
 }
 
-// The broadcast still carries the snapshot. Only callers that explicitly
+// The event already carries the change. Only callers that explicitly
 // request an acknowledgement can skip the second copy (quit checks the list).
 function sessionWrite(id: unknown, reply: unknown, write: () => unknown): unknown {
   try {
@@ -163,16 +163,16 @@ export function buildServiceMethods(opts: ServiceBootOptions): Map<string, Handl
   methods.set("kamin:sessions:newSessionInFolder", sessions.strip((folderPath) => sessions.newSessionInFolder(folderPath as string)))
   methods.set("kamin:sessions:newSession", sessions.strip((projectId, name) => sessions.newSession(projectId as string | undefined, name as string | undefined)))
   methods.set("kamin:sessions:newNoFolderSession", sessions.strip(() => sessions.newNoFolderSession()))
-  methods.set("kamin:sessions:rename", (id, name) => sessions.renameSession(id as string, name as string))
-  methods.set("kamin:sessions:setColor", (id, color) => sessions.setSessionColor(id as string, color as string | null))
+  methods.set("kamin:sessions:rename", (id, name, reply) => sessionWrite(id, reply, () => sessions.renameSession(id as string, name as string)))
+  methods.set("kamin:sessions:setColor", (id, color, reply) => sessionWrite(id, reply, () => sessions.setSessionColor(id as string, color as string | null)))
   methods.set("kamin:sessions:setPinned", (id, pinned, reply) =>
     sessionWrite(id, reply, () => sessions.setSessionPinned(id as string, pinned as boolean)))
-  methods.set("kamin:sessions:delete", (id) => sessions.deleteSession(id as string))
+  methods.set("kamin:sessions:delete", (id, reply) => sessionWrite(id, reply, () => sessions.deleteSession(id as string)))
   methods.set("kamin:sessions:deleteProject", (projectId) => sessions.deleteProject(projectId as string))
   methods.set("kamin:sessions:setActive", sessions.strip((id, reply, again, choice) => sessions.setActiveSession(id as string | null, reply, again, choice)))
   methods.set("kamin:sessions:closeUnpinned", sessions.strip(sessions.closeUnpinned))
   methods.set("kamin:sessions:deactivate", sessions.strip((id) => sessions.deactivateSession(id as string)))
-  methods.set("kamin:sessions:reorder", (id, beforeId) => sessions.moveSessionBefore(id as string, beforeId as string | null))
+  methods.set("kamin:sessions:reorder", (id, beforeId, reply) => sessionWrite(id, reply, () => sessions.moveSessionBefore(id as string, beforeId as string | null)))
   methods.set("kamin:sessions:setState", (id, st, reply) =>
     sessionWrite(id, reply, () => sessions.setSessionState(id as string, st as Parameters<typeof sessions.setSessionState>[1])))
   // Синхронный сброс JsonStore на диск: шелл зовёт на выходе — Job Object

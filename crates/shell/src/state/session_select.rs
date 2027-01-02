@@ -33,6 +33,7 @@ impl SessionSelection {
 
     pub(super) fn reconnected(&mut self) {
         self.revision = None;
+        self.store.sequence = None;
     }
 
     pub(super) fn pending(&self) -> Option<(u64, String)> {

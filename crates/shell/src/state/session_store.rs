@@ -7,6 +7,8 @@ use std::collections::HashMap;
 #[derive(Debug)]
 pub(super) struct Store {
     seq: u64,
+    /// Highest publication seen on this connection, even while waiting for a list.
+    pub sequence: Option<u64>,
     pub waiting: bool,
     pub retry: Retry,
     /// What the empty list says while it waits.
@@ -18,6 +20,7 @@ impl Default for Store {
     fn default() -> Self {
         Self {
             seq: 0,
+            sequence: None,
             waiting: true,
             retry: Default::default(),
             notice: None,
@@ -37,6 +40,10 @@ impl Store {
             _ => None,
         }
         .map_or(0, |(_, n)| *n)
+    }
+    pub fn updated(&mut self, id: &str) {
+        self.pins.remove(id);
+        self.open.remove(id);
     }
     pub fn ready(&mut self) {
         self.retry.cancel();

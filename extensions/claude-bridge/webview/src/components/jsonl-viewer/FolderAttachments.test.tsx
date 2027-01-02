@@ -6,7 +6,7 @@ import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 import { rememberOriginal, sendMessageToTab } from '../../lib/send-message'
 import { receiveSubmission, submissions, pendingSubmissionRows, forgetSubmissions } from '../../signals/submissions'
 import { UserEntry } from './UserEntry'
-import { splitUploads } from './UploadImage'
+import { splitUploads } from '../../lib/split-uploads'
 
 const root = document.createElement('div')
 const file = 'C:\\Temp\\bridge-upload-' + 'a'.repeat(64) + '\\payload\\файл заметки.txt'
