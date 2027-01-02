@@ -69,6 +69,8 @@ pub struct Composition {
     pub content: IDCompositionVisual,
     /// Of the client area, in pixels.
     pub size: (u32, u32),
+    /// Pixels for one of gpui.
+    pub scale: f32,
 }
 
 impl FirstFrame {
@@ -76,7 +78,9 @@ impl FirstFrame {
     pub fn composition(&self) -> Option<Composition> {
         let window = self.0.get().and_then(Weak::upgrade)?;
         let size = self.size()?;
-        window.state.renderer.try_borrow().ok()?.composition(size)
+        let scale = window.state.scale_factor.get();
+        let renderer = window.state.renderer.try_borrow().ok()?;
+        renderer.composition(size, scale)
     }
 
     /// Of the client area, in pixels.

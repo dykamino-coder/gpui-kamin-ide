@@ -1,34 +1,38 @@
 //! From the launch to the chat in front of the person: one picture, a ring of
-//! light. It has a window of its own until the program has drawn, and goes on
-//! over the window of the program until the chat is there. A wait for the
-//! profile is said in it. The first window runs on its own thread.
+//! light. It has a window of its own until the program has drawn, and then goes
+//! to the panel where the chat is to come. A wait for the profile is said in it.
+//! The first window runs on its own thread.
 
 #[cfg(windows)]
 mod cover;
+#[cfg(windows)]
+mod front;
 #[cfg(windows)]
 mod kept;
 #[cfg(windows)]
 mod opening;
 #[cfg(windows)]
+mod place;
+#[cfg(windows)]
 mod ring;
 #[cfg(windows)]
 pub(crate) use opening::Opening;
+#[cfg(windows)]
+mod scene;
 #[cfg(windows)]
 mod stand;
 #[cfg(windows)]
 mod window;
 
 #[cfg(windows)]
-pub(crate) use cover::{chat_is_there, shield};
+pub(crate) use cover::{chat_is_there, listener};
 #[cfg(windows)]
-use ring::art::Layer;
-#[cfg(windows)]
-pub(crate) use window::focus_main;
+pub(crate) use front::focus_main;
 
 #[cfg(not(windows))]
 pub(crate) fn chat_is_there() {}
 #[cfg(not(windows))]
-pub(crate) fn shield() -> Option<gpui::Empty> {
+pub(crate) fn listener() -> Option<gpui::Empty> {
     None
 }
 
@@ -36,6 +40,10 @@ pub(crate) fn shield() -> Option<gpui::Empty> {
 mod window {
     pub(super) fn run(_wait: impl FnOnce() -> bool, _over: impl Fn() -> bool) {}
     pub(super) fn tell(_what: super::Tell) {}
+}
+
+#[cfg(not(windows))]
+mod front {
     pub(super) fn come_forward() {}
 }
 
@@ -127,7 +135,7 @@ pub(crate) fn begin() {
 
 /// The person has pressed the icon again.
 pub(crate) fn again() {
-    window::come_forward();
+    front::come_forward();
 }
 
 /// The program starts here, or the wait for that lasts.

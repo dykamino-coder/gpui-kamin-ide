@@ -5,7 +5,10 @@
 
 pub(super) mod art;
 mod curve;
+mod lay;
+pub(super) mod layer;
 mod shades;
+mod sheet;
 pub(super) mod sign;
 pub(super) mod tree;
 pub(super) mod words;

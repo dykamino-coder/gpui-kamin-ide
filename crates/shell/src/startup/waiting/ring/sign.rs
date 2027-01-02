@@ -1,6 +1,7 @@
 //! What stands above the haze: the sign of the program and the cross.
 
-use super::art::{Layer, Stand};
+use super::art::Stand;
+use super::layer::Layer;
 
 /// The middle of the cross, from the right and the upper edge.
 pub(crate) const CROSS: (f32, f32) = (17.0, 25.0);

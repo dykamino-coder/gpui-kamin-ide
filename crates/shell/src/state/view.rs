@@ -186,7 +186,7 @@ impl Render for RootView {
             // Весь стек оверлеев (тултипы/меню/пикеры/модалки) — слоем
             // ЭТОГО окна, второго окна больше нет.
             .child(self.overlay_stack(window, cx))
-            .children(crate::startup::waiting::shield());
+            .children(crate::startup::waiting::listener());
         crate::web::draw_took(_draw_started.elapsed().as_micros() as u32);
         root
     }

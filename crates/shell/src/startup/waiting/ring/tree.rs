@@ -1,39 +1,48 @@
 //! The layers as visuals of DirectComposition.
 
-use super::art::{Layer, State};
+use super::art::State;
 use super::curve::Curves;
+use super::lay::over;
+use super::layer::Layer;
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::DirectComposition::*;
-use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::core::{Interface as _, Result};
 
 pub(crate) struct Tree {
-    device: IDCompositionDevice,
-    context: ID3D11DeviceContext,
+    pub(super) device: IDCompositionDevice,
+    pub(super) context: ID3D11DeviceContext,
     pub(crate) root: IDCompositionVisual,
-    /// One over another: the ground, the disc, the words, the arc, the haze and
-    /// the sign.
-    /// Each holds the layer of both states around the middle of the window.
-    floors: [IDCompositionVisual; 6],
     whole: IDCompositionEffectGroup,
     grows: IDCompositionScaleTransform,
+    /// The ground of the window and the cross: gone before the ring.
+    behind: IDCompositionEffectGroup,
+    /// Its floors stand around its middle.
+    ring: IDCompositionVisual,
+    size: IDCompositionScaleTransform,
+    /// One over another: the disc, the words, the arc, the haze and the sign.
+    /// Each holds the layer of both states.
+    floors: [IDCompositionVisual; 5],
     loads: Vec<IDCompositionEffectGroup>,
     ready: Vec<IDCompositionEffectGroup>,
     words: Vec<(usize, IDCompositionVisual)>,
-    window: (u32, u32),
-    moves: bool,
+    /// How far the sign is from the middle while there are words.
+    down: f32,
+    pub(super) window: (u32, u32),
+    pub(super) moves: bool,
 }
 
-const GROUND: usize = 0;
-const DISC: usize = 1;
-const WORDS: usize = 2;
-const ARC: usize = 3;
-const HAZE: usize = 4;
-const SIGN: usize = 5;
+const DISC: usize = 0;
+const WORDS: usize = 1;
+const ARC: usize = 2;
+const HAZE: usize = 3;
+const SIGN: usize = 4;
 
 /// From nothing to the whole ring.
 const LIGHTS: f64 = 0.5;
-/// The green answer, and when the picture begins to leave after it.
+/// The ground opens the window, and the ring goes to its place in it.
+const OPENS: f64 = 0.3;
+const GOES: f64 = 0.5;
+/// The green answer, and when the ring begins to leave after it.
 const GREEN: f64 = 0.14;
 const STAYS: f64 = 0.16;
 const LEAVES: f64 = 0.32;
@@ -44,6 +53,7 @@ impl Tree {
         device: &IDCompositionDevice,
         d3d: &ID3D11Device,
         window: (u32, u32),
+        behind: &[Layer; 2],
         state: &State,
         since: f64,
         moves: bool,
@@ -53,32 +63,45 @@ impl Tree {
             let root = device.CreateVisual()?;
             let whole = device.CreateEffectGroup()?;
             let grows = device.CreateScaleTransform()?;
-            let (x, y) = (window.0 as f32 / 2.0, window.1 as f32 / 2.0);
-            grows.SetCenterX2(x)?;
-            grows.SetCenterY2(y)?;
             root.SetTransform(&grows)?;
             root.SetEffect(&whole)?;
+            let back = device.CreateVisual()?;
+            let ring = device.CreateVisual()?;
+            for part in [&back, &ring] {
+                part.SetOffsetX2((window.0 / 2) as f32)?;
+                part.SetOffsetY2((window.1 / 2) as f32)?;
+                over(&root, part)?;
+            }
+            let gone = device.CreateEffectGroup()?;
+            back.SetEffect(&gone)?;
+            let size = device.CreateScaleTransform()?;
+            ring.SetTransform(&size)?;
             let mut floors = Vec::new();
-            for _ in 0..6 {
+            for _ in 0..5 {
                 let floor = device.CreateVisual()?;
-                floor.SetOffsetX2(x.floor())?;
-                floor.SetOffsetY2(y.floor())?;
-                over(&root, &floor)?;
+                over(&ring, &floor)?;
                 floors.push(floor);
             }
             let mut it = Self {
                 device: device.clone(),
                 context: d3d.GetImmediateContext()?,
                 root,
-                floors: floors.try_into().ok().expect("six"),
                 whole,
                 grows,
+                behind: gone,
+                ring,
+                size,
+                floors: floors.try_into().ok().expect("five"),
                 loads: Vec::new(),
                 ready: Vec::new(),
                 words: Vec::new(),
+                down: 0.0,
                 window,
                 moves,
             };
+            let [ground, cross] = behind;
+            it.ground(&back, ground, since)?;
+            over(&back, &it.still(cross)?)?;
             it.loads = it.state(state, since, None)?;
             Ok(it)
         }
@@ -98,7 +121,6 @@ impl Tree {
     ) -> Result<Vec<IDCompositionEffectGroup>> {
         let [one, two] = &state.smoke;
         [
-            (GROUND, &state.ground, 0.0),
             (DISC, &state.base, 0.0),
             (ARC, &state.arc, 0.0),
             // Seconds for a turn, less than zero against the clock.
@@ -118,46 +140,16 @@ impl Tree {
         since: f64,
         opacity: Option<f32>,
     ) -> Result<IDCompositionEffectGroup> {
-        let curves = Curves {
-            device: &self.device,
-            since,
-        };
+        let curves = self.curves(since);
         // SAFETY: plain calls on live objects of one device.
         unsafe {
-            let visual = self.picture(layer)?;
-            let (w, h) = (
-                layer.size.0 as f32 * layer.scale.0,
-                layer.size.1 as f32 * layer.scale.1,
-            );
-            let scale = self.device.CreateScaleTransform()?;
-            scale.SetScaleX2(layer.scale.0)?;
-            scale.SetScaleY2(layer.scale.1)?;
-            let mut steps: Vec<Option<IDCompositionTransform>> = vec![Some(scale.cast()?)];
-            if self.moves && floor == GROUND {
-                let turns = self.device.CreateRotateTransform()?;
-                turns.SetCenterX2(w / 2.0)?;
-                turns.SetCenterY2(h / 2.0)?;
-                turns.SetAngle(&curves.sway(-4.0, 6.0, 38.0)?)?;
-                let goes = self.device.CreateTranslateTransform()?;
-                let (x, y) = (self.window.0 as f32, self.window.1 as f32);
-                goes.SetOffsetX(&curves.sway(-0.04 * x, 0.05 * x, 26.0)?)?;
-                goes.SetOffsetY(&curves.sway(-0.03 * y, 0.04 * y, 34.0)?)?;
-                steps.extend([Some(turns.cast()?), Some(goes.cast()?)]);
-            }
+            let mut steps = Vec::new();
             if self.moves && floor == HAZE {
-                let turns = self.device.CreateRotateTransform()?;
-                turns.SetCenterX2(w / 2.0)?;
-                turns.SetCenterY2(h / 2.0)?;
+                let turns = self.around(layer)?;
                 turns.SetAngle(&curves.turn(turn)?)?;
                 steps.push(Some(turns.cast()?));
             }
-            let all = self.device.CreateTransformGroup(&steps)?;
-            visual.SetTransform(&all)?;
-            visual.SetOffsetX2((layer.middle.0 - w / 2.0).round())?;
-            visual.SetOffsetY2((layer.middle.1 - h / 2.0).round())?;
-            if floor != ARC {
-                visual.SetBitmapInterpolationMode(DCOMPOSITION_BITMAP_INTERPOLATION_MODE_LINEAR)?;
-            }
+            let visual = self.soft(layer, steps)?;
             let effect = self.device.CreateEffectGroup()?;
             match (opacity, floor) {
                 (Some(opacity), _) => effect.SetOpacity2(opacity)?,
@@ -172,57 +164,23 @@ impl Tree {
         }
     }
 
-    fn picture(&self, layer: &Layer) -> Result<IDCompositionVisual> {
-        let (w, h) = layer.size;
-        // SAFETY: the pixels cover the whole surface and outlive the copy.
-        unsafe {
-            let surface = self.device.CreateSurface(
-                w,
-                h,
-                DXGI_FORMAT_B8G8R8A8_UNORM,
-                DXGI_ALPHA_MODE_PREMULTIPLIED,
-            )?;
-            let mut at = Default::default();
-            let texture: ID3D11Texture2D = surface.BeginDraw(None, &mut at)?;
-            let place = D3D11_BOX {
-                left: at.x as u32,
-                top: at.y as u32,
-                right: at.x as u32 + w,
-                bottom: at.y as u32 + h,
-                front: 0,
-                back: 1,
-            };
-            self.context.UpdateSubresource(
-                &texture,
-                0,
-                Some(&place),
-                layer.pixels.as_ptr().cast(),
-                w * 4,
-                0,
-            );
-            drop(texture);
-            surface.EndDraw()?;
-            let visual = self.device.CreateVisual()?;
-            visual.SetContent(&surface)?;
-            Ok(visual)
+    pub(super) fn curves(&self, since: f64) -> Curves<'_> {
+        Curves {
+            device: &self.device,
+            since,
         }
     }
 
-    /// The words, below the haze, and the signs above it. Instead of those before.
-    pub(crate) fn say(&mut self, words: &Layer, signs: &[Layer]) -> Result<()> {
+    /// The words, below the haze, and the sign above it. Instead of those before.
+    pub(crate) fn say(&mut self, words: &Layer, sign: Option<&Layer>) -> Result<()> {
         for (floor, before) in std::mem::take(&mut self.words) {
             // SAFETY: added to this floor below.
             unsafe { self.floors[floor].RemoveVisual(&before)? };
         }
-        let signs = signs.iter().map(|sign| (SIGN, sign));
-        for (floor, layer) in std::iter::once((WORDS, words)).chain(signs) {
-            let visual = self.picture(layer)?;
-            let (w, h) = (layer.size.0 as f32, layer.size.1 as f32);
-            // SAFETY: plain calls on live objects of this device.
-            unsafe {
-                visual.SetOffsetX2((layer.middle.0 - w / 2.0).round())?;
-                visual.SetOffsetY2((layer.middle.1 - h / 2.0).round())?;
-            }
+        let sign = sign.map(|sign| (SIGN, sign));
+        self.down = sign.map_or(0.0, |(_, sign)| sign.middle.1);
+        for (floor, layer) in std::iter::once((WORDS, words)).chain(sign) {
+            let visual = self.still(layer)?;
             over(&self.floors[floor], &visual)?;
             self.words.push((floor, visual));
         }
@@ -234,15 +192,32 @@ impl Tree {
         unsafe { self.device.Commit() }
     }
 
-    /// The green answer, then the picture dissolves. Seconds until it is gone.
-    pub(crate) fn leave(&self, ready: bool) -> Result<f64> {
-        if !self.moves {
-            return Ok(0.0);
+    /// Opens the window. Only the ring stays, with the sign in its middle, and
+    /// goes `to` a place of the window, `size` of what it was.
+    pub(crate) fn dock(&self, to: (f32, f32), size: f32) -> Result<()> {
+        let curves = self.curves(0.0);
+        // SAFETY: plain calls on live objects of this device.
+        unsafe {
+            (self.behind).SetOpacity(&curves.ease((1.0, 0.0), 0.0, OPENS)?)?;
+            let words = self.device.CreateEffectGroup()?;
+            words.SetOpacity(&curves.ease((1.0, 0.0), 0.0, OPENS)?)?;
+            self.floors[WORDS].SetEffect(&words)?;
+            self.floors[SIGN].SetOffsetY(&curves.ease((0.0, -self.down), 0.0, GOES)?)?;
+            let (x, y) = ((self.window.0 / 2) as f32, (self.window.1 / 2) as f32);
+            (self.ring).SetOffsetX(&curves.ease((x, to.0.round()), 0.0, GOES)?)?;
+            (self.ring).SetOffsetY(&curves.ease((y, to.1.round()), 0.0, GOES)?)?;
+            let shrinks = curves.ease((1.0, size), 0.0, GOES)?;
+            self.size.SetScaleX(&shrinks)?;
+            self.size.SetScaleY(&shrinks)?;
+            self.grows.SetCenterX2(to.0)?;
+            self.grows.SetCenterY2(to.1)?;
         }
-        let curves = Curves {
-            device: &self.device,
-            since: 0.0,
-        };
+        self.commit()
+    }
+
+    /// The green answer, then all that is left dissolves. Seconds until it is gone.
+    pub(crate) fn leave(&self, ready: bool) -> Result<f64> {
+        let curves = self.curves(0.0);
         let begin = if ready { STAYS } else { 0.0 };
         // SAFETY: plain calls on live objects of this device.
         unsafe {
@@ -250,8 +225,7 @@ impl Tree {
                 for effect in &self.ready {
                     effect.SetOpacity(&curves.ease((0.0, 1.0), 0.0, GREEN)?)?;
                 }
-                // The ground stays below the green one: no light shines through.
-                for effect in self.loads.iter().skip(1) {
+                for effect in &self.loads {
                     effect.SetOpacity(&curves.ease((1.0, 0.0), 0.0, GREEN)?)?;
                 }
             }
@@ -263,11 +237,4 @@ impl Tree {
         self.commit()?;
         Ok(begin + LEAVES)
     }
-}
-
-/// Above all that is in `under` already.
-fn over(under: &IDCompositionVisual, visual: &IDCompositionVisual) -> Result<()> {
-    // SAFETY: both belong to one device. Without a neighbour `false` puts the
-    // visual in front of the others.
-    unsafe { under.AddVisual(visual, false, None) }
 }

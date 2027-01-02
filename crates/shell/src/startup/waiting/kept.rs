@@ -1,7 +1,8 @@
 //! The ring of this launch: what it is made of, for the window of the wait and
 //! then for the window of the program, which goes on with the same picture.
 
-use super::ring::art::{Layer, Stand, State};
+use super::ring::art::{Stand, State};
+use super::ring::layer::Layer;
 use std::sync::mpsc::Receiver;
 use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
@@ -10,11 +11,13 @@ pub(super) struct Kept {
     /// When it came up; `None` while nobody has seen it.
     pub(super) began: Option<Instant>,
     pub(super) stand: Stand,
+    /// Behind the ring: the ground of the window and the cross.
+    pub(super) behind: [Layer; 2],
     pub(super) loads: State,
     /// Comes once the first picture is on the screen.
     pub(super) ready: Receiver<State>,
     pub(super) words: Layer,
-    pub(super) signs: Vec<Layer>,
+    pub(super) sign: Option<Layer>,
 }
 
 static KEPT: Mutex<Slot> = Mutex::new(Slot::Empty);
@@ -85,10 +88,11 @@ mod tests {
         Kept {
             began: None,
             stand,
+            behind: [stand.ground(), stand.cross()],
             loads: stand.state(false),
             ready: std::sync::mpsc::channel().1,
             words: stand.cross(),
-            signs: Vec::new(),
+            sign: None,
         }
     }
 

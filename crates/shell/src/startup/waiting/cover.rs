@@ -1,55 +1,56 @@
-//! The ring over the window of the program. The window behind it is whole: it
-//! draws, takes the keyboard and answers, and the chat comes up in it. Nothing
-//! waits for the ring, it only goes when there is something to see.
+//! The ring over the window of the program. That window is whole: what stood
+//! behind the ring opens at once, and everything there can be used. Only the
+//! ring stays, where the chat is to come, and answers when it is there.
 
 use super::{
     kept,
+    place::{moved, page, place, stands},
     ring::{art::State, tree::Tree},
 };
 use crate::root::RootView;
-use gpui::{AsyncApp, Entity, MouseButton, div, prelude::*, px};
+use gpui::{AsyncApp, Entity, IntoElement, prelude::*};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 use windows::Win32::Graphics::DirectComposition::{IDCompositionDevice, IDCompositionVisual};
 
-/// A chat that takes longer comes up in an open window, as it does later on.
-const PATIENCE: Duration = Duration::from_millis(2000);
+/// For a chat that takes longer the panel has signs of its own.
+const PATIENCE: Duration = Duration::from_secs(3);
 /// The compositor has taken what was given to it a frame ago.
 const FRAME: Duration = Duration::from_millis(17);
 
-/// The ring hides the window.
+/// The ring is over the window.
 static UP: AtomicBool = AtomicBool::new(false);
 /// The chat is on its page and takes letters, or there is none to wait for.
 static THERE: AtomicBool = AtomicBool::new(false);
-/// The person has pressed something: no more of it.
+/// The person is doing something: a menu may open below it.
 static ENOUGH: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn chat_is_there() {
     THERE.store(true, Ordering::Relaxed);
 }
 
-/// Below the strip at the top nothing can be pressed that is not seen.
-pub(crate) fn shield() -> Option<impl IntoElement> {
+/// Hears a press anywhere in the window, and takes nothing of it.
+pub(crate) fn listener() -> Option<impl IntoElement> {
     UP.load(Ordering::Relaxed).then(|| {
-        div()
-            .id("start-ring")
-            .absolute()
-            .top(px(kamin_metrics::TITLEBAR_HEIGHT))
-            .left_0()
-            .right_0()
-            .bottom_0()
-            .occlude()
-            .on_mouse_down(MouseButton::Left, |_, _, cx| {
-                ENOUGH.store(true, Ordering::Relaxed);
-                cx.stop_propagation();
-            })
+        gpui::canvas(
+            |_, _, _| {},
+            |_, (), window, _| {
+                window.on_mouse_event(|_: &gpui::MouseDownEvent, phase, _, _| {
+                    if phase == gpui::DispatchPhase::Capture {
+                        ENOUGH.store(true, Ordering::Relaxed);
+                    }
+                });
+            },
+        )
+        .absolute()
+        .inset_0()
     })
 }
 
 /// Whether the ring goes now, and if so whether with the green answer.
-fn goes(there: bool, pressed: bool, waited: Duration) -> Option<bool> {
-    (there || pressed || waited >= PATIENCE).then_some(there)
+fn goes(there: bool, disturbed: bool, waited: Duration) -> Option<bool> {
+    (there || disturbed || waited >= PATIENCE).then_some(there)
 }
 
 pub(super) struct Cover {
@@ -57,6 +58,8 @@ pub(super) struct Cover {
     device: IDCompositionDevice,
     under: IDCompositionVisual,
     window: (u32, u32),
+    scale: f32,
+    radius: f32,
     laid: Instant,
     shown: Instant,
     ready: Receiver<State>,
@@ -72,11 +75,20 @@ impl Cover {
         if to.size != kept.stand.window {
             return None;
         }
-        let since = || shown.elapsed().as_secs_f64();
-        let moves = super::moves();
         let laid = (|| {
-            let mut tree = Tree::new(&to.device, &to.d3d, to.size, &kept.loads, since(), moves)?;
-            tree.say(&kept.words, &kept.signs)?;
+            let (device, size) = (&to.device, to.size);
+            let since = shown.elapsed().as_secs_f64();
+            let moves = super::moves();
+            let mut tree = Tree::new(
+                device,
+                &to.d3d,
+                size,
+                &kept.behind,
+                &kept.loads,
+                since,
+                moves,
+            )?;
+            tree.say(&kept.words, kept.sign.as_ref())?;
             // SAFETY: both visuals belong to the device of the window.
             unsafe { to.root.AddVisual(&tree.root, true, &to.content)? };
             tree.commit()?;
@@ -84,13 +96,14 @@ impl Cover {
         })();
         match laid {
             Ok(tree) => {
-                UP.store(true, Ordering::Relaxed);
                 crate::web::startup_log(format!("[start] ring laid in {:?}", began.elapsed()));
                 Some(Self {
                     tree,
                     device: to.device,
                     under: to.root,
                     window: to.size,
+                    scale: to.scale,
+                    radius: kept.stand.radius(),
                     laid: Instant::now(),
                     shown,
                     ready: kept.ready,
@@ -107,46 +120,66 @@ impl Cover {
         self.laid.elapsed() >= FRAME
     }
 
-    /// Until there is something to see, and then away.
+    /// Opens the window, waits for the chat in its panel, and goes.
     pub(super) async fn go(
         mut self,
         first: gpui_windows::FirstFrame,
         root: Entity<RootView>,
         cx: &mut AsyncApp,
     ) {
+        if !super::moves() {
+            return;
+        }
         let began = Instant::now();
-        // The first picture of the window was made without the shield.
-        root.update(cx, |_, cx| cx.notify());
         let executor = cx.background_executor().clone();
         let wait = |time| executor.timer(time);
-        let mut green = false;
-        let ready = loop {
-            // Not before the window: the first picture of it is worth more.
-            if !green && let Ok(state) = self.ready.try_recv() {
-                let since = self.shown.elapsed().as_secs_f64();
-                green = self.tree.prepare_ready(&state, since).is_ok();
-                let _ = self.tree.commit();
-            }
-            if first.size() != Some(self.window) {
-                // It was made for the window as it was.
-                break None;
-            }
-            let there = THERE.load(Ordering::Relaxed);
-            let pressed = ENOUGH.load(Ordering::Relaxed);
-            if let Some(ready) = goes(there, pressed, began.elapsed()) {
-                break Some(ready);
-            }
-            wait(Duration::from_millis(8)).await;
+        let at = root.read_with(cx, |root, _| page(root));
+        let stands = || stands(at.as_deref()?);
+        let panel = stands();
+        let docked = panel
+            .and_then(|panel| place(panel, self.scale, self.radius))
+            .is_some_and(|(to, size)| self.tree.dock(to, size).is_ok());
+        let ready = if docked {
+            // A command can put something where the ring is.
+            let _keys = cx.update(|cx| {
+                cx.intercept_keystrokes(|event, _, cx| {
+                    if event.keystroke.modifiers.secondary(cx) || event.keystroke.key == "escape" {
+                        ENOUGH.store(true, Ordering::Relaxed);
+                    }
+                })
+            });
+            UP.store(true, Ordering::Relaxed);
+            root.update(cx, |_, cx| cx.notify());
+            let mut green = false;
+            let ready = loop {
+                // Not before the window: the first picture of it is worth more.
+                if !green && let Ok(state) = self.ready.try_recv() {
+                    let since = self.shown.elapsed().as_secs_f64();
+                    green = self.tree.prepare_ready(&state, since).is_ok();
+                    let _ = self.tree.commit();
+                }
+                let there = THERE.load(Ordering::Relaxed);
+                let disturbed = ENOUGH.load(Ordering::Relaxed) || moved(panel, stands());
+                if first.size() != Some(self.window) {
+                    break None;
+                }
+                if let Some(ready) = goes(there, disturbed, began.elapsed()) {
+                    break Some(ready && green);
+                }
+                wait(Duration::from_millis(8)).await;
+            };
+            UP.store(false, Ordering::Relaxed);
+            root.update(cx, |_, cx| cx.notify());
+            ready
+        } else {
+            Some(false)
         };
-        UP.store(false, Ordering::Relaxed);
-        root.update(cx, |_, cx| cx.notify());
         crate::web::startup_log(format!(
-            "[start] ring leaves ready={ready:?} after {:?}",
+            "[start] ring leaves docked={docked} ready={ready:?} after {:?}",
             began.elapsed()
         ));
         if let Some(ready) = ready
-            && let Ok(seconds) = self.tree.leave(ready && green)
-            && seconds > 0.0
+            && let Ok(seconds) = self.tree.leave(ready)
         {
             wait(Duration::from_secs_f64(seconds) + FRAME).await;
         }
@@ -155,7 +188,6 @@ impl Cover {
 
 impl Drop for Cover {
     fn drop(&mut self) {
-        UP.store(false, Ordering::Relaxed);
         // SAFETY: the visual was added to this one. After a lost device both
         // calls fail, and the picture is gone with it.
         unsafe {

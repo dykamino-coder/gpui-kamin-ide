@@ -1,21 +1,11 @@
 //! The layers of the ring. What is soft is painted small and enlarged; only the
 //! bright arc, the sign and the words have all the pixels of the screen.
-//! Pixels are premultiplied BGRA.
 
+use super::layer::{Layer, paint, step};
 use super::shades::{DARK, LIGHT, Rgb, Shade, Shades};
 
-/// One picture, and where it stands: its middle and its size in pixels of the
-/// window, from the middle of the ring.
-pub(crate) struct Layer {
-    pub(crate) size: (u32, u32),
-    pub(crate) pixels: Vec<u8>,
-    pub(crate) middle: (f32, f32),
-    pub(crate) scale: (f32, f32),
-}
-
-/// The layers of one state.
+/// The layers of one state of the ring.
 pub(crate) struct State {
-    pub(crate) ground: Layer,
     pub(crate) base: Layer,
     pub(crate) arc: Layer,
     pub(crate) smoke: [Layer; 2],
@@ -66,7 +56,6 @@ impl Stand {
         let shades = self.shades();
         let shade = if ready { &shades.ready } else { &shades.loads };
         State {
-            ground: self.ground(shade),
             base: self.base(shade, shades.disc),
             arc: self.arc(shade),
             smoke: [(0.62, 1.9), (0.5, -1.5)]
@@ -80,7 +69,9 @@ impl Stand {
         }
     }
 
-    fn ground(self, shade: &Shade) -> Layer {
+    /// What fills the window behind the ring.
+    pub(crate) fn ground(self) -> Layer {
+        let shade = self.shades();
         let (w, h) = (self.window.0 as f32, self.window.1 as f32);
         let size = ((w / COARSE).ceil() as u32, (h / COARSE).ceil() as u32);
         let radius = self.radius();
@@ -175,78 +166,4 @@ impl Stand {
         }
         layer.over((whole, whole), (0.0, 0.0))
     }
-}
-
-impl Layer {
-    /// A picture with all the pixels of the screen, in the middle of the ring.
-    pub(super) fn whole(size: (u32, u32), pixels: Vec<u8>) -> Self {
-        Self {
-            size,
-            pixels,
-            middle: (0.0, 0.0),
-            scale: (1.0, 1.0),
-        }
-    }
-
-    fn at(mut self, middle: (f32, f32), grow: (f32, f32)) -> Self {
-        self.middle = middle;
-        self.scale = (self.scale.0 * grow.0, self.scale.1 * grow.1);
-        self
-    }
-
-    fn over(mut self, whole: (f32, f32), middle: (f32, f32)) -> Self {
-        let (w, h) = (self.size.0 as f32, self.size.1 as f32);
-        self.scale = (whole.0 / w, whole.1 / h);
-        self.middle = middle;
-        self
-    }
-}
-
-/// A picture of `size` pixels that shows `view` of the plane around its middle.
-/// `each` lays colours over one another at a point of it.
-fn paint(
-    size: (u32, u32),
-    view: (f32, f32),
-    each: impl Fn(f32, f32, &mut dyn FnMut(Rgb, f32)),
-) -> Layer {
-    let (w, h) = size;
-    let mut pixels = Vec::with_capacity((w * h * 4) as usize);
-    // A slow change of a dark colour shows as steps; a little noise hides them.
-    let mut noise = 0x9e37_79b9u32;
-    for y in 0..h {
-        for x in 0..w {
-            let u = ((x as f32 + 0.5) / w as f32 - 0.5) * view.0;
-            let v = ((y as f32 + 0.5) / h as f32 - 0.5) * view.1;
-            let (mut to, mut a) = ([0f32; 3], 0f32);
-            each(u, v, &mut |colour, share| {
-                let share = share.clamp(0.0, 1.0);
-                for (to, from) in to.iter_mut().zip(colour) {
-                    *to = *to * (1.0 - share) + from * share;
-                }
-                a = a * (1.0 - share) + share;
-            });
-            noise ^= noise << 13;
-            noise ^= noise >> 17;
-            noise ^= noise << 5;
-            let grain = (noise >> 24) as f32 / 255.0 - 0.5;
-            let most = a * 255.0;
-            let part = |it: f32| {
-                // A whole number, as the disc below the words, stays as it is.
-                let grain = if it.fract().abs() < 1e-3 { 0.0 } else { grain };
-                (it + grain).round().clamp(0.0, most.round()) as u8
-            };
-            pixels.extend([part(to[2]), part(to[1]), part(to[0]), most.round() as u8]);
-        }
-    }
-    Layer {
-        size,
-        pixels,
-        middle: (0.0, 0.0),
-        scale: (view.0 / w as f32, view.1 / h as f32),
-    }
-}
-
-fn step(from: f32, to: f32, at: f32) -> f32 {
-    let t = ((at - from) / (to - from)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
 }

@@ -780,7 +780,11 @@ impl DirectXRenderer {
     }
 
     /// KaminIDE patch: what is laid over the picture of the window.
-    pub(crate) fn composition(&self, size: (u32, u32)) -> Option<crate::Composition> {
+    pub(crate) fn composition(
+        &self,
+        size: (u32, u32),
+        scale: f32,
+    ) -> Option<crate::Composition> {
         let tree = self.direct_composition.as_ref()?;
         Some(crate::Composition {
             device: tree.comp_device.clone(),
@@ -788,6 +792,7 @@ impl DirectXRenderer {
             root: tree.comp_root.clone(),
             content: tree.comp_visual.clone(),
             size,
+            scale,
         })
     }
 
