@@ -96,6 +96,8 @@ mod layer_order_tests;
 #[cfg(test)]
 mod layered_replay_tests;
 #[cfg(test)]
+mod layout_input_tests;
+#[cfg(test)]
 mod moved_rows_tests;
 #[cfg(test)]
 mod paint_damage_tests;
