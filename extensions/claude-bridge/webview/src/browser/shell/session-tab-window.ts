@@ -3,8 +3,9 @@ import { computed } from '@preact/signals'
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { ghostPinnedTabs, orderedTopTabs, pendingPick } from '../../signals/tabs'
 
-export const pitch = 162
 export const gap = 2
+export const minPitch = 132 + gap
+const maxPitch = 200 + gap
 const margin = 3
 
 export const tabSequence = computed(() => {
@@ -29,6 +30,10 @@ export function useTabWindow(sequence: typeof tabSequence.value, selected: numbe
   const strip = useRef<HTMLDivElement>(null)
   const [first, setFirst] = useState(0)
   const [width, setWidth] = useState(0)
+  // Внешняя полоса сжимается в шапке. Дорожка шире неё только на минимуме.
+  const preferred = Math.max(0, count * maxPitch - gap)
+  const extent = Math.min(preferred, Math.max(width, count * minPitch - gap))
+  const pitch = count ? (extent + gap) / count : maxPitch
   const pending = useRef<number | null>(null)
   function sync() {
     const view = strip.current!
@@ -99,12 +104,11 @@ export function useTabWindow(sequence: typeof tabSequence.value, selected: numbe
   for (const i of [selected, stop, dragged]) if (i >= 0 && i < count) indices.add(i)
   const visible = [...indices].sort((a, b) => a - b)
   const slots = useTabSlots(rows, visible)
-  return { strip, sync, focus, indices: visible, slots }
+  return { strip, sync, focus, indices: visible, slots, pitch, preferred, extent }
 }
 
 // При прокрутке новые чаты получают узлы вышедших за край. Удерживаемые
-// вкладки сохраняют свои узлы. При замене списка ключи не переиспользуем,
-// чтобы второй щелчок не достался соседу на месте закрытого чата.
+// вкладки сохраняют свои узлы. При замене списка ключи не переиспользуем.
 function useTabSlots(rows: typeof tabSequence.value.rows, visible: number[]) {
   const last = useRef({ rows, slots: new Map<string, number>(), next: 0 })
   const { slots } = last.current

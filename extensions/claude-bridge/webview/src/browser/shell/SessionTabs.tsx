@@ -12,7 +12,7 @@ import { sessionNames } from '../../signals/session-names'
 import { ChatMark } from './ChatMark'
 import { activateSession, closeSession, newSession, renameSession, wakeSession } from './session-actions'
 import { letterForChat } from './panel-keys'
-import { gap, pitch, rtl, tabSequence, useTabWindow } from './session-tab-window'
+import { gap, rtl, tabSequence, useTabWindow } from './session-tab-window'
 import { useTabDrag } from './session-tab-drag'
 
 function forgetSleeping(id: string): void {
@@ -38,10 +38,9 @@ const TabContents = memo(function TabContents({ row }: { row: Row }) {
     <span onDblClick={sleeping ? undefined : () => renameSession(id)}>{sessionNames.value.get(id)}</span>
     <Button size="bare" tabIndex={-1} aria-label={label} title={label} onClick={e => {
       e.stopPropagation()
-      // Второй щелчок может попасть в крестик на месте вилки или соседней вкладки.
-      if (e.detail > 1) return
-      if (sleeping) forgetSleeping(id)
-      else closeSession(id)
+      // Только спящий крестик на месте вилки защищён от второго щелчка.
+      if (!sleeping) closeSession(id)
+      else if (e.detail <= 1) forgetSleeping(id)
     }}>
       <i class={'fas ' + (pinned && !sleeping ? 'fa-unplug' : 'fa-xmark')} />
     </Button>
@@ -60,7 +59,7 @@ export function SessionTabs({ onOpen }: { onOpen?: () => void }) {
   const stop = current < 0 ? Math.max(0, selected) : current
   const view = useTabWindow(sequence, selected, stop, position(drag.dragged))
   const target = menu && rows[position(menu.key)]
-  const extent = Math.max(0, rows.length * pitch - gap) + 'px'
+  const { pitch } = view
 
   function keys(e: TargetedKeyboardEvent<HTMLDivElement>, index: number, open: () => void) {
     const row = rows[index]!
@@ -118,13 +117,13 @@ export function SessionTabs({ onOpen }: { onOpen?: () => void }) {
 
   return <>
     <div ref={view.strip} data-strip-viewport="" class="ws-session-tabs" role="tablist" aria-label="Open sessions"
-      style={{ width: extent }} onScroll={view.sync}
+      style={{ width: view.preferred + 'px' }} onScroll={view.sync}
       onFocusOut={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocused(null) }}
       onDragOver={drag.over} onDragLeave={drag.leave} onDrop={drag.drop}
       onWheel={e => {
         if (!e.deltaX && !e.ctrlKey) e.currentTarget.scrollLeft += rtl(e.currentTarget) ? -e.deltaY : e.deltaY
       }}>
-      <div class="ws-tab-track" style={{ width: extent }}>{view.indices.map(cell)}</div>
+      <div class="ws-tab-track" style={{ width: view.extent + 'px' }}>{view.indices.map(cell)}</div>
     </div>
     <Button size="bare" class="ws-icon ws-new-tab" aria-label="New session" title="New session" onClick={() => void newSession(false)}><i class="fas fa-plus" /></Button>
     {menu && target && <div class="ws-session-menu-backdrop" onClick={() => setMenu(null)} onContextMenu={e => { e.preventDefault(); setMenu(null) }}>

@@ -6,10 +6,10 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { Strip } from '../../components/ui/Strip'
 import { activeTabId, ghostPinnedTabs, pendingPick, tabs, topTabsOrder } from '../../signals/tabs'
 import { SessionTabs } from './SessionTabs'
-import { activateSession, renameSession } from './session-actions'
+import { activateSession, closeSession, renameSession } from './session-actions'
 import { scheduleSaveTabsState } from '../../lib/tabs-persist'
 
-vi.mock('./session-actions', () => ({ activateSession: vi.fn(), renameSession: vi.fn() }))
+vi.mock('./session-actions', () => ({ activateSession: vi.fn(), closeSession: vi.fn(), renameSession: vi.fn() }))
 vi.mock('../../lib/tabs-persist', async original => ({ ...await original<object>(), scheduleSaveTabsState: vi.fn() }))
 
 let root: HTMLElement
@@ -44,31 +44,55 @@ afterEach(() => {
   tabs.value = []; ghostPinnedTabs.value = []; activeTabId.value = null; topTabsOrder.value = []
 })
 
+it('fits equally at 200 down to 132 before scrolling, independently of selection', () => {
+  const all = tabs.value
+  const fit = (live: number, width: number, extent: number) => {
+    act(() => { tabs.value = all.slice(0, live) })
+    for (const tab of list.querySelectorAll<HTMLElement>('[role=tab]')) expect(tab.style.width).toBe(width + 'px')
+    expect(find('.ws-tab-track').style.width).toBe(extent + 'px')
+  }
+  fit(5, 200, 1210)
+  fit(7, 160, 1294)
+  act(() => { activeTabId.value = 't6' })
+  expect(find('[aria-selected=true]').style.width).toBe('160px')
+  expect(list.scrollLeft).toBe(0)
+  fit(9, 132, 1338)
+})
+
+it('accepts successive fast clicks on live crosses but protects a sleeping pin', () => {
+  act(() => find('[data-tab-id=t0] button:last-child').click())
+  act(() => { tabs.value = tabs.value.slice(1) })
+  mouse('[data-tab-id=t1] button:last-child', 'click')
+  expect(vi.mocked(closeSession).mock.calls).toEqual([['t0'], ['t1']])
+  mouse('.sleeping button:last-child', 'click')
+  expect(ghostPinnedTabs.value).toHaveLength(1)
+})
+
 it('bounds DOM, reveals external choices, and leaves manual scrolling alone on updates', () => {
   expect(list.querySelectorAll('[role=tab]').length).toBeLessThanOrEqual(16)
-  expect(find('[data-tab-id=t0]').style.insetInlineStart).toBe('162px')
-  expect(find('.ws-tab-track').style.width).toBe('24460px')
+  expect(find('[data-tab-id=t0]').style.insetInlineStart).toBe('134px')
+  expect(find('.ws-tab-track').style.width).toBe('20232px')
   act(() => { activeTabId.value = 't149' })
   expect(find('[aria-selected=true]').dataset.tabId).toBe('t149')
-  expect(list.scrollLeft).toBeGreaterThan(20000)
+  expect(list.scrollLeft).toBe(20232 - 1294)
   expect(topTabsOrder.value.indexOf).not.toHaveBeenCalled()
   for (let i = 0; i < 30; i++) {
     act(() => { list.scrollLeft = i * 360; list.dispatchEvent(new Event('scroll')) })
     expect(list.querySelectorAll('[role=tab]').length).toBeLessThanOrEqual(18)
   }
-  expect(find('[data-tab-id=t65]')).toBeTruthy()
+  expect(find('[data-tab-id=t78]')).toBeTruthy()
   act(() => { tabs.value = [...tabs.value, { id: 'new', createdAt: 'z' } as never] })
   expect(list.scrollLeft).toBe(29 * 360)
   act(() => { ghostPinnedTabs.value = [...ghostPinnedTabs.value, { id: 'g2', cwd: '/g2' } as never] })
-  expect(list.scrollLeft).toBe(29 * 360 + 162)
+  expect(list.scrollLeft).toBe(29 * 360 + 134)
   act(() => { pendingPick.value = { tab: 't149', request: 'again' } })
-  expect(list.scrollLeft).toBeGreaterThan(20000)
+  expect(list.scrollLeft).toBe(20366 - 1294)
 })
 
 it('recycles offscreen nodes with the new name and action, keeping the selected node', () => {
   const selected = find('[aria-selected=true]')
   const before = new Set(list.querySelectorAll('[role=tab]'))
-  act(() => { list.scrollLeft = 162 * 60; list.dispatchEvent(new Event('scroll')) })
+  act(() => { list.scrollLeft = 134 * 60; list.dispatchEvent(new Event('scroll')) })
   expect(find('[aria-selected=true]')).toBe(selected)
   const recycled = find('[data-tab-id=t60]')
   expect(before.has(recycled)).toBe(true)
@@ -94,7 +118,7 @@ it('retains a drag source while scrolling at the edge and drops beyond the final
   drag(list, 'dragover')
   act(() => advance(performance.now() + 16))
   expect(list.scrollLeft).toBeGreaterThan(0)
-  act(() => { list.scrollLeft = 24460 - 1294; list.dispatchEvent(new Event('scroll')) })
+  act(() => { list.scrollLeft = 20232 - 1294; list.dispatchEvent(new Event('scroll')) })
   expect(find('[data-tab-id=t2]')).toBe(source)
   drag(list, 'drop')
   expect(topTabsOrder.value.at(-1)).toBe('t2')

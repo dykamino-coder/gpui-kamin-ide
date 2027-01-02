@@ -2,7 +2,7 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { TargetedDragEvent } from 'preact'
 import { moveTopTab } from '../../lib/tabs-persist'
-import { gap, pitch, rtl, tabSequence } from './session-tab-window'
+import { gap, minPitch, rtl, tabSequence } from './session-tab-window'
 
 const type = 'application/x-workspace-session'
 type Drag = TargetedDragEvent<HTMLDivElement>
@@ -54,7 +54,7 @@ export function useTabDrag() {
     const rect = view.getBoundingClientRect()
     const x = (rtl(view) ? rect.right - e.clientX : e.clientX - rect.left) + Math.abs(view.scrollLeft)
     const { rows, ordered } = tabSequence.peek()
-    const step = (view.querySelector('[role=tab]')?.getBoundingClientRect().width || pitch - gap) + gap
+    const step = (view.querySelector('[role=tab]')?.getBoundingClientRect().width || minPitch - gap) + gap
     const slot = Math.round((x + gap / 2) / step) - (rows.length - ordered.length)
     const beside = ordered[Math.max(0, slot)] ?? ordered.at(-1)
     if (beside) moveTopTab(id, beside.id, slot >= ordered.length)
