@@ -1,7 +1,8 @@
+import { useDialogSave } from '../../ui/useDialogSave'
 import { Modal } from '../../ui/Modal'
 import { Field, TextInput } from '../../ui/Field'
 import type { JSX } from 'preact'
-import { useRef, useState } from 'preact/hooks'
+import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
 import { setConfigAndHandleTokenChange } from '../../../lib/token-change'
 import { showToast } from '../../../signals/toasts'
@@ -30,10 +31,7 @@ export function ConnectButton({ serverUrl, token, onTokenChange, whisperUrl, whi
   const bridge = useBridge()
   const [testResult, setTestResult] = useState<TestResult | null>(null)
   const [testing, setTesting] = useState(false)
-  const tokenName = useRef<HTMLInputElement>(null)
   const [showCreateModal, setShowCreateModal] = useState(false)
-  const [newTokenName, setNewTokenName] = useState('')
-  const [creating, setCreating] = useState(false)
 
   const hasToken = !!token.trim()
   const httpUrl = serverUrl.replace(/^ws/, 'http').replace(/\/ws\/session$/, '')
@@ -68,33 +66,6 @@ export function ConnectButton({ serverUrl, token, onTokenChange, whisperUrl, whi
     } finally { setTesting(false) }
   }
 
-  async function handleCreateToken(): Promise<void> {
-    if (!newTokenName.trim()) return
-    setCreating(true)
-    try {
-      // Check for duplicate name
-      const listRes = await serverFetch(ownErrors(bridge), httpUrl, '/api/dashboard/tokens')
-      if (listRes.ok) {
-        const existing = listRes.data as Array<{ name: string }>
-        if (existing.some(t => t.name === newTokenName.trim())) {
-          setTestResult({ ok: false, error: `Token "${newTokenName.trim()}" already exists` })
-          setCreating(false); return
-        }
-      }
-      const res = await serverFetch(ownErrors(bridge), httpUrl, '/api/dashboard/tokens', {
-        method: 'POST', body: JSON.stringify({ name: newTokenName.trim() }),
-      })
-      if (!res.ok) throw new Error(res.error || `HTTP ${res.status}`)
-      const data = res.data as { token: string; name: string; createdAt: string }
-      onTokenChange(data.token)
-      setShowCreateModal(false); setNewTokenName('')
-      setTestResult({ ok: true, tokenName: data.name, createdAt: data.createdAt })
-      saveConfig(data.token)
-    } catch (err) {
-      setTestResult({ ok: false, error: errorText(err) })
-    } finally { setCreating(false) }
-  }
-
   async function handleNewSession(): Promise<void> {
     if (!serverUrl || !token) return
     try {
@@ -119,15 +90,7 @@ export function ConnectButton({ serverUrl, token, onTokenChange, whisperUrl, whi
           <Button
             variant="primary"
             icon="fa-key"
-            onClick={() => void (async () => {
-              setShowCreateModal(true)
-              // Seed the token name with the machine's "<domain>\<user>" (same as
-              // the first-run gate does) so the user doesn't invent a name. Only
-              // when empty — don't clobber a name they already typed.
-              if (!newTokenName) {
-                try { const id = await bridge.getMachineId(); if (typeof id === 'string' && id) setNewTokenName(id) } catch { /* leave empty */ }
-              }
-            })()}
+            onClick={() => setShowCreateModal(true)}
           >
             Create token
           </Button>
@@ -160,26 +123,69 @@ export function ConnectButton({ serverUrl, token, onTokenChange, whisperUrl, whi
       )}
 
       {showCreateModal && (
-        <Modal title="Create API Token" size="sm" initialFocus={tokenName}
-          onClose={() => setShowCreateModal(false)} showClose={false}
-          footer={<>
-            <Button onClick={() => setShowCreateModal(false)}>Cancel</Button>
-            <Button variant="primary" onClick={() => { void handleCreateToken() }} disabled={creating || !newTokenName.trim()}>
-              {creating ? 'Creating…' : 'Create'}
-            </Button>
-          </>}>
-          <Field label="Token Name">
-            <TextInput
-              type="text"
-              value={newTokenName}
-              onInput={(e) => setNewTokenName((e.target as HTMLInputElement).value)}
-              onKeyDown={(e) => { if (e.key === 'Enter') handleCreateToken() }}
-              placeholder="e.g. my-kaminide-client"
-              inputRef={tokenName}
-            />
-          </Field>
-        </Modal>
+        <CreateTokenDialog httpUrl={httpUrl} close={() => setShowCreateModal(false)} created={data => {
+          onTokenChange(data.token)
+          setShowCreateModal(false)
+          setTestResult({ ok: true, tokenName: data.name, createdAt: data.createdAt })
+          saveConfig(data.token)
+        }} />
       )}
     </>
+  )
+}
+
+interface CreateTokenProps {
+  httpUrl: string
+  close: () => void
+  created: (data: { token: string; name: string; createdAt: string }) => void
+}
+
+function CreateTokenDialog({ httpUrl, close, created }: CreateTokenProps) {
+  const bridge = useBridge()
+  const input = useRef<HTMLInputElement>(null)
+  const [seed, setSeed] = useState('')
+  const [typed, setTyped] = useState<string>()
+  const name = typed ?? seed
+  const { submit, saving, error } = useDialogSave()
+
+  // Подсказка может прийти уже после ввода или повторного открытия.
+  useLayoutEffect(() => {
+    let active = true
+    void bridge.getMachineId().then(id => {
+      if (active && typeof id === 'string') setSeed(id)
+    }).catch(() => {})
+    return () => { active = false }
+  }, [])
+
+  function create() {
+    if (!name.trim()) return
+    return submit(async () => {
+      const list = await serverFetch(ownErrors(bridge), httpUrl, '/api/dashboard/tokens')
+      if (list.ok && (list.data as Array<{ name: string }>).some(t => t.name === name.trim()))
+        throw new Error(`Token "${name.trim()}" already exists`)
+      const res = await serverFetch(ownErrors(bridge), httpUrl, '/api/dashboard/tokens', {
+        method: 'POST', body: JSON.stringify({ name: name.trim() }),
+      })
+      if (!res.ok) throw new Error(res.error || `HTTP ${res.status}`)
+      return res.data as { token: string; name: string; createdAt: string }
+    }, created)
+  }
+
+  return (
+    <Modal title="Create API Token" size="sm" initialFocus={input} busy={saving} dirty={name !== seed}
+      onClose={close} showClose={false} footer={<>
+        <Button disabled={saving} onClick={close}>Cancel</Button>
+        <Button variant="primary" onClick={create} disabled={saving || !name.trim()}>
+          {saving ? 'Creating…' : 'Create'}
+        </Button>
+      </>}>
+      <Field label="Token Name">
+        <TextInput type="text" value={name} disabled={saving} inputRef={input}
+          onInput={e => setTyped(e.currentTarget.value)}
+          onKeyDown={e => { if (e.key === 'Enter') void create() }}
+          placeholder="e.g. my-kaminide-client" />
+      </Field>
+      {error && <div role="alert">{error}</div>}
+    </Modal>
   )
 }

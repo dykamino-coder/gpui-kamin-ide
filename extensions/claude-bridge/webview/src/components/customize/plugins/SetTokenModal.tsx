@@ -1,4 +1,5 @@
 import { Field, TextInput } from '../../ui/Field'
+import { useDialogSave } from '../../ui/useDialogSave'
 import { Modal } from '../../ui/Modal'
 import { Button } from '../../ui/Button'
 import type { JSX } from 'preact'
@@ -7,7 +8,7 @@ import { usePluginFeedback } from './PluginFeedback'
 import { useBridge } from '../../../hooks/useBridge'
 import { showToast } from '../../../signals/toasts'
 import styles from './SetTokenModal.module.css'
-import { errorText, ownErrors } from '../../../lib/own-errors'
+import { ownErrors } from '../../../lib/own-errors'
 
 interface Props {
   marketplaceName: string
@@ -20,20 +21,14 @@ export function SetTokenModal({ marketplaceName, onClose, onDone }: Props): JSX.
   const confirm = usePluginFeedback()
   const [username, setUsername] = useState('oauth2')
   const [token, setToken] = useState('')
-  const [saving, setSaving] = useState(false)
+  const { saving, submit } = useDialogSave(message => showToast({ type: 'error', title: marketplaceName, message }))
 
   async function handleSave(next: 'set' | 'clear'): Promise<void> {
     // An empty submission would clear the saved value. Only Clear may do that.
     if (saving || (next === 'set' && !token.trim())) return
-    setSaving(true)
-    try {
-      const auth = next === 'clear' ? null : { username: username.trim() || 'oauth2', token: token.trim() }
-      const result = await ownErrors(bridge).setMarketplaceAuth(marketplaceName, auth)
-      if (!result.ok) {
-        showToast({ type: 'error', title: marketplaceName, message: result.error || 'Could not save auth' })
-        setSaving(false)
-        return
-      }
+    const auth = next === 'clear' ? null : { username: username.trim() || 'oauth2', token: token.trim() }
+    return submit(() => ownErrors(bridge).setMarketplaceAuth(marketplaceName, auth), result => {
+      if (!result.ok) throw new Error(result.error || 'Could not save auth')
       if (result.warning) {
         showToast({ type: 'info', title: marketplaceName, message: result.warning })
       } else {
@@ -41,14 +36,12 @@ export function SetTokenModal({ marketplaceName, onClose, onDone }: Props): JSX.
       }
       onDone?.()
       onClose()
-    } catch (err) {
-      showToast({ type: 'error', title: marketplaceName, message: errorText(err) })
-      setSaving(false)
-    }
+    })
   }
 
   return (
-    <Modal title={`${marketplaceName} — access token`} onClose={onClose}
+    <Modal title={`${marketplaceName} — access token`} onClose={onClose} busy={saving}
+      dirty={!!token || username !== 'oauth2'}
       footer={<>
         <Button variant="danger" onClick={() => handleSave('clear')} disabled={saving} title="Remove any embedded credentials from this marketplace's URL">
           Clear credentials

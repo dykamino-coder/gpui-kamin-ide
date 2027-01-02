@@ -11,8 +11,6 @@ interface Props {
   event: string
   matcher?: string
   handler: Record<string, unknown>
-  /** When true, render as a standalone modal with overlay + close button.
-   *  Otherwise render inline (used by HookEditor which already has a modal). */
   asModal?: boolean
   onClose?: () => void
 }
@@ -28,9 +26,7 @@ interface TestResult {
   error?: string
 }
 
-// Renderer doesn't expose Node's `process` (contextIsolation), so detect
-// Windows via the user-agent string instead — accessing process.platform
-// directly throws ReferenceError and corrupts the React/Preact render cycle.
+// В клиенте платформу определяет браузер.
 const IS_WIN = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent)
 
 /** What the Claude Code CLI writes to a hook's stdin for this event. Plugins
@@ -114,14 +110,17 @@ function parseDecision(stdout: string): { decision?: string; message?: string; r
 
 export function HookTestRunner({ event, matcher, handler, asModal, onClose }: Props): JSX.Element {
   const bridge = useBridge()
-  const [payloadText, setPayloadText] = useState(() => JSON.stringify(samplePayload(event, matcher), null, 2))
+  const [sample, setSample] = useState(() => JSON.stringify(samplePayload(event, matcher), null, 2))
+  const [payloadText, setPayloadText] = useState(sample)
   const [running, setRunning] = useState(false)
   const [result, setResult] = useState<TestResult | null>(null)
 
   const decision = useMemo(() => result ? parseDecision(result.stdout) : null, [result])
 
   function regenSample(): void {
-    setPayloadText(JSON.stringify(samplePayload(event, matcher), null, 2))
+    const next = JSON.stringify(samplePayload(event, matcher), null, 2)
+    setSample(next)
+    setPayloadText(next)
     setResult(null)
   }
 
@@ -158,7 +157,7 @@ export function HookTestRunner({ event, matcher, handler, asModal, onClose }: Pr
 
   const body = (
     <div style="display:flex;flex-direction:column;gap:var(--space-3)">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:var(--space-3)">
+      <div style="display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:var(--space-3)">
         <div style="font-size:var(--fs-sm);color:var(--text-secondary)">
           <strong style="color:var(--text-primary)">{event}</strong>
           {matcher && <> · matcher <code style="background:var(--bg-raised);padding:1px 6px;border-radius:var(--radius-xs);font-family:var(--font-mono);font-size:var(--fs-xs)">{matcher}</code></>}
@@ -250,5 +249,5 @@ export function HookTestRunner({ event, matcher, handler, asModal, onClose }: Pr
     </div>
   )
 
-  return asModal ? <Modal title="Test hook" size="lg" onClose={onClose}>{body}</Modal> : body
+  return asModal ? <Modal title="Test hook" size="lg" dirty={payloadText !== sample} onClose={onClose}>{body}</Modal> : body
 }

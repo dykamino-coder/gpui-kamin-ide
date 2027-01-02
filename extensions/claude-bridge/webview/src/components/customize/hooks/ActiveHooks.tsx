@@ -57,6 +57,11 @@ function SessionHooks({ sessionId, folder }: { sessionId?: string; folder?: stri
   const [loadError, setLoadError] = useState<string | null>(null)
   const [configured, setConfigured] = useState(!sessionId)
   const [editor, setEditor] = useState<EditedHook | null>(null)
+  const opening = useRef(0)
+  function edit(hook: EditedHook) {
+    opening.current++
+    setEditor(hook)
+  }
   const [showTest, setShowTest] = useState(false)
   const [filter, setFilter] = useState('')
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
@@ -134,7 +139,7 @@ function SessionHooks({ sessionId, folder }: { sessionId?: string; folder?: stri
         footer={
           <ThreeColumnListFooter
             label="New hook"
-            onClick={() => setEditor({ event: 'PostToolUse', handler: { type: 'command', command: '', shell: 'bash', host: 'auto', timeout: 30 } })}
+            onClick={() => edit({ event: 'PostToolUse', handler: { type: 'command', command: '', shell: 'bash', host: 'auto', timeout: 30 } })}
           />
         }
       >
@@ -188,7 +193,7 @@ function SessionHooks({ sessionId, folder }: { sessionId?: string; folder?: stri
               onToggleTest={() => setShowTest(s => !s)}
               onEdit={() => {
                 const idx = findUserIndex(selected)
-                if (idx) setEditor({ event: selected.event, matcher: selected.matcher, handler: selected.handler, index: idx })
+                if (idx) edit({ event: selected.event, matcher: selected.matcher, handler: selected.handler, index: idx })
               }}
               onDelete={async () => {
                 const idx = findUserIndex(selected)
@@ -227,9 +232,9 @@ function SessionHooks({ sessionId, folder }: { sessionId?: string; folder?: stri
       </ThreeColumnDetail>
 
       {editor && (
-        <HookEditor
+        <HookEditor key={opening.current}
           initial={editor}
-          onSave={() => { setEditor(null); refresh() }}
+          onSave={() => { setEditor(current => current === editor ? null : current); void refresh(false) }}
           onCancel={() => setEditor(null)}
         />
       )}

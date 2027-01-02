@@ -33,6 +33,14 @@
 
 .sm { width: 400px; }
 .md { width: 520px; }
+.editor { width: 560px; max-height: min(85vh, 100%); }
+.question, .picker {
+  width: 650px;
+  container-type: inline-size;
+  overflow: hidden;
+  line-height: 1.45;
+}
+.picker { height: min(620px, 90vh); }
 .lg { width: 780px; }
 .wide { width: min(1280px, 92vw); }
 .xl { width: fit-content; }
@@ -68,7 +76,7 @@
   animation: none;
   background: transparent;
 }
-:global(html[data-program-dialog]) .overlay > .modal {
+:global(html[data-program-dialog]) .overlay > .modal:is(.question, .picker) {
   width: 100%;
   height: 100%;
   max-height: none;

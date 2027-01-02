@@ -1,11 +1,9 @@
-import modal from '@kamin/bridge-ui/Modal.module.css'
+import { Modal } from '../../ui/Modal'
 import type { JSX } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type { SourceInfo, SourceList } from '@kamin/bridge-contracts/extension-source'
 import { programDialog, tellDialog, useProgramQuestion } from '../../../lib/program-question'
 import { useBridge } from '../../../hooks/useBridge'
-import { useDialogFocus } from '../../../lib/dialog-focus'
-import { escapePriority, useEscapeLayer } from '../../../lib/escape-router'
 import { Button } from '../../ui/Button'
 import { SourcePicker } from './SourcePicker'
 import { SourceSummary } from './SourceSummary'
@@ -68,9 +66,10 @@ function Offer({ from, list, fresh, open = true, choosing = false, onWork, onClo
     if (view.showProgress || result) (result?.failed.length ? told : head).current?.scrollIntoView({ block: 'nearest' })
   }, [view.showProgress, result])
   useQuestionSize(dialog, open, picking ? 'list' : 'summary')
-  useDialogFocus(open, dialog)
+  const original = useRef(view.chosen)
   const back = picking && !choosing && list.items.some(wasInUse) && !working
-  useEscapeLayer(open, escapePriority.dialog, () => { if (back) leave(); else void close() }, () => dialog.current)
+  const dirty = !back && !working && (view.chosen.size !== original.current.size ||
+    [...view.chosen].some(key => !original.current.has(key)))
 
   function leave(): void {
     setOffered(selected())
@@ -105,61 +104,59 @@ function Offer({ from, list, fresh, open = true, choosing = false, onWork, onClo
       : result ? `Your setup from ${from.name} is here` : `Bring your setup from ${from.name}?`
   const notNow = <Button disabled={!!progress} onClick={() => void close()}>{decided ? 'Close' : 'Not now'}</Button>
   return (
-    <div class={modal.overlay} onClick={event => { if (event.target === event.currentTarget) void close() }}>
-      <div ref={dialog} role="dialog" aria-modal="true" aria-labelledby="source-offer-title" tabIndex={-1}
-        class={[modal.modal, q.sheet, picking && styles.picking].filter(Boolean).join(' ')}>
-        {picking
-          ? (
-            <>
-              <header class={styles.pickHead}>
-                {back && <Button size="icon" variant="ghost" icon="fa-arrow-left" aria-label="Back" data-tooltip="Back" onClick={leave} />}
-                <div>
-                  <h2 id="source-offer-title">Choose what to bring from {from.name}</h2>
-                  <p>KBridge copies your selection to ~/.kbridge. Your originals stay in {from.folder}.</p>
-                </div>
-              </header>
-              <SourcePicker view={view} />
-              <SourceTransferBar view={view} onBring={() => void view.take(view.keys)} onDone={() => void close()} onLeave={() => void close()}>{notNow}</SourceTransferBar>
-            </>
-          )
-          : (
-            <>
-              <div class={q.body}>
-                <div ref={head} class={styles.summary}>
-                  <QuestionHeader id="source-offer-title" title={title}
-                    icon={lost || view.uncertain ? 'fa-triangle-exclamation' : result ? 'fa-check' : 'fa-download'}>
-                    {view.showProgress ? 'You can close this window and keep working.'
-                      : view.uncertain ? 'Check which items are already in KBridge before trying again.'
-                      : result ? came ? `${count(came, 'item')} ${came === 1 ? 'was' : 'were'} copied to KBridge.` : 'Check the items below before trying again.'
-                        : offered.length || review.length ? `KBridge copies only your selection. Your originals stay in ${from.name}.`
-                          : 'Choose the items you want to copy into KBridge.'}
-                  </QuestionHeader>
-                </div>
-                {!!offered.length && <SourceSummary items={result ? offered.filter(item => result.brought.includes(item.key)) : offered}
-                  disabled={working} onOpen={choose} />}
-                {!working && review.length > 0 && <>
-                  <p class={styles.review}>Not selected. Review these items individually before bringing them.</p>
-                  <SourceSummary items={review} disabled={false} onOpen={choose} />
-                </>}
-                <div ref={told} class={styles.after}>
-                  <p class={view.showProgress || result ? styles.said : undefined}>
-                    {replaces && 'Your selection replaces existing versions in KBridge. '}
-                    {off && `Disabled items in ${from.name} are skipped. `}
-                    {differ > 0 && `${count(differ, 'existing version')} will be kept. `}
-                    {!fresh && 'KBridge now uses its own copies. Items you skip will stop working here. '}
-                    You can bring more later in Customize{'\u00a0→\u00a0'}Sources.
-                  </p>
-                  {view.showProgress && <p>KBridge will notify you when the transfer finishes.</p>}
-                  {result && !lost && !signedOut
-                    && <p>Review your setup or bring more items in Customize → Sources.</p>}
-                  <Outcome view={view} told onShow={choose} />
-                </div>
+    <Modal dialogRef={dialog} labelledBy="source-offer-title" picking={picking}
+      dirty={dirty} onClose={back ? leave : close}>
+      {picking
+        ? (
+          <>
+            <header class={styles.pickHead}>
+              {back && <Button size="icon" variant="ghost" icon="fa-arrow-left" aria-label="Back" data-tooltip="Back" onClick={leave} />}
+              <div>
+                <h2 id="source-offer-title">Choose what to bring from {from.name}</h2>
+                <p>KBridge copies your selection to ~/.kbridge. Your originals stay in {from.folder}.</p>
               </div>
-              <SourceTransferBar view={view} class={q.footer} outcome={false} onBring={() => void view.take(view.keys)} onDone={() => void close()} onLeave={() => void close()}
-                start={<Button variant="ghost" disabled={!!progress} class={q.start} onClick={() => { choose(); dialog.current?.focus() }}>Choose items…</Button>}>{notNow}</SourceTransferBar>
-            </>
-          )}
-      </div>
-    </div>
+            </header>
+            <SourcePicker view={view} />
+            <SourceTransferBar view={view} onBring={() => void view.take(view.keys)} onDone={() => void close()} onLeave={() => void close()}>{notNow}</SourceTransferBar>
+          </>
+        )
+        : (
+          <>
+            <div class={q.body}>
+              <div ref={head} class={styles.summary}>
+                <QuestionHeader id="source-offer-title" title={title}
+                  icon={lost || view.uncertain ? 'fa-triangle-exclamation' : result ? 'fa-check' : 'fa-download'}>
+                  {view.showProgress ? 'You can close this window and keep working.'
+                    : view.uncertain ? 'Check which items are already in KBridge before trying again.'
+                    : result ? came ? `${count(came, 'item')} ${came === 1 ? 'was' : 'were'} copied to KBridge.` : 'Check the items below before trying again.'
+                      : offered.length || review.length ? `KBridge copies only your selection. Your originals stay in ${from.name}.`
+                        : 'Choose the items you want to copy into KBridge.'}
+                </QuestionHeader>
+              </div>
+              {!!offered.length && <SourceSummary items={result ? offered.filter(item => result.brought.includes(item.key)) : offered}
+                disabled={working} onOpen={choose} />}
+              {!working && review.length > 0 && <>
+                <p class={styles.review}>Not selected. Review these items individually before bringing them.</p>
+                <SourceSummary items={review} disabled={false} onOpen={choose} />
+              </>}
+              <div ref={told} class={styles.after}>
+                <p class={view.showProgress || result ? styles.said : undefined}>
+                  {replaces && 'Your selection replaces existing versions in KBridge. '}
+                  {off && `Disabled items in ${from.name} are skipped. `}
+                  {differ > 0 && `${count(differ, 'existing version')} will be kept. `}
+                  {!fresh && 'KBridge now uses its own copies. Items you skip will stop working here. '}
+                  You can bring more later in Customize{'\u00a0→\u00a0'}Sources.
+                </p>
+                {view.showProgress && <p>KBridge will notify you when the transfer finishes.</p>}
+                {result && !lost && !signedOut
+                  && <p>Review your setup or bring more items in Customize → Sources.</p>}
+                <Outcome view={view} told onShow={choose} />
+              </div>
+            </div>
+            <SourceTransferBar view={view} class={q.footer} outcome={false} onBring={() => void view.take(view.keys)} onDone={() => void close()} onLeave={() => void close()}
+              start={<Button variant="ghost" disabled={!!progress} class={q.start} onClick={() => { choose(); dialog.current?.focus() }}>Choose items…</Button>}>{notNow}</SourceTransferBar>
+          </>
+        )}
+    </Modal>
   )
 }

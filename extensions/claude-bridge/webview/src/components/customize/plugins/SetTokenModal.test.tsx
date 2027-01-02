@@ -34,6 +34,23 @@ it('opens a labelled dialog and ignores Enter until there is a value', async () 
   expect(close).toHaveBeenCalledOnce()
 })
 
+it('keeps the token on outside click and sends only once on Enter followed by Save', async () => {
+  const input = root.querySelector<HTMLInputElement>('input[type=password]')!
+  act(() => { input.value = 'example'; input.dispatchEvent(new Event('input')) })
+  act(() => root.querySelector('[role=dialog]')!.parentElement!.click())
+  expect(close).not.toHaveBeenCalled()
+  act(() => root.querySelector<HTMLButtonElement>('[aria-label="Discard changes?"] button')!.click())
+  expect(input.value).toBe('example')
+  const button = [...root.querySelectorAll('button')].find(b => b.textContent === 'Save token')!
+  await act(async () => {
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    button.click()
+    await Promise.resolve()
+  })
+  expect(save).toHaveBeenCalledOnce()
+  expect(close).toHaveBeenCalledOnce()
+})
+
 it('keeps clearing a separate explicit action', async () => {
   const clear = [...root.querySelectorAll('button')].find(b => b.textContent === 'Clear credentials')!
   await act(() => clear.click())
