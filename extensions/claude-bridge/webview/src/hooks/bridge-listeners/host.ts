@@ -3,7 +3,7 @@ import { markOpen } from '../../signals/open-timeline'
 import { mcpLoading } from '../../signals/connection'
 import { mcpServers } from '../../signals/customize'
 import { onPageShown } from '../../lib/page-shown'
-import { applyEditorSelection, seedEditorSelection } from '../../signals/file-viewer'
+import { applyEditorSelection, readEditorSelections, seedEditorSelection } from '../../signals/file-viewer'
 import { hasToken, onePage } from '../../signals/ui'
 import type { ListenerPage } from './page'
 
@@ -57,7 +57,9 @@ export function listenToHost({ bridge, role }: ListenerPage): () => void {
   })
 
   const unsubEditorSel = bridge.onEditorSelection(applyEditorSelection)
-  const read = (id: string | null) => { void seedEditorSelection(id, tab => bridge.getEditorSelection(tab)) }
+  const ask = (id: string) => bridge.getEditorSelection(id)
+  const read = (id: string | null) => { void seedEditorSelection(id, ask) }
+  const ahead = role === 'chat' ? tabs.subscribe(open => { readEditorSelections(open.map(tab => tab.id), ask) }) : undefined
   const selection = role === 'chat' ? activeTabId.subscribe(read) : undefined
   const shown = role === 'chat' && typeof document !== 'undefined' ? onPageShown(() => read(activeTabId.peek())) : undefined
 
@@ -74,6 +76,7 @@ export function listenToHost({ bridge, role }: ListenerPage): () => void {
     unsubCwdChanged()
     unsubToastRoute()
     unsubEditorSel()
+    ahead?.()
     selection?.()
     shown?.()
   }
