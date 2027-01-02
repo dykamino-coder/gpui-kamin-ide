@@ -16,6 +16,16 @@ impl Retained {
         cx: &mut App,
     ) {
         let key = WindowKey::capture(bounds, window, cx, &self.builder.state);
+        // Inputs can change after the host has requested layout. Discard both
+        // the prepared tree and the replay candidate before touching either.
+        let stale = self.builder.generation.get() != self.builder.state.values.layout_generation();
+        if stale {
+            self.tree = None;
+            self.flow = None;
+            self.checked = None;
+            self.builder.counters.set(None);
+            self.builder.layout_keys.set(false);
+        }
         let root = window.retained_root_environment();
         // A document under its root scroller records past the viewport, so a
         // wheel step replays the frame moved (`gpui::Window::plan_scrolled_replay`).
@@ -41,7 +51,7 @@ impl Retained {
                         format!("interest margin {}px", f32::from(margin))
                     });
                 }
-                let replay = (self.tree.is_none() && !preparing).then(|| {
+                let replay = (self.tree.is_none() && !preparing && !stale).then(|| {
                     let store = &self.builder.store;
                     let replay = record.replay(&self.slot, self.key.as_ref(), &key, window, store);
                     let boxes = |replay| match self.builder.repaint_boxes(window, cx) {
@@ -108,7 +118,8 @@ impl Retained {
                     }
                     None => self.build_in(bounds, window, cx),
                 };
-                record.inputs = self.key.clone().map(|frame| {
+                record.inputs = self.key.clone().map(|mut frame| {
+                    frame.generation = self.builder.generation.get();
                     Inputs::new(frame, key, window, std::mem::take(&mut self.layout_inputs))
                 });
                 record.prepaint = prepaint;
@@ -165,6 +176,7 @@ impl Retained {
                     w.paint_local_deferred(range, cx);
                 }
             });
+            self.builder.state.values.seal_child_inputs();
             record.layered = layered;
             record.layer = self.builder.store.layer_version();
             if let Some(flow) = &self.flow {
@@ -175,6 +187,10 @@ impl Retained {
                 (!record.root, FrameMiss::NotRoot),
                 (!paint.replayable_with_groups(), FrameMiss::Commands),
                 (self.scheduled != 0, FrameMiss::Scheduled),
+                (
+                    self.builder.generation.get() != self.builder.state.values.layout_generation(),
+                    FrameMiss::Resources,
+                ),
                 (
                     !self.builder.state.values.frame_ready(),
                     FrameMiss::NotReady,

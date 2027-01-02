@@ -10,6 +10,8 @@ use std::rc::Rc;
 /// The frame build the element runs itself when the replay did not fit.
 pub(super) struct Builder {
     pub(super) state: Rc<DocState>,
+    /// Captured after synchronous resource resolution, before layout observers.
+    pub(super) generation: Cell<crate::values::readiness::LayoutGeneration>,
     pub(super) nodes: Rc<Vec<Node>>,
     /// The number of tree `nodes` (`Document::tree`).
     pub(super) tree: u64,
@@ -20,7 +22,7 @@ pub(super) struct Builder {
     pub(super) counters: Cell<Option<crate::layout::reuse::Counters>>,
     /// No resource changed since the previous frame: the window's frame tree
     /// may keep measured leaves by their layout keys (gpui::Window::with_layout_keys).
-    pub(super) layout_keys: bool,
+    pub(super) layout_keys: Cell<bool>,
     pub(super) phases: crate::why::root::Attempt,
     pub(super) work: crate::why::root::Journal,
     /// DevTools `why`: the host input whose change from the recorded frame
@@ -29,6 +31,16 @@ pub(super) struct Builder {
 }
 
 impl super::FrameKey {
+    pub(super) fn of(opts: &crate::RenderOpts, state: &DocState) -> Option<Self> {
+        opts.cx.contracts.document_root.is_none().then(|| Self {
+            generation: state.values.layout_generation(),
+            viewport: opts.viewport,
+            text: opts.text.clone(),
+            normal_line_height: opts.normal_line_height,
+            freeze_scrollbars: opts.cx.deferred.freeze_scrollbars,
+        })
+    }
+
     /// The host input that differs from `old`, and what changed.
     pub(super) fn changed(&self, old: &Self) -> Option<(&'static str, String)> {
         let (a, b) = (old.viewport, self.viewport);
@@ -43,6 +55,14 @@ impl super::FrameKey {
             "line_height"
         } else if self.freeze_scrollbars != old.freeze_scrollbars {
             "scrollbars"
+        } else if self.generation.fonts != old.generation.fonts {
+            "fonts"
+        } else if self.generation.images != old.generation.images {
+            "images"
+        } else if self.generation.embedded != old.generation.embedded {
+            "embedded"
+        } else if self.generation != old.generation {
+            "environment"
         } else {
             return None;
         };
@@ -85,8 +105,20 @@ impl Builder {
                 .counters
                 .set(Some(crate::layout::reuse::Counters::read(&self.opts.cx))),
         }
+        // As in render_tree, bind the host family before comparing inputs.
+        // A rebuilt DOM starts with an empty family even for the same host.
+        self.state
+            .values
+            .set_doc_family(&self.opts.text.font_family);
+        // The frame's loader poll can discover another change after the
+        // replay check. Resolve it before any retained layout is consulted.
+        let mut opts =
+            super::super::scope::frame_opts(&self.state, (&self.nodes, self.tree), &self.opts);
+        let before = self.state.values.layout_generation();
+        if !self.store.begin_layout(before) {
+            self.layout_keys.set(false);
+        }
         let flow = FlowReuse::new(self.store.clone(), &self.nodes, allow, drawn, again, hover);
-        let mut opts = self.opts.clone();
         opts.cx.contracts.reuse = flow.clone();
         let tree = div()
             .w(px(w))
@@ -94,12 +126,18 @@ impl Builder {
             .bg(rgb(0xffffff))
             .text_size(self.opts.text.font_size)
             .font_family(self.opts.text.font_family.clone())
-            .children(super::super::scope::render(
+            .children(super::super::scope::render_frame(
                 &self.state,
-                (&self.nodes, self.tree),
+                &self.nodes,
                 &opts,
             ))
             .into_any_element();
+        self.state.values.track_child_inputs();
+        let generation = self.state.values.layout_generation();
+        if generation != before {
+            self.layout_keys.set(false);
+        }
+        self.generation.set(generation);
         (tree, flow)
     }
 }

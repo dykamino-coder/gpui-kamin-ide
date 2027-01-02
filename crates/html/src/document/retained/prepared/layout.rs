@@ -58,7 +58,7 @@ impl Builder {
             let (mut tree, flow) = self.build(allow, true, window.hover_view(cx));
             observe(UpdatePhase::Built);
             let (_, inputs) = window.record_layout_inputs(|window| {
-                window.with_layout_keys(self.layout_keys && !retry, |window| {
+                window.with_layout_keys(self.layout_keys.get() && !retry, |window| {
                     {
                         let _phase = self.phases.enter(crate::why::root::Phase::RequestLayout);
                         tree.request_layout(window, cx);

@@ -34,7 +34,7 @@ impl Document {
 
     /// Собрать кадр всего документа (`render::render`).
     pub fn render(&self, opts: &crate::RenderOpts) -> Vec<gpui::AnyElement> {
-        render(&self.state, (&self.nodes, self.tree), opts)
+        render_frame(&self.state, &self.nodes, &self.frame_opts(opts))
     }
 
     /// Собрать один блок верхнего уровня (`render::render_block`).
@@ -68,13 +68,13 @@ pub(super) fn frame_opts(
     opts
 }
 
-/// Собрать кадр всего документа (`Document::render`).
-pub(super) fn render(
+/// Build with options prepared by `frame_opts`, after resource resolution.
+pub(super) fn render_frame(
     state: &std::rc::Rc<super::state::DocState>,
-    (nodes, tree): (&std::rc::Rc<Vec<crate::dom::Node>>, u64),
+    nodes: &std::rc::Rc<Vec<crate::dom::Node>>,
     opts: &crate::RenderOpts,
 ) -> Vec<gpui::AnyElement> {
-    crate::render::render_tree(nodes, &frame_opts(state, (nodes, tree), opts), Some(nodes))
+    crate::render::render_tree(nodes, opts, Some(nodes))
         .into_iter()
         .map(|e| Scoped::wrap(state, e))
         .collect()

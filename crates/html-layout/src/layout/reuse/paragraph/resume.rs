@@ -121,7 +121,7 @@ fn take(
     };
     let (from, to) = record.counters;
     start.advanced(from, to).write(&opts.cx);
-    record.seen.set(flow.store.epoch.get());
+    record.seen.set(flow.store.builds.get());
     let lazy = LazyBuild::new(source, builder(inherited, opts, record.flow_text));
     // Kept paragraphs release the previous frame's fragment target. Publish
     // the lines to the same flow box a freshly built paragraph would use.

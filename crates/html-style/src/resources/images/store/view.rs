@@ -2,7 +2,9 @@
 //! грузит, не декодирует и не меняет документ — неизвестное остаётся `Pending` до того,
 //! как оркестратор выполнит задания перед следующим снимком.
 
-use super::{ImageId, ImageState, ImageStore};
+use super::{ImageId, ImageState, ImageStore, Revision};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Только чтение: состояние запросов и ревизия хранилища на момент снимка.
 pub struct ImageReadView<'a> {
@@ -10,14 +12,52 @@ pub struct ImageReadView<'a> {
 }
 
 impl ImageStore {
+    /// Return whether the embedding frame must also poll the loader.
+    pub(crate) fn observe_changes(&mut self, generation: &Arc<AtomicU64>) -> bool {
+        self.observer = Some(generation.clone());
+        !self.watched.is_empty()
+    }
+
+    pub(super) fn changed(&mut self) {
+        self.revision += 1;
+        if let Some(observer) = &self.observer {
+            observer.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    /// Requeue files that changed, appeared or disappeared. Keep the last
+    /// result until the replacement arrives. Return the number queued.
+    pub fn revalidate(&mut self) -> usize {
+        let mut queued = Vec::new();
+        for &slot in &self.watched {
+            let cell = &mut self.slots[slot as usize];
+            let Some(entry) = cell.entry.as_mut() else {
+                continue;
+            };
+            let Some(seen) = &entry.content else { continue };
+            if *seen == Revision::Immutable
+                || self.services.loader.revision(&entry.request.url) == *seen
+            {
+                continue;
+            }
+            self.attempts += 1;
+            entry.attempt = self.attempts;
+            entry.content = None;
+            queued.push(ImageId {
+                slot,
+                generation: cell.generation,
+            });
+        }
+        for &id in &queued {
+            self.changed();
+            self.enqueue(id);
+        }
+        queued.len()
+    }
+
     /// Есть запросы, ещё не загруженные или не декодированные оркестратором.
     pub fn has_pending(&self) -> bool {
-        !self.queue.is_empty()
-            || self
-                .slots
-                .iter()
-                .filter_map(|slot| slot.entry.as_ref())
-                .any(|entry| matches!(entry.state, ImageState::Pending))
+        !self.pending.is_empty()
     }
 
     /// Согласованное чтение состояния на один проход.

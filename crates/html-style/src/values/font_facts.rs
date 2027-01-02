@@ -15,7 +15,6 @@ pub struct DocumentFonts {
     provider: RefCell<Option<Rc<dyn FontFactsProvider>>>,
     /// Провайдер по умолчанию, выбранный верхним документом при создании.
     default_provider: Rc<dyn FontFactsProvider>,
-    registry_generation: Cell<u64>,
     snapshot: RefCell<Option<FontRegistrySnapshot>>,
     /// Семейство документа: шрифт пустого `font-family` в замерах.
     family: RefCell<String>,
@@ -35,7 +34,6 @@ impl DocumentFonts {
             environment: Default::default(),
             provider: Default::default(),
             default_provider,
-            registry_generation: Default::default(),
             snapshot: Default::default(),
             family: Default::default(),
             installed: Default::default(),
@@ -47,9 +45,24 @@ impl DocumentFonts {
 }
 
 impl DocumentValues {
+    /// A rebuild reparses the author's registry. Two different stylesheets
+    /// can register the same number of faces, so counting from zero again
+    /// would admit records from the previous registry.
+    pub(super) fn continue_font_inputs(&self, previous: &Self) {
+        if !previous.font_faces.faces.borrow().is_empty()
+            || !previous.font_faces.aliases.borrow().is_empty()
+            || !previous.font_metric_faces.borrow().is_empty()
+            || !previous.font_alternates.borrow().is_empty()
+        {
+            self.font_facts
+                .inputs_generation
+                .set(previous.font_generation() + 1);
+        }
+    }
+
     /// Снимок переиспользуется до смены платформы, реестра или входов метрик.
     pub fn font_snapshot(&self) -> FontRegistrySnapshot {
-        let generation = self.font_generation() + self.font_facts.registry_generation.get();
+        let generation = self.font_generation();
         if let Some(snapshot) = self.font_facts.snapshot.borrow().as_ref()
             && snapshot.generation == generation
         {
@@ -73,9 +86,8 @@ impl DocumentValues {
 
     /// Мутация загрузчика публикует новую ревизию, не меняя старые снимки.
     pub fn font_registry_changed(&self) {
-        self.font_facts
-            .registry_generation
-            .set(self.font_facts.registry_generation.get() + 1);
+        // A new face can change ex/ch and line breaks even with the same provider.
+        self.font_inputs_changed();
     }
 
     pub fn reset_font_alternates(&self) {
@@ -102,6 +114,7 @@ impl DocumentValues {
     pub fn font_inputs_changed(&self) {
         let generation = &self.font_facts.inputs_generation;
         generation.set(generation.get() + 1);
+        self.readiness.notify_root();
     }
 
     /// Семейство документа для пустого `font-family` в замерах.
@@ -119,7 +132,10 @@ impl DocumentValues {
 
     /// Установленные семейства платформы этого документа.
     pub fn set_installed_fonts(&self, installed: Rc<HashSet<String>>) {
-        self.font_facts.installed.replace(installed);
+        let previous = self.font_facts.installed.replace(installed.clone());
+        if previous != installed {
+            self.font_registry_changed();
+        }
     }
 
     pub fn font_provider(&self) -> Rc<dyn FontFactsProvider> {
@@ -143,3 +159,26 @@ pub use face_memo::UsedFace;
 
 mod detached;
 pub use detached::Detached;
+
+#[cfg(test)]
+mod tests {
+    use super::{Detached, DocumentValues};
+    use std::rc::Rc;
+
+    #[test]
+    fn replacing_a_registry_with_the_same_number_of_faces_changes_generation() {
+        fn register(doc: &DocumentValues, name: &str) {
+            doc.font_faces
+                .aliases
+                .borrow_mut()
+                .insert("example".to_string(), name.to_string());
+            doc.font_registry_changed();
+        }
+
+        let doc = DocumentValues::detached(Default::default());
+        register(&doc, "First");
+        let next = DocumentValues::continuing(&doc, Default::default(), |_| Rc::new(Detached));
+        register(&next, "Second");
+        assert_ne!(doc.font_generation(), next.font_generation());
+    }
+}

@@ -73,7 +73,8 @@ impl Document {
         self.root_phases
             .called(crate::why::root::Work::UpdateRendering);
         self.retained.prepared.take();
-        let Some(key) = FrameKey::of(opts) else {
+        let ready = self.state.values.resources_unchanged();
+        let Some(key) = FrameKey::of(opts, &self.state) else {
             return;
         };
         let (w, h) = key.viewport;
@@ -93,7 +94,7 @@ impl Document {
                         let environment =
                             super::window_key::WindowKey::capture(bounds, window, cx, &self.state);
                         let epoch = record.begin(&self.reuse, window);
-                        let replay = match self.state.values.resources_unchanged() {
+                        let replay = match ready {
                             true if !self.state.scrolling.preparing() => {
                                 let slot = &self.retained;
                                 let candidate = record.inputs.as_ref().map_or_else(
@@ -113,7 +114,7 @@ impl Document {
                         if replay {
                             return;
                         }
-                        let mut builder = self.frame_builder(opts, &Some(key.clone()));
+                        let mut builder = self.frame_builder(opts, Some(&key), ready);
                         builder.phases = self.frame_attempt(opts, true);
                         let before = window.next_frame_callback_count();
                         let (tree, flow, layout_inputs) =
@@ -127,7 +128,10 @@ impl Document {
                         let checked = CheckedRoot::new(epoch, environment, window);
                         let scheduled = window.next_frame_callback_count().saturating_sub(before);
                         self.retained.prepared.replace(Some(Prepared {
-                            key: key.clone(),
+                            key: FrameKey {
+                                generation: builder.generation.get(),
+                                ..key.clone()
+                            },
                             phases: builder.phases.clone(),
                             counters: builder.counters.get(),
                             tree,
@@ -175,10 +179,13 @@ impl Document {
     pub(super) fn frame_builder(
         &self,
         opts: &crate::RenderOpts,
-        key: &Option<FrameKey>,
+        key: Option<&FrameKey>,
+        ready: bool,
     ) -> Builder {
+        let generation = self.state.values.layout_generation();
         Builder {
             state: self.state.clone(),
+            generation: Cell::new(generation),
             nodes: self.nodes.clone(),
             tree: self.tree,
             // The frame builds into this document: the host's empty one is never made.
@@ -189,15 +196,16 @@ impl Document {
             },
             store: self.reuse.clone(),
             counters: Cell::new(None),
-            layout_keys: key.is_some() && self.state.values.resources_unchanged(),
+            layout_keys: Cell::new(ready && key.is_some()),
             phases: Default::default(),
             work: self.root_phases.clone(),
-            relaid: crate::why::enabled()
-                .then(|| {
-                    let old = self.retained.recorded.borrow().upgrade()?;
-                    key.as_ref()?.changed(&old.key)
-                })
-                .flatten(),
+            relaid: if crate::why::enabled() {
+                let old = self.retained.recorded.borrow().upgrade();
+                key.zip(old.as_ref())
+                    .and_then(|(key, old)| key.changed(&old.key))
+            } else {
+                None
+            },
         }
     }
 }

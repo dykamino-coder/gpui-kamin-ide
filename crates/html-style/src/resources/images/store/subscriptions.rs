@@ -125,7 +125,9 @@ impl ImageStore {
         };
         cell.generation += 1;
         self.by_request.remove(&request);
+        self.pending.remove(&id.slot);
+        self.watched.remove(&id.slot);
         self.free.push(id.slot);
-        self.revision += 1;
+        self.changed();
     }
 }

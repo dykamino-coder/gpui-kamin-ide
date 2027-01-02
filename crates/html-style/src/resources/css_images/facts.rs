@@ -29,6 +29,15 @@ pub struct BackgroundImages {
 }
 
 impl BackgroundImages {
+    /// No CSS image facts depend on the store until a URL is read.
+    pub(crate) fn revision(&self) -> u64 {
+        if self.entries.is_empty() {
+            0
+        } else {
+            self.revision
+        }
+    }
+
     /// Синхронный барьер перед проходом стиля; ранее известные URL также обновляются.
     pub fn prepare(
         previous: &Rc<Self>,

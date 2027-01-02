@@ -3,6 +3,27 @@
 use crate::dom::{Children, Element};
 use crate::layout::cx::{BoxConstraints, LayoutCx};
 use crate::style::computed::BoxStyle;
+use crate::values::readiness::LayoutGeneration;
+
+impl super::Store {
+    /// This is the shared dependency of every record in the store, including
+    /// those kept without a flow key after a restyle. Local read sets can
+    /// reject more hits but cannot prove independence of this generation:
+    /// e.g. a CSS image can supply glyph colors before the image log starts.
+    /// Stamp before the first lookup. Requests discovered later in this build
+    /// must never promote untouched records to a newer generation.
+    pub fn begin_layout(&self, generation: LayoutGeneration) -> bool {
+        let Some(old) = self.generation.replace(Some(generation)) else {
+            return true;
+        };
+        if old == generation {
+            return true;
+        }
+        self.start_over();
+        self.contents.take();
+        false
+    }
+}
 
 /// Счётчики сборки, которые поддерево продвигает: ключи краски и якорей.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -57,7 +78,7 @@ pub(crate) struct FlowKey {
     pub(super) viewport: (f32, f32),
     pub(super) text: gpui::TextStyle,
     pub(super) normal_line_height: f32,
-    pub(super) fonts: u64,
+    pub(super) generation: LayoutGeneration,
 }
 
 /// The `html`/`body` boxes give the flow the same layout inputs. Their
@@ -90,7 +111,7 @@ impl FlowKey {
             && self.viewport.1 == other.viewport.1
             && self.text == other.text
             && self.normal_line_height == other.normal_line_height
-            && self.fonts == other.fonts
+            && self.generation == other.generation
     }
 
     /// The `html`/`body` boxes of this key were compared with those of the
@@ -146,5 +167,50 @@ impl FlowKey {
     /// Ширина потока: доступная ширина его блоков `width: auto`.
     pub(super) fn flow_width(&self) -> Option<f32> {
         self.constraints.key_widths().1
+    }
+}
+
+#[test]
+fn image_changes_reset_unproven_records_once_per_observed_generation() {
+    use crate::resources::images::{
+        fixtures::data_url, store::ImageRequest, tests_support::png_sized,
+    };
+    for batch in [1, 100] {
+        let store = super::Store::default();
+        let doc = crate::values::DocumentValues::detached(Default::default());
+        let jobs = {
+            let mut images = doc.images.borrow_mut();
+            for red in 0..100 {
+                let raw = data_url("image/png", &png_sized(4, 4, [red, 0, 0, 255]));
+                let (url, _) = images.resolve(&raw);
+                images.request(ImageRequest {
+                    url,
+                    options: Default::default(),
+                });
+            }
+            images.take_jobs()
+        };
+        assert_eq!(jobs.len(), 100);
+        assert!(store.begin_layout(doc.layout_generation()));
+        for group in jobs.chunks(batch) {
+            store.settled.set(true);
+            {
+                let mut images = doc.images.borrow_mut();
+                for job in group {
+                    let done = job.run(images.services());
+                    assert!(done.result.is_ok());
+                    assert!(images.apply_completed(done).is_some());
+                }
+            }
+            let inputs = doc.layout_generation();
+            assert!(!store.begin_layout(inputs));
+            assert!(!store.settled.get());
+            store.settled.set(true);
+            assert!(store.begin_layout(inputs));
+            assert!(store.settled.get());
+        }
+        doc.font_registry_changed();
+        assert!(!store.begin_layout(doc.layout_generation()));
+        assert!(!store.settled.get());
     }
 }

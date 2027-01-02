@@ -24,16 +24,15 @@ pub(crate) fn build_embedded(
     opts: &RenderOpts,
     prepare: impl FnOnce(Vec<crate::dom::Node>) -> Vec<crate::dom::Node>,
 ) -> Vec<AnyElement> {
-    opts.cx
-        .doc()
-        .values
-        .observe_child(embedded.state.values.clone());
     let nodes = prepare(embedded.nodes);
     let mut sub = opts.clone();
     sub.viewport = viewport;
     sub.cx.position.state = Default::default();
     sub.cx.deferred.context = Default::default();
     sub.cx.contracts.frame_depth += 1;
+    // Node ids and image revisions are local to a document. The parent's
+    // layout store cannot certify records built from the embedded inputs.
+    sub.cx.contracts.reuse = None;
     sub.cx.clamp.input = None;
     sub.cx.values.doc = crate::layout::cx::BuildDoc::of(embedded.state.clone());
     // Свой слой ICB на вложенный документ: его абсолюты без позиционированного
@@ -55,6 +54,12 @@ pub(crate) fn build_embedded(
         .build
         .blocks(&nodes, &sub.root_style(), &sub);
     kids.extend(icb_layer.finish());
+    // Subscribe after synchronous setup. Initial requests are inputs of
+    // this child, even when a layout probe is what first builds it.
+    opts.cx
+        .doc()
+        .values
+        .observe_child(embedded.state.values.clone());
     if let Some(limit) = embedded.state.values.traversal_limit() {
         kids.insert(0, gpui::div().child(limit.to_string()).into_any_element());
     }

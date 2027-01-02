@@ -30,7 +30,7 @@ pub use subscriptions::{ConsumerId, ImageChange, ImageUse};
 
 use super::types::{DecodeOptions, DecodedImage, ImageError, ImageMetadata};
 use crate::resources::loader::{Cancellation, ResourceUrl, Revision};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 use url::Url;
 
@@ -91,11 +91,17 @@ pub struct ImageStore {
     policy: ResourcePolicy,
     generation: u32,
     revision: u64,
+    /// A retained ancestor is also a consumer of this document's resources.
+    observer: Option<Arc<std::sync::atomic::AtomicU64>>,
     attempts: u64,
     slots: Vec<Slot>,
     free: Vec<u32>,
     by_request: HashMap<ImageRequest, ImageId>,
     queue: Vec<job::Queued>,
+    /// Live slots with queued or issued jobs, including refreshes of ready images.
+    pending: BTreeSet<u32>,
+    /// Potentially mutable slots. Immutable completions leave this set.
+    watched: BTreeSet<u32>,
     /// Ревизия, на которую списываются загрузки и точки; отмена — на поколение.
     budget: crate::budget::RevisionBudget,
     cancel: Cancellation,
@@ -121,11 +127,14 @@ impl ImageStore {
             policy,
             generation: 0,
             revision: 0,
+            observer: None,
             attempts: 0,
             slots: Vec::new(),
             free: Vec::new(),
             by_request: HashMap::new(),
             queue: Vec::new(),
+            pending: BTreeSet::new(),
+            watched: BTreeSet::new(),
             budget: crate::budget::RevisionBudget::standalone(),
             cancel: Cancellation::default(),
             diagnostics: Default::default(),
@@ -187,36 +196,8 @@ impl ImageStore {
         if allowed {
             self.enqueue(id);
         }
-        self.revision += 1;
+        self.changed();
         id
-    }
-
-    /// Перепроверить ревизии прочитанного: изменившийся, появившийся или исчезнувший файл
-    /// ставится заново, прежнее состояние держится до нового итога. Число поставленных.
-    pub fn revalidate(&mut self) -> usize {
-        let mut queued = Vec::new();
-        for (slot, cell) in self.slots.iter_mut().enumerate() {
-            let Some(entry) = cell.entry.as_mut() else {
-                continue;
-            };
-            let Some(seen) = &entry.content else { continue };
-            if *seen == Revision::Immutable
-                || self.services.loader.revision(&entry.request.url) == *seen
-            {
-                continue;
-            }
-            self.attempts += 1;
-            entry.attempt = self.attempts;
-            entry.content = None;
-            queued.push(ImageId {
-                slot: slot as u32,
-                generation: cell.generation,
-            });
-        }
-        for &id in &queued {
-            self.enqueue(id);
-        }
-        queued.len()
     }
 
     /// Обновление документа: все запросы и подписки отбрасываются, итоги прежнего
@@ -233,7 +214,9 @@ impl ImageStore {
         }
         self.by_request.clear();
         self.queue.clear();
-        self.revision += 1;
+        self.pending.clear();
+        self.watched.clear();
+        self.changed();
     }
 
     fn entry(&self, id: ImageId) -> Option<&Entry> {

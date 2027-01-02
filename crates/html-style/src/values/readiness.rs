@@ -4,31 +4,67 @@
 
 use super::DocumentValues;
 use std::cell::{Cell, RefCell};
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+mod embedding;
+
+/// Mutable inputs within one document tree. The tree and host constraints
+/// are checked separately by the owner of the retained result.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LayoutGeneration {
+    pub fonts: u64,
+    pub images: u64,
+    pub embedded: u64,
+    insets: [u32; 2],
+    dark: bool,
+    print: bool,
+    quirks: bool,
+}
 
 #[derive(Default)]
 pub(super) struct FrameState {
     deferred: Cell<bool>,
     children: RefCell<Vec<Rc<DocumentValues>>>,
+    watch: RefCell<Option<embedding::Watch>>,
+    embedded: Arc<AtomicU64>,
+    observer: RefCell<Weak<DocumentValues>>,
 }
 
 impl FrameState {
     pub(super) fn begin(&self) {
+        self.notify_root();
+        self.watch.take();
         self.deferred.set(false);
         self.children.borrow_mut().clear();
+    }
+
+    pub(super) fn notify_root(&self) {
+        if let Some(root) = self.observer.borrow().upgrade() {
+            root.readiness.embedded.fetch_add(1, Ordering::Relaxed);
+        }
     }
 }
 
 impl DocumentValues {
+    pub fn layout_generation(&self) -> LayoutGeneration {
+        let media = self.media.get();
+        LayoutGeneration {
+            fonts: self.font_generation(),
+            images: self.images.borrow().snapshot().revision(),
+            embedded: self.readiness.embedded.load(Ordering::Relaxed),
+            insets: self.viewport.unit_insets().map(f32::to_bits),
+            dark: media.dark,
+            print: media.print,
+            quirks: self.quirks.get(),
+        }
+    }
+
     /// Существующий проход потребовал следующую раскладку. Только наблюдение:
     /// вызов не планирует кадры и не меняет результат layout/paint.
     pub fn defer_frame(&self) {
         self.readiness.deferred.set(true);
-    }
-
-    /// Вложенный документ должен закончить работу вместе с внешним.
-    pub fn observe_child(&self, child: Rc<DocumentValues>) {
-        self.readiness.children.borrow_mut().push(child);
     }
 
     /// Вложенные документы текущего кадра (копия списка, без удержания borrow).
@@ -59,14 +95,24 @@ impl DocumentValues {
     /// вложенных документов не ждёт загрузки и не перезапрошена. Изменённая
     /// ревизия ставит картинку в очередь, как в начале кадра.
     pub fn resources_unchanged(&self) -> bool {
-        self.revalidate_images() == 0
-            && !self.images.borrow().has_pending()
-            && self
-                .readiness
-                .children
-                .borrow()
+        if !self.local_resources_unchanged() {
+            return false;
+        }
+        if let Some(watch) = self.readiness.watch.borrow().as_ref() {
+            return watch
+                .poll
                 .iter()
-                .all(|child| child.resources_unchanged())
+                .all(|child| child.local_resources_unchanged());
+        }
+        self.readiness
+            .children
+            .borrow()
+            .iter()
+            .all(|child| child.resources_unchanged())
+    }
+
+    fn local_resources_unchanged(&self) -> bool {
+        self.revalidate_images() == 0 && !self.images.borrow().has_pending()
     }
 
     pub fn frame_ready(&self) -> bool {
@@ -81,6 +127,9 @@ impl DocumentValues {
                 .all(|child| child.frame_ready())
     }
 }
+
+#[cfg(test)]
+mod tests;
 
 #[cfg(any(test, feature = "engine-test-support"))]
 pub mod inventory_cases {

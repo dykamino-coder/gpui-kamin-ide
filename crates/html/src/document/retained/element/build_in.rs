@@ -23,7 +23,7 @@ impl Retained {
         let id = if self.laid_out.is_none()
             && let Some(tree) = self.tree.as_mut()
         {
-            let keys = self.builder.layout_keys;
+            let keys = self.builder.layout_keys.get();
             let (id, inputs) = window.record_layout_inputs(|window| {
                 window.with_layout_keys(keys, |window| tree.request_layout(window, cx))
             });

@@ -138,6 +138,7 @@ impl DocumentValues {
     ) -> Rc<Self> {
         let next = Self::with_initial(media, fonts, previous.initial_styles.clone());
         next.images.replace(previous.images.borrow().continuing());
+        next.continue_font_inputs(previous);
         next.element_states.continuing(&previous.element_states);
         next
     }

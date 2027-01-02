@@ -6,6 +6,11 @@ pub(super) fn painted_rects(cx: &mut gpui::VisualTestContext, color: u32) -> Vec
     for _ in 0..3 {
         super::tests::frame(cx);
     }
+    current_rects(cx, color)
+}
+
+/// Read the frame under test without giving the document another draw.
+pub(super) fn current_rects(cx: &mut gpui::VisualTestContext, color: u32) -> Vec<[f32; 4]> {
     cx.update(|window, _| {
         let scale = window.scale_factor();
         window

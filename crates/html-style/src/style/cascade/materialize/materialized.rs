@@ -6,11 +6,12 @@ use crate::style::publication::Published;
 use crate::values::ValueCx;
 use std::rc::Rc;
 
-pub(super) type Inputs = (u64, [u32; 2]);
+type Viewport = ([u32; 2], [u32; 2]);
+pub(super) type Inputs = (u64, Viewport);
 
 /// The inputs a materialized style was computed under: the font generation,
 /// and the viewport size only if its values read it (`viewport_reads`).
-pub(super) type Stored = (u64, Option<[u32; 2]>);
+pub(super) type Stored = (u64, Option<Viewport>);
 
 /// What a computation under `generation` keeps of it.
 pub(super) fn stored(generation: Inputs, read_viewport: bool) -> Stored {
@@ -20,7 +21,10 @@ pub(super) fn stored(generation: Inputs, read_viewport: bool) -> Stored {
 pub(super) fn inputs(vcx: ValueCx<'_>) -> Inputs {
     (
         vcx.doc.font_generation(),
-        [vcx.viewport.0.to_bits(), vcx.viewport.1.to_bits()],
+        (
+            [vcx.viewport.0.to_bits(), vcx.viewport.1.to_bits()],
+            vcx.doc.viewport.unit_insets().map(f32::to_bits),
+        ),
     )
 }
 

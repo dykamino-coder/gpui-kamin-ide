@@ -8,8 +8,7 @@
 
 use crate::document::retained::box_repaint_tests::{frames, quads};
 use crate::document::retained::reuse_tests::{settled, settled_drawn, update};
-use crate::document::retained::tests::{View, frame, open, open_drawn};
-use crate::dom::Node;
+use crate::document::retained::tests::{View, frame, open, open_drawn, rects};
 use gpui::{TestAppContext, VisualTestContext, px, size};
 
 const WORDS: &str = "lorem ipsum dolor sit amet consectetur adipiscing elit sed do ";
@@ -149,30 +148,6 @@ mod columns;
 mod culled;
 #[path = "offscreen_tests/decorated.rs"]
 mod decorated;
-
-/// The path of the element with `id` in `nodes`.
-fn path_of(nodes: &[Node], id: &str) -> Option<Vec<usize>> {
-    nodes.iter().enumerate().find_map(|(i, n)| {
-        let Node::Element(e) = n else { return None };
-        if e.attr("id") == Some(id) {
-            return Some(vec![i]);
-        }
-        let mut p = path_of(&e.children, id)?;
-        p.insert(0, i);
-        Some(p)
-    })
-}
-
-fn rects(
-    view: &gpui::Entity<View>,
-    cx: &mut VisualTestContext,
-    id: &str,
-) -> Option<Vec<gpui::Bounds<gpui::Pixels>>> {
-    cx.update(|_, cx| {
-        let doc = &view.read(cx).doc;
-        doc.inline_rects(&path_of(doc.nodes(), id)?)
-    })
-}
 
 #[gpui::test]
 fn the_fragments_of_a_wrapped_box_are_its_lines_and_hold_through_a_waiting_edit(

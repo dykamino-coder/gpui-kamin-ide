@@ -49,6 +49,7 @@ impl OwnKey {
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct DocInputs {
     pub(super) fonts: u64,
+    images: u64,
     scheme: Scheme,
     root: [u32; 2],
 }
@@ -57,6 +58,7 @@ pub(super) fn doc_inputs(vcx: ValueCx<'_>) -> DocInputs {
     let root = vcx.doc.root.borrow();
     DocInputs {
         fonts: vcx.doc.font_generation(),
+        images: vcx.doc.background_images.borrow().revision(),
         scheme: vcx.scheme,
         root: [root.font_px.to_bits(), root.line_px.to_bits()],
     }
