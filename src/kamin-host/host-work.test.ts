@@ -6,7 +6,7 @@ import { exthostMethods } from "./exthost-bridge/parent-methods.js"
 import { listDocs, onDocClose, openFromDisk } from "./services/documents.js"
 import { getActiveEditor, setActiveEditor } from "./services/editors.js"
 import { buildServiceMethods, type Handler } from "./services/index.js"
-import { deleteSession, initSessions, newNoFolderSession } from "./services/sessions.js"
+import { deleteSession, initSessions, listSessions, newNoFolderSession } from "./services/sessions.js"
 import { testDirectories } from "./test-directories.js"
 
 const tmp = testDirectories()
@@ -117,8 +117,12 @@ it("keeps broadcasts and legacy replies but bounds opt-in session replies", () =
   expect(broadcast).toHaveBeenCalledTimes(20)
   expect(bytes).toBe(891)
   expect(pin(id, true, "ack")).toBe(true)
-  expect(pin(id, false)).toEqual(broadcast.mock.calls.at(-1)?.[1])
-  expect(save(id, {})).toEqual(broadcast.mock.calls.at(-1)?.[1])
+  expect(pin(id, false)).toEqual(listSessions())
+  expect(save(id, {})).toEqual(listSessions())
+  expect(broadcast.mock.calls.at(-1)?.[1]).toMatchObject({ delta: { id, row: { pinned: false } } })
+  expect(handler(methods, "kamin:sessions:rename")(id, "new", "ack")).toBe(true)
+  expect(handler(methods, "kamin:sessions:setColor")(id, null, "ack")).toBe(true)
+  expect(handler(methods, "kamin:sessions:reorder")(id, null, "ack")).toBe(true)
   deleteSession(id)
   const error = vi.spyOn(console, "error").mockImplementation(() => undefined)
   expect(() => save(id, {}, "ack")).toThrow()

@@ -1,8 +1,4 @@
-// Parent side of the ext-host split. Forks the child (`--role=exthost`),
-// supervises it (a native crash → unexpected exit → respawn), serves the
-// host-service RPC the child needs, and pushes mirror deltas. Exposes `invoke`
-// so the renderer-facing method table routes calls into the child, plus a
-// `ready` promise the boot sequence waits on.
+//! Запуск процесса расширений, передача событий и восстановление после сбоя.
 import { type ChildProcess, fork } from "node:child_process"
 import type { FileQuery } from "../../exthost/host-services.js"
 import { createHostIncidentLogs } from "../incident-log.js"
@@ -137,6 +133,9 @@ export function forkExtHost(deps: ParentDeps): ExtHostHandle & { flushStorage():
       if (channel === HOST_BROADCAST) {
         const b = payload as { channel: string; payload: unknown }
         if (deps.broadcast(b.channel, b.payload) === false && b.channel === "kamin:webview:post") ep.emit(HOST_WEBVIEW_REJECTED, b.payload)
+      } else if (channel === MIRROR_SESSIONS && endpoint === ep) {
+        ep.emit(MIRROR_SESSIONS, deps.sessions.list())
+        ep.emit(MIRROR_SESSIONS_ACTIVE, deps.sessions.getActive())
       } else if (channel === CHILD_WATCHES && endpoint === ep) {
         watchFor(payload as boolean)
       } else if (channel === CHILD_DRAINING && disposed && endpoint === ep) {
@@ -241,7 +240,7 @@ export function forkExtHost(deps: ParentDeps): ExtHostHandle & { flushStorage():
 
   // Mirror subscriptions wired once; they push to whichever child is current.
   deps.workspace.onChange((p) => { pushMirror(MIRROR_WORKSPACE, p) })
-  deps.sessions.onChange((s) => { pushMirror(MIRROR_SESSIONS, s) })
+  deps.sessions.onChange((_s, frame) => { pushMirror(MIRROR_SESSIONS, frame) })
   deps.sessions.onActiveChange((s) => { pushMirror(MIRROR_SESSIONS_ACTIVE, s) })
 
   spawn()
