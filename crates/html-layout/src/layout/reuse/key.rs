@@ -172,21 +172,45 @@ impl FlowKey {
 
 #[test]
 fn image_changes_reset_unproven_records_once_per_observed_generation() {
-    let store = super::Store::default();
-    let doc = crate::values::DocumentValues::detached(Default::default());
-    let mut inputs = doc.layout_generation();
-    assert!(store.begin_layout(inputs));
-    // One hundred completions seen separately, then one batch of a hundred.
-    for count in std::iter::repeat_n(1, 100).chain([100]) {
-        store.settled.set(true);
-        inputs.images += count;
-        assert!(!store.begin_layout(inputs));
+    use crate::resources::images::{
+        fixtures::data_url, store::ImageRequest, tests_support::png_sized,
+    };
+    for batch in [1, 100] {
+        let store = super::Store::default();
+        let doc = crate::values::DocumentValues::detached(Default::default());
+        let jobs = {
+            let mut images = doc.images.borrow_mut();
+            for red in 0..100 {
+                let raw = data_url("image/png", &png_sized(4, 4, [red, 0, 0, 255]));
+                let (url, _) = images.resolve(&raw);
+                images.request(ImageRequest {
+                    url,
+                    options: Default::default(),
+                });
+            }
+            images.take_jobs()
+        };
+        assert_eq!(jobs.len(), 100);
+        assert!(store.begin_layout(doc.layout_generation()));
+        for group in jobs.chunks(batch) {
+            store.settled.set(true);
+            {
+                let mut images = doc.images.borrow_mut();
+                for job in group {
+                    let done = job.run(images.services());
+                    assert!(done.result.is_ok());
+                    assert!(images.apply_completed(done).is_some());
+                }
+            }
+            let inputs = doc.layout_generation();
+            assert!(!store.begin_layout(inputs));
+            assert!(!store.settled.get());
+            store.settled.set(true);
+            assert!(store.begin_layout(inputs));
+            assert!(store.settled.get());
+        }
+        doc.font_registry_changed();
+        assert!(!store.begin_layout(doc.layout_generation()));
         assert!(!store.settled.get());
-        store.settled.set(true);
-        assert!(store.begin_layout(inputs));
-        assert!(store.settled.get());
     }
-    inputs.fonts += 1;
-    assert!(!store.begin_layout(inputs));
-    assert!(!store.settled.get());
 }
