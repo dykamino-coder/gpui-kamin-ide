@@ -2923,7 +2923,9 @@ impl Drop for DirectXRenderer {
 
 #[inline]
 fn get_comp_device(dxgi_device: &IDXGIDevice) -> Result<IDCompositionDevice> {
-    Ok(unsafe { DCompositionCreateDevice(dxgi_device)? })
+    // KaminIDE patch: the newer device also takes surfaces of another graphics
+    // device, see `Composition`.
+    Ok(unsafe { DCompositionCreateDevice2(dxgi_device)? })
 }
 
 fn create_swap_chain_for_composition(
