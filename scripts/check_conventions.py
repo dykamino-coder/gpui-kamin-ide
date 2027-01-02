@@ -3,8 +3,7 @@
 Usage: python scripts/check_conventions.py [base=origin/main] [--head HEAD]
 Checks committed trees, using their merge base (the same range as CI).
 Clippy owns environment access, debug macros and console output checks.
-Engine paths are English only: an added line with Cyrillic there is an error
-(the engine moves to its own public repository); existing lines are not checked.
+Engine paths are English only for public extraction. Check added lines only.
 """
 
 import argparse
@@ -107,16 +106,19 @@ PARTIAL_FALLBACK = re.compile(
     r"partial_cmp\s*\((?:[^()]|\([^()]*\))*\)\s*\.unwrap_or(?:_else|_default)?\s*\("
 )
 
+SHARED_ROOTS = ("extensions/claude-bridge/workspace/src/", "extensions/claude-bridge/packages/")
 BRIDGE_ROOTS = tuple(f"extensions/claude-bridge/{part}/src/"
-                     for part in ("server", "extension", "webview"))
+                     for part in ("server", "extension", "webview")) + SHARED_ROOTS
 TS_EXCLUDED_DIRS = {"test", "tests", "__tests__", "__mocks__", "fixtures",
                     "__fixtures__", "test-fixtures", "generated", "__generated__"}
+SHARED_EXCLUDED_DIRS = TS_EXCLUDED_DIRS | {"examples", "test-support", "dist", "node_modules"}
 
 
 def production_ts(path, source):
     """Handwritten Bridge sources; declaration files count like other TS."""
+    excluded = SHARED_EXCLUDED_DIRS if path.startswith(SHARED_ROOTS) else TS_EXCLUDED_DIRS
     return (path.startswith(BRIDGE_ROOTS) and path.endswith((".ts", ".tsx"))
-            and not TS_EXCLUDED_DIRS.intersection(Path(path).parts)
+            and not excluded.intersection(Path(path).parts)
             and not re.search(r"\.(?:test|spec|test-support|generated|gen)\.tsx?$", path)
             and not re.search(r"^\s*(?://|/\*|\*)\s*(?:@generated\b|Code generated\b|DO NOT EDIT\b)",
                               "\n".join(source.splitlines()[:10]), re.MULTILINE))
@@ -147,7 +149,6 @@ def bridge_size_debt(base, head):
                 yield ("5 file over 250 lines (grew)", path, f"{old_size} -> {size}")
     if reader.returncode:
         raise subprocess.CalledProcessError(reader.returncode, reader.args)
-
 
 
 def windows(src):
