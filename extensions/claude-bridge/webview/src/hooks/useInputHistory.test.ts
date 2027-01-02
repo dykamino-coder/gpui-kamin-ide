@@ -60,3 +60,27 @@ it('forgets history and navigation drafts only for closed tabs', () => {
   expect(h.navigate('closed', 'up', '')).toBeNull()
   expect(h.navigate('open', 'up', '')).toBe('keep')
 })
+
+it('brings the words of the person without the file context and the uploads of then', () => {
+  const h = useInputHistory([])
+  const context = '\n\n```json editor-context\n{"openedFile":"C:/Example/a.ts"}\n```'
+  h.seedFromEntries('t', [user('look' + context), user(context.trim()),
+    user('and this' + context + '\nC:/Example/photo.png'),
+    user('with a file\nC:/Example/b.txt', { attachmentKinds: ['file'] })])
+  expect(h.navigate('t', 'up', '')).toBe('with a file')
+  expect(h.navigate('t', 'up', 'with a file')).toBe('and this')
+  expect(h.navigate('t', 'up', 'and this')).toBe('look')
+  expect(h.navigate('t', 'up', 'look')).toBeNull()
+})
+
+it('keeps the changes of every brought message until something is sent', () => {
+  const h = useInputHistory([])
+  for (const s of ['first', 'second']) h.push('t', s)
+  expect(h.navigate('t', 'up', 'my draft')).toBe('second')
+  expect(h.navigate('t', 'up', 'second, better')).toBe('first')
+  expect(h.navigate('t', 'down', 'first')).toBe('second, better')
+  expect(h.navigate('t', 'down', 'second, better')).toBe('my draft')
+  h.push('t', 'third')
+  expect(h.navigate('t', 'up', '')).toBe('third')
+  expect(h.navigate('t', 'up', 'third')).toBe('second')
+})

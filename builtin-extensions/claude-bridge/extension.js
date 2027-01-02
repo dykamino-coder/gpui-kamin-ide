@@ -2163,6 +2163,10 @@ var init_todo_list = __esm({
 function hasCliXmlTags(text8) {
   return OPENING.test(text8) && !text8.replace(ELEMENT, "").trim();
 }
+function withoutFiles(text8, files3 = 0) {
+  for (; files3 > 0 && text8; files3--) text8 = text8.slice(0, Math.max(0, text8.lastIndexOf("\n"))).trimEnd();
+  return text8;
+}
 function inputPrompts(entries4, earlier, end = entries4.length) {
   const history = earlier?.texts.slice() ?? [];
   let count = history.length;
@@ -2194,8 +2198,9 @@ function inputPrompts(entries4, earlier, end = entries4.length) {
       continue;
     }
     if (hasCliXmlTags(clean) || isSyntheticUserText(clean) || /<file-history-snapshot[\s>]/i.test(clean) || clean.startsWith("[Request interrupted") || clean.startsWith("Unknown command:") || clean.startsWith("Base directory for this skill:")) continue;
-    if (count && history[(count - 1) % PROMPT_LIMIT] === clean) continue;
-    history[count++ % PROMPT_LIMIT] = clean;
+    const words = withoutFiles(clean, entry.attachmentKinds?.length);
+    if (!words || count && history[(count - 1) % PROMPT_LIMIT] === words) continue;
+    history[count++ % PROMPT_LIMIT] = words;
   }
   const head3 = count > PROMPT_LIMIT ? count % PROMPT_LIMIT : 0;
   return { texts: head3 ? history.slice(head3).concat(history.slice(0, head3)) : history, commandBody };
