@@ -1,5 +1,8 @@
+//! Черновик хука, пробный запуск и запись в пределах одного открытия формы.
+import { Modal } from '../../ui/Modal'
+import { useDialogSave } from '../../ui/useDialogSave'
 import type { JSX } from 'preact'
-import { useState } from 'preact/hooks'
+import { useRef, useState } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
 import { FormSelect } from './FormSelect'
 import { Switch } from '../../ui/Switch'
@@ -76,15 +79,20 @@ export function HookEditor({ initial, onSave, onCancel }: Props): JSX.Element {
     return h
   }
 
-  async function handleSave(): Promise<void> {
-    try {
-      const original = initial?.index && { event: initial.event, matcher: initial.matcher, handler: initial.handler }
-      const r = await ownErrors(bridge).hooksSave({ event, matcher: matcher || undefined, handler: buildHandler(), index: initial?.index, original })
-      if (r?.ok) onSave()
-      else showToast({ type: 'error', title: 'Save failed', message: r?.error ?? 'unknown', duration: 5000 })
-    } catch (err) {
-      showToast({ type: 'error', title: 'Invalid hook', message: errorText(err), duration: 5000 })
-    }
+  const fields = [event, matcher, type, command, prompt, url, shell, host, timeout, ifCond,
+    execForm, argsText, asyncHook, asyncRewake, mcpServer, mcpTool, mcpInput]
+  const originalFields = useRef(fields)
+  const dirty = fields.some((value, index) => value !== originalFields.current[index])
+  const { submit, saving, error } = useDialogSave()
+
+  function handleSave(): Promise<void> {
+    const original = initial?.index && { event: initial.event, matcher: initial.matcher, handler: initial.handler }
+    return submit(() => ownErrors(bridge).hooksSave({
+      event, matcher: matcher || undefined, handler: buildHandler(), index: initial?.index, original,
+    }), r => {
+      if (!r?.ok) throw new Error(r?.error || 'Save failed')
+      onSave()
+    })
   }
 
   function handleTest(): void {
@@ -92,7 +100,7 @@ export function HookEditor({ initial, onSave, onCancel }: Props): JSX.Element {
       buildHandler()
       setShowTestRunner(true)
     } catch (err) {
-      showToast({ type: 'error', title: 'Invalid hook', message: errorText(err), duration: 5000 })
+      showToast({ type: 'error', title: 'Invalid hook', message: errorText(err) })
     }
   }
 
@@ -100,21 +108,15 @@ export function HookEditor({ initial, onSave, onCancel }: Props): JSX.Element {
   const rowStyle = `margin-bottom:var(--space-3)`
 
   return (
-    <div style="
-      position:fixed;inset:0;background:var(--overlay-modal);
-      display:flex;align-items:center;justify-content:center;z-index:var(--z-modal);
-    " onClick={onCancel}>
-      <div
-        onClick={(e) => e.stopPropagation()}
-        style="
-          background:var(--bg-raised);border-radius:var(--radius-lg);
-          padding:var(--space-5);box-sizing:border-box;width:min(560px,96vw);min-width:0;max-height:85vh;
-          overflow-y:auto;box-shadow:var(--shadow-lg);
-        "
-      >
-        <h2 style="margin:0 0 var(--space-4);font-size:var(--fs-xl);color:var(--text-primary)">
-          {initial?.index ? 'Edit hook' : 'New hook'}
-        </h2>
+    <>
+      <Modal title={initial?.index ? 'Edit hook' : 'New hook'} size="editor" showClose={false}
+        onClose={onCancel} dirty={dirty} busy={saving}
+        footer={<>
+          {error && <span role="alert">{error}</span>}
+          <Button variant="ghost" onClick={onCancel} disabled={saving}>Cancel</Button>
+          <Button variant="secondary" icon="fa-flask" onClick={handleTest} disabled={saving}>Test…</Button>
+          <Button variant="primary" onClick={handleSave} disabled={saving}>{saving ? 'Saving…' : 'Save'}</Button>
+        </>}>
 
         <div style={rowStyle}>
           <FormSelect label="Event"
@@ -229,12 +231,7 @@ export function HookEditor({ initial, onSave, onCancel }: Props): JSX.Element {
           </Field>
         </div>
 
-        <div style="display:flex;flex-wrap:wrap;gap:var(--space-2);justify-content:flex-end;margin-top:var(--space-4)">
-          <Button variant="ghost" onClick={onCancel}>Cancel</Button>
-          <Button variant="secondary" icon="fa-flask" onClick={handleTest}>Test…</Button>
-          <Button variant="primary" onClick={handleSave}>Save</Button>
-        </div>
-      </div>
+      </Modal>
       {showTestRunner && (
         <HookTestRunner
           asModal
@@ -244,6 +241,6 @@ export function HookEditor({ initial, onSave, onCancel }: Props): JSX.Element {
           onClose={() => setShowTestRunner(false)}
         />
       )}
-    </div>
+    </>
   )
 }

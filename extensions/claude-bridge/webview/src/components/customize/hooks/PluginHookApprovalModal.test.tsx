@@ -76,6 +76,21 @@ function tab(shiftKey = false) {
   expect(event.defaultPrevented).toBe(true)
 }
 
+it('keeps a changed selection on outside click and serializes approval before repaint', async () => {
+  await pending([approval('first')])
+  const box = dialog().querySelector<HTMLInputElement>('input[type=checkbox]')!
+  act(() => box.click())
+  act(() => dialog().parentElement!.click())
+  const keep = [...container.querySelectorAll('button')].find(b => b.textContent === 'Keep editing')!
+  expect(document.activeElement).toBe(keep)
+  act(() => keep.click())
+  expect(box.checked).toBe(true)
+  const allow = [...dialog().querySelectorAll('button')].find(b => b.textContent === 'Allow 1 command')!
+  await act(async () => { allow.click(); allow.click() })
+  await settle()
+  expect(save).toHaveBeenCalledOnce()
+})
+
 it('focuses mount-time pending approvals as soon as the dialog is committed', async () => {
   // No time passes: a focus put off to the next frame would come too late.
   await act(async () => { resolvePending([approval('first')]); await vi.advanceTimersByTimeAsync(0) })

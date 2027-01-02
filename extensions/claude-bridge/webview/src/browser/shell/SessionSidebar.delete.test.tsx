@@ -3,6 +3,7 @@ import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SessionSidebar } from './SessionSidebar'
+import { CommandPalette } from './CommandPalette'
 import { savedSessionsSignal } from '../../signals/saved-sessions'
 import { tabs, activeTabId } from '../../signals/tabs'
 import { shellState } from './state'
@@ -70,6 +71,29 @@ it('shows the newest past chats of a project, and the older ones on request', as
 })
 
 describe('SessionSidebar saved conversation deletion', () => {
+  it.each([[3, 0, 1], [3, 1, 2], [3, 2, 1], [1, 0, -1]])(
+    'holds focus across shortcuts and deletion of row %i/%i', async (count, index, next) => {
+      savedSessionsSignal.value = Array.from({ length: count }, (_, i) => saved(String(i), 'Chat ' + i))
+      ;(window as any).kaminBridge = { removeSavedSession: vi.fn() }
+      await act(() => render(<><CommandPalette commands={[]} /><SessionSidebar /></>, root))
+      const outside = root.querySelector<HTMLElement>('.ws-project-header')!
+      const neighbour = root.querySelectorAll('.ws-session-open')[next]
+      act(() => root.querySelectorAll<HTMLButtonElement>('.ws-row-delete')[index].click())
+      const [cancel, confirm] = root.querySelectorAll<HTMLButtonElement>('[role=dialog] button')
+      outside.focus()
+      expect(document.activeElement).toBe(cancel)
+      act(() => { cancel.dispatchEvent(new KeyboardEvent('keydown', { key: 'p', ctrlKey: true, shiftKey: true, bubbles: true })) })
+      expect(root.querySelectorAll('[role=dialog]')).toHaveLength(1)
+      for (let i = 0; i < 20; i++) {
+        for (const shiftKey of [true, false]) {
+          document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey, bubbles: true }))
+          expect(document.activeElement).toBe(shiftKey ? confirm : cancel)
+        }
+      }
+      await act(async () => confirm.click())
+      expect(document.activeElement).toBe(neighbour ?? root.querySelector('.ws-section-label'))
+    },
+  )
   it.each(['claude', 'codex', 'antigravity'] as const)(
     '%s: confirms and deletes saved conversation via session:delete-data',
     async (engine) => {
@@ -104,12 +128,14 @@ describe('SessionSidebar saved conversation deletion', () => {
       expect(dialog?.textContent).toContain(`Saved ${engine} chat`)
       const cancelBtn = Array.from(dialog!.querySelectorAll('button')).find((b) => b.textContent === 'Cancel')!
       expect(document.activeElement).toBe(cancelBtn)
+      expect(deleteBtn!.hasAttribute('data-delete-opener')).toBe(true)
       await act(() => {
         dialog!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
         document.dispatchEvent(new KeyboardEvent('keyup', { key: 'Escape', bubbles: true }))
       })
       expect(root.querySelector('[role="dialog"]')).toBeNull()
       expect(document.activeElement).toBe(deleteBtn)
+      expect(deleteBtn!.hasAttribute('data-delete-opener')).toBe(false)
       expect(deleteSessionData).not.toHaveBeenCalled()
 
       // Confirming Delete calls bridge.deleteSessionData (session:delete-data) and removeSavedSession.
@@ -120,6 +146,7 @@ describe('SessionSidebar saved conversation deletion', () => {
         (b) => b.textContent === 'Delete',
       )!
       await act(async () => {
+        confirmBtn.click()
         confirmBtn.click()
         await Promise.resolve()
         await Promise.resolve()

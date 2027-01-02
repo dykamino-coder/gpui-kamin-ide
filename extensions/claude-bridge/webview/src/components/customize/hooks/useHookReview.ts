@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { tellDialog, useProgramQuestion } from '../../../lib/program-question'
 import { type PendingApproval, hookSet, versionOf, hookOwner, useHookApprovalQueue, waitingHooks } from './hook-approval-queue'
 import { useBridge } from '../../../hooks/useBridge'
@@ -13,6 +13,7 @@ import { errorText, ownErrors } from '../../../lib/own-errors'
 export function useHookReview(requestedOnly: boolean, initial?: PendingApproval) {
   const bridge = useBridge()
   const { queue, setQueue, reread, known, decideLater } = useHookApprovalQueue(requestedOnly, initial)
+  const submitting = useRef(new Set<string>())
   const [savingId, setSavingId] = useState<string | null>(null)
   const [verify, setVerify] = useState(false)
   const [checking, setChecking] = useState(false)
@@ -53,9 +54,13 @@ export function useHookReview(requestedOnly: boolean, initial?: PendingApproval)
   }
 
   async function save(hashes: string[], failure: string): Promise<void> {
-    if (!pending || saving || verify || checking) return
+    if (!pending || submitting.current.has(pending.pluginId) || saving || verify || checking) return
     const { pluginId } = pending
-    const saved = () => setSavingId(id => (id === pluginId ? null : id))
+    submitting.current.add(pluginId)
+    const saved = () => {
+      submitting.current.delete(pluginId)
+      setSavingId(id => (id === pluginId ? null : id))
+    }
     setSavingId(pluginId)
     try {
       const answer = ownErrors(bridge).hooksSetPluginApproval(pluginId, hashes, { ...versionOf(pending), ...(initial && { program: true }) })
