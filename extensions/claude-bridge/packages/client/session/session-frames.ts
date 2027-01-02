@@ -85,6 +85,7 @@ function handleFrame(frame: ServerFrame, s: FrameTarget): void {
     if (frame.type === 'session:created') {
       core.confirmed()
       core.reattached()
+      s.history.started()
     } else if (restart) {
       s.replies.restarted()
       if (frame.historyKept !== true) s.history.reset()
