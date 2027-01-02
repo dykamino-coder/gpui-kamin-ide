@@ -1,11 +1,17 @@
 //! Одна сводка для строки файла, подсказки и отправки. Разделители не входят в выделение.
 import type { FilePanelSelection } from '@kamin/bridge-contracts/file-panel-state'
 
+/** The host's mark at the end of a text longer than it passes on. */
+const CUT = '\n… [truncated]'
+
 export function describeSelection(sel: FilePanelSelection) {
   const { startLine, endLine, ranges } = sel
   const span = startLine === endLine ? `L${startLine}` : `L${startLine}-L${endLine}`
   const height = endLine - startLine + 1
-  if (!ranges?.length) return { label: span, lines: height, chars: sel.text.length, truncated: false }
+  if (!ranges?.length) {
+    const truncated = sel.text.endsWith(CUT)
+    return { label: span, lines: height, chars: sel.text.length - (truncated ? CUT.length : 0), truncated }
+  }
 
   let lines = 0, chars = 0, last = 0
   for (const [line, , end, until, length] of ranges) {

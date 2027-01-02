@@ -45,16 +45,25 @@ interface OwnedTranscript {
   ino: number
 }
 
+interface Listing {
+  found: Map<string, OwnedTranscript>
+  /** Folders and files of the token that could not be read: the list is not whole. */
+  unread: number
+}
+
+const gone = (error: unknown): boolean => (error as NodeJS.ErrnoException).code === 'ENOENT'
+
 /** Every JSONL the token owns → conversationId, byte size, and absolute path.
  *  Scans `projects/` directly (not the settingsDirs, which get reaped) so orphaned
  *  transcripts still surface. Deduped by conversationId. */
-async function listTokenTranscripts(tokenId: string): Promise<Map<string, OwnedTranscript>> {
+async function listTokenTranscripts(tokenId: string): Promise<Listing> {
   const out = new Map<string, OwnedTranscript>()
+  let unread = 0
   let dirs: fs.Dirent[]
   try {
     dirs = await fsp.readdir(PROJECTS_DIR, { withFileTypes: true })
-  } catch {
-    return out
+  } catch (error) {
+    return { found: out, unread: gone(error) ? 0 : 1 }
   }
   const owner = await projectOwner(SESSIONS_BASE, tokenId)
   for (const d of dirs) {
@@ -63,7 +72,8 @@ async function listTokenTranscripts(tokenId: string): Promise<Map<string, OwnedT
     let files: string[]
     try {
       files = await fsp.readdir(slugDir)
-    } catch {
+    } catch (error) {
+      if (!gone(error)) unread++
       continue
     }
     for (const f of files) {
@@ -74,12 +84,13 @@ async function listTokenTranscripts(tokenId: string): Promise<Map<string, OwnedT
       try {
         const st = await fsp.lstat(filePath)
         if (st.isFile()) out.set(conversationId, { size: st.size, filePath, dev: st.dev, ino: st.ino })
-      } catch {
-        /* vanished between readdir and stat */
+      } catch (error) {
+        // Vanished between readdir and stat: nothing is left to export.
+        if (!gone(error)) unread++
       }
     }
   }
-  return out
+  return { found: out, unread }
 }
 
 // Short-TTL cache of the (now `projects/`-wide) enumeration: the range endpoint
@@ -88,26 +99,27 @@ async function listTokenTranscripts(tokenId: string): Promise<Map<string, OwnedT
 // export runs but long enough to serve a file's batches from one scan; the set
 // doesn't change mid-export.
 const LIST_TTL_MS = 10_000
-const listCache = new Map<string, { at: number; map: Map<string, OwnedTranscript> }>()
+const listCache = new Map<string, { at: number; listing: Listing }>()
 
-async function listTokenTranscriptsCached(tokenId: string): Promise<Map<string, OwnedTranscript>> {
+async function listTokenTranscriptsCached(tokenId: string): Promise<Listing> {
   const now = Date.now()
   const hit = listCache.get(tokenId)
-  if (hit && now - hit.at < LIST_TTL_MS) return hit.map
-  const map = await listTokenTranscripts(tokenId)
-  keepLatest(listCache, tokenId, { at: now, map }, 50)
-  return map
+  if (hit && now - hit.at < LIST_TTL_MS) return hit.listing
+  const listing = await listTokenTranscripts(tokenId)
+  keepLatest(listCache, tokenId, { at: now, listing }, 50)
+  return listing
 }
 
 export function registerTranscriptExportRoutes(api: Hono): void {
   // GET /api/dashboard/transcripts — list every transcript the caller's token
-  // owns, so the client can loop over them. `{ conversationId, size }` only.
+  // owns, so the client can loop over them: `{ conversationId, size }` of each, and `unread` when
+  // some of them could not be listed.
   api.get('/api/dashboard/transcripts', async (c) => {
     const tokenId = await callerTokenId(c)
     if (!tokenId) return c.json({ error: 'Authentication required' }, 401)
-    const map = await listTokenTranscriptsCached(tokenId)
-    const transcripts = [...map.entries()].map(([conversationId, v]) => ({ conversationId, size: v.size }))
-    return c.json({ transcripts })
+    const { found, unread } = await listTokenTranscriptsCached(tokenId)
+    const transcripts = [...found.entries()].map(([conversationId, v]) => ({ conversationId, size: v.size }))
+    return c.json({ transcripts, ...(unread && { unread }) })
   })
 
   // GET /api/dashboard/transcripts/:conversationId?offset=N&len=M — one byte
@@ -119,7 +131,7 @@ export function registerTranscriptExportRoutes(api: Hono): void {
     const conversationId = c.req.param('conversationId')
     // Ownership check BEFORE touching the filesystem for reads: only files the
     // token owns are ever served.
-    const owned = (await listTokenTranscriptsCached(tokenId)).get(conversationId)
+    const owned = (await listTokenTranscriptsCached(tokenId)).found.get(conversationId)
     if (!owned) return c.json({ error: 'Not found' }, 404)
 
     const offset = Math.max(0, Number.parseInt(c.req.query('offset') ?? '0', 10) || 0)
