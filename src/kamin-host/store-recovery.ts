@@ -22,7 +22,7 @@ const CONTENTS: Record<string, string> = {
 /** The toast shows the first lines only: what happened first, paths last. A notice
  *  about lost data waits until it is closed. */
 export function notice(path: string, state: string, message: string, sticky = false): void {
-  console.warn(`JsonStore: ${path} — ${state}. ${message}`)
+  console.warn(`JsonStore: ${path} вЂ” ${state}. ${message}`)
   publish?.("kamin:notification:show", {
     id: `storage:${path}`, title: `${CONTENTS[basename(path, ".json")] ?? "KaminADE data"}: ${state}`,
     severity: "warning", message, sticky,
@@ -67,7 +67,7 @@ export function recover(path: string, previous: string | undefined, repair?: Rep
     return { fields: {}, good: false, memoryOnly: false }
   }
   const current = parse(bytes, repair)
-  if (current && !current.damaged) return { fields: current.parsed, good: true, memoryOnly: false }
+  if (current && !current.damaged) return { fields: current.parsed, bytes, good: true, memoryOnly: false }
   const backup = preserve(path, bytes)
   const prior = !current && previous ? read(previous) : undefined
   const fallback = prior && parse(prior, repair)
@@ -125,4 +125,23 @@ export function cleanStoreTemps(path: string): void {
       } catch { /* Another process can still own the file. */ }
     }
   } catch { /* Missing or inaccessible directory. Recovery handles reads. */ }
+}
+
+export function loadWithRetry(path: string, load: () => boolean, good: () => boolean, listeners: Set<() => void>): void {
+  const READ_RETRIES = 3
+  const READ_DELAY_MS = 20
+  for (let attempt = 0; attempt < READ_RETRIES; attempt++) {
+    if (load()) return
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT)), 0, 0, READ_DELAY_MS)
+  }
+  notice(path, "file is busy", "Another program holds the file. KaminADE loads it as soon as it is free.")
+  const retry = (ms: number): void => {
+    setTimeout(() => {
+      if (!load()) { retry(Math.min(ms * 2, 6400)); return }
+      if (good()) notice(path, "loaded", "The file is free again. You can make changes.")
+      for (const listener of listeners) listener()
+      listeners.clear()
+    }, ms).unref()
+  }
+  retry(200)
 }

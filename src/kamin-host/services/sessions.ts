@@ -55,9 +55,9 @@ function snapshot(): SessionsSnapshot {
   return { projects, sessions, activeSessionId, activeRevision }
 }
 
-function emit(activeChanged: boolean, choice?: number): void {
+function emit(activeChanged: boolean, choice?: number, tabs?: readonly string[]): void {
   if (activeChanged) state().activeRevision = (state().activeRevision ?? 0) + 1
-  store.set(state())
+  store.set(state(), tabs)
   publish(activeChanged, choice)
 }
 
@@ -226,7 +226,7 @@ export function setActiveSession(id: string | null, reply?: unknown, again?: unk
   if (allowed && session !== undefined && (state().activeSessionId !== id || (session && !session.open) || again === "again")) {
     state().activeSessionId = id
     if (session) patchSession(session.id, { lastOpened: Date.now(), open: true })
-    emit(true, typeof choice === "number" && Number.isSafeInteger(choice) ? choice : undefined)
+    emit(true, typeof choice === "number" && Number.isSafeInteger(choice) ? choice : undefined, session ? [session.id] : [])
   } else if (typeof choice === "number" && Number.isSafeInteger(choice)) {
     // Refused click on a session that has closed. Re-announce the decision
     // to its page without recording a different selection or opening a tab.
@@ -247,7 +247,7 @@ function closeTabs(match: (row: KaminSession) => boolean): SessionsSnapshot {
   const rows = current.sessions.map(row => closing.has(row.id) ? { ...row, open: false } : row)
   current.sessions = rows
   if (switchTab) current.activeSessionId = nextOpen(rows)
-  emit(switchTab)
+  emit(switchTab, undefined, [...closing])
   return snapshot()
 }
 

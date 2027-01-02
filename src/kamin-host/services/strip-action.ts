@@ -7,7 +7,7 @@ const MAX_STRIP_LENGTH = 64
 interface Ticket { strip: string; order: number }
 export type Receipt = Ticket & { activeSessionId: string | null; activeRevision: number }
 
-function ticket(value: unknown): value is Ticket {
+export function ticket(value: unknown): value is Ticket {
   if (!value || typeof value !== "object") return false
   const { strip, order } = value as Partial<Ticket>
   return typeof strip === "string" && strip.length > 0 && strip.length <= MAX_STRIP_LENGTH &&
@@ -29,7 +29,7 @@ export function ordered(store: () => JsonStore<Persisted>) {
     action(...params.slice(0, -1))
     const { activeSessionId, activeRevision = 0 } = file.get()
     const stripReceipt = { strip: last.strip, order: last.order, activeSessionId, activeRevision }
-    file.set({ stripReceipt })
+    file.set({ stripReceipt }, [])
     return stripReceipt
   }
 }
