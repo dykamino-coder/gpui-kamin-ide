@@ -13,6 +13,8 @@ use windows::Win32::Graphics::Direct3D11::{D3D11_MAP_READ, D3D11_MAPPED_SUBRESOU
 
 // KaminIDE patch: the rounded overflow clip of every instance kind.
 mod corner_clip;
+// KaminIDE patch: the picture of the window cut anew for panels that move.
+mod cut_picture;
 // KaminIDE patch: elliptical corners drawn by the quad, not a masked group.
 mod ellipse;
 mod ellipse_large;

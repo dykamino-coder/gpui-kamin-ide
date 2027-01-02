@@ -3,7 +3,7 @@
 //! Нужен, чтобы причину перерисовки неизменного по пикселям кадра доказывать
 //! записями сцены, а не догадкой.
 
-use super::{Compare, DamageIndex, KIND_SHIFT, Scene, entry_area};
+use super::{Compare, DamageIndex, KIND_SHIFT, Scene, clipped, entry_area};
 use gpui_util::collections::FxHashMap;
 
 /// Сколько повреждённых клеток описать за кадр.
@@ -39,7 +39,9 @@ pub(super) fn log_damage(scene: &Scene, index: &DamageIndex, previous: &Scene) {
     for t in 0..index.starts.len() - 1 {
         let (a, b) = (index.tile(t), old.tile(t));
         let first = (0..a.len().max(b.len())).find(|&k| match (a.get(k), b.get(k)) {
-            (Some(&x), Some(&y)) => !cmp.same(scene, x, previous, y),
+            (Some(&x), Some(&y)) => {
+                !cmp.same(scene, x, previous, y) && !clipped::same_in_cell(scene, x, previous, y, t, cols)
+            }
             _ => true,
         });
         let Some(k) = first else { continue };
