@@ -108,3 +108,43 @@ test('every message opens with one meta line, assistant icons sit in a fixed gut
     await page.mouse.move(0, 0)
   }
 })
+
+// A card of the program: what a command answered, and the summaries.
+const card = (uuid, subtype, content, more) => ({ type: 'system', subtype, uuid, _ord: ++ord, timestamp: at(), content, ...more })
+const command = (uuid, name, output) => card(uuid, 'local_command', `<command-name>${name}</command-name><local-command-stdout>${output}</local-command-stdout>`)
+
+test('the text of every card stands as far from its edge as in a message, and no card lies in a card', { timeout: 90000 }, async t => {
+  const long = Array.from({ length: 30 }, (_, i) => `line ${i + 1} of a long output ${'with more words '.repeat(i % 9)}`).join('\n')
+  const { page } = await userBubbleFixture(t, [
+    bubblePrompt('first', 'Rename it.', ++ord), command('rename', '/rename', 'Session renamed to: greeting-project-setup'), command('context', '/context', long),
+    card('away', 'away_summary', 'While you were away the tests passed and the branch was pushed.'),
+    { ...bubblePrompt('summary', 'This session is being continued from a previous conversation.\n\nThe user asked for a rename.', ++ord), isCompactSummary: true },
+    bubblePrompt('second', 'Check it.', ++ord), tool('c1', 'claude', 'claude-sonnet-5-5'), result('c1'), command('inside', '/status', 'All is well'),
+    tool('c2', 'claude', 'claude-sonnet-5-5'), result('c2'), answer('done', 'claude', 'claude-sonnet-5-5', 'Checked.'),
+  ])
+  await page.locator('.jsonl-entry-system').first().waitFor()
+  const steps = page.locator('button.turn-steps-summary[aria-expanded="false"]')
+  while (await steps.count()) await steps.first().click()
+  for (const theme of ['dark', 'light']) for (const width of [320, 1100]) {
+    await page.evaluate(name => document.documentElement.setAttribute('data-theme', name), theme)
+    await page.setViewportSize({ width, height: 2400 })
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    if (process.env.BUBBLE_EVIDENCE) await page.screenshot({ path: `${process.env.BUBBLE_EVIDENCE}/cards-${theme}-${width}.png`, fullPage: true })
+    const { message, cards } = await page.evaluate(() => {
+      const edge = el => {
+        const box = el.getBoundingClientRect(), drawn = [...el.querySelectorAll('*')].filter(e => !e.children.length || e.matches('i, svg')).map(e => e.getBoundingClientRect()).filter(r => r.width && r.height)
+        return { left: Math.round(Math.min(...drawn.map(r => r.left)) - box.left), right: Math.round(box.right - Math.max(...drawn.map(r => r.right))), pad: getComputedStyle(el).padding }
+      }
+      return { message: edge(document.querySelector('.user-bubble')), cards: [...document.querySelectorAll('.jsonl-entry-system')].map(el => ({ text: el.innerText.slice(0, 60), ...edge(el),
+        within: [...el.querySelectorAll('div')].filter(e => getComputedStyle(e).backgroundColor !== 'rgba(0, 0, 0, 0)' || parseFloat(getComputedStyle(e).borderLeftWidth)).length })) }
+    })
+    const at = `${theme} ${width}`
+    assert.ok(cards.length >= 4, `${at}: ${cards.length} cards`)
+    for (const { text, left, right, pad, within } of cards) {
+      assert.equal(left, message.left, `${at}: the left edge of ${text}`)
+      assert.ok(right >= message.left, `${at}: the right edge of ${text}: ${right}`)
+      assert.equal(pad, message.pad, `${at}: the padding of ${text}`)
+      assert.equal(within, 0, `${at}: a card inside ${text}`)
+    }
+  }
+})
