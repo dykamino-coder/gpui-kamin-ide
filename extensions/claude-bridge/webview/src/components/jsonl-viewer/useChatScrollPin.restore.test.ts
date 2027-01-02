@@ -34,6 +34,7 @@ function openChat(saved: { scrollTop: number; atBottom?: boolean }, height: numb
   const on: Record<string, (event?: unknown) => void> = {}
   let top = 0
   const host = {
+    getBoundingClientRect: () => ({ top: 0 }),
     get scrollTop() {
       return top
     },

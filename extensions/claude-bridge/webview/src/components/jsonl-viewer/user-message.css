@@ -30,7 +30,7 @@
   width: fit-content;
   max-width: 86%;
   margin-left: auto;
-  padding: 10px 14px 11px;
+  padding: var(--chat-card-pad);
   border-radius: 16px;
   background: var(--bg-raised);
   font-size: var(--chat-fs);

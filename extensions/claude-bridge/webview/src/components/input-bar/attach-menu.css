@@ -6,6 +6,8 @@
   padding: 4px 4px 4px 9px;
   background: var(--bg-surface);
 }
+/* A picture has its place before it is read: the rows above do not move when it comes. */
+.attachment-picture { min-width: 56px; min-height: 56px; }
 .attachment-item .attachment-label + .attachment-remove { position: static; }
 .composer-actions > .perm-dropdown { flex: 0 0 auto; }
 .composer-actions > .perm-dropdown > .perm-menu { min-width: min(168px, calc(100vw - 8px)); }

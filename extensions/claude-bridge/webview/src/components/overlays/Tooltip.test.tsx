@@ -82,3 +82,19 @@ it('does not duplicate an existing native title', () => {
   enter(root.querySelector('span')!)
   expect(tip()).toBeNull()
 })
+
+it('repeats the text of an element only where that text is cut, or is not shown at all', () => {
+  act(() => render(<><Tooltip /><button data-tooltip="A long name" data-tooltip-cut><span>A long name</span><i /></button></>, root))
+  const button = root.querySelector('button')!, text = button.querySelector('span')!
+  const measure = (needs: number, has: number, drawn = true) => {
+    Object.defineProperties(text, { scrollWidth: { configurable: true, value: needs }, clientWidth: { configurable: true, value: has },
+      getClientRects: { configurable: true, value: () => drawn ? [{}] : [] } })
+    enter(button)
+    const hint = tip()?.textContent
+    button.dispatchEvent(new Event('pointerleave'))
+    return hint
+  }
+  expect(measure(80, 80)).toBeUndefined()
+  expect(measure(120, 80)).toBe('A long name')
+  expect(measure(0, 0, false)).toBe('A long name')
+})

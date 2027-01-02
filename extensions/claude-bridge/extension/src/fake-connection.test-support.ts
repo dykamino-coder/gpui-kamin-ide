@@ -26,6 +26,7 @@ vi.mock('@kamin/bridge-host/main/ws/kaminide-tab', () => ({
     getEngine = () => this.config.engine ?? 'claude'
     consoleTakesText = () => connections.takesText
     replayJsonlToRenderer = vi.fn()
+    replayFromMirror = vi.fn(async () => 0)
   },
 }))
 vi.mock('@kamin/bridge-host/main/sync/sync-client', () => ({ syncUserData: vi.fn(), syncProjectData: vi.fn(), resetSyncTimers: vi.fn() }))

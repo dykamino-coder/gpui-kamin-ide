@@ -256,3 +256,23 @@ fn every_open_session_tells_its_own_file_and_only_what_changed(cx: &mut TestAppC
     assert_eq!(news(), ("a".into(), file(&one, 2, 2, "second\n")));
     assert_eq!(news(), ("b".into(), file(&two, 2, 2, "")));
 }
+
+#[gpui::test]
+fn a_closed_session_tells_its_file_as_soon_as_it_is_chosen(cx: &mut TestAppContext) {
+    let (client, news) = host("kamin:editor:session");
+    let (root, mut visual) = program(client, cx);
+    let cx = &mut visual;
+    show(&root, "b", &["a", "b"], cx);
+    let two = open(&root, "two.rs", cx);
+    assert_eq!(news(), ("b".into(), file(&two, 1, 1, "")));
+    show(&root, "a", &["a"], cx);
+    assert_eq!(news(), ("b".into(), Value::Null));
+
+    root.update(cx, |root, cx| {
+        // The list of the host is here: a closed session can be chosen.
+        root.session_select.store.ready();
+        root.apply(ShellEvent::ActivateSession("b".into()), cx);
+        root.sync_focus(cx);
+    });
+    assert_eq!(news(), ("b".into(), file(&two, 1, 1, "")));
+}

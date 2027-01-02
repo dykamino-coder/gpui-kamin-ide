@@ -119,6 +119,8 @@
   /* Left of the feed's text column: the author icon of every assistant message. */
   --chat-gutter: 38px;
   --chat-pad-y: var(--space-3);
+  /* From the edge of a card in the feed to its text: a message, a command, a summary. */
+  --chat-card-pad: 10px 14px 11px;
   --composer-radius: var(--radius-lg);
   --composer-min-h: 44px;
 
