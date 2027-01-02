@@ -29,6 +29,7 @@ function parseArgs(argv) {
       const [group, file] = argv[++i].split("=");
       args.live.push({ group, file });
     } else if (argv[i] === "--prune") args.prune = true;
+    else if (argv[i] === "--standalone") args.standalone = true;
     else throw new Error(`unknown argument ${argv[i]}`);
   }
   if (args.live.length === 0) throw new Error("at least one --live group is required");
@@ -40,7 +41,7 @@ function hashesOf(path) {
 }
 
 // Unit hash -> set of groups whose build reports that unit.
-async function liveUnits(live) {
+async function liveUnits(live, standalone) {
   const units = new Map();
   const packages = new Set();
   for (const { group, file } of live) {
@@ -50,6 +51,11 @@ async function liveUnits(live) {
       const message = JSON.parse(line);
       const paths = [];
       if (message.reason === "compiler-artifact") {
+        // Standalone jobs use checkout mtimes, so local Rust sources are
+        // newer than cached libraries and test binaries on every runner.
+        // Keep build scripts and their outputs (rerun-if-changed inputs).
+        if (standalone && message.package_id?.startsWith("path+") &&
+            message.target?.kind && !message.target.kind.includes("custom-build")) continue;
         paths.push(...(message.filenames ?? []));
         if (message.executable) paths.push(message.executable);
       } else if (message.reason === "build-script-executed") {
@@ -74,16 +80,18 @@ async function liveUnits(live) {
   return { units, packages };
 }
 
-// Only descend into a package Cargo identified by a unit path. A binary
-// reported solely as release/name.exe must not lose its build directory.
-async function* entries(root, dir, packages) {
+// Workspace binaries reported solely as release/name.exe must not lose
+// their build directories. Standalone checks and test harnesses have no
+// uplifted app binaries, so also visit packages removed from the graph.
+async function* entries(root, dir, packages, standalone) {
   const names = await readdir(root, { withFileTypes: true }).catch((error) => {
     if (error.code === "ENOENT") return [];
     throw error;
   });
   for (const entry of names) {
     const { name } = entry;
-    if (dir === "build" && entry.isDirectory() && packages.has(name)) {
+    if (dir === "build" && entry.isDirectory() && (packages.has(name) ||
+        (standalone && !hashesOf(name).length))) {
       for (const child of await readdir(join(root, name), { withFileTypes: true })) {
         const hash = child.isDirectory() && /^[0-9a-f]{16}$/.test(child.name) ? child.name : undefined;
         yield { name: join(name, child.name), hash };
@@ -115,7 +123,10 @@ function kind(dir, name) {
 }
 
 const args = parseArgs(process.argv.slice(2));
-const { units, packages } = await liveUnits(args.live);
+const { units, packages } = await liveUnits(args.live, args.standalone);
+if (args.standalone && !packages.size) {
+  throw new Error("expected standalone build/<package>/<hash>/out paths; refusing to prune");
+}
 const groups = args.live.map(({ group }) => group);
 const table = new Map();
 const add = (row, column, bytes, files) => {
@@ -126,7 +137,7 @@ const add = (row, column, bytes, files) => {
 const dead = [];
 for (const dir of UNIT_DIRS) {
   const root = join(args.dir, dir);
-  for await (const { name, hash } of entries(root, dir, packages)) {
+  for await (const { name, hash } of entries(root, dir, packages, args.standalone)) {
     const [bytes, files] = await size(join(root, name));
     let column;
     if (!hash) column = "no unit hash";

@@ -128,7 +128,7 @@ jobs:
           set_scope rust_libraries '(^|/)Cargo\.toml$|^(Cargo\.lock|deny\.toml)$'
           set_scope vendor '^(vendor/|rust-toolchain\.toml$)'
           set_scope vendor_taffy '^(vendor/taffy/|vendor/taffy-kaminide\.patch$|rust-toolchain\.toml$)'
-          set_scope vendor_gpui '^(vendor/(gpui|gpui-windows|gpui-base|gpui-component|taffy|resvg|usvg|tendril|xml-rs)/|Cargo\.(toml|lock)$|rust-toolchain\.toml$|scripts/check_vendor_gpui\.py$)'
+          set_scope vendor_gpui '^(vendor/(gpui|gpui-windows|gpui-base|gpui-component|taffy|resvg|usvg|tendril|xml-rs)/|Cargo\.(toml|lock)$|rust-toolchain\.toml$|scripts/(test_)?check_vendor_gpui\.py$)'
           # The three release libraries bundle the workspace, extension and shared sources.
           set_scope library_budget '^(extensions/claude-bridge/(server|extension|workspace|packages)/|scripts/release/(pack-embedding|library-budget)|package(-lock)?\.json$)'
           set_scope release_pipeline '^(\.github/workflows/docker\.yml$|scripts/release/|extensions/claude-bridge/(server|packages)/)'
@@ -1168,6 +1168,9 @@ jobs:
           restore-keys: |
             windows-vendor-gpui-v1-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}-
             windows-vendor-gpui-v1-${{ hashFiles('rust-toolchain.toml') }}-
+
+      - name: Test the standalone Cargo inventory
+        run: python -m unittest discover -s scripts -p test_check_vendor_gpui.py
 
       # GPUI, gpui-base and gpui-component are excluded from the root workspace:
       # workspace clippy/test never compile their tests, benches and examples,
