@@ -53,10 +53,10 @@ it('stands at one place of the column, whatever the input leaves of it', async (
   await act(() => render(<Then />, column))
   const box = column.firstElementChild as HTMLElement, sign = box.firstElementChild as HTMLElement
   box.style.setProperty('--wait-foot', '100px')
-  Object.defineProperty(sign, 'offsetHeight', { value: 100 })
+  sign.getBoundingClientRect = () => ({ width: 100, height: 100 }) as DOMRect
   let feed = 0
-  column.getBoundingClientRect = () => ({ top: 0, height: 1000 }) as DOMRect
-  box.getBoundingClientRect = () => ({ top: 60, height: feed }) as DOMRect
+  column.getBoundingClientRect = () => ({ left: 0, width: 800, top: 0, height: 1000 }) as DOMRect
+  box.getBoundingClientRect = () => ({ left: 0, width: 800, top: 60, height: feed }) as DOMRect
   const centre = (height: number) => {
     feed = height
     laidOut!()

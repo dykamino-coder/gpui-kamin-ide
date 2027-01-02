@@ -3,8 +3,8 @@ use super::*;
 #[test]
 fn one_ready_chat_does_not_wait_for_another() {
     let now = Instant::now();
-    let mut quick = Arrival::new(Some(now));
-    let mut slow = Arrival::new(Some(now));
+    let mut quick = Arrival::new(now, Some(now));
+    let mut slow = Arrival::new(now, Some(now));
     assert_eq!(quick.veil(now, true, true), 1.0);
     assert_eq!(quick.veil(now + FADE, true, true), 0.0);
     assert_eq!(slow.veil(now + FADE, false, true), 1.0);
@@ -12,12 +12,35 @@ fn one_ready_chat_does_not_wait_for_another() {
     assert_eq!(slow.veil(now + FADE * 2 + PATIENCE, false, true), 0.0);
 }
 
+#[test]
+fn a_chat_has_one_sign_and_waits_from_the_moment_it_is_seen() {
+    let mut zen = Zen::default();
+    let now = Instant::now();
+    zen.seen = (0..5).map(|i| chat_view_of(&i.to_string())).collect();
+    let (first, last) = (zen.seen[0].clone(), zen.seen[4].clone());
+    zen.queue_visible(now, |_| PanelLoad::Untracked);
+    zen.start_pages(now);
+    let later = now + PATIENCE;
+    assert!(!zen.uncovers(later));
+    zen.there.insert(first.clone(), (1, 1));
+    zen.start_pages(later);
+    // It stood behind three others, and its wait is not shorter for that.
+    assert!(zen.waits_to_start(&last) && zen.covers(&last, later));
+    assert_eq!(zen.waits_since(&last), Some(now));
+    let slot = zen.late.get_mut(&first).unwrap();
+    assert_eq!(slot.veil(later, true, true), 1.0);
+    assert!(slot.covers(later) && !slot.covers(later + FADE));
+    // The window draws every step of its going, and then none.
+    assert!(zen.uncovers(later) && !zen.uncovers(later + FADE));
+}
+
 fn cold() -> Zen {
     let mut zen = Zen::default();
+    let now = Instant::now();
     for id in ["a", "b", "c", "d", "e", "f"] {
         let view = chat_view_of(id);
         zen.seen.push(view.clone());
-        zen.late.insert(view, Arrival::new(None));
+        zen.late.insert(view, Arrival::new(now, None));
     }
     zen
 }

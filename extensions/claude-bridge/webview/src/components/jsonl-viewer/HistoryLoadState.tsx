@@ -33,7 +33,7 @@ export function HistoryLoadState({ tabId, reason, kind, pct, onAction }: {
   // already delivering history. Keep this subscription out of JsonlViewer.
   const tab = tabs.value.find(t => t.id === tabId)
   const retrying = kind === 'failed' && pct === undefined && tab?.status === 'connecting' && !!tab.retryAttempt
-  if (!reason && !retrying) return <HistoryLoading tabId={tabId} pct={pct} />
+  if (!reason && !retrying) return <HistoryLoading />
   const copy = COPY[retrying ? 'reconnecting' : kind]
   const detail = retrying
     ? tab.refusal ? refusalLabel(tab.refusal)

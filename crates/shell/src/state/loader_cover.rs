@@ -58,6 +58,16 @@ impl RootView {
         let old = crate::web::outdated::shows_old(CHAT_VIEW_ID);
         cover_step(self.chat_cover, self.cover_timeout(), quiet, old)
     }
+
+    /// How long the sign of the choice of a chat waits; one without a quiet part
+    /// is due at once.
+    pub(super) fn chat_cover_waited(&self) -> Duration {
+        let waited = self
+            .chat_cover
+            .map_or(Duration::ZERO, |(at, _)| at.elapsed());
+        let passed = self.cover_skip_grace.then_some(kamin_metrics::WAIT_QUIET);
+        waited + passed.unwrap_or_default()
+    }
 }
 
 #[cfg(test)]

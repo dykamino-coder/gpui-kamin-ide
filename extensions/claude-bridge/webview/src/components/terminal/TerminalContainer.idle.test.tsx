@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// A Console with nothing to wait for draws no running bar: the bar's frames keep
+// A Console with nothing to wait for draws no turning sign: its frames keep
 // the renderer, the GPU process and the shell busy for as long as it shows
 // (measured ~9.6 s CPU per minute on a dormant chat). It runs only while the
 // chat really connects.
@@ -39,7 +39,7 @@ async function show(tab: Partial<TabInfo>): Promise<HTMLElement> {
   return root
 }
 
-const running = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('[style]')].some(el => /animation:\s*kamin-sweep/.test(el.getAttribute('style') ?? ''))
+const running = (root: HTMLElement) => !!root.querySelector('[data-orb]')
 
 it('a dormant chat shows the recent history until its console starts', async () => {
   const root = await show({ status: 'disconnected', dormant: true })
@@ -62,13 +62,13 @@ it('a console that appears asks for what its chat printed before', async () => {
   expect(asked).toEqual(['ours'])
 })
 
-it('a chat that is not connected runs no bar', async () => {
+it('a chat that is not connected has no turning sign', async () => {
   const root = await show({ status: 'disconnected' })
   expect(root.textContent).toContain('Not connected')
   expect(running(root)).toBe(false)
 })
 
-it.each(['connecting', 'connected'] as const)('a chat that is %s and has no output yet runs the bar', async status => {
+it.each(['connecting', 'connected'] as const)('a chat that is %s and has no output yet has the sign', async status => {
   const root = await show({ status, sessionId: 'runtime' })
   expect(root.textContent).toContain('Starting the console')
   expect(running(root)).toBe(true)

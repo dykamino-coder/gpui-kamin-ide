@@ -54,7 +54,6 @@ pub mod tool_picker_items;
 pub mod web_menu;
 pub mod ws_row;
 // Мапа для VSIX-иконок — задействуется вторым шагом (contributed-вклады)
-pub mod chat_switch_skeleton;
 pub mod codicon_map;
 pub mod codicon_text;
 pub mod file_list;
@@ -71,6 +70,7 @@ pub(crate) mod inline_name;
 pub mod layout_popover;
 pub mod logs_panel;
 pub mod modal;
+pub(crate) mod orb;
 pub(crate) mod page_modal;
 pub mod panel_placeholder;
 pub mod panels;

@@ -91,20 +91,20 @@ describe('JsonlViewer history-load failure', () => {
     act(() => render(<JsonlViewer />, root))
     expect(root.querySelector('[role="alert"]')?.textContent).toContain('Reconnect now')
     hostSays({ replayProgress: { sent: 1, total: 4 } })
-    expect(root.textContent).toContain('25%')
+    expect(root.textContent).toContain('Loading conversation')
     expect(root.querySelector('[role="alert"]')).toBeNull()
     hostSays({ replayComplete: true })
     expect(boundTabId.value).toBe(TAB)
   })
 
-  it('keeps the load clock and background tab marks out of the transcript render', () => {
+  it('keeps the wait and background tab marks out of the transcript render', () => {
     vi.useFakeTimers()
     tabs.value = [{ id: TAB, label: 'Session', status: 'connected' } as never]
     activeTabId.value = TAB
     act(() => render(<JsonlViewer />, root))
     const rendered = (window as any).__coverDiag
     act(() => { vi.advanceTimersByTime(3_000) })
-    expect(root.textContent).toContain('waiting on')
+    expect(root.textContent).toContain('Loading conversation')
     expect((window as any).__coverDiag).toBe(rendered)
     hostSays({ replayComplete: true })
     const completed = (window as any).__coverDiag

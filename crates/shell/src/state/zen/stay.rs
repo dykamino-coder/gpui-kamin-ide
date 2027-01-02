@@ -184,11 +184,15 @@ impl RootView {
 /// Stands on one chat until it is there: its name and the `line` of its colour
 /// are where the page has them.
 pub(super) fn cover(
+    view: &str,
     name: String,
     line: Option<AnyElement>,
-    opacity: f32,
+    (opacity, waited): (f32, Duration),
     p: &'static Palette,
 ) -> AnyElement {
+    // The sign goes with the cover, unless the panel under it goes on with it.
+    let goes = ready(view) || crate::web::panel_load(view) == PanelLoad::Failed;
+    let shown = if goes { opacity } else { 1.0 };
     crate::ui::webview_body::panel_overlay()
         .rounded(px(kamin_metrics::panel_body_radius()))
         .opacity(opacity)
@@ -204,20 +208,11 @@ pub(super) fn cover(
                 .text_size(px(kamin_metrics::FS_SM))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(crate::colors::rgba(p.text_primary))
-                .child(name.clone()),
+                .child(name),
         )
-        .child(
-            div()
-                .absolute()
-                .inset_0()
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(crate::ui::waiting::waiting(
-                    gpui::SharedString::from(format!("zenwait:{name}")),
-                    22.0,
-                    crate::colors::rgba(p.text_muted),
-                )),
+        .children(
+            (waited >= kamin_metrics::WAIT_QUIET)
+                .then(|| crate::ui::orb::orb(view, waited, shown, p)),
         )
         .into_any_element()
 }

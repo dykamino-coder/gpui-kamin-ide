@@ -1,9 +1,10 @@
-//! One waiting sign for the panel, followed by a reason or a retry.
+//! What a panel shows instead of its page: the sign of a wait, or a reason and a retry.
 
 use crate::events::TermEvent;
 use crate::ui::activate::Activate;
 use crate::ui::ds::buttons::{DsBtn, ds_btn};
 use crate::ui::icon::ui_icon;
+use crate::ui::orb::orb;
 use gpui::prelude::*;
 use gpui::{AnyElement, div, px};
 use kamin_metrics as m;
@@ -14,45 +15,20 @@ use std::time::Duration;
 use crate::colors::rgba;
 use crate::host_link::ShellEvent;
 
-/// `EXPLAIN_AFTER_S` — до трёх секунд подпись не показывается.
-pub(crate) const EXPLAIN_AFTER_S: u64 = 3;
-
 fn card(p: &'static Palette) -> gpui::Div {
     super::webview_body::panel_overlay().child(crate::backdrop::panel_ground(p))
 }
 
-/// The wait of the page `view`: at first the bare panel, then the sign, and
-/// under it, without moving it, why it takes so long.
-pub fn skeleton(view: &str, waited: Duration, attempts: u32, p: &'static Palette) -> AnyElement {
+/// The wait of the page `view`, or of a tool whose extension is still to come: at
+/// first the bare panel, then the sign.
+pub fn skeleton(view: &str, waited: Duration, p: &'static Palette) -> AnyElement {
     let card = card(p);
     if waited < m::WAIT_QUIET {
         return card.into_any_element();
     }
-    let seconds = waited.as_secs();
-    let note = (seconds >= EXPLAIN_AFTER_S).then_some(if attempts == 0 {
-        "Waiting for the page to display"
-    } else {
-        "Waiting for the extension host to open this panel"
-    });
-    card.child(super::chat_switch_skeleton::page_sign(
-        view,
-        note.is_none(),
-        p,
-    ))
-    .when_some(note, |card, note| {
-        card.child(
-            div()
-                .absolute()
-                .bottom(px(m::SPACE_3))
-                .w_full()
-                .text_center()
-                .text_size(px(m::FS_XS))
-                .text_color(rgba(p.text_disabled))
-                .child(note),
-        )
-    })
-    .into_any_element()
+    card.child(orb(view, waited, 1.0, p)).into_any_element()
 }
+
 pub(crate) fn page_error(id: &str, tx: &Sender<ShellEvent>, p: &'static Palette) -> AnyElement {
     error_card(
         "This page didn't start",

@@ -14,6 +14,7 @@ import { JsonlEntry } from '../jsonl-viewer/JsonlEntry'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { useBridge } from '../../hooks/useBridge'
 import { EmptyState } from '../ui/EmptyState'
+import { WaitingCue } from '../common/WaitingCue'
 import styles from './ToolsUsagePanel.module.css'
 
 function lastCallLabel(ts: string): string {
@@ -77,20 +78,21 @@ function SessionToolUsage({ tabId }: { tabId: string | null }): JSX.Element {
             </span>
           </span>
         </div>
-        <div style="flex:1;overflow-y:auto;min-height:0;padding:0 2px">
-          {loading
-            ? <div class={styles.note}>Loading…</div>
-            : entries.length === 0
+        {loading ? <WaitingCue title="Loading…" /> : (
+          <div style="flex:1;overflow-y:auto;min-height:0;padding:0 2px">
+            {entries.length === 0
               ? <div class={styles.note}>No calls of this tool in the loaded window.</div>
               : entries.map((entry, i) => <JsonlEntry key={i} entry={entry} />)}
-        </div>
+          </div>
+        )}
       </div>
     )
   }
 
-  if (!tabId) return <EmptyState title={initializing.value ? 'Loading tool history…' : 'No active session.'} />
+  if (!tabId && initializing.value) return <WaitingCue since={0} title="Loading tool history…" />
+  if (!tabId) return <EmptyState title="No active session." />
   if (usage.length === 0) {
-    if (scope === 'loading') return <EmptyState title="Loading tool history…" />
+    if (scope === 'loading') return <WaitingCue title="Loading tool history…" />
     if (scope === 'window') return <EmptyState title="No calls in the loaded window." />
     return <EmptyState title="No tool calls yet." />
   }

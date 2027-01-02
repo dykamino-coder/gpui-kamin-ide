@@ -191,7 +191,6 @@ impl RootView {
                     return Some(crate::ui::webview_skeleton::skeleton(
                         other,
                         crate::host_link::t0().elapsed(),
-                        0,
                         p,
                     ));
                 };

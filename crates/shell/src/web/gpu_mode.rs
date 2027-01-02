@@ -92,6 +92,15 @@ pub(crate) fn reduced_motion_block() -> &'static str {
     super::motion_css::block(software_render())
 }
 
+/// Chromium knows the settings of Windows and not that the desktop is a remote one.
+pub(crate) fn still_block() -> &'static str {
+    if crate::win_integration::stands_still() {
+        "<script>window.__kaminStill=true;</script>"
+    } else {
+        ""
+    }
+}
+
 /// Есть ли в системе хоть один аппаратный адаптер.
 ///
 /// Спрашиваем DXGI, а не устройство окна: ответ нужен ДО первого кадра (первая

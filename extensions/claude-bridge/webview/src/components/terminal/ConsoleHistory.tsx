@@ -63,17 +63,18 @@ export function ConsoleHistory({ tabId, reason, standalone }: { tabId: string; r
   }, [tabId, rows.length])
   return (
     <div class={styles.history}>
-      <div ref={log} class={styles.messages}>
-        {!!rows.length && 'Recent messages from this chat'}
+      {!!rows.length && <div ref={log} class={styles.messages}>
+        Recent messages from this chat
         {rows.map(({ user, engine, text, clock }) => <div class={styles.row}>
           <strong class={user ? styles.user : styles.agent}>{user ? '❯ You' : '● ' + (engine ? engineInfo(engine) : current).name}</strong>  {clock}
           <div class={styles.text}>{text}</div>
         </div>)}
-      </div>
-      <div class={styles.status}>
-        {note ? <div role="status"><span>{note}</span></div> : rows.length
+      </div>}
+      <div class={styles.status} role="status">
+        {note ? <span>{note}</span> : rows.length
           ? <QuietNote>{starting}</QuietNote>
-          : <div role="status"><WaitingCue compact title={starting} /></div>}
+          // In a card of a chat it goes on with the sign of that chat.
+          : <WaitingCue chat={!standalone} title={starting} />}
       </div>
     </div>
   )

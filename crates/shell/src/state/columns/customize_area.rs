@@ -91,9 +91,8 @@ impl RootView {
                                     ))
                                     .into_any_element()
                             } else {
-                                // Пока вью не отдал HTML — тот же скелет
-                                // загрузки, что и в панелях: реальные секунды
-                                // и попытки, иначе подписи не появятся вовсе.
+                                // Пока вью не отдал HTML — тот же знак
+                                // ожидания, что и в панелях, с его же началом.
                                 let id = self.cz.customize_contrib.clone().unwrap_or_default();
                                 let owner = crate::host::webview_owner::key(&id);
                                 let waited = self
@@ -101,14 +100,10 @@ impl RootView {
                                     .get(&owner)
                                     .map(std::time::Instant::elapsed)
                                     .unwrap_or_default();
-                                let tries =
-                                    self.view_resolve_tries.get(&owner).copied().unwrap_or(0);
                                 div()
                                     .relative()
                                     .size_full()
-                                    .child(crate::ui::webview_skeleton::skeleton(
-                                        &id, waited, tries, p,
-                                    ))
+                                    .child(crate::ui::webview_skeleton::skeleton(&id, waited, p))
                                     .into_any_element()
                             };
                             // Хедер `h1` + «Contributed by an

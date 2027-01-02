@@ -13,6 +13,7 @@
 //! уведомляет только его, и изолированный вью (`ui::ticking`) перерисовывается
 //! без корня и соседей.
 
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::{Mutex, OnceLock};
 use std::thread::Thread;
 use std::time::{Duration, Instant};
@@ -44,6 +45,20 @@ fn now_ms() -> u64 {
     EPOCH.get_or_init(Instant::now).elapsed().as_millis() as u64
 }
 
+/// Насколько часы дня впереди общих.
+static DAY_AHEAD: AtomicU64 = AtomicU64::new(0);
+
+/// Часы дня, мс: по ним считают и страницы. За дни общие часы от них уходят, поэтому
+/// разница поправляется, но не от шага к шагу: вместе просыпаются вместе.
+fn day_ms(now: u64) -> u64 {
+    let day = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    let day = day.map_or(0, |day| day.as_millis() as u64);
+    if (now + DAY_AHEAD.load(Relaxed)).abs_diff(day) > 5 {
+        DAY_AHEAD.store(day.saturating_sub(now), Relaxed);
+    }
+    now + DAY_AHEAD.load(Relaxed)
+}
+
 fn due() -> std::sync::MutexGuard<'static, Due> {
     DUE.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -69,6 +84,19 @@ pub(crate) fn step(step_ms: u64) -> u64 {
 /// нужна, вью повторяет вызов из `render`.
 pub(crate) fn step_for_view(id: gpui::EntityId, step_ms: u64) -> u64 {
     let (n, at) = next_step(step_ms);
+    wake_view(id, at);
+    n
+}
+
+/// То же по часам дня: шаг с тем же номером и у страниц (`lib/orb-turn.ts`).
+pub(crate) fn day_step_for_view(id: gpui::EntityId, step_ms: u64) -> u64 {
+    let now = now_ms();
+    let day = day_ms(now);
+    wake_view(id, now + step_ms - day % step_ms);
+    day / step_ms
+}
+
+fn wake_view(id: gpui::EntityId, at: u64) {
     let mut due = due();
     match due.views.iter_mut().find(|(view, _)| *view == id) {
         Some((_, when)) => *when = (*when).min(at),
@@ -79,7 +107,6 @@ pub(crate) fn step_for_view(id: gpui::EntityId, step_ms: u64) -> u64 {
     if earliest == at {
         ticker().unpark();
     }
-    n
 }
 
 /// Кадр корня к моменту `at` общих часов (`now`).
@@ -194,6 +221,18 @@ mod tests {
         assert_eq!(elapsed_label(59_999), "59s");
         assert_eq!(elapsed_label(65_000), "1:05");
         assert_eq!(elapsed_label(3_725_000), "1:02:05");
+    }
+
+    #[test]
+    fn steps_of_the_day_follow_its_clock() {
+        let day = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap();
+        let (day, now) = (day.as_millis() as u64, super::now_ms());
+        assert!(super::day_ms(now).abs_diff(day) < 1_000);
+        // Days later the common clock is behind: the steps do not stay with it.
+        assert!(super::day_ms(now + 90_000).abs_diff(day) < 1_000);
+        assert!(super::day_ms(now).abs_diff(day) < 1_000);
     }
 
     #[test]

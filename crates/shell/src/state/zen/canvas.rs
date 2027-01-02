@@ -138,6 +138,9 @@ impl RootView {
             let veil = self.zen.veil(&chat_view_of(&session.id), now);
             self.zen_chat(session, at, true, veil, p, cx)
         });
+        if self.zen.uncovers(now) {
+            window.request_animation_frame();
+        }
         let canvas = div()
             .relative()
             .w_full()
@@ -182,6 +185,8 @@ impl RootView {
     ) -> AnyElement {
         let view = chat_view_of(&session.id);
         let name = self.zen_name_field(&session.id, p);
+        let since = self.zen.waits_since(&view);
+        let waited = since.map_or(std::time::Duration::ZERO, |since| since.elapsed());
         let page = (!self.zen.waits_to_start(&view)).then(|| {
             crate::host::connect::register_dynamic_webview(&view);
             self.contributed_webview_section(
@@ -206,7 +211,14 @@ impl RootView {
             .children(page)
             .when(veil > 0.0, |chat| {
                 let line = tint_line(session, active, p);
-                chat.child(super::stay::cover(session.name.clone(), line, veil, p))
+                let veil = (veil, waited);
+                chat.child(super::stay::cover(
+                    &view,
+                    session.name.clone(),
+                    line,
+                    veil,
+                    p,
+                ))
             })
             .into_any_element();
         let (id, of) = (session.id.clone(), view.clone());

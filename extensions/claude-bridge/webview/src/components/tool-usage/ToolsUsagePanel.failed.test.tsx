@@ -37,6 +37,7 @@ it('does not deny the open chat before the chats are known', () => {
     initializing.value = true
     act(() => render(<ToolsUsagePanel />, root))
     expect(root.textContent).toBe('Loading tool history…')
+    expect(root.querySelector('[data-orb]'), 'the sign of a wait, not a line').not.toBeNull()
     act(() => { initializing.value = false })
     expect(root.textContent).toBe('No active session.')
   } finally {
