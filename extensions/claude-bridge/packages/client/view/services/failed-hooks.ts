@@ -18,12 +18,31 @@ function failureOf(row: ChatRow): (Failure & { hookEvent: string }) | undefined 
   if (it.type === 'hook_non_blocking_error' || (it.type === 'hook_cancelled' && it.timedOut)) return it as Failure & { hookEvent: string }
 }
 
+const warns = (row: ChatRow, event: string): boolean =>
+  row.type === 'system' && row.level === 'warning' && typeof row.content === 'string' && row.content.startsWith(`Hook ${event} (`)
+
 /** A line of the server that does not say which record it is about. */
-const unnamed = (row: ChatRow, event: string): boolean =>
-  row.hookRecord === undefined && row.type === 'system' && row.level === 'warning' && typeof row.content === 'string' && row.content.startsWith(`Hook ${event} (`)
+const unnamed = (row: ChatRow, event: string): boolean => row.hookRecord === undefined && warns(row, event)
+
+/** Every start of the session writes its failure again. Until something is said the last one stands for all. */
+function lastStartFailures(rows: ChatRow[]): ChatRow[] {
+  const below = new Set<unknown>()
+  const again = new Set<ChatRow>()
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const row = rows[i]!
+    if (row.type === 'assistant' || (row.type === 'user' && !row.isMeta)) below.clear()
+    else if (warns(row, 'SessionStart')) {
+      if (below.has(row.content)) again.add(row)
+      below.add(row.content)
+    }
+  }
+  return again.size ? rows.filter(row => !again.has(row)) : rows
+}
 
 /** The rows with each failure of a hook as one warning. */
-export function tellFailedHooks(rows: ChatRow[]): ChatRow[] {
+export const tellFailedHooks = (rows: ChatRow[]): ChatRow[] => lastStartFailures(inOneVoice(rows))
+
+function inOneVoice(rows: ChatRow[]): ChatRow[] {
   if (!rows.some(failureOf)) return rows
   const told = new Set(rows.flatMap(row => typeof row.hookRecord === 'string' ? [row.hookRecord] : []))
   return rows.flatMap((row, at) => {

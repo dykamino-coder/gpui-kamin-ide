@@ -1,13 +1,19 @@
 // A streaming answer that quotes Bridge's hidden history block must not show
 // the block while its closing tag has not arrived yet. The vnode tree is
 // inspected directly (the suite has no DOM environment).
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { AssistantEntry } from './AssistantEntry'
 import { MessageActions } from './MessageActions'
 import { TurnErrorNotice } from './TurnErrorNotice'
 import { stripBridgeContext } from '../../utils/bridge-context'
 import { withoutBridgeContextWhileStreaming } from '@kamin/bridge-submissions'
+
+// The components are called as functions here, outside of a feed.
+vi.mock('./chat-tab', async () => {
+  const { activeTabId } = await import('../../signals/tabs')
+  return { useChatTab: () => activeTabId.value }
+})
 
 const block = '<bridge-context>\nBridge note\n<conversation-history>\nUser: SECRET-HISTORY\n</conversation-history>\n</bridge-context>'
 const answer = `Your message was:\n${block}\nDone.`

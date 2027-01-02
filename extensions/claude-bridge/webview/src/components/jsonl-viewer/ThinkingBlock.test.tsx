@@ -1,7 +1,7 @@
 // Thinking is drawn as ordinary message text with a lightbulb marker: no
 // "Thinking" label, no collapsed one-line teaser, nothing to expand. The
 // vnode tree is inspected directly (the suite has no DOM environment).
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import type { ContentBlock, JsonlEntryData } from '../../types/jsonl'
 import { renderContentBlocks } from './ContentBlocks'
 import { JsonlTextBlock } from './JsonlTextBlock'
@@ -10,6 +10,12 @@ import { StepThinkingBlock } from './step-expansion'
 import { contentWithThinkingDuration, joinAnswer, mergeAssistantEntriesByMessageId } from '@kamin/bridge-client/chat-view'
 import { activeTabId } from '../../signals/tabs'
 import { setThinkingExpanded, clearThinkingExpanded } from '../../signals/thinking-display'
+
+// The components are called as functions here, outside of a feed.
+vi.mock('./chat-tab', async () => {
+  const { activeTabId } = await import('../../signals/tabs')
+  return { useChatTab: () => activeTabId.value }
+})
 
 interface VNodeLike { type: unknown; props: Record<string, unknown> & { children?: unknown } }
 

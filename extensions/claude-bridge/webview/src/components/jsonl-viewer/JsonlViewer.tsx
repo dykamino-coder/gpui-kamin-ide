@@ -224,7 +224,7 @@ export function JsonlViewer(): JSX.Element {
       <ArchiveEdge.Provider value={edge}>
         {hold && <QuietWait />}
         <div ref={containerRef} class={styles.container} inert={hold} data-rail-space={railSpace.current || undefined}>
-          <FeedFrame hold={hold}>
+          <FeedFrame hold={hold} tab={currentTabId}>
             {older.status && rows.drawn.current > 0 && !rows.hidden.current && !older.deep && (
               <HistoryPageStatus {...older.status} older />
             )}

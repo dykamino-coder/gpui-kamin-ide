@@ -2,7 +2,7 @@
 // selection event that arrived meanwhile; it must not replace a newer one.
 import { activeTabId } from './tabs'
 import { afterEach, beforeEach, expect, it } from 'vitest'
-import { activeSelection, applyEditorSelection, hostEditorSelection, seedEditorSelection } from './file-viewer'
+import { activeSelection, applyEditorSelection, hostEditorSelection, readEditorSelections, seedEditorSelection } from './file-viewer'
 
 const sel = (path: string) => ({ path, startLine: 1, endLine: 2, text: path }) as never
 beforeEach(() => { activeTabId.value = 'a' })
@@ -37,4 +37,18 @@ it('ignores focus changes in other chats, unscoped replies and late events', asy
   expect(activeSelection.value).toEqual(sel('other.ts'))
   applyEditorSelection('b', null)
   expect(activeSelection.value).toBeNull()
+})
+
+it('a chat has its file in the frame it is opened, before the host answers', async () => {
+  const never = () => new Promise<never>(() => {})
+  const files: Record<string, string> = { c: 'read.ts', d: 'older.ts', e: 'closed.ts' }
+  readEditorSelections(['c', 'd', 'e'], async id => ({ tabId: id, selection: sel(files[id]!) }))
+  applyEditorSelection('d', sel('told.ts'))
+  await Promise.resolve()
+  readEditorSelections(['c', 'd'], never)
+  for (const [id, file] of [['c', sel('read.ts')], ['d', sel('told.ts')], ['e', null]] as const) {
+    activeTabId.value = id
+    void seedEditorSelection(id, never)
+    expect(activeSelection.value, id).toEqual(file)
+  }
 })

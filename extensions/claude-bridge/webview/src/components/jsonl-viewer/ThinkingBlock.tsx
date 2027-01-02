@@ -1,6 +1,6 @@
 import type { JSX } from 'preact'
 import { JsonlTextBlock } from './JsonlTextBlock'
-import { activeTabId } from '../../signals/tabs'
+import { useChatTab } from './chat-tab'
 import { thinkingExpandedByTab } from '../../signals/thinking-display'
 
 /** "thought 4 s" from the CLI's thinkingDurationMs; plain "thought" without it. */
@@ -26,7 +26,7 @@ export function ThinkingBlock(
     stepExpansion?: { expanded: boolean; onToggle: (open: boolean) => void }
   },
 ): JSX.Element | null {
-  const tabId = activeTabId.value
+  const tabId = useChatTab()
   const open = stepExpansion?.expanded ?? (tabId ? thinkingExpandedByTab.value.get(tabId) : undefined) ?? expanded
   if (!thinking || !thinking.trim()) {
     if (isStreaming) return null

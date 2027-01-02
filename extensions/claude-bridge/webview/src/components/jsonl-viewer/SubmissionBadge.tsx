@@ -5,7 +5,7 @@ import { typedCommand } from '@kamin/bridge-submissions'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { submissions } from '../../signals/submissions'
 import { lostLink } from '../../signals/lost-link'
-import { activeTabId } from '../../signals/tabs'
+import { useChatTab } from './chat-tab'
 import { OpenTerminalButton } from '../ui/OpenTerminalButton'
 import { useBridge } from '../../hooks/useBridge'
 import { resendUndelivered } from '../../lib/undelivered'
@@ -19,7 +19,7 @@ import { queueLabels } from './queue-labels'
 
 export function SubmissionBadge({ entry }: { entry: JsonlEntryData }): JSX.Element | null {
   const bridge = useBridge()
-  const tabId = activeTabId.value
+  const tabId = useChatTab()
   const item = tabId
     ? submissions.value
         .get(tabId)

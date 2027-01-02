@@ -5,7 +5,7 @@ export const CHATS = Array.from({ length: 10 }, (_, i) => `chat-${i}`)
 export const ROWS = 4000
 
 /** A host with ten long chats. The page makes their rows, so nothing but the page holds them. */
-function hostOfLongChats({ tabs, config, count, answer, browser, notes }) {
+function hostOfLongChats({ tabs, config, count, answer, browser, notes, failed }) {
   const answerOf = answer && new Function(`return (${answer})`)()
   // Four rows a turn: a question, a call, its result, an answer. The first
   // guess of their heights is far from the real ones, which is what moves the view.
@@ -15,7 +15,7 @@ function hostOfLongChats({ tabs, config, count, answer, browser, notes }) {
     const text = `**Answer ${turn}** of ${tab}\n\n${`A paragraph with \`code\` and **bold** words. `.repeat(3 + turn % 9)}\n\n${turn % 3 ? `- item ${turn}\n`.repeat(1 + turn % 6) : `\`\`\`ts\nconst value = ${turn}\n\`\`\``}`
     const content = [`Question ${turn} ${'with some more words '.repeat(turn % 7)}`, [{ type: 'tool_use', id: call, name: 'Read', input: { file_path: `src/file-${turn}.ts` } }],
       [{ type: 'tool_result', tool_use_id: call, content: 'export {}\n'.repeat(20) }], [{ type: 'text', text: answerOf?.(turn) ?? text }]][i % 4]
-    return { type: role, uuid: `${tab}-${i}`, parentUuid: i ? `${tab}-${i - 1}` : null, _ord: i + 1, _pos: i * 512,
+    return { ...(failed && i % 4 === 3 && { isApiErrorMessage: true, error: 'rate_limit' }), type: role, uuid: `${tab}-${i}`, parentUuid: i ? `${tab}-${i - 1}` : null, _ord: i + 1, _pos: i * 512,
       timestamp: new Date(1.79e12 + i * 1000).toISOString(), message: { id: `${tab}-m${i}`, role, content } }
   }
   const replies = { 'get-version': 'fixture', 'get-config': config, 'tab:list': tabs, 'tab:list-snapshot': { revision: 1, tabs }, 'tab:get-active': tabs[0].id,
@@ -71,7 +71,9 @@ export function watchFrames() {
     const host = document.querySelector('.chat-panel')
     if (!host) return
     const rows = host.querySelectorAll('[data-row-key]'), mark = window.__mark && host.querySelector(`[data-row-key="${window.__mark}"]`)
-    window.__frames.push({ chat: rows[0]?.dataset.rowKey.match(/chat-\d+/)[0], last: rows[rows.length - 1]?.dataset.rowKey, text: rows.length ? '' : host.textContent.trim(),
+    const { top, bottom } = host.getBoundingClientRect()
+    const seen = [...rows].map(row => [row.dataset.rowKey, row.getBoundingClientRect()]).filter(([, box]) => box.bottom > top && box.top < bottom)
+    window.__frames.push({ seen: Object.fromEntries(seen.map(([key, box]) => [key, Math.round(box.top)])), chat: rows[0]?.dataset.rowKey.match(/chat-\d+/)[0], last: rows[rows.length - 1]?.dataset.rowKey, text: rows.length ? '' : host.textContent.trim(),
       gap: Math.round(host.scrollHeight - host.scrollTop - host.clientHeight), mark: mark ? Math.round(mark.getBoundingClientRect().top) : null })
   }
   const frame = () => {
@@ -84,8 +86,9 @@ export function watchFrames() {
 }
 
 /** `answer`: the text of the answer of a turn. `browser`: the page of the browser host, which asks for snapshots.
+ *  `failed`: every turn ends with the card of an error.
  *  `notes`: that many rows that draw nothing end each chat, and are all the host sends: the rest is paged in. */
-export async function openChats(t, { answer, browser: browserHost, notes = 0 } = {}, ...scripts) {
+export async function openChats(t, { answer, browser: browserHost, notes = 0, failed = false } = {}, ...scripts) {
   const server = await serveShippedPage()
   t.after(() => new Promise(done => server.close(done)))
   const browser = await chromium.launch()
@@ -94,7 +97,7 @@ export async function openChats(t, { answer, browser: browserHost, notes = 0 } =
   page.setDefaultTimeout(8000)
   const config = { serverUrl: 'ws://fixture.invalid', token: '[fixture]', cwd: '/workspace' }
   const tabs = CHATS.map(id => ({ id, status: 'connected', engine: 'claude', cwd: '/workspace', sessionTitle: id, conversationId: `conversation-${id}` }))
-  await page.addInitScript(hostOfLongChats, { tabs, config, count: ROWS, answer: answer?.toString(), browser: !!browserHost, notes })
+  await page.addInitScript(hostOfLongChats, { tabs, config, count: ROWS, answer: answer?.toString(), browser: !!browserHost, notes, failed })
   for (const script of scripts) await page.addInitScript(script)
   await page.goto(`http://127.0.0.1:${server.address().port}`)
   const last = id => page.locator(`.chat-panel [data-row-key="${id}-${ROWS - 1}"]`)

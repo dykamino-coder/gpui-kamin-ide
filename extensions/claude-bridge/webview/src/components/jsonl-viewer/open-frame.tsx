@@ -2,14 +2,15 @@ import { Component, type ComponentChildren } from 'preact'
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { useLoading } from '../../lib/chat-stands'
 import { QUIET_MS, useWait } from '../../lib/wait-clock'
+import { ChatTab } from './chat-tab'
 
 /** Keep the already mounted rows during the quiet part of a switch. They
  * are inert, and leave as soon as there is a new screen or the wait is due.
  * No copy of the DOM or second scroll surface. */
-type Frame = { hold: boolean; children: ComponentChildren }
+type Frame = { hold: boolean; tab: string | null; children: ComponentChildren }
 export class FeedFrame extends Component<Frame> {
   shouldComponentUpdate(next: Frame): boolean { return !next.hold }
-  render({ children }: Frame) { return children }
+  render({ tab, children }: Frame) { return <ChatTab.Provider value={tab}>{children}</ChatTab.Provider> }
 }
 
 /** Shares the start time with the cue that may replace the old rows. */

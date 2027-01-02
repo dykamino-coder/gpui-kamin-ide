@@ -48,7 +48,7 @@ it.each([false, true])('measures only visible rows before the first frame (pendi
     addEventListener: listen, removeEventListener() {},
   }
   const hook = useChatScrollPin('tab', [])
-  hook.containerRef.current = { closest: () => host, querySelectorAll: () => pending ? [{}] : [] } as unknown as HTMLDivElement
+  hook.containerRef.current = { closest: () => host, querySelectorAll: () => pending ? [{ getBoundingClientRect: () => ({ top: 0, bottom: 900 }) }] : [] } as unknown as HTMLDivElement
   for (const effect of harness.effects) effect()
   expect(height.mock.calls.length > 0).toBe(pending)
   expect(host.scrollTop).toBe(pending ? 400 : 0)
