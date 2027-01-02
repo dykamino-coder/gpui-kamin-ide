@@ -49,7 +49,7 @@ export const SECTIONS: CustomizeSection[] = [
   { panel: 'compatibility', icon: 'fas fa-table-cells', label: 'Compatibility', desc: 'What each plugin gives each engine', Component: CompatibilityPanel },
   { panel: 'monitors', icon: 'fas fa-chart-line', label: 'Monitors', desc: 'Plugin status-bar monitors', Component: MonitorsPanel },
   { panel: 'sync', icon: 'fas fa-cloud-arrow-up', label: 'Synced data', desc: 'Skills / agents / commands on server', Component: SyncedDataPanel, ownScroll: true },
-  { panel: 'logs', icon: 'fas fa-triangle-exclamation', label: 'Logs', desc: 'Errors & warnings since app start', Component: LogsPanel },
+  { panel: 'logs', icon: 'fas fa-triangle-exclamation', label: 'Logs', desc: 'Errors & warnings since app start', Component: LogsPanel, ownScroll: true },
   { panel: 'stats', icon: 'fas fa-chart-column', label: 'Stats', desc: 'Token usage overview', Component: StatsPanel },
   { panel: 'design', icon: 'fas fa-layer-group', label: 'Bridge components', desc: 'Live controls, theme and motion', Component: DesignPanel, ownScroll: true },
 ]
