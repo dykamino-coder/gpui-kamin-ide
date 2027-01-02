@@ -153,9 +153,7 @@ fn flow_blocks(nodes: &[Node]) -> (&[Node], Option<Vec<&Element>>) {
 }
 
 impl FlowReuse {
-    /// Повтор для сборки дерева `nodes`: корень `html` с `body`, `body` без
-    /// снятого `html` или блоки снятых обёрток.
-    /// `drawn` — prepaint кадра уже начат (`Store::draw`).
+    /// Reuse for a document build, including a retry in the same frame.
     pub fn new(
         store: Rc<Store>,
         nodes: &[Node],
@@ -177,6 +175,7 @@ impl FlowReuse {
                 None => Root::TopLevel,
             },
         };
+        store.builds.set(store.builds.get() + u64::from(!again));
         Some(Rc::new(Self {
             store,
             allow,
