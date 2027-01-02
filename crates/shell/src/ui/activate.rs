@@ -56,12 +56,9 @@ pub(crate) trait Activate: StatefulInteractiveElement + Sized {
             move |window, cx| callback(window, cx)
         })
         .on_pointer_press(gpui::MouseButton::Left, |_, _, _| {})
-        .on_click(move |event, window, cx| {
-            if matches!(event, gpui::ClickEvent::Keyboard(_)) {
-                return;
-            }
+        .on_pointer_clicks(move |clicks, window, cx| {
             cx.stop_propagation();
-            if event.click_count() == 1 {
+            if clicks == 1 {
                 callback(window, cx);
             }
         })
@@ -70,9 +67,14 @@ pub(crate) trait Activate: StatefulInteractiveElement + Sized {
     /// The press has ended on the element it began on. For what has the keyboard
     /// and the beginning of the press on its own.
     fn on_pointer_release(self, callback: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.on_pointer_clicks(move |_, window, cx| callback(window, cx))
+    }
+
+    /// `on_pointer_release` that is told which click of a series it is.
+    fn on_pointer_clicks(self, callback: impl Fn(usize, &mut Window, &mut App) + 'static) -> Self {
         self.on_click(move |event, window, cx| {
             if !matches!(event, gpui::ClickEvent::Keyboard(_)) {
-                callback(window, cx);
+                callback(event.click_count(), window, cx);
             }
         })
     }

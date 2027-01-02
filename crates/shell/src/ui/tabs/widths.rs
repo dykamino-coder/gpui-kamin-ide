@@ -184,7 +184,8 @@ mod tests {
             suffix: 240.,
         }; 8];
         tabs[3].suffix = 0.;
-        let widths = distribute((CHIP_MIN_W + CHIP_GAP) * 8., &tabs);
+        // The names fit, and there are 40 pixels more.
+        let widths = distribute((CHROME + 72. + CHIP_GAP) * 8. + 40., &tabs);
         for (tab, w) in tabs.iter().zip(&widths) {
             assert!(w.width - CHROME >= tab.name);
         }
