@@ -1,9 +1,7 @@
 import type { ClientMessage } from '../session/client-frames.js'
 import {
-  segmentRequest,
   type HistoryCursor
 } from '../session/history.js'
-import { SOCKET_OPEN } from '../transport/socket.js'
 import type { HistoryRange } from '../session/history-range.js'
 import { cacheReorderIfNeeded } from '../session/jsonl-cache-order.js'
 import { recentToolUsage } from '../session/recent-tool-usage.js'
@@ -15,8 +13,9 @@ export interface HistoryTodos {
   settle?(): void
 }
 export interface HistorySocket { readyState: number; pause(): void; resume(): void }
-import { MIRROR_PAINT_RECORDS, ensureMirror, getMirrorCursor, loadOlderPage, memoryReaches, readMessagesSince, replayFromMirror } from './chat-history-mirror.js'
+import { MIRROR_PAINT_RECORDS, ensureMirror, getMirrorCursor, loadOlderPage, loadSegment, memoryReaches, readMessagesSince, replayFromMirror } from './chat-history-mirror.js'
 import { keepWithinLimits, recordsAdded, recordsCleared, toolUsageHistory } from './chat-history-memory.js'
+import { HistoryAsks } from './history-asks.js'
 import { getViewSnapshot, replayJsonlToRenderer, type ViewSnapshot } from './chat-history-replay.js'
 import { ChatReplayWindow, REPLAY_TAIL_MAX } from '../session/chat-replay-window.js'
 import { EntryKeyIndex } from '../session/entry-key-index.js'
@@ -89,6 +88,7 @@ export class ChatHistoryStore {
   // A new file or conversation invalidates every page cursor, even on views that missed the reset.
   historyId = newId()
   selectedSubagent: string | null = null
+  readonly asks = new HistoryAsks(this)
 
   getViewSnapshot(maxRecords = 200): ViewSnapshot { return getViewSnapshot.call(this, maxRecords) }
 
@@ -174,11 +174,7 @@ export class ChatHistoryStore {
     emitPageEvent(this.window.webContents, 'jsonl:boundaries-result', this.tabId, index)
   }
 
-  loadSegment(fromTs: string, toTs: string): void {
-    const request = segmentRequest(fromTs, toTs)
-    if (this.ws || !this.host.askStored) this.host.sendRaw(request)
-    else void this.host.askStored(request)
-  }
+  loadSegment(fromTs: string, toTs: string): void { return loadSegment.call(this, fromTs, toTs) }
 
   selectSubagent(agentId: string | null): void {
     this.selectedSubagent = agentId
@@ -186,7 +182,7 @@ export class ChatHistoryStore {
   }
 
   requestJsonlDownload(target: string, agentId?: string): Promise<DownloadResult> {
-    if (this.identityHold || this.ws?.readyState !== SOCKET_OPEN)
+    if (!this.ws || !this.asks.ready())
       return Promise.resolve({ error: 'Connect to the session before downloading its transcript' })
     return this.download.request(target, agentId, this.ws)
   }
@@ -243,6 +239,7 @@ export class ChatHistoryStore {
   }
 
   onSessionStarted(_frame?: unknown): void {
+    this.asks.started()
     if (this.selectedSubagent) this.host.sendRaw({ type: 'jsonl:subagent-select', agentId: this.selectedSubagent })
   }
   /** The tab left its conversation for another (a new one, or a changed id):
@@ -255,6 +252,7 @@ export class ChatHistoryStore {
     this.mirror = null
     this.mirrorHead = null
     this.clearJsonlCache()
+    this.asks.clear()
     this.lastSegmentIndex = null
     this.batcher.clear()
     if (!this.disposed && !this.window.isDestroyed())
