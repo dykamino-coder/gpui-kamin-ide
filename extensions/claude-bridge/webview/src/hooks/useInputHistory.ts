@@ -2,15 +2,19 @@ import { useRef, useCallback, useEffect } from 'preact/hooks'
 import type { JsonlEntryData } from '../types/jsonl'
 import { inputPrompts, PROMPT_LIMIT as LIMIT } from '@kamin/bridge-client/transcript'
 import { earlierPrompts } from '../signals/tab-load'
+import { ownWords } from '../lib/own-words'
 
 /**
  * Input history navigation (like shell history with arrow up/down).
- * Initializes from JSONL user entries, appends new sends.
+ * Initializes from JSONL user entries, appends new sends. It keeps what the person
+ * wrote: the file context of then would contradict the one of the next message.
  */
 export function useInputHistory(openTabs: readonly { id: string }[]) {
   const historyMap = useRef<Map<string, string[]>>(new Map())
   const indexMap = useRef<Map<string, number>>(new Map())
   const draftMap = useRef<Map<string, string>>(new Map())
+  // Changes of brought messages, until something is sent: none of them is lost by an arrow.
+  const editMap = useRef<Map<string, Map<number, string>>>(new Map())
   const seededTabs = useRef<Set<string>>(new Set())
 
   useEffect(() => {
@@ -22,13 +26,16 @@ export function useInputHistory(openTabs: readonly { id: string }[]) {
       seededTabs.current.delete(id)
       indexMap.current.delete(id)
       draftMap.current.delete(id)
+      editMap.current.delete(id)
     }
   }, [openTabs])
 
   // A keypress during replay must not mark an empty tab as permanently seeded.
   const seedFromEntries = useCallback((tabId: string, entries: readonly JsonlEntryData[]) => {
-    if (!entries.length || seededTabs.current.has(tabId)) return
-    const { texts: ordered } = inputPrompts(entries, earlierPrompts.get(tabId))
+    // The places of the messages must not move under the person.
+    if (!entries.length || seededTabs.current.has(tabId) || indexMap.current.has(tabId)) return
+    const ordered = inputPrompts(entries, earlierPrompts.get(tabId)).texts.map(text => ownWords(text))
+      .filter((text, i, all) => text && text !== all[i - 1])
     if (!ordered.length) return
     seededTabs.current.add(tabId)
     const sent = historyMap.current.get(tabId) ?? []
@@ -44,14 +51,15 @@ export function useInputHistory(openTabs: readonly { id: string }[]) {
   }, [])
 
   const push = useCallback((tabId: string, text: string) => {
+    indexMap.current.delete(tabId)
+    draftMap.current.delete(tabId)
+    editMap.current.delete(tabId)
     if (!text.trim()) return
     const history = historyMap.current.get(tabId) || []
     if (history.length > 0 && history[history.length - 1] === text) return
     history.push(text)
     if (history.length > LIMIT) history.shift()
     historyMap.current.set(tabId, history)
-    indexMap.current.delete(tabId)
-    draftMap.current.delete(tabId)
   }, [])
 
   const navigate = useCallback((tabId: string, direction: 'up' | 'down', currentText: string): string | null => {
@@ -59,6 +67,12 @@ export function useInputHistory(openTabs: readonly { id: string }[]) {
     if (!history || history.length === 0) return null
 
     let idx = indexMap.current.get(tabId)
+    const edits = editMap.current.get(tabId) ?? new Map<number, string>()
+    editMap.current.set(tabId, edits)
+    if (idx !== undefined) {
+      if (currentText.trim() && currentText !== history[idx]) edits.set(idx, currentText)
+      else edits.delete(idx)
+    }
 
     if (idx === undefined) {
       if (direction === 'down') return null
@@ -78,13 +92,14 @@ export function useInputHistory(openTabs: readonly { id: string }[]) {
     }
 
     indexMap.current.set(tabId, idx)
-    return history[idx]
+    return edits.get(idx) ?? history[idx] ?? null
   }, [])
 
-  const reset = useCallback((tabId: string) => {
-    indexMap.current.delete(tabId)
-    draftMap.current.delete(tabId)
+  /** The message an arrow brought last, as it was sent. */
+  const shown = useCallback((tabId: string): string | undefined => {
+    const idx = indexMap.current.get(tabId)
+    return idx === undefined ? undefined : historyMap.current.get(tabId)?.[idx]
   }, [])
 
-  return { push, navigate, reset, seedFromEntries }
+  return { push, navigate, shown, seedFromEntries }
 }

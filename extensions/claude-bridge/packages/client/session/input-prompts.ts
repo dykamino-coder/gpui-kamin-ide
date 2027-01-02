@@ -19,9 +19,15 @@ export interface EarlierPrompts {
   texts: string[]
 }
 
+/** Without the paths of the attached files, one in each of the last lines. */
+function withoutFiles(text: string, files = 0): string {
+  for (; files > 0 && text; files--) text = text.slice(0, Math.max(0, text.lastIndexOf('\n'))).trimEnd()
+  return text
+}
+
 /** The same bounded ring on either side of a history page. Older pages that
  * have since reached the reader must not be counted a second time. */
-export function inputPrompts(entries: readonly (TranscriptUserRow & { _pos?: number })[], earlier?: EarlierPrompts, end = entries.length) {
+export function inputPrompts(entries: readonly (TranscriptUserRow & { _pos?: number; attachmentKinds?: readonly unknown[] })[], earlier?: EarlierPrompts, end = entries.length) {
   const history = earlier?.texts.slice() ?? []
   let count = history.length
   let commandBody = false
@@ -51,8 +57,9 @@ export function inputPrompts(entries: readonly (TranscriptUserRow & { _pos?: num
       clean.startsWith('Base directory for this skill:')) continue
     // Keep literal HTML, generics and comparisons intact. Bound temporary
     // storage even when the transcript contains thousands of prompts.
-    if (count && history[(count - 1) % PROMPT_LIMIT] === clean) continue
-    history[count++ % PROMPT_LIMIT] = clean
+    const words = withoutFiles(clean, entry.attachmentKinds?.length)
+    if (!words || (count && history[(count - 1) % PROMPT_LIMIT] === words)) continue
+    history[count++ % PROMPT_LIMIT] = words
   }
   const head = count > PROMPT_LIMIT ? count % PROMPT_LIMIT : 0
   return { texts: head ? history.slice(head).concat(history.slice(0, head)) : history, commandBody }

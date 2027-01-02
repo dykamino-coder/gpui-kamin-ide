@@ -53,6 +53,25 @@ describe('Enter while the chat still loads', () => {
     }
   })
 
+  it('is taken back when the person switches the open file off', async () => {
+    const before = attachActiveFile.peek()
+    try {
+      await type('review this')
+      attachActiveFile.value = true
+      hostEditorSelection.value = { tabId: id, selection: { path: '/first', startLine: 1, endLine: 2, text: 'too much' } }
+      await act(() => setReplayProgress(id, 10))
+      await enter()
+      await act(() => { attachActiveFile.value = false })
+      await act(() => setReplayProgress(id, null))
+      await tick()
+      expect(f.sent).not.toHaveBeenCalled()
+      expect(field().value).toBe('review this')
+    } finally {
+      hostEditorSelection.value = null
+      attachActiveFile.value = before
+    }
+  })
+
   it.each([false, true])('does not authorize replacement text (synchronized: %s)', async (restored) => {
     await type('confirmed')
     await act(() => setReplayProgress(id, 10))
