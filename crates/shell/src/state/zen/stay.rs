@@ -199,12 +199,19 @@ pub(super) fn cover(
                 .relative()
                 .h(px(kamin_metrics::PANEL_HEAD))
                 .pl(px(super::head::NAME))
+                .pr(px(super::head::AFTER_NAME))
                 .flex()
                 .items_center()
                 .text_size(px(kamin_metrics::FS_SM))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(crate::colors::rgba(p.text_primary))
-                .child(name.clone()),
+                .child(
+                    div()
+                        .debug_selector(|| "cover-name".into())
+                        .min_w_0()
+                        .truncate()
+                        .child(name.clone()),
+                ),
         )
         .child(
             div()
