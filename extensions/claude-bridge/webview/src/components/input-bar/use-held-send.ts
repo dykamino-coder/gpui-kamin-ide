@@ -4,6 +4,7 @@ import type { WorkspaceDraft } from '@kamin/bridge-contracts/workspace-draft'
 import { rememberOriginal } from '../../lib/send-message'
 import { pendingAttachments } from '../../signals/ui'
 import { showToast } from '../../signals/toasts'
+import { attachActiveFile, selectionFor } from '../../signals/file-viewer'
 import { chatEngine, engineSwitchByTab } from '../../signals/engine-switch'
 import { HELD_SEND_EXPIRED, HELD_SEND_LIMIT_MS, type SendGate } from './send-gate'
 
@@ -15,6 +16,8 @@ export type HeldSend = {
   since: number
   /** The engine it was written for. */
   engine?: AgentEngine
+  /** It names the open file. */
+  withFile?: boolean
 }
 
 export function sameDraft(a: WorkspaceDraft, b: WorkspaceDraft): boolean {
@@ -42,6 +45,7 @@ export function useHeldSend(tabId: string | null, gate: SendGate, stop: boolean,
     show(item)
   }
   const attachments = pendingAttachments.value
+  const attaches = attachActiveFile.value
   const engine = tabId ? chatEngine(tabId) : undefined
   const current = () => ({ text: field.current?.value ?? '', attachments: pendingAttachments.peek() })
   const matches = (item: HeldSend) => sameDraft(item.draft, current())
@@ -55,7 +59,7 @@ export function useHeldSend(tabId: string | null, gate: SendGate, stop: boolean,
   }
   function hold(id: string, message: string, steer: boolean) {
     const draft = current()
-    setHeld({ tabId: id, message, steer, since: Date.now(), engine: chatEngine(id),
+    setHeld({ tabId: id, message, steer, since: Date.now(), engine: chatEngine(id), withFile: attachActiveFile.peek() && !!selectionFor(id),
       draft: { text: draft.text, attachments: draft.attachments.map(file => ({ ...file })) } })
   }
 
@@ -65,6 +69,8 @@ export function useHeldSend(tabId: string | null, gate: SendGate, stop: boolean,
     if (!held) return
     if (held.tabId !== tabId || stop) return cancel()
     if (!matches(held)) return changed()
+    // The selection stays the one of the moment of Enter, but not against the person's word.
+    if (held.withFile && !attaches) return cancel('The open file is no longer attached. Press Send again to confirm.')
     // As of now: the pick can be refused between the render that lets the message go and this.
     const goes = chatEngine(held.tabId)
     if (held.engine && held.engine !== goes) {
@@ -80,6 +86,6 @@ export function useHeldSend(tabId: string | null, gate: SendGate, stop: boolean,
     cancel()
     rememberOriginal(held.tabId, held.message, held.draft)
     deliver(held.steer, held)
-  }, [held, tabId, gate, stop, attachments, engine])
+  }, [held, tabId, gate, stop, attachments, engine, attaches])
   return { held, hold, cancel, changed, matches }
 }
