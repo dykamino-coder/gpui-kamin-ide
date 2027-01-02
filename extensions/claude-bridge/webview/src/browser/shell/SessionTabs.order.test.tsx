@@ -55,6 +55,13 @@ it('puts a dragged tab at any place, the last one too', () => {
   expect(order()).toBe('acb')
 })
 
+it('moves in creation order even when the snapshot arrived out of order', () => {
+  act(() => { tabs.value = [...tabs.value].reverse() })
+  expect(order()).toBe('abc')
+  drop('a', 290)
+  expect(order()).toBe('bca')
+})
+
 it('calls a chat the same on its tab and in its head, from the first frame and with a title', () => {
   const names = () => [shown()[0]!.querySelector(':scope > span')!.textContent, root.querySelector('.session-title')!.getAttribute('aria-label')]
   expect(names()).toEqual(['#1 project', '#1 project'])

@@ -25,7 +25,7 @@ pub(crate) fn chip(
 ) -> AnyElement {
     let full = title.to_string();
     let chip_w = size.width;
-    let space = super::chip_style::insets(chip_w, size.text, s.open);
+    let space = super::chip_style::insets(chip_w, size.text);
     let mut tab = super::chip_style::chip_style(s, is_active, first, chip_w, space, p);
     let ink = rgba(if is_active {
         p.text_primary
@@ -65,11 +65,9 @@ pub(crate) fn chip(
                 .child(leading),
         )
         .child(title.label(p).mr(px(-space.pull)))
-        .when(s.open, |t| {
-            t.child(super::chip_action::disconnect(
-                &s.id, group, tx, p, "tabdc", !is_active,
-            ))
-        });
+        .child(super::chip_action::close(
+            s, group, tx, p, "tabdc", !is_active,
+        ));
     crate::ui::focus_ring::focusable(
         tab,
         &format!("chip:{}", s.id),

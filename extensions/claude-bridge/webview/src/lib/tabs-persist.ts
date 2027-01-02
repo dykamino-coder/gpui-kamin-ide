@@ -1,6 +1,6 @@
 import { signal } from '@preact/signals'
 import type { TabInfo, PersistedTabState } from '@kamin/bridge-contracts/types'
-import { tabs, pinnedTabs, tabOrder, topTabsOrder, ghostPinnedTabs } from '../signals/tabs'
+import { tabs, pinnedTabs, tabOrder, topTabsOrder, ghostPinnedTabs, orderedTopTabs } from '../signals/tabs'
 import { errorText, ownErrors } from './own-errors'
 import { tellOfPins } from './tabs-notice'
 import { TabsAccountChanged, ensureSavedTabs, savedTabsRead, savedTabsWereRead } from './tabs-read'
@@ -233,18 +233,13 @@ export function reclaimGhostIfMatch(tab: TabInfo): void {
  *  `after=false` places it BEFORE (left-half drop, the default). */
 export function moveTopTab(srcId: string, dstId: string, after = false): void {
   if (srcId === dstId) return
-  const list = tabs.value
-  if (!list.some(t => t.id === srcId) || !list.some(t => t.id === dstId)) return
-  const existing = topTabsOrder.value
-  const known = new Set(existing)
-  const base = [...existing, ...list.map(t => t.id).filter(id => !known.has(id))]
+  const base = orderedTopTabs.peek().map(tab => tab.id)
   const srcIdx = base.indexOf(srcId)
-  const dstIdx = base.indexOf(dstId)
-  if (srcIdx < 0 || dstIdx < 0) return
+  if (srcIdx < 0) return
   base.splice(srcIdx, 1)
-  const newDstIdx = base.indexOf(dstId)
-  const insertAt = newDstIdx < 0 ? dstIdx : (after ? newDstIdx + 1 : newDstIdx)
-  base.splice(insertAt, 0, srcId)
+  const dstIdx = base.indexOf(dstId)
+  if (dstIdx < 0) return
+  base.splice(after ? dstIdx + 1 : dstIdx, 0, srcId)
   topTabsOrder.value = base
   scheduleSaveTabsState()
 }
