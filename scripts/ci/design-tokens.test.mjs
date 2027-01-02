@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { target, tokens } from './design-tokens.mjs'
-import { audit, violations } from './design-audit.mjs'
+import { audit, debt, prune, violations } from './design-audit.mjs'
 
 test('Bridge and KaminADE use the same control metrics and motion tokens', () => {
   assert.equal(readFileSync(target, 'utf8').replaceAll('\r', ''), tokens())
@@ -42,7 +42,10 @@ test('new hand-built controls, literal colours and durations are detected', () =
   assert.deepEqual(violations('demo.tsx', '<div role={"checkbox"} />').map(v => v.kind), ['control'])
   const allowed = JSON.parse(readFileSync(new URL('design-debt.json', import.meta.url), 'utf8'))
   const errors = []
-  for (const [path, rows] of Object.entries(audit())) {
+  const found = audit()
+  assert.deepEqual(prune(allowed, debt(found)), allowed,
+    'A place of this list is gone and could be taken again: node scripts/ci/design-audit.mjs --prune')
+  for (const [path, rows] of Object.entries(found)) {
     const split = path.lastIndexOf('/')
     const counts = allowed[path.slice(0, split)]?.[path.slice(split + 1)] ?? {}
     for (const { kind, value, line } of rows) {
@@ -51,6 +54,18 @@ test('new hand-built controls, literal colours and durations are detected', () =
     }
   }
   assert.deepEqual(errors, [])
+})
+
+test('the list of debts only gets shorter', () => {
+  const allowed = { ui: { 'a.rs': { x: 3, y: 1 }, 'b.rs': { x: 1 } }, old: { 'c.rs': { x: 1 } } }
+  assert.deepEqual(prune(allowed, { ui: { 'a.rs': { x: 5, z: 2 }, 'd.rs': { x: 1 } } }), { ui: { 'a.rs': { x: 3 } } })
+})
+
+test('an element that only the mouse can press is detected', () => {
+  const values = source => violations('demo.tsx', source).map(({ value, line }) => [value, line])
+  assert.deepEqual(values('<div>\n  <span class={a > b ? "x" : "y"}\n    onClick={() => open()}>Name</span>\n</div>'), [['mouse-only span', 2]])
+  assert.deepEqual(values('<li onClick={pick} onKeyDown={key} /><Row onClick={pick} /><div title="a > b"><Button onClick={go} /></div>'), [])
+  assert.equal(violations('crates/shell/src/state/a.rs', 'Duration::from_secs(5)').length, 0)
 })
 
 test('each page palette binds the same native colours exactly once', () => {

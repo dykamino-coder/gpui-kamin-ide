@@ -1,10 +1,11 @@
 // Review legacy control sites by file and signature. New sites are rejected by design-tokens.test.mjs.
-import { readFileSync, readdirSync } from 'node:fs'
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 const root = new URL('../../', import.meta.url)
 const bridge = 'extensions/claude-bridge/'
-const roots = ['crates/shell/src/ui', ...['webview/src', 'packages/ui', 'workspace/src', 'server/src/ui'].map(dir => bridge + dir)]
+const roots = [...['ui', 'state', 'overlay'].map(dir => 'crates/shell/src/' + dir),
+  ...['webview/src', 'packages/ui', 'packages/browser-client', 'workspace/src', 'server/src/ui'].map(dir => bridge + dir)]
 const skip = /^(?:node_modules|dist|assets-generated|tests?|__tests__|fixtures|coverage|target|generated|vendor|\.git)$/
 function* sources(dir) {
   for (const item of readdirSync(new URL(dir, root), { withFileTypes: true })) {
@@ -14,6 +15,24 @@ function* sources(dir) {
     else if (/\.(rs|css|tsx?|html|jsx?)$/.test(path) && !/(?:\.test\.|\.spec\.|_tests?\.rs|\/tests\.rs|\.generated\.)/.test(path)) {
       yield path
     }
+  }
+}
+
+/** The opening tags of elements that take a click and nothing from the keyboard.
+ *  A backdrop or a row whose list has the keys is allowed by the list of debts. */
+function* mouseOnly(code) {
+  for (const start of code.matchAll(/<(div|span|li|tr|td|a|label|section)(?=[\s>])/g)) {
+    let depth = 0, end = start.index, quote = ''
+    for (; end < code.length; end++) {
+      const at = code[end]
+      if (quote) { if (at === quote) quote = '' }
+      else if (/["'\x60]/.test(at)) quote = at
+      else if (at === '{') depth++
+      else if (at === '}') depth--
+      else if (at === '>' && !depth) break
+    }
+    const tag = code.slice(start.index, end)
+    if (/\sonClick=/.test(tag) && !/\sonKeyDown=/.test(tag)) yield { value: 'mouse-only ' + start[1], index: start.index }
   }
 }
 
@@ -35,6 +54,8 @@ export function violations(path, source) {
     if (/^\s*\/\//.test(line)) continue
     for (const [kind, pattern] of Object.entries(patterns)) {
       if (kind === "control" && path.endsWith(".css")) continue
+      // Outside ui a time is a wait for the host or the disk, not a movement on the screen.
+      if (kind === 'duration' && /^crates\/shell\/src\/(?!ui\/)/.test(path)) continue
       for (const hit of line.matchAll(pattern)) result.push({ kind, value: hit[0], line: i + 1 })
     }
   }
@@ -58,6 +79,9 @@ export function violations(path, source) {
     for (const hit of code.matchAll(nodes)) {
       const value = hit[2] ? 'DOM ' + hit[2] : 'DOM role=' + hit[3]
       result.push({ kind: 'control', value, line: code.slice(0, hit.index).split('\n').length })
+    }
+    if (path.endsWith('.tsx')) for (const { value, index } of mouseOnly(code)) {
+      result.push({ kind: 'control', value, line: code.slice(0, index).split('\n').length })
     }
   }
   return result
@@ -88,9 +112,22 @@ export function debt(rows) {
   }
   return byDir
 }
+
+const text = byDir => '{\n' + Object.entries(byDir).map(([dir, files]) =>
+  '  ' + JSON.stringify(dir) + ': ' + JSON.stringify(files)).join(',\n') + '\n}\n'
+
+/** What is allowed and still there: a place that is gone cannot be taken again. */
+export function prune(allowed, found) {
+  const kept = (old, now) => typeof old === 'number' ? Math.min(old, now)
+    : Object.fromEntries(Object.keys(old).filter(key => now[key]).map(key => [key, kept(old[key], now[key])]))
+  return kept(allowed, found)
+}
+
 if (fileURLToPath(import.meta.url) === process.argv[1]) {
   const rows = audit()
-  if (process.argv.includes('--sites')) console.log(JSON.stringify(rows))
-  else console.log('{\n' + Object.entries(debt(rows)).map(([dir, files]) =>
-    '  ' + JSON.stringify(dir) + ': ' + JSON.stringify(files)).join(',\n') + '\n}')
+  if (process.argv.includes('--prune')) {
+    const list = new URL('design-debt.json', import.meta.url)
+    writeFileSync(list, text(prune(JSON.parse(readFileSync(list, 'utf8')), debt(rows))))
+  } else if (process.argv.includes('--sites')) console.log(JSON.stringify(rows))
+  else console.log(text(debt(rows)).trimEnd())
 }
