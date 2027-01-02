@@ -13,6 +13,7 @@ import { rememberScroll } from '../../signals/scroll-memory'
 import { AT_BOTTOM_PX, useRestoredPlace } from './restored-place'
 import { captureAnchor, type ScrollReader } from './scroll-anchor'
 import { createFeedRest } from './feed-rest'
+import { createOldRowsHold } from './old-rows-hold'
 
 // How long after a wheel/key/touch input a scroll-up counts as the reader's.
 const USER_INTENT_MS = 600
@@ -66,7 +67,8 @@ export function useChatScrollPin(
 
   const restRef = useRef<ReturnType<typeof createFeedRest> | null>(null)
   const landed = (top: number): void => { prevTopRef.current = top }
-  const motion = motionRef.current ??= createScrollMotion(() => stickRef.current ? host() : null, landed, () => restRef.current?.settle(true))
+  const holdRef = useRef<ReturnType<typeof createOldRowsHold> | null>(null)
+  const motion = motionRef.current ??= createScrollMotion(() => stickRef.current && !containerRef.current?.inert ? host() : null, landed, () => restRef.current?.settle(true))
   useLayoutEffect(() => motion.cancel, [currentTabId, viewKey])
 
   const hasEntries = entriesLength > 0
@@ -189,16 +191,11 @@ export function useChatScrollPin(
 
     const row = watchOpenedRow(h)
     const follow = (go: (jump: boolean) => void) => {
-      if (!stickRef.current || restoringRef.current) return
-      if (row.leavesView()) {
-        motion.cancel()
-        pin(false, h)
-        recordPosition(h.scrollTop)
-      } else {
-        // The new header can resize the viewport while the old rows are
-        // still visible. Keep their bottom fixed through that very paint.
-        go(!!target?.inert)
-      }
+      if (!stickRef.current || restoringRef.current || target?.inert) return
+      if (!row.leavesView()) return go(false)
+      motion.cancel()
+      pin(false, h)
+      recordPosition(h.scrollTop)
     }
     // Inner content can grow without resizing its flex box. The outer scroll
     // host shrinks when the composer gains attachments without changing rows.
@@ -206,6 +203,7 @@ export function useChatScrollPin(
     if (target) mo?.observe(target, { childList: true, subtree: true, characterData: true })
     const resize = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => {
       // The layout of this frame is done and nothing of it is painted yet.
+      if ((holdRef.current ??= createOldRowsHold())(h, !!target?.inert)) return landed(h.scrollTop)
       if (restoringRef.current) rest?.open()
       else rest?.settle(stickRef.current)
       restoringRef.current?.place()
