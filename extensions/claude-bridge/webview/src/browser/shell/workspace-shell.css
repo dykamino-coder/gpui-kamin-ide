@@ -20,8 +20,9 @@
 /* Tabs of the open chats */
 .ws-chat-strip, .ws-window-actions { display: flex; align-items: center; gap: inherit; }
 .ws-chat-strip { flex: 1; min-width: 0; }
-.ws-session-tabs { display: flex; min-width: 0; align-items: center; gap: 2px; overflow: auto; scrollbar-width: none; }
-.ws-session-tab { display: flex; flex: 0 1 200px; align-items: center; gap: 9px; min-width: 132px; max-width: 220px; height: 38px; padding: 0 8px 0 12px; border-radius: 12px; color: var(--text-secondary); cursor: pointer; font-size: 13.5px; }
+.ws-session-tabs { min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; overflow-anchor: none; }
+.ws-tab-track { position: relative; height: 38px; }
+.ws-session-tab { position: absolute; box-sizing: border-box; display: flex; align-items: center; gap: 9px; height: 100%; padding: 0 8px 0 12px; border-radius: 12px; color: var(--text-secondary); cursor: pointer; font-size: 13.5px; }
 .ws-session-tab > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ws-session-tab > button { display: flex; flex-shrink: 0; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 7px; color: var(--text-muted); font-size: 13px; opacity: 0; }
 .ws-session-tab:is(:hover, .selected, :focus-within) > button { opacity: 1; }

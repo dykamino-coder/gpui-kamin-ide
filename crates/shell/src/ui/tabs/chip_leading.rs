@@ -1,6 +1,5 @@
 //! The left end of a session tab: its mark, and the pin under the pointer.
 
-use crate::host_link::ShellEvent;
 use crate::ui::ds::buttons;
 use crate::ui::session_tabs::Tx;
 use crate::ui::sessions::status_dot::{Activity, activity};
@@ -44,12 +43,7 @@ pub(crate) fn leading(
         .tooltip(crate::ui::tooltip::tooltip(pin_tip))
         .child(crate::ui::sessions::mark::pin(s, ink, p));
     let pin = buttons::bind(crate::ui::sessions::row::shortcut(button), move |_, _| {
-        let _ = pin_tx.try_send(ShellEvent::LocalSessionPinned(pin_id.clone(), !pinned));
-        let _ = pin_tx.try_send(ShellEvent::HostRpc(
-            "kamin:sessions:setPinned",
-            vec![serde_json::json!(pin_id), serde_json::json!(!pinned)],
-            None,
-        ));
+        super::chip_action::set_pinned(&pin_tx, &pin_id, !pinned);
     });
     div()
         .relative()

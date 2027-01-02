@@ -13,6 +13,7 @@ struct Strip {
     tx: Tx,
     active: &'static str,
     zen: bool,
+    asleep: bool,
 }
 
 impl Render for Strip {
@@ -25,7 +26,7 @@ impl Render for Strip {
                     "d" => "Documentation review with a much longer name",
                     _ => "Session 52",
                 },
-                "open": true, "projectId": "p", "lastOpened": 1, "createdAt": 1,
+                "open": id != "a" || !self.asleep, "projectId": "p", "lastOpened": 1, "createdAt": 1,
                 "pinned": id == "a", "color": "#89b4fa",
             })
         });
@@ -74,6 +75,7 @@ fn selection_and_keyboard_navigation_keep_the_first_layout(cx: &mut TestAppConte
         tx,
         active: "a",
         zen: false,
+        asleep: false,
     });
     draw(cx);
     let bounds = |cx: &mut VisualTestContext, last: &'static str| {
@@ -131,6 +133,7 @@ fn nested_actions_do_not_choose_the_chat_on_release(cx: &mut TestAppContext) {
         tx,
         active: "a",
         zen: false,
+        asleep: false,
     });
     draw(cx);
     for (target, pin) in [("tab-pin:a", true), ("tabdc-a", false)] {
@@ -178,4 +181,58 @@ fn nested_actions_do_not_choose_the_chat_on_release(cx: &mut TestAppContext) {
             matches!(event, ShellEvent::OpenSessionMenu(data, ..) if data.id == "b")
         })
     );
+}
+
+#[gpui::test]
+fn the_sign_of_a_tab_tells_what_becomes_of_it(cx: &mut TestAppContext) {
+    let _scope = focus_ring::test_scope::isolate(cx);
+    cx.update(crate::startup::configure);
+    for (pinned, open, sign) in [
+        (true, true, "unplug"),
+        (true, false, "x"),
+        (false, true, "x"),
+    ] {
+        let chat = serde_json::from_value(serde_json::json!({
+            "id": "a", "name": "A", "projectId": "p", "lastOpened": 1, "createdAt": 1,
+            "pinned": pinned, "open": open
+        }));
+        assert_eq!(super::chip_action::sign(&chat.unwrap()).0, sign);
+    }
+    let (tx, rx) = smol::channel::unbounded();
+    let (_, cx) = cx.add_window_view(|_, _| Strip {
+        tx,
+        active: "b",
+        zen: false,
+        asleep: true,
+    });
+    draw(cx);
+    let at = cx.debug_bounds("tabdc-a").unwrap().center();
+    cx.simulate_mouse_move(at, None, Default::default());
+    draw(cx);
+    // The second click of a double click was meant for the plug before it.
+    for (click_count, leaves) in [(2, false), (1, true)] {
+        cx.simulate_event(gpui::MouseDownEvent {
+            button: MouseButton::Left,
+            position: at,
+            click_count,
+            ..Default::default()
+        });
+        cx.simulate_event(gpui::MouseUpEvent {
+            button: MouseButton::Left,
+            position: at,
+            click_count,
+            ..Default::default()
+        });
+        let mut unpinned = false;
+        for event in std::iter::from_fn(|| rx.try_recv().ok()) {
+            match event {
+                ShellEvent::LocalSessionPinned(id, false) => unpinned = id == "a",
+                ShellEvent::LocalSessionClosed(_) | ShellEvent::ActivateSession(_) => {
+                    panic!("the chat itself was touched")
+                }
+                _ => {}
+            }
+        }
+        assert_eq!(unpinned, leaves, "click {click_count}");
+    }
 }

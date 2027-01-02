@@ -1,78 +1,142 @@
+//! Горизонтальная полоса чатов. Фокус перемещается независимо от выбора.
+import type { TargetedKeyboardEvent } from 'preact'
+import { memo } from 'preact/compat'
+import { useState } from 'preact/hooks'
 import { Button } from '../../components/ui/Button'
 import { keepChatWriter } from '../../lib/chat-focus'
-import { activeTabId, tabs, pinnedTabs, topTabsOrder, ghostPinnedTabs } from '../../signals/tabs'
-import { useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { activeTabId, pinnedTabs, ghostPinnedTabs } from '../../signals/tabs'
 import { ActionItem } from '../../components/dropdown/ActionMenu'
 import { WorkspaceMenu } from './WorkspaceMenu'
-import { togglePinTab, moveTopTab, scheduleSaveTabsState } from '../../lib/tabs-persist'
+import { togglePinTab, scheduleSaveTabsState } from '../../lib/tabs-persist'
 import { sessionNames } from '../../signals/session-names'
 import { ChatMark } from './ChatMark'
 import { activateSession, closeSession, newSession, renameSession, wakeSession } from './session-actions'
 import { letterForChat } from './panel-keys'
+import { gap, rtl, tabSequence, useTabWindow } from './session-tab-window'
+import { useTabDrag } from './session-tab-drag'
 
-/** The dragged tab goes between the two tabs it was let go at: before the first one
- *  whose middle is to the right of the pointer, and behind the last one otherwise. */
-function dropTab(id: string, strip: HTMLElement, x: number): void {
-  const shown = [...strip.querySelectorAll<HTMLElement>('[data-tab-id]')]
-  const next = shown.find(tab => { const { left, width } = tab.getBoundingClientRect(); return x < left + width / 2 })
-  const beside = (next ?? shown.at(-1))?.dataset.tabId
-  if (beside) moveTopTab(id, beside, !next)
+function forgetSleeping(id: string): void {
+  ghostPinnedTabs.value = ghostPinnedTabs.value.filter(pin => pin.id !== id)
+  scheduleSaveTabsState()
 }
 
-export function SessionTabs({ onOpen }: { onOpen?: () => void }) {
-  const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null)
-  const opener = useRef<HTMLElement | null>(null)
-  const strip = useRef<HTMLDivElement>(null)
-  const active = activeTabId.value
-  useLayoutEffect(() => {
-    strip.current?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
-  }, [active, tabs.value.length])
-  const open = (id: string) => { activateSession(id); onOpen?.() }
-  const order = topTabsOrder.value
-  const list = [...tabs.value].sort((a, b) => {
-    const ai = order.indexOf(a.id), bi = order.indexOf(b.id)
-    return (ai < 0 ? 100000 : ai) - (bi < 0 ? 100000 : bi) || a.createdAt.localeCompare(b.createdAt)
-  })
+type Menu = { key: string; x: number; y: number; opener: HTMLElement }
+
+// При сдвиге окна внутренние кнопки и SVG нужны только для новых вкладок.
+type Row = (typeof tabSequence.value.rows)[number]
+const TabContents = memo(function TabContents({ row }: { row: Row }) {
+  const { chat, sleeping } = row
+  const { id } = chat
+  const pinned = sleeping || pinnedTabs.value.has(id)
+  const label = sleeping ? 'Unpin and close tab' : pinned ? 'Disconnect (the pinned tab stays)' : 'Close tab'
   return <>
-    <div ref={strip} data-strip-viewport="" class="ws-session-tabs" role="tablist" aria-label="Open sessions"
-      onDragOver={e => { if (e.dataTransfer?.types.includes('application/x-workspace-session')) e.preventDefault() }}
-      onDrop={e => {
-        const id = e.dataTransfer?.getData('application/x-workspace-session')
-        if (!id) return
+    {sleeping ? <ChatMark chat={chat} pinned /> :
+      <Button size="bare" tabIndex={-1} class={'ws-pin' + (pinned ? ' pinned' : '')} aria-label={pinned ? 'Unpin tab' : 'Pin tab'}
+        onClick={e => { e.stopPropagation(); togglePinTab(id) }}>
+        <ChatMark chat={chat} pinned={pinned} />
+      </Button>}
+    <span onDblClick={sleeping ? undefined : () => renameSession(id)}>{sessionNames.value.get(id)}</span>
+    <Button size="bare" tabIndex={-1} aria-label={label} title={label} onClick={e => {
+      e.stopPropagation()
+      // Только спящий крестик на месте вилки защищён от второго щелчка.
+      if (!sleeping) closeSession(id)
+      else if (e.detail <= 1) forgetSleeping(id)
+    }}>
+      <i class={'fas ' + (pinned && !sleeping ? 'fa-unplug' : 'fa-xmark')} />
+    </Button>
+  </>
+})
+
+export function SessionTabs({ onOpen }: { onOpen?: () => void }) {
+  const [menu, setMenu] = useState<Menu | null>(null)
+  const [focused, setFocused] = useState<string | null>(null)
+  const drag = useTabDrag()
+  const sequence = tabSequence.value
+  const { rows, positions } = sequence
+  const position = (key: string | null) => key === null ? -1 : positions.get(key) ?? -1
+  const selected = position(activeTabId.value)
+  const current = position(focused ?? menu?.key ?? null)
+  const stop = current < 0 ? Math.max(0, selected) : current
+  const view = useTabWindow(sequence, selected, stop, position(drag.dragged))
+  const target = menu && rows[position(menu.key)]
+  const { pitch } = view
+
+  function keys(e: TargetedKeyboardEvent<HTMLDivElement>, index: number, open: () => void) {
+    const row = rows[index]!
+    const tab = e.currentTarget
+    if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+      const rect = tab.getBoundingClientRect()
+      setMenu({ key: row.key, opener: tab, x: rect.left, y: rect.bottom })
+    } else if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) {
+      if (!row.sleeping) letterForChat(e, row.chat.id, open)
+      return
+    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      const delta = (e.key === 'ArrowLeft') !== rtl(view.strip.current!) ? -1 : 1
+      view.focus((index + delta + rows.length) % rows.length)
+    } else if (e.key === 'Home' || e.key === 'End') {
+      view.focus(e.key === 'Home' ? 0 : rows.length - 1)
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      const actions = [tab as HTMLElement, ...tab.querySelectorAll('button')]
+      const at = actions.indexOf(e.target as HTMLElement)
+      const delta = e.key === 'ArrowDown' ? 1 : -1
+      actions[(at + delta + actions.length) % actions.length]!.focus({ preventScroll: true })
+    } else if (e.target === tab && (e.key === 'Enter' || e.key === ' ')) {
+      open()
+    } else {
+      if (!row.sleeping) letterForChat(e, row.chat.id, open)
+      return
+    }
+    e.preventDefault()
+    e.stopPropagation()
+  }
+
+  function cell(index: number) {
+    const row = rows[index]!
+    const { chat, sleeping, key } = row
+    const { id } = chat
+    function open() {
+      if (sleeping) void wakeSession(chat)
+      else { activateSession(id); onOpen?.() }
+    }
+    return <div key={view.slots.get(key)} class={'ws-session-tab' + (sleeping ? ' sleeping' : index === selected ? ' selected' : '')}
+      style={{ insetInlineStart: index * pitch + 'px', width: pitch - gap + 'px' }}
+      role="tab" aria-selected={index === selected} tabIndex={index === stop ? 0 : -1}
+      aria-posinset={index + 1} aria-setsize={rows.length} aria-haspopup="menu"
+      aria-keyshortcuts="ArrowDown ArrowUp Shift+F10" data-tab-id={sleeping ? undefined : id} title={chat.cwd}
+      draggable={!sleeping} onDragStart={e => { if (!sleeping) drag.start(e, id) }}
+      onDragEnd={drag.finish} onClick={open} onMouseDown={e => keepChatWriter(e, 2)}
+      onFocusIn={() => setFocused(key)}
+      onContextMenu={e => {
         e.preventDefault()
-        dropTab(id, e.currentTarget, e.clientX)
+        setMenu({ key, opener: e.currentTarget, x: e.clientX, y: e.clientY })
       }}
-      onWheel={e => { if (!e.deltaX) e.currentTarget.scrollLeft += e.deltaY }}>
-      {ghostPinnedTabs.value.map(g => <Button size="bare" class="ws-session-tab sleeping" role="tab" aria-selected="false" key={'ghost-' + g.id}
-        title={g.cwd} onClick={() => void wakeSession(g)}
-        onContextMenu={e => { e.preventDefault(); ghostPinnedTabs.value = ghostPinnedTabs.value.filter(p => p.id !== g.id); scheduleSaveTabsState() }}>
-        <ChatMark chat={g} pinned /><span>{sessionNames.value.get(g.id)}</span>
-      </Button>)}
-      {list.map(tab => <div key={tab.id} class={'ws-session-tab' + (active === tab.id ? ' selected' : '')}
-        role="tab" aria-selected={active === tab.id} tabIndex={0} data-tab-id={tab.id} title={tab.cwd}
-        draggable onDragStart={e => { e.dataTransfer?.setData('application/x-workspace-session', tab.id) }}
-        onClick={() => open(tab.id)} onDblClick={() => renameSession(tab.id)}
-        onMouseDown={e => keepChatWriter(e, 2)}
-        onContextMenu={e => { e.preventDefault(); opener.current = e.currentTarget; setMenu({ id: tab.id, x: e.clientX, y: e.clientY }) }}
-        onKeyDown={e => {
-          if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); open(tab.id) }
-          else letterForChat(e, tab.id, () => open(tab.id))
-        }}>
-        <Button size="bare" class={'ws-pin' + (pinnedTabs.value.has(tab.id) ? ' pinned' : '')} aria-label={pinnedTabs.value.has(tab.id) ? 'Unpin tab' : 'Pin tab'}
-          onClick={e => { e.stopPropagation(); togglePinTab(tab.id) }}>
-          <ChatMark chat={tab} pinned={pinnedTabs.value.has(tab.id)} />
-        </Button>
-        <span>{sessionNames.value.get(tab.id)}</span>
-        <Button size="bare" aria-label="Close tab" onClick={e => { e.stopPropagation(); closeSession(tab.id) }}><i class="fas fa-xmark" /></Button>
-      </div>)}
+      onKeyDown={e => keys(e, index, open)}>
+      <TabContents row={row} />
+    </div>
+  }
+
+  return <>
+    <div ref={view.strip} data-strip-viewport="" class="ws-session-tabs" role="tablist" aria-label="Open sessions"
+      style={{ width: view.preferred + 'px' }} onScroll={view.sync}
+      onFocusOut={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocused(null) }}
+      onDragOver={drag.over} onDragLeave={drag.leave} onDrop={drag.drop}
+      onWheel={e => {
+        if (!e.deltaX && !e.ctrlKey) e.currentTarget.scrollLeft += rtl(e.currentTarget) ? -e.deltaY : e.deltaY
+      }}>
+      <div class="ws-tab-track" style={{ width: view.extent + 'px' }}>{view.indices.map(cell)}</div>
     </div>
     <Button size="bare" class="ws-icon ws-new-tab" aria-label="New session" title="New session" onClick={() => void newSession(false)}><i class="fas fa-plus" /></Button>
-    {menu && <div class="ws-session-menu-backdrop" onClick={() => setMenu(null)} onContextMenu={e => { e.preventDefault(); setMenu(null) }}>
-      <WorkspaceMenu class="ws-session-menu" label="Session" opener={opener.current} close={() => setMenu(null)}
-        style={{ left: Math.min(menu.x, window.innerWidth - 198), top: menu.y }}>
-        <ActionItem icon="fas fa-pen" onPick={() => { renameSession(menu.id); setMenu(null) }}>Rename session</ActionItem>
-        <ActionItem icon="fas fa-thumbtack" onPick={() => { togglePinTab(menu.id); setMenu(null) }}>{pinnedTabs.value.has(menu.id) ? 'Unpin session' : 'Pin session'}</ActionItem>
-        <ActionItem icon="fas fa-xmark" onPick={() => { closeSession(menu.id); setMenu(null) }}>Close session</ActionItem>
+    {menu && target && <div class="ws-session-menu-backdrop" onClick={() => setMenu(null)} onContextMenu={e => { e.preventDefault(); setMenu(null) }}>
+      <WorkspaceMenu class="ws-session-menu" label="Session" opener={menu.opener} close={() => setMenu(null)}
+        style={{ left: Math.max(0, Math.min(menu.x, window.innerWidth - 210)) + 'px', top: menu.y + 'px' }}>
+        {target.sleeping ? <>
+          <ActionItem icon="fas fa-plug" onPick={() => { void wakeSession(target.chat); setMenu(null) }}>Resume session</ActionItem>
+          <ActionItem icon="fas fa-xmark" onPick={() => { forgetSleeping(target.chat.id); setMenu(null) }}>Unpin and close tab</ActionItem>
+        </> : <>
+          <ActionItem icon="fas fa-pen" onPick={() => { renameSession(target.chat.id); setMenu(null) }}>Rename session</ActionItem>
+          <ActionItem icon="fas fa-thumbtack" onPick={() => { togglePinTab(target.chat.id); setMenu(null) }}>{pinnedTabs.value.has(target.chat.id) ? 'Unpin session' : 'Pin session'}</ActionItem>
+          <ActionItem icon="fas fa-xmark" onPick={() => { closeSession(target.chat.id); setMenu(null) }}>Close session</ActionItem>
+        </>}
       </WorkspaceMenu>
     </div>}
   </>

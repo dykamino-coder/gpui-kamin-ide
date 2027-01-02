@@ -10,7 +10,7 @@ use crate::ui::session_tabs::Tx;
 use crate::ui::sessions::choose::choose;
 use crate::ui::sessions::status_dot::waits_for_person;
 use gpui::prelude::*;
-use gpui::{AnyElement, SharedString, div, px};
+use gpui::{AnyElement, div, px};
 use kamin_metrics as m;
 use kamin_model::Session;
 use kamin_theme::Palette;
@@ -28,7 +28,7 @@ fn waiting_first(items: &[Session]) -> Vec<&Session> {
     waiting.into_iter().chain(rest).collect()
 }
 /// The list of the tabs that did not fit. A row is a tab lying down: its mark
-/// with the pin, the name and the button that puts the chat to sleep.
+/// with the pin, the name and the button that closes it.
 pub(crate) fn tabs_overflow_menu(
     items: &[Session],
     names: &crate::ui::session_tabs::TabNames<'_>,
@@ -54,12 +54,11 @@ pub(crate) fn tabs_overflow_menu(
         let group = row.group();
         let ink = rgba(list.p.glass.ink_2);
         let sign = super::chip_leading::leading(s, list.p, ink, false, &group, tx);
-        let mut row = row
+        let close = super::chip_action::close(s, group, tx, list.p, "ovmdc", true);
+        let row = row
             .face(div().size_full().child(sign))
-            .asleep(s.pinned && !s.open);
-        if s.open {
-            row = row.tail(sleep_button(s, group, tx, list.p));
-        }
+            .asleep(s.pinned && !s.open)
+            .tail(close);
         let (open, id) = (tx.clone(), s.id.clone());
         row.press_with(
             move |window, cx| {
@@ -72,10 +71,6 @@ pub(crate) fn tabs_overflow_menu(
     });
     let place = Place::below("tabs-overflow", [x, y, 0.0, 14.0]);
     list.sheet(place, 260.0, rows).into_any_element()
-}
-
-fn sleep_button(s: &Session, group: SharedString, tx: &Tx, p: &Palette) -> AnyElement {
-    super::chip_action::disconnect(&s.id, group, tx, p, "ovmdc", true)
 }
 
 /// "N ⌄": how many tabs did not fit; it opens their list.

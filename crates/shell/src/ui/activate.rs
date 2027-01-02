@@ -47,12 +47,34 @@ pub(crate) trait Activate: StatefulInteractiveElement + Sized {
         })
     }
 
+    /// `on_release` for a button that takes the place of another one: the later
+    /// clicks of a series were meant for what stood here before.
+    fn on_first_release(self, callback: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        let callback = Rc::new(callback);
+        self.on_keyboard_activate({
+            let callback = callback.clone();
+            move |window, cx| callback(window, cx)
+        })
+        .on_pointer_press(gpui::MouseButton::Left, |_, _, _| {})
+        .on_pointer_clicks(move |clicks, window, cx| {
+            cx.stop_propagation();
+            if clicks == 1 {
+                callback(window, cx);
+            }
+        })
+    }
+
     /// The press has ended on the element it began on. For what has the keyboard
     /// and the beginning of the press on its own.
     fn on_pointer_release(self, callback: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.on_pointer_clicks(move |_, window, cx| callback(window, cx))
+    }
+
+    /// `on_pointer_release` that is told which click of a series it is.
+    fn on_pointer_clicks(self, callback: impl Fn(usize, &mut Window, &mut App) + 'static) -> Self {
         self.on_click(move |event, window, cx| {
             if !matches!(event, gpui::ClickEvent::Keyboard(_)) {
-                callback(window, cx);
+                callback(event.click_count(), window, cx);
             }
         })
     }
