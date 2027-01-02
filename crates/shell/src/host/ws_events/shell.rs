@@ -21,6 +21,12 @@ pub(crate) fn handle(on_event_tx: &Sender<ShellEvent>, channel: &str, payload: &
                     .try_send(ShellEvent::Ed(EdEvent::PathMoved(from.into(), to.into())));
                 if let Some(record) = crate::file_undo::Record::host_move(from, to, payload) {
                     let _ = on_event_tx.try_send(ShellEvent::Ed(EdEvent::PushFsUndo(record)));
+                } else {
+                    crate::file_undo::block(
+                        on_event_tx,
+                        payload["project"].as_str(),
+                        "This move cannot be undone. Undo stops here.",
+                    );
                 }
                 let _ = on_event_tx.try_send(ShellEvent::Tree(TreeEvent::RefreshTree));
             }

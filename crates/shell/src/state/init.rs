@@ -121,6 +121,7 @@ impl RootView {
             new_session_menu: None,
             tool_tab_menu: None,
             fs_undo: Vec::new(),
+            file_queue: Default::default(),
             switching_to: None,
             chat_cover: None,
             loader_tick: None,

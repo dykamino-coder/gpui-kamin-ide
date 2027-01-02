@@ -23,32 +23,17 @@ impl RootView {
         }
     }
 
-    /// Offer undo only for copies and moves reversible by rename.
-    fn put_files(&self, sources: Vec<String>, target_dir: String, is_cut: bool) {
+    /// Все элементы одной вставки завершаются до следующей команды дерева.
+    fn put_files(&mut self, sources: Vec<String>, target_dir: String, is_cut: bool) {
         let tx = self.tx.clone();
         let project = self.undo_project();
-        std::thread::spawn(move || {
+        self.queue_edit(None, move || {
+            let mut changed = false;
             for src in sources {
                 match fs_paste(&src, &target_dir, is_cut) {
                     Ok(paste) => {
-                        let dst = paste.path;
-                        if is_cut {
-                            let _ = tx.try_send(ShellEvent::Ed(EdEvent::PathMoved(
-                                src.clone(),
-                                dst.display().to_string(),
-                            )));
-                        }
-                        if !paste.undoable {
-                            continue;
-                        }
-                        crate::file_undo::record(
-                            &tx,
-                            project.as_deref(),
-                            crate::host_link::FsUndo::Paste {
-                                dst: dst.display().to_string(),
-                                cut_src: is_cut.then_some(src),
-                            },
-                        );
+                        changed = true;
+                        report_paste(&tx, project.as_deref(), src, is_cut, paste);
                     }
                     Err(e) => {
                         let what = if is_cut { "move" } else { "copy" };
@@ -56,7 +41,7 @@ impl RootView {
                     }
                 }
             }
-            let _ = tx.try_send(ShellEvent::Tree(TreeEvent::RefreshTree));
+            changed
         });
     }
 
@@ -193,6 +178,69 @@ impl RootView {
             }
             // Сюда диспетчер чужого не пришлёт
             _ => {}
+        }
+    }
+}
+
+fn report_paste(
+    tx: &smol::channel::Sender<ShellEvent>,
+    project: Option<&str>,
+    src: String,
+    is_cut: bool,
+    paste: crate::state::fs_ops::Paste,
+) {
+    use crate::host_link::FsUndo;
+    let dst = paste.path.display().to_string();
+    if let Some(Err(error)) = paste.cross_drive {
+        report_failure(tx, "move", &src, &error.to_string());
+        crate::file_undo::block(
+            tx,
+            project,
+            "The move left a copy. Check both locations. Undo stops here.",
+        );
+        return;
+    }
+    if is_cut {
+        let _ = tx.try_send(ShellEvent::Ed(EdEvent::PathMoved(src.clone(), dst.clone())));
+    }
+    let action = if paste.cross_drive.is_some() {
+        FsUndo::Blocked("Moving between drives cannot be undone. Undo stops here.")
+    } else {
+        FsUndo::Paste {
+            dst,
+            cut_src: is_cut.then_some(src),
+        }
+    };
+    crate::file_undo::record(tx, project, action);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::events::ShellEvent::Ed;
+    #[test]
+    fn moving_between_drives_stops_history_even_if_the_source_was_kept() {
+        for kept in [true, false] {
+            let (tx, rx) = smol::channel::unbounded();
+            let paste = crate::state::fs_ops::Paste {
+                path: "new".into(),
+                cross_drive: Some(if kept {
+                    Err(std::io::Error::other("kept"))
+                } else {
+                    Ok(())
+                }),
+            };
+            report_paste(&tx, Some("p"), "old".into(), true, paste);
+            let first = rx.try_recv().unwrap();
+            assert_eq!(
+                matches!(first, ShellEvent::Ed(EdEvent::PathMoved(..))),
+                !kept
+            );
+            let Ed(EdEvent::PushFsUndo(record)) = rx.try_recv().unwrap() else {
+                panic!()
+            };
+            assert_eq!(record.project, "p");
+            assert!(record.barrier().is_some());
         }
     }
 }

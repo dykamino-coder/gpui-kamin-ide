@@ -36,7 +36,7 @@ fn file_safety_2_delete_with_stashed_draft(cx: &mut TestAppContext) {
             ).unwrap();
             root.fs_undo.push(record("project"));
             root.fs_undo.push(record("other"));
-            assert!(root.take_undo().is_none());
+            assert!(root.next_undo().is_none());
             assert_eq!(root.fs_undo.len(),2);
             root.checkpoint(cx);
             root.ed.editor_tabs_stash.clear();
@@ -47,9 +47,9 @@ fn file_safety_2_delete_with_stashed_draft(cx: &mut TestAppContext) {
             assert!(root.allow_file_removal(&dir.join("other").display().to_string()));
             root.ed.owners.pending.clear();
             assert!(root.allow_file_removal(&path));
-            assert_eq!(root.take_undo().unwrap().project, "project");
-            assert_eq!(root.fs_undo.len(),1);
-            assert_eq!(root.fs_undo[0].project,"other");
+            assert_eq!(root.next_undo(), Some(0));
+            assert_eq!(root.fs_undo.len(),2);
+            assert_eq!(root.fs_undo[1].project,"other");
         })
     });
 }

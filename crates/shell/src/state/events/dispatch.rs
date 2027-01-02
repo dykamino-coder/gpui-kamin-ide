@@ -1,6 +1,5 @@
 //! Route each shell event to a single domain handler.
 use crate::events::{CzEvent, EdEvent, ShellEvent, TermEvent, TreeEvent};
-
 impl crate::root::RootView {
     pub(super) fn dispatch(&mut self, event: ShellEvent, cx: &mut gpui::Context<Self>) {
         match &event {
@@ -81,6 +80,7 @@ impl crate::root::RootView {
             | ShellEvent::Ed(EdEvent::FileOpened { .. })
             | ShellEvent::Ed(EdEvent::ToggleFileTabsOverflow)
             | ShellEvent::Ed(EdEvent::PushFsUndo { .. })
+            | ShellEvent::Ed(EdEvent::FsFinished(..))
             | ShellEvent::Ed(EdEvent::UndoFsOp)
             | ShellEvent::Ed(EdEvent::FsDeletePermanent { .. }) => {
                 self.apply_tree_interaction(event)

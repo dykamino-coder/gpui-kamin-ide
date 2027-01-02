@@ -92,7 +92,7 @@ fn target(op: &FsUndo) -> Option<&Path> {
         FsUndo::Create(path)
         | FsUndo::Rename { to: path, .. }
         | FsUndo::Paste { dst: path, .. } => Some(Path::new(path)),
-        FsUndo::Delete(_) => None,
+        FsUndo::Delete(..) | FsUndo::Blocked(_) => None,
     }
 }
 
@@ -126,6 +126,13 @@ impl Record {
                 revision: None,
             }),
         })
+    }
+    pub(crate) fn barrier(&self) -> Option<&'static str> {
+        if let FsUndo::Blocked(reason) = self.action {
+            Some(reason)
+        } else {
+            None
+        }
     }
     pub(crate) fn removal(&self) -> Option<&str> {
         match &self.action {
@@ -187,7 +194,13 @@ impl Record {
         }
     }
     pub(crate) fn checked(self) -> Result<FsUndo, String> {
-        if !self.unchanged().unwrap_or(false) {
+        if !self.unchanged().map_err(|e| match e.kind() {
+            io::ErrorKind::NotFound => "The item was moved or removed.".to_string(),
+            io::ErrorKind::PermissionDenied => {
+                "Access denied. Check file permissions and try again.".to_string()
+            }
+            _ => format!("Could not check the item. {e}"),
+        })? {
             return Err(
                 "The original item was changed, moved or replaced. Nothing was removed.".into(),
             );
@@ -223,21 +236,11 @@ pub(crate) fn created(
             object: Some(Object::capture(&file, revision)?),
         })
     };
-    if let Ok(record) = capture() {
-        let _ = tx.try_send(ShellEvent::Ed(EdEvent::PushFsUndo(record)));
-    }
+    register(tx, project, capture());
 }
 
-pub(crate) fn record(
-    tx: &smol::channel::Sender<ShellEvent>,
-    project: Option<&str>,
-    action: FsUndo,
-) {
-    let Some(project) = project else { return };
-    if let Ok(record) = Record::capture(project.into(), action) {
-        let _ = tx.try_send(ShellEvent::Ed(EdEvent::PushFsUndo(record)));
-    }
-}
+mod history;
+pub(crate) use history::{Receipt, block, record, register};
 
 #[cfg(test)]
 mod tests;
