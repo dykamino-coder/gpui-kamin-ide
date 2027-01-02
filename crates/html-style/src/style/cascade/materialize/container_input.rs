@@ -8,6 +8,7 @@ impl ComputedSlot {
 
     /// Правка каскада сбрасывает computed values, сохраняя вход раскладки элемента.
     pub fn invalidate(&mut self) {
+        self.1.unwatch();
         *self.0.get_mut() = None;
     }
 
@@ -40,6 +41,7 @@ impl ComputedSlot {
     pub fn set_container_size(&self, size: (Option<f32>, Option<f32>)) -> bool {
         let old = self.1.container.replace(size);
         if old != size {
+            self.1.unwatch();
             crate::journal::note("layout_retry.container_size", || {
                 format!("container size (width, height) {old:?} -> {size:?}")
             });

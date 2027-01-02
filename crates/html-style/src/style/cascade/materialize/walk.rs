@@ -16,8 +16,10 @@ pub(super) fn walk(
     generation: Inputs,
     lent: &mut Vec<(u64, Rc<Computed>)>,
     vcx: ValueCx<'_>,
-) -> bool {
+    watch: Option<&Rc<std::cell::Cell<bool>>>,
+) -> (bool, bool) {
     let mut changed = false;
+    let mut viewport = false;
     let mut sharing = super::sharing::Sharing::default();
     let mut pending = vec![(
         nodes.iter(),
@@ -51,6 +53,7 @@ pub(super) fn walk(
             Some(kept) => (kept, slot.reads_viewport()),
             None => sharing.compute(slot, &parent, e.style.cascaded(), vcx),
         };
+        viewport |= reads;
         // Равные входы позволяют разделить значение, но ссылка наследования
         // должна указывать на текущего родителя, включая новый кадр каскада.
         let republished = !e
@@ -66,11 +69,15 @@ pub(super) fn walk(
                 .as_ref()
                 .is_some_and(|m| Rc::ptr_eq(&m.parent, &parent))
         {
+            slot.1.unwatch();
             *slot.0.borrow_mut() = Some(Rc::new(Materialized {
                 parent: parent.clone(),
                 generation: super::stored(generation, reads),
                 computed: computed.clone(),
             }));
+        }
+        if let Some(watch) = watch {
+            slot.1.watch(watch);
         }
         if e.marks.lends_style {
             lent.push((e.node_id, computed.legacy.clone()));
@@ -82,5 +89,5 @@ pub(super) fn walk(
         };
         pending.push((e.children.iter(), inside, Some(&e.children), republished));
     }
-    changed
+    (changed, viewport)
 }

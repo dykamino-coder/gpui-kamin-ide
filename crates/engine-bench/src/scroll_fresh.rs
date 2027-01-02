@@ -15,18 +15,16 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 pub(super) async fn check(steps: StepFrames, report: &mut Value, run: Run<'_, '_>) -> Result<()> {
     let (cx, window, fonts, args, capture, luid) = run;
-    let steps = steps.steps;
-    if steps.is_empty() {
+    if steps.steps.is_empty() {
         return Err("scroll mode captured no frame to check against a fresh document".into());
     }
     // A fresh document per step costs a cold open and its settle: check the first
     // step (the first replay after the load) and the last (the longest replayed
     // chain), the two ends where stale content shows.
-    let checked = checked_steps(steps.len());
+    let checked = checked_steps(steps.count);
     let mut checks = Vec::with_capacity(checked.len());
     let mut failures = Vec::new();
-    for index in checked {
-        let step = &steps[index];
+    for (index, step) in checked.into_iter().zip(&steps.steps) {
         super::animation::prepare(cx, window, args, index + 1)?;
         let offset = step.offset;
         window.update(cx, |view, _, _| view.fresh_scroll = Some(offset))?;

@@ -30,6 +30,14 @@ pub(crate) use blocks::blocks;
 /// каждый кадр, поэтому стоимость кадра обязана зависеть от видимой части, а
 /// не от размера документа.
 pub fn render(nodes: &[Node], opts: &RenderOpts) -> Vec<AnyElement> {
+    render_tree(nodes, opts, None)
+}
+
+pub(crate) fn render_tree(
+    nodes: &[Node],
+    opts: &RenderOpts,
+    document: Option<&std::rc::Rc<Vec<Node>>>,
+) -> Vec<AnyElement> {
     let viewport_opts = opts.inner(|cx| {
         cx.values.viewport = opts.viewport;
         child_builder::bind(cx);
@@ -46,8 +54,16 @@ pub fn render(nodes: &[Node], opts: &RenderOpts) -> Vec<AnyElement> {
     // Вычисленные стили элементов — до сборки коробок: семейство документа
     // (шрифтовые единицы) известно только отсюда; на неизменном документе
     // проход только сверяет входы.
-    let changed =
-        crate::style::cascade::materialize::materialize_changed(nodes, root.style_rc(), vcx);
+    let changed = match document {
+        Some(tree) => opts
+            .cx
+            .layout()
+            .styles
+            .materialize(tree, root.style_rc(), vcx),
+        None => {
+            crate::style::cascade::materialize::materialize_changed(nodes, root.style_rc(), vcx)
+        }
+    };
     if stable {
         crate::document::boxes::BoxTree::edit(&opts.cx.doc().boxes).finish(nodes, &root, changed);
     }

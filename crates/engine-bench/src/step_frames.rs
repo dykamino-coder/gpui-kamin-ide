@@ -23,20 +23,21 @@ pub(super) struct StepFrame {
 pub(super) struct StepFrames {
     pub(super) steps: Vec<StepFrame>,
     spare: Vec<Vec<u8>>,
-    /// Steps the run measures: a measured and a settle frame each.
-    expected: usize,
+    /// Includes discarded steps so fresh checks use the original animation time.
+    pub(super) count: usize,
 }
 
 impl StepFrames {
-    pub(super) fn new(expected: usize) -> Self {
-        Self {
-            expected,
-            ..Self::default()
-        }
-    }
-
     /// Keep a copy of the measured frame of a step drawn at `offset`.
     pub(super) fn push(&mut self, frame: &CapturedFrame, offset: (f32, f32)) {
+        self.count += 1;
+        if self.steps.len() == 2 {
+            let previous = self.steps.pop().unwrap();
+            self.spare.push(previous.measured.bgra);
+            if let Some(settled) = previous.settled {
+                self.spare.push(settled.bgra);
+            }
+        }
         let measured = self.copy(frame);
         self.steps.push(StepFrame {
             measured,
@@ -58,9 +59,8 @@ impl StepFrames {
     fn copy(&mut self, frame: &CapturedFrame) -> CapturedFrame {
         let size = frame.bgra.len();
         if self.spare.is_empty() && self.steps.is_empty() {
-            // Before the second step: every step keeps two frames at most.
-            let count = 2 * self.expected.max(1) + 1;
-            self.spare = (0..count).map(|_| touched(size)).collect();
+            // Measured and settled for each end, plus a settle replacement.
+            self.spare = (0..5).map(|_| touched(size)).collect();
         }
         let mut bgra = self.spare.pop().unwrap_or_else(|| touched(size));
         bgra.clear();
@@ -95,7 +95,7 @@ mod tests {
 
     #[test]
     fn steps_keep_copies_and_the_last_settle_frame() {
-        let mut frames = StepFrames::new(2);
+        let mut frames = StepFrames::default();
         frames.push(&frame(1), (0., 40.));
         frames.settled(&frame(2));
         frames.settled(&frame(3));
@@ -112,5 +112,20 @@ mod tests {
             })
             .collect();
         assert_eq!(kept, vec![(1, Some(3), (0., 40.)), (4, None, (0., 80.))]);
+    }
+
+    #[test]
+    fn scroll_checks_recycle_all_intermediate_frames() {
+        let mut frames = StepFrames::default();
+        for i in 1..=100 {
+            frames.push(&frame(i), (0., f32::from(i)));
+            frames.settled(&frame(0));
+            frames.settled(&frame(i + 1));
+            assert_eq!(frames.steps.len() * 2 + frames.spare.len(), 5);
+        }
+        assert_eq!(frames.count, 100);
+        assert_eq!(frames.steps[0].measured.bgra[0], 1);
+        assert_eq!(frames.steps[1].measured.bgra[0], 100);
+        assert_eq!(frames.steps[1].settled.as_ref().unwrap().bgra[0], 101);
     }
 }
