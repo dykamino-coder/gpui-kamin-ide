@@ -1,10 +1,10 @@
 import {
   olderPageRequest,
+  segmentRequest,
   type HistoryCursor
 } from '../session/history.js'
 import { mainPromptText, promptEnding, type QueueEntry } from '@kamin/bridge-submissions'
 import { transcriptStorage } from './transcript-storage.js'
-import { SOCKET_OPEN } from '../transport/socket.js'
 import { REPLAY_TAIL_MAX } from '../session/chat-replay-window.js'
 import { heldPage } from './opening-history.js'
 import type { SentRecord } from '../session/sent-record.js'
@@ -83,10 +83,9 @@ export async function readMessagesSince(this: ChatHistoryStore, since: number): 
 
 export async function loadOlderPage(this: ChatHistoryStore, beforePos: number, count: number, range?: HistoryRange): Promise<void> {
   const fromTs = range?.fromTs ?? '', toTs = range?.toTs ?? ''
-  if (this.ws?.readyState === SOCKET_OPEN) {
-    this.host.sendRaw(olderPageRequest(beforePos, range))
-    return
-  }
+  const request = olderPageRequest(beforePos, range)
+  const again = () => void this.loadOlderPage(beforePos, count, range)
+  if (this.asks.ready()) return this.asks.ask(request, again)
   if (!range) {
     const records = heldPage(this.getChatEntries(REPLAY_TAIL_MAX), beforePos, count)
     if (records) {
@@ -107,11 +106,21 @@ export async function loadOlderPage(this: ChatHistoryStore, beforePos: number, c
   }
   const kept = () => !this.disposed && this.mirror === mirror && this.conversationId === conversation
   if (!kept()) return
-  if (!records.length && beforePos > 0 && (await this.host.askStored?.(olderPageRequest(beforePos, range)) || !kept())) return
+  if (!records.length && beforePos > 0) {
+    // The session is on its way, or came during the read.
+    if (this.ws && !this.identityHold) return this.asks.ask(request, again)
+    if (await this.host.askStored?.(request) || !kept()) return
+  }
   emitPageEvent(this.window.webContents, 'jsonl:older-page', this.tabId, {
     beforePos,
     records,
     ...(records.length === 0 && beforePos > 0 ? { unavailable: true } : {}),
     fromTs, toTs,
   })
+}
+
+export function loadSegment(this: ChatHistoryStore, fromTs: string, toTs: string): void {
+  const request = segmentRequest(fromTs, toTs)
+  if (this.ws || !this.host.askStored) this.asks.ask(request, () => this.loadSegment(fromTs, toTs))
+  else void this.host.askStored(request)
 }

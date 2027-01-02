@@ -67,6 +67,8 @@ export interface HandlerCtx {
    *  Cached so an on-demand `loadBoundaries` re-request can answer without a
    *  round-trip; cleared on compaction (the file changed). */
   setSegmentIndex: (index: { boundaries: { ts: string }[]; counts: number[] } | null) => void
+  /** A page that was asked for is here. */
+  historyAnswered?: (page: { fromTs?: unknown; toTs?: unknown; beforePos?: unknown }) => void
   isIntentionallyDisconnected: () => boolean
   /** Console output: stamped with the server's count, or the whole console (`screen`). */
   consoleOutput: (data: string, total: unknown, screen?: ConsoleScreen) => void
