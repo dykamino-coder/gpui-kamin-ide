@@ -1,3 +1,5 @@
+//! KaminIDE patch: compare visible edges under the frame mask.
+
 use super::*;
 use crate::{Background, ContentMask, Corners, bounds, point, red, size};
 
@@ -20,7 +22,7 @@ fn quad(x0: f32, x1: f32) -> Quad {
 
 #[test]
 fn edges_on_or_past_the_mask_do_not_matter() {
-    // Фон холста при ширине 800 и 801 под маской кадра 800.
+    // Canvas widths 800 and 801 behind the same 800-pixel frame mask.
     assert!(same_visible(&quad(0.0, 800.0), &quad(0.0, 801.0)));
     assert!(same_visible(&quad(0.0, 800.5), &quad(0.0, 1200.0)));
     assert!(same_visible(&quad(-3.0, 801.0), &quad(0.0, 900.0)));
@@ -28,7 +30,7 @@ fn edges_on_or_past_the_mask_do_not_matter() {
 
 #[test]
 fn edges_inside_the_mask_still_differ() {
-    // Край внутри маски задевает её пиксели сглаживанием.
+    // An edge inside the mask affects its pixels through antialiasing.
     assert!(!same_visible(&quad(0.0, 799.6), &quad(0.0, 1200.0)));
     assert!(!same_visible(&quad(0.4, 900.0), &quad(0.0, 900.0)));
     assert!(!same_visible(&quad(10.0, 900.0), &quad(11.0, 900.0)));
