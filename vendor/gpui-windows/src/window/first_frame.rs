@@ -68,27 +68,17 @@ pub struct Composition {
     pub content: IDCompositionVisual,
     /// Of the client area, in pixels.
     pub size: (u32, u32),
-    /// Pixels for one of gpui.
-    pub scale: f32,
 }
 
 impl FirstFrame {
     /// On the thread of the window. `None`: it has none, or is drawn without one.
     pub fn composition(&self) -> Option<Composition> {
         let window = self.0.get().and_then(Weak::upgrade)?;
-        let size = self.size()?;
-        let scale = window.state.scale_factor.get();
-        let renderer = window.state.renderer.try_borrow().ok()?;
-        renderer.composition(size, scale)
-    }
-
-    /// Of the client area, in pixels.
-    pub fn size(&self) -> Option<(u32, u32)> {
-        let window = self.0.get().and_then(Weak::upgrade)?;
         let mut area = RECT::default();
         // SAFETY: a query for a live window; the rectangle is a local.
         unsafe { GetClientRect(window.hwnd, &mut area) }.ok()?;
-        Some((area.right as u32, area.bottom as u32))
+        let renderer = window.state.renderer.try_borrow().ok()?;
+        renderer.composition((area.right as u32, area.bottom as u32))
     }
 
     /// Defer the next visible window on this UI thread only.

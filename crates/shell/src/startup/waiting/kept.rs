@@ -1,9 +1,8 @@
 //! The ring of this launch: what it is made of, for the window of the wait and
 //! then for the window of the program, which goes on with the same picture.
 
-use super::ring::art::{Stand, State};
+use super::ring::art::{Ring, Stand};
 use super::ring::layer::Layer;
-use std::sync::mpsc::Receiver;
 use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 use windows::Win32::Graphics::Direct3D11::ID3D11Device;
@@ -16,9 +15,7 @@ pub(super) struct Kept {
     pub(super) stand: Stand,
     /// Behind the ring: the ground of the window and the cross.
     pub(super) behind: [Layer; 2],
-    pub(super) loads: State,
-    /// Comes once the first picture is on the screen.
-    pub(super) ready: Receiver<State>,
+    pub(super) ring: Ring,
     pub(super) words: Layer,
     pub(super) sign: Option<Layer>,
 }
@@ -93,8 +90,7 @@ mod tests {
             d3d: crate::startup::waiting::scene::software().unwrap(),
             stand,
             behind: [stand.ground(), stand.cross()],
-            loads: stand.state(false),
-            ready: std::sync::mpsc::channel().1,
+            ring: stand.ring(),
             words: stand.cross(),
             sign: None,
         }

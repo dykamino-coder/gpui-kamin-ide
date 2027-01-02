@@ -19,6 +19,13 @@ use crate::probe::registry::probe_area;
 // At the smallest size keep the sidebar toggle, overflow and all three
 // native buttons. Allow for the island gap, inset and device rounding.
 const CAPTION: f32 = 3.0 * super::titlebar_buttons::CONTROL_W + 6.0;
+/// From the last button to the edge of the window.
+const END: f32 = m::SPACE_2;
+/// The middle of the cross, from the right and the upper edge of the window.
+pub(crate) const CROSS: (f32, f32) = (
+    END + super::titlebar_buttons::CONTROL_W / 2.0,
+    m::TITLEBAR_HEIGHT / 2.0,
+);
 const MIN_STRIP: f32 = CAPTION + m::ICON_BUTTON_TITLEBAR + 56.0 + 4.0 * m::SPACE_2 + 6.0;
 
 pub(crate) fn sidebar_width(viewport: f32, requested: f32) -> f32 {
@@ -106,7 +113,7 @@ pub fn titlebar(
         .h(px(m::TITLEBAR_HEIGHT))
         .ml(px(if state.zen { 0.0 } else { m::gap() }))
         .pl(px(10.0))
-        .pr(px(m::SPACE_2))
+        .pr(px(END))
         .flex()
         .items_center()
         .text_size(px(m::FS_SM))

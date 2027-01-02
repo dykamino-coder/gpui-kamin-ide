@@ -83,7 +83,7 @@ fn a_window_is_composed_again_after_its_device_is_lost() {
         })
         .unwrap();
         assert_eq!(r.dev().device, devices.device);
-        let over = r.composition((64, 48), 1.0).unwrap();
+        let over = r.composition((64, 48)).unwrap();
         // SAFETY: plain calls on live objects of this thread.
         unsafe {
             let device: IDCompositionDevice2 = over.device.cast().unwrap();

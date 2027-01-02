@@ -20,11 +20,11 @@ impl Tree {
         }
     }
 
-    /// A layer that is enlarged, and then goes through `steps`.
+    /// A layer that is enlarged, and then turned.
     pub(super) fn soft(
         &self,
         layer: &Layer,
-        steps: Vec<Option<IDCompositionTransform>>,
+        turns: Option<&IDCompositionRotateTransform>,
     ) -> Result<IDCompositionVisual> {
         let visual = self.still(layer)?;
         // SAFETY: plain calls on live objects of this device.
@@ -33,7 +33,9 @@ impl Tree {
             scale.SetScaleX2(layer.scale.0)?;
             scale.SetScaleY2(layer.scale.1)?;
             let mut all = vec![Some(scale.cast()?)];
-            all.extend(steps);
+            if let Some(turns) = turns {
+                all.push(Some(turns.cast()?));
+            }
             visual.SetTransform(&self.device.CreateTransformGroup(&all)?)?;
         }
         Ok(visual)

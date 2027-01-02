@@ -2,9 +2,7 @@
 
 use super::art::Stand;
 use super::layer::Layer;
-
-/// The middle of the cross, from the right and the upper edge.
-pub(crate) const CROSS: (f32, f32) = (17.0, 25.0);
+use crate::ui::titlebar::CROSS;
 
 static DARK: &[u8] = include_bytes!("../../../../assets/icons/shield-dark.svg");
 static LIGHT: &[u8] = include_bytes!("../../../../assets/icons/shield-light.svg");
@@ -32,6 +30,8 @@ impl Stand {
         Some(layer)
     }
 
+    /// Where the window of the program has its own: while the ground between them
+    /// dissolves both are seen.
     pub(crate) fn cross(self) -> Layer {
         let arm = 5.0 * self.scale;
         let side = (2.0 * arm + 4.0) as u32;

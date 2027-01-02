@@ -75,7 +75,6 @@ impl RootView {
                 self.session_select.opening = true;
             }
         } else {
-            crate::startup::waiting::chat_is_there();
             let number = held::await_recipient();
             held::first();
             self.accept_recipient(number, None);

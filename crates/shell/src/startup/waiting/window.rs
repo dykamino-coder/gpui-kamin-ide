@@ -2,9 +2,9 @@
 //! thread and its own messages.
 
 use super::front::class;
-use super::ring::sign::CROSS;
 use super::scene::Scene;
 use super::{Tell, kept, stand};
+use crate::ui::titlebar::CROSS;
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicIsize, Ordering};
 use std::time::Instant;
@@ -18,6 +18,7 @@ use windows::core::{BOOL, HSTRING, PCWSTR, Result, w};
 const TOLD_OVER: u32 = WM_APP + 1;
 const TOLD_CHANGED: u32 = WM_APP + 2;
 const LONG: usize = 1;
+const LIVES: usize = 2;
 
 pub(super) static SHOWN: AtomicIsize = AtomicIsize::new(0);
 
@@ -80,15 +81,11 @@ pub(super) fn run(wait: impl FnOnce() -> bool, over: impl Fn() -> bool) {
                 scene.began = shown;
                 scene.say()
             });
-            super::heard::UP.store(super::moves(), Ordering::Relaxed);
             cloak(hwnd, false);
             crate::web::startup_log("[start] ring shown".into());
             SetTimer(Some(hwnd), LONG, 4000, None);
-            quietly();
-            scene(|scene| {
-                scene.answer();
-                Ok(())
-            });
+            let lives = super::LIVES.as_millis() as u32 + 10;
+            SetTimer(Some(hwnd), LIVES, lives, None);
         }
         let mut message = MSG::default();
         while GetMessageW(&mut message, None, 0, 0).0 > 0 {
@@ -98,17 +95,6 @@ pub(super) fn run(wait: impl FnOnce() -> bool, over: impl Fn() -> bool) {
     SHOWN.store(0, Ordering::Release);
     // Released while the thread still answers for them.
     SCENE.set(None);
-}
-
-/// The rest is no hurry: the window of the program comes first.
-fn quietly() {
-    use windows::Win32::System::Threading::{
-        GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL,
-    };
-    // SAFETY: lowers only the priority of this thread.
-    unsafe {
-        let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
-    }
 }
 
 unsafe fn cloak(hwnd: HWND, hidden: bool) {
@@ -188,6 +174,10 @@ unsafe extern "system" fn answer(hwnd: HWND, message: u32, w: WPARAM, l: LPARAM)
                     scene.long = true;
                     scene.say()
                 });
+            }
+            WM_TIMER if w.0 == LIVES => {
+                let _ = KillTimer(Some(hwnd), LIVES);
+                scene(Scene::live);
             }
             WM_ERASEBKGND => return LRESULT(1),
             WM_LBUTTONUP if on_cross(hwnd, l) => close(hwnd),

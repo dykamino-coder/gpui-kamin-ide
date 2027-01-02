@@ -4,8 +4,8 @@
 use super::layer::{Layer, paint, step};
 use super::shades::{DARK, LIGHT, Rgb, Shade, Shades};
 
-/// The layers of one state of the ring.
-pub(crate) struct State {
+/// The layers of the ring.
+pub(crate) struct Ring {
     pub(crate) base: Layer,
     pub(crate) arc: Layer,
     pub(crate) smoke: [Layer; 2],
@@ -52,10 +52,10 @@ impl Stand {
         (shades.ink, shades.detail)
     }
 
-    pub(crate) fn state(self, ready: bool) -> State {
+    pub(crate) fn ring(self) -> Ring {
         let shades = self.shades();
-        let shade = if ready { &shades.ready } else { &shades.loads };
-        State {
+        let shade = &shades.ring;
+        Ring {
             base: self.base(shade, shades.disc),
             arc: self.arc(shade),
             smoke: [(0.62, 1.9), (0.5, -1.5)]

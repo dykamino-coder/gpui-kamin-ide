@@ -145,7 +145,6 @@ pub(crate) fn answered(view: &str, document: u64, number: u64, line: bool) {
     if !state.waiting(number).is_some_and(|held| held.takes(view)) {
         return;
     }
-    crate::startup::waiting::chat_is_there();
     if line {
         advance(&mut state, number, page);
     } else {

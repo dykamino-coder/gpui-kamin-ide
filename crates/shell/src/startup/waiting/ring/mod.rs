@@ -5,7 +5,6 @@
 
 pub(super) mod art;
 mod curve;
-mod goes;
 mod lay;
 pub(super) mod layer;
 mod shades;

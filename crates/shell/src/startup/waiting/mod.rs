@@ -1,6 +1,6 @@
-//! From the launch to the chat in front of the person: one picture, a ring of
-//! light. It has a window of its own until the program has drawn, and then goes
-//! to the panel where the chat is to come. A wait for the profile is said in it.
+//! From the launch to the window of the program: one picture, a ring of light. It
+//! has a window of its own until the program has drawn, and then dissolves over
+//! it. A wait for the profile is said in it.
 //! The first window runs on its own thread.
 
 #[cfg(windows)]
@@ -8,13 +8,9 @@ mod cover;
 #[cfg(windows)]
 mod front;
 #[cfg(windows)]
-mod heard;
-#[cfg(windows)]
 mod kept;
 #[cfg(windows)]
 mod opening;
-#[cfg(windows)]
-mod place;
 #[cfg(windows)]
 mod ring;
 #[cfg(windows)]
@@ -28,19 +24,6 @@ mod window;
 
 #[cfg(windows)]
 pub(crate) use front::focus_main;
-#[cfg(windows)]
-pub(crate) use heard::{chat_is_there, listener, stands_for};
-
-#[cfg(not(windows))]
-pub(crate) fn chat_is_there() {}
-#[cfg(not(windows))]
-pub(crate) fn stands_for(_view: &str) -> bool {
-    false
-}
-#[cfg(not(windows))]
-pub(crate) fn listener() -> Option<gpui::Empty> {
-    None
-}
 
 #[cfg(not(windows))]
 mod window {
@@ -149,6 +132,16 @@ fn lasts(over: &mpsc::Receiver<()>, moment: Duration) -> bool {
     over.recv_timeout(moment) != Err(mpsc::RecvTimeoutError::Disconnected)
 }
 
+/// A start that lasts longer is not left without a movement.
+#[cfg(windows)]
+const LIVES: Duration = Duration::from_millis(1500);
+
+/// How long the ring that came up at `began` moves already.
+#[cfg(windows)]
+fn lives(began: std::time::Instant) -> Option<Duration> {
+    (began.elapsed().checked_sub(LIVES)).filter(|_| moves())
+}
+
 /// Windows can be told to move nothing, and over a remote desktop every frame
 /// goes through the network.
 #[cfg(windows)]
@@ -168,12 +161,7 @@ fn moves() -> bool {
 }
 
 #[cfg(windows)]
-pub(crate) fn opened(
-    first: gpui_windows::FirstFrame,
-    opening: Opening,
-    root: Option<gpui::Entity<crate::root::RootView>>,
-    cx: &gpui::AsyncApp,
-) {
+pub(crate) fn opened(first: gpui_windows::FirstFrame, opening: Opening, cx: &gpui::AsyncApp) {
     let cover = cover::Cover::lay(&first);
     cx.spawn(async move |cx| {
         let focus = super::focus();
@@ -183,12 +171,8 @@ pub(crate) fn opened(
         )
         .await;
         over();
-        let Some(root) = root else { return };
         if let Some(cover) = cover {
-            cover.go(first, root, cx).await;
-        } else if heard::UP.swap(false, std::sync::atomic::Ordering::Relaxed) {
-            // There is no ring over the window: the panel has its own sign.
-            root.update(cx, |_, cx| cx.notify());
+            cover.go(cx).await;
         }
     })
     .detach();

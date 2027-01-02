@@ -3,13 +3,12 @@
 
 use super::kept::{self, Kept};
 use super::ring::{
-    art::{Stand, State},
+    art::Stand,
     layer::Layer,
     tree::Tree,
     words::{Said, Writer},
 };
 use super::stand;
-use std::sync::mpsc::{Sender, channel};
 use std::time::Instant;
 use windows::Win32::Foundation::{HMODULE, HWND};
 use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_WARP;
@@ -24,8 +23,6 @@ pub(super) struct Scene {
     device: IDCompositionDevice,
     target: IDCompositionTarget,
     writer: Writer,
-    /// Where the green layers are waited for.
-    green: Option<Sender<State>>,
     dark: bool,
     /// When it came up.
     pub(super) began: Option<Instant>,
@@ -47,7 +44,6 @@ impl Scene {
                 device,
                 target,
                 writer: Writer::new(crate::startup::GEIST)?,
-                green: None,
                 dark,
                 began: None,
                 drawn: None,
@@ -70,47 +66,26 @@ impl Scene {
             return Ok(());
         }
         let behind = [stand.ground(), stand.cross()];
-        let loads = stand.state(false);
-        let since = self.began.map_or(0.0, |at| at.elapsed().as_secs_f64());
-        let moves = super::moves();
-        let mut tree = Tree::new(
-            &self.device,
-            &self.d3d,
-            stand.window,
-            &behind,
-            &loads,
-            since,
-            moves,
-        )?;
+        let ring = stand.ring();
+        let mut tree = Tree::new(&self.device, &self.d3d, stand.window, &behind, &ring)?;
+        if let Some(since) = self.began.and_then(super::lives) {
+            tree.live(since)?;
+        }
         let (words, sign) = self.write(stand)?;
         tree.say(&words, sign.as_ref())?;
         // SAFETY: both belong to this device.
         unsafe { self.target.SetRoot(&tree.root)? };
-        let (green, ready) = channel();
-        self.green = Some(green);
         kept::keep(Kept {
             began: self.began,
             d3d: self.d3d.clone(),
             stand,
             behind,
-            loads,
-            ready,
+            ring,
             words,
             sign,
         });
         self.drawn = Some((stand, tree));
-        if self.began.is_some() {
-            self.answer();
-        }
         Ok(())
-    }
-
-    /// What the window of the program needs for its answer.
-    pub(super) fn answer(&mut self) {
-        if let (Some((stand, _)), Some(green)) = (&self.drawn, self.green.take()) {
-            // Nobody may be waiting any more.
-            let _ = green.send(stand.state(true));
-        }
     }
 
     fn write(&self, stand: Stand) -> Result<(Layer, Option<Layer>)> {
@@ -130,6 +105,14 @@ impl Scene {
         }
         kept::add(|kept| (kept.words, kept.sign) = (words, sign));
         Ok(())
+    }
+
+    /// The start takes longer than most.
+    pub(super) fn live(&mut self) -> Result<()> {
+        match (self.began.and_then(super::lives), &mut self.drawn) {
+            (Some(since), Some((_, tree))) => tree.live(since),
+            _ => Ok(()),
+        }
     }
 
     pub(super) fn is_drawn(&self) -> bool {
