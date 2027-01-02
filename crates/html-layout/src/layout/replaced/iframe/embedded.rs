@@ -24,10 +24,6 @@ pub(crate) fn build_embedded(
     opts: &RenderOpts,
     prepare: impl FnOnce(Vec<crate::dom::Node>) -> Vec<crate::dom::Node>,
 ) -> Vec<AnyElement> {
-    opts.cx
-        .doc()
-        .values
-        .observe_child(embedded.state.values.clone());
     let nodes = prepare(embedded.nodes);
     let mut sub = opts.clone();
     sub.viewport = viewport;
@@ -58,6 +54,12 @@ pub(crate) fn build_embedded(
         .build
         .blocks(&nodes, &sub.root_style(), &sub);
     kids.extend(icb_layer.finish());
+    // Subscribe after synchronous setup. Initial requests are inputs of
+    // this child, even when a layout probe is what first builds it.
+    opts.cx
+        .doc()
+        .values
+        .observe_child(embedded.state.values.clone());
     if let Some(limit) = embedded.state.values.traversal_limit() {
         kids.insert(0, gpui::div().child(limit.to_string()).into_any_element());
     }

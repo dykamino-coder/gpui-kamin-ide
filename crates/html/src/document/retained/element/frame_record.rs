@@ -176,6 +176,7 @@ impl Retained {
                     w.paint_local_deferred(range, cx);
                 }
             });
+            self.builder.state.values.seal_child_inputs();
             record.layered = layered;
             record.layer = self.builder.store.layer_version();
             if let Some(flow) = &self.flow {

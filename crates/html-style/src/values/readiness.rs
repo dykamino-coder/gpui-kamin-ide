@@ -4,9 +4,11 @@
 
 use super::DocumentValues;
 use std::cell::{Cell, RefCell};
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+
+mod embedding;
 
 /// Mutable inputs within one document tree. The tree and host constraints
 /// are checked separately by the owner of the retained result.
@@ -25,24 +27,22 @@ pub struct LayoutGeneration {
 pub(super) struct FrameState {
     deferred: Cell<bool>,
     children: RefCell<Vec<Rc<DocumentValues>>>,
-    /// Built once per tree, across all embedding levels. Only mutable URLs
-    /// need another loader query on an otherwise unchanged frame.
-    poll: RefCell<Option<Vec<Rc<DocumentValues>>>>,
+    watch: RefCell<Option<embedding::Watch>>,
     embedded: Arc<AtomicU64>,
-    observer: RefCell<Option<Arc<AtomicU64>>>,
+    observer: RefCell<Weak<DocumentValues>>,
 }
 
 impl FrameState {
     pub(super) fn begin(&self) {
         self.notify_root();
-        self.poll.take();
+        self.watch.take();
         self.deferred.set(false);
         self.children.borrow_mut().clear();
     }
 
     pub(super) fn notify_root(&self) {
-        if let Some(root) = self.observer.borrow().as_ref() {
-            root.fetch_add(1, Ordering::Relaxed);
+        if let Some(root) = self.observer.borrow().upgrade() {
+            root.readiness.embedded.fetch_add(1, Ordering::Relaxed);
         }
     }
 }
@@ -65,37 +65,6 @@ impl DocumentValues {
     /// вызов не планирует кадры и не меняет результат layout/paint.
     pub fn defer_frame(&self) {
         self.readiness.deferred.set(true);
-    }
-
-    /// Вложенный документ должен закончить работу вместе с внешним.
-    pub fn observe_child(&self, child: Rc<DocumentValues>) {
-        self.readiness.notify_root();
-        if self.readiness.poll.take().is_some() {
-            self.readiness.embedded.fetch_add(1, Ordering::Relaxed);
-        }
-        self.readiness.children.borrow_mut().push(child);
-    }
-
-    /// Install one watch for the whole embedded tree before exposing the
-    /// built frame to the host. A new embedding revokes the old one's proof.
-    pub fn track_child_inputs(&self) {
-        let mut stack = self.observed_children();
-        let mut poll = Vec::new();
-        let root = &self.readiness.embedded;
-        while let Some(child) = stack.pop() {
-            let old = child.readiness.observer.replace(Some(root.clone()));
-            if let Some(old) = old
-                && !Arc::ptr_eq(&old, root)
-            {
-                old.fetch_add(1, Ordering::Relaxed);
-            }
-            stack.extend(child.readiness.children.borrow().iter().cloned());
-            let mutable = child.images.borrow_mut().observe_changes(root);
-            if mutable {
-                poll.push(child);
-            }
-        }
-        self.readiness.poll.replace(Some(poll));
     }
 
     /// Вложенные документы текущего кадра (копия списка, без удержания borrow).
@@ -129,8 +98,11 @@ impl DocumentValues {
         if !self.local_resources_unchanged() {
             return false;
         }
-        if let Some(poll) = self.readiness.poll.borrow().as_ref() {
-            return poll.iter().all(|child| child.local_resources_unchanged());
+        if let Some(watch) = self.readiness.watch.borrow().as_ref() {
+            return watch
+                .poll
+                .iter()
+                .all(|child| child.local_resources_unchanged());
         }
         self.readiness
             .children
