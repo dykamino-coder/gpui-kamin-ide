@@ -69,6 +69,28 @@ impl Window {
         })
     }
 
+    /// KaminIDE patch: compute the percentages of a child of a layout node from
+    /// the inline size of its containing block (see
+    /// `TaffyLayoutEngine::resolve_child_percentages`). The next
+    /// `compute_layout` of that tree uses the new sizes.
+    pub fn resolve_layout_child_percentages(
+        &mut self,
+        parent: LayoutId,
+        index: usize,
+        basis: Pixels,
+    ) -> bool {
+        let scale_factor = self.scale_factor();
+        let read = crate::solved::Read::ResolveChild;
+        let args = ((index as u64) << 32) | u64::from(basis.0.to_bits());
+        if let Some(stub) = parent.stub_index() {
+            return self.solved_answer(stub, read, args).unwrap_or(false);
+        }
+        let engine = self.layout_engine.as_mut().unwrap();
+        let resolved = engine.resolve_child_percentages(parent, index, basis, scale_factor);
+        self.solved_keep(parent, read, args, &resolved);
+        resolved
+    }
+
     /// Copy a subtree for independent measurement during the current layout phase.
     /// A served stub has no subtree to copy: the copy is empty, and measuring
     /// it is a miss.

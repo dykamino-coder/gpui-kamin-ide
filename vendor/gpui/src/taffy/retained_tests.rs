@@ -146,6 +146,24 @@ fn a_capped_child_is_restored_and_kept_by_the_next_equal_request() {
 }
 
 #[test]
+fn percentages_of_a_child_are_computed_anew_from_each_basis() {
+    let mut engine = TaffyLayoutEngine::new();
+    let a = leaf(&mut engine, 10.);
+    let p = parent(&mut engine, &[a]);
+    let mut requested = engine.taffy.style(a.0).unwrap().clone();
+    requested.max_size.width = taffy::style_helpers::percent(0.5);
+    requested.margin.left = taffy::style_helpers::percent(0.1);
+    engine.taffy.set_style(a.0, requested).unwrap();
+    for basis in [100., 40.] {
+        assert!(engine.resolve_child_percentages(p, 0, px(basis), 2.0));
+        let style = engine.taffy.style(a.0).unwrap();
+        assert_eq!(style.max_size.width, taffy::style_helpers::length(basis));
+        assert_eq!(style.margin.left, taffy::style_helpers::length(basis * 0.2));
+        assert_eq!(style.size.width, taffy::Dimension::length(10.));
+    }
+}
+
+#[test]
 fn leaves_of_one_key_are_kept_at_their_positions_with_their_parents() {
     let mut engine = TaffyLayoutEngine::new();
     engine.set_layout_keys(true);

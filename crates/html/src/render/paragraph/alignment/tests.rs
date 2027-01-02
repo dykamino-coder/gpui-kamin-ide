@@ -1,7 +1,7 @@
 //! Тесты: атом встаёт в строку по своему `vertical-align`, а не по значению строчного предка.
 
 use super::*;
-use crate::text::paragraph::AtomAlign;
+use crate::text::paragraph::{AtomAlign, AtomInline};
 use std::rc::Rc;
 
 fn find<'a>(nodes: &'a [Node], tag: &str) -> Option<&'a Element> {
@@ -55,7 +55,7 @@ fn only_a_definite_width_fixes_the_atom_inline_size() {
         &Rc::new(Computed::default()),
         parsed.values(),
     );
-    let fixed = |tag| atom_inline_size_fixed(find(&parsed.nodes, tag).unwrap());
+    let fixed = |tag| shares::atom_inline(find(&parsed.nodes, tag).unwrap()) == AtomInline::Style;
     // CSS 2.1 §10.3.9: shrink-to-fit applies only to `width: auto`.
     assert!(fixed("b"));
     assert!(fixed("em"));

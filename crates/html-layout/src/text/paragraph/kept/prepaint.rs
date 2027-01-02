@@ -95,7 +95,7 @@ impl Paragraph {
             root,
             extents: Default::default(),
             hidden: false,
-            fixed_inline: true,
+            inline: AtomInline::Style,
         })
     }
 }

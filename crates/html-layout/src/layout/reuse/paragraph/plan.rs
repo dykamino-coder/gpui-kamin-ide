@@ -129,7 +129,7 @@ impl Sealed {
             return;
         }
         let slot = Rc::new(KeptSlot::default());
-        // An atom of automatic or percentage inline size (`fixed_inline`).
+        // An atom of automatic or percentage inline size (`AtomInline`).
         if !para.atoms_fixed() {
             records.refuse(Refusal::AtomWidth);
             para.drop_decor_source();

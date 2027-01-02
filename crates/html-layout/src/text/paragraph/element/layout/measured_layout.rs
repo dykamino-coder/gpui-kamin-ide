@@ -24,12 +24,10 @@ pub(crate) fn measured_layout(
     // Ширина атома «по содержимому» — от содержащего блока, то
     // есть от ширины самого абзаца (CSS 2.1 §10.3.9), см. `atom_fit`.
     if !vertical && !atom_fit.borrow().is_empty() {
-        let avail = match (known.width, available.width) {
-            (Some(w), _) | (None, gpui::AvailableSpace::Definite(w)) => f32::from(w),
-            (None, gpui::AvailableSpace::MinContent) => 0.0,
-            (None, gpui::AvailableSpace::MaxContent) => f32::INFINITY,
-        };
-        let fitted = atom_fit.borrow_mut().fit(avail, window, _cx);
+        let space = known
+            .width
+            .map_or(available.width, gpui::AvailableSpace::Definite);
+        let fitted = atom_fit.borrow_mut().fit(space, window, _cx);
         probe.atom_fit = atom_fit.clone();
         probe.apply_atom_fit(&fitted);
     }
