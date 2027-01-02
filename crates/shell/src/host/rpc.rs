@@ -37,7 +37,8 @@ pub(crate) fn request_on(client: &kamin_ws::WsClient, method: &str, args: Vec<Va
     );
 }
 
-pub(super) fn ask(method: &str, args: Vec<Value>) -> Result<Value, RequestError> {
+pub(super) fn ask(method: &str, mut args: Vec<Value>) -> Result<Value, RequestError> {
+    super::session_select::acknowledge(method, &mut args);
     host_link::client()
         .ok_or_else(|| RequestError::Unanswered("host is not connected".into()))
         .and_then(|client| client.request_classified(method, args))
