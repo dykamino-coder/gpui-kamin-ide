@@ -56,7 +56,7 @@ impl DocumentValues {
         key: UsedFontKey<'_>,
         select: impl FnOnce() -> UsedFont,
     ) -> UsedFont {
-        let generation = self.font_generation() + self.font_facts.registry_generation.get();
+        let generation = self.font_generation();
         let provider = std::rc::Rc::as_ptr(&self.font_provider()) as *const ();
         let memo = &self.font_facts.used;
         let entries = memo.entries.take();

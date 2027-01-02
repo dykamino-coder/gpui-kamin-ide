@@ -39,9 +39,28 @@ fn opts() -> RenderOpts {
     opts
 }
 
+#[gpui::test]
+fn a_registry_change_after_layout_revokes_the_prepared_tree(cx: &mut TestAppContext) {
+    let doc = Document::builder(PAGE, "").build().unwrap();
+    let opts = opts();
+    let parent = ElementPlace::default();
+    let cx = cx.add_empty_window();
+    cx.update(|window, cx| {
+        doc.update_rendering(&opts, &parent, window, cx, |phase| {
+            if phase == super::UpdatePhase::LaidOut {
+                doc.state.values.font_registry_changed();
+            }
+        });
+    });
+    assert!(doc.retained.prepared.borrow().is_some());
+    let key = FrameKey::of(&opts, &doc.state);
+    assert!(doc.retained.take_prepared(&key).is_none());
+}
+
 /// Every box of a frame tree built by `doc`, laid out as the frame lays it out.
 fn boxes(doc: &Document, window: &mut Window, cx: &mut App) -> Vec<Bounds<Pixels>> {
-    let builder: Builder = doc.frame_builder(&opts(), &FrameKey::of(&opts()));
+    let key = FrameKey::of(&opts(), &doc.state);
+    let builder: Builder = doc.frame_builder(&opts(), key.as_ref(), true);
     let (mut tree, _) = builder.build(false, false, window.hover_view(cx));
     let id = tree.request_layout(window, cx);
     let space = size(

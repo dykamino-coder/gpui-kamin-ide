@@ -24,13 +24,28 @@ fn a_ready_image_keeps_its_handle_and_state_across_a_revision() {
     let mut store = ImageStore::default();
     let id = ask(&mut store);
     let read = store.image_revision(id).expect("live request");
+    let revision = store.snapshot().revision();
+    assert!(store.watched.is_empty(), "immutable data URL still polled");
+    assert!(!store.has_pending());
     store.set_budget(RevisionBudget::standalone());
+    assert_eq!(store.snapshot().revision(), revision);
     assert_eq!(
         store.image_revision(id),
         Some(read),
         "a new revision changed the image"
     );
     assert_eq!(ask(&mut store), id, "the same request got a new handle");
+}
+
+#[test]
+fn a_fresh_store_cannot_revalidate_the_previous_stores_reads_by_slot_number() {
+    let mut store = ImageStore::default();
+    let id = ask(&mut store);
+    let reads = store.reads_since(0);
+    let mut next = store.continuing();
+    assert_eq!(ask(&mut next), id);
+    assert!(!next.replay_reads(&reads));
+    assert_ne!(next.snapshot().revision(), store.snapshot().revision());
 }
 
 #[test]

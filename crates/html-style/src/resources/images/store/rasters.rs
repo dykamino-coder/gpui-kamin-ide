@@ -100,6 +100,10 @@ impl ImageStore {
     pub fn continuing(&self) -> Self {
         let mut next = Self::new(self.services.clone(), self.base.clone(), self.policy);
         next.rasters = self.rasters.clone();
+        // Layout records can cross a rebuild. Reusing a slot and loading the
+        // same number of URLs must not make different pixels look unchanged.
+        next.revision = self.revision + u64::from(!self.by_request.is_empty());
+        next.attempts = self.attempts;
         next
     }
 
@@ -138,7 +142,7 @@ impl ImageStore {
                 fonts: Fonts::new(fonts),
                 ..Rasters::default()
             });
-            self.revision += 1;
+            self.changed();
         }
     }
     pub fn rasterize_svg(&self, markup: &str, request: RasterRequest) -> Option<Arc<CpuRaster>> {

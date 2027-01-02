@@ -145,8 +145,14 @@ impl ImageStore {
     pub(super) fn enqueue(&mut self, id: ImageId) {
         let task = self.budget.document().reserve(BudgetKind::PendingTasks, 1);
         match task {
-            Ok(task) => self.queue.push(Queued { id, task }),
+            Ok(task) => {
+                self.pending.insert(id.slot);
+                self.watched.insert(id.slot);
+                self.queue.push(Queued { id, task });
+            }
             Err(error) => {
+                self.pending.remove(&id.slot);
+                self.watched.remove(&id.slot);
                 let error = ImageError::LimitExceeded(ImageLimit::Budget(error));
                 self.observe(&error);
                 if let Some(entry) = self.entry_mut(id) {
@@ -205,8 +211,13 @@ impl ImageStore {
             ImageChange::between(done.id, revision, &entry.state, &state, &entry.subscribers);
         entry.state = state;
         entry.admission = done.admission;
+        let immutable = done.revision == Revision::Immutable;
         entry.content = Some(done.revision);
-        self.revision = revision;
+        self.pending.remove(&done.id.slot);
+        if immutable {
+            self.watched.remove(&done.id.slot);
+        }
+        self.changed();
         if let Some(error) = failed {
             self.observe(&error);
         }

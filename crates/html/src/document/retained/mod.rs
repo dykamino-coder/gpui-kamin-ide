@@ -191,21 +191,11 @@ pub(super) struct Slot {
 /// закрыты; опции уже начатого кадра (`frame_opts`) не сохраняются.
 #[derive(Clone, PartialEq)]
 pub(super) struct FrameKey {
+    generation: crate::values::readiness::LayoutGeneration,
     viewport: (f32, f32),
     text: gpui::TextStyle,
     normal_line_height: f32,
     freeze_scrollbars: bool,
-}
-
-impl FrameKey {
-    fn of(opts: &crate::RenderOpts) -> Option<Self> {
-        opts.cx.contracts.document_root.is_none().then(|| Self {
-            viewport: opts.viewport,
-            text: opts.text.clone(),
-            normal_line_height: opts.normal_line_height,
-            freeze_scrollbars: opts.cx.deferred.freeze_scrollbars,
-        })
-    }
 }
 
 impl Document {
@@ -214,11 +204,11 @@ impl Document {
     pub fn render_viewport(&self, opts: &crate::RenderOpts) -> AnyElement {
         self.root_phases
             .called(crate::why::root::Work::RenderViewport);
-        let key = FrameKey::of(opts);
-        let candidate =
-            self.retained.inputs(key.as_ref()).is_ok() && self.state.values.resources_unchanged();
-        let prepared = self.retained.take_prepared(&key);
-        let mut builder = self.frame_builder(opts, &key);
+        let ready = self.state.values.resources_unchanged();
+        let key = FrameKey::of(opts, &self.state);
+        let candidate = ready && self.retained.inputs(key.as_ref()).is_ok();
+        let prepared = self.retained.take_prepared(&key).filter(|_| ready);
+        let mut builder = self.frame_builder(opts, key.as_ref(), ready);
         builder.phases = prepared.as_ref().map_or_else(
             || self.frame_attempt(opts, false),
             |prepared| prepared.phases.clone(),
@@ -230,7 +220,13 @@ impl Document {
     /// Есть записанный устоявшийся кадр этого дерева: следующий кадр с теми же
     /// опциями хоста может его повторить.
     pub(super) fn frame_recorded(&self) -> bool {
-        self.retained.recorded.borrow().strong_count() != 0
+        // A scene edit patches the published layer only. A prepared tree
+        // still has the previous paint values and cannot accompany that edit.
+        let recorded = self.retained.recorded.borrow().upgrade();
+        self.retained.prepared.borrow().is_none()
+            && recorded.is_some_and(|inputs| {
+                inputs.key.generation == self.state.values.layout_generation()
+            })
     }
 
     /// Why the last recorded frame of this revision was kept from replay (DevTools `why`).

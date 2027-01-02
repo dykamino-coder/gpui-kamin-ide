@@ -103,6 +103,8 @@ fn file_changes_and_negative_entries_are_revalidated() {
         1,
         "a file that appeared is not missing forever"
     );
+    assert!(doc.snapshot().revision() > before);
+    assert!(doc.has_pending());
     let changes = doc.complete_pending();
     assert!(changes[0].terminal && changes[0].pixels_changed && changes[0].metadata_changed);
     assert_eq!(pixel(&raster(&doc, id)), [0, 255, 0, 255]);
@@ -111,8 +113,14 @@ fn file_changes_and_negative_entries_are_revalidated() {
     // A different length is a different revision whatever the clock resolution.
     dir.write("late.png", &png_sized(2, 1, [9, 9, 9, 255]));
     assert_eq!(doc.revalidate(), 1);
-    let changes = doc.complete_pending();
-    assert!(changes[0].metadata_changed && changes[0].pixels_changed);
+    let job = doc.take_jobs().pop().unwrap();
+    assert!(doc.has_pending(), "refresh in flight still has old pixels");
+    let refreshing = doc.image_revision(id);
+    let done = job.run(doc.services());
+    let change = doc.apply_completed(done).unwrap();
+    assert_ne!(doc.image_revision(id), refreshing);
+    assert!(change.metadata_changed && change.pixels_changed);
+    assert!(!doc.has_pending());
     assert_eq!(raster(&doc, id).width, 2);
 }
 

@@ -3,6 +3,26 @@
 use crate::dom::{Children, Element};
 use crate::layout::cx::{BoxConstraints, LayoutCx};
 use crate::style::computed::BoxStyle;
+use crate::values::readiness::LayoutGeneration;
+
+impl super::Store {
+    /// A restyle may have dropped the flow key while keeping content and
+    /// paragraph records. Guard those and GPUI measurements independently of
+    /// whether the previous build published a replayable frame.
+    pub fn begin_layout(&self, generation: LayoutGeneration) -> bool {
+        if self.generation.get().is_some_and(|old| old != generation) {
+            self.start_over();
+            self.contents.take();
+            return false;
+        }
+        true
+    }
+
+    /// The build may resolve new requests synchronously before layout.
+    pub fn built_with(&self, generation: LayoutGeneration) {
+        self.generation.set(Some(generation));
+    }
+}
 
 /// Счётчики сборки, которые поддерево продвигает: ключи краски и якорей.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -57,7 +77,7 @@ pub(crate) struct FlowKey {
     pub(super) viewport: (f32, f32),
     pub(super) text: gpui::TextStyle,
     pub(super) normal_line_height: f32,
-    pub(super) fonts: u64,
+    pub(super) generation: LayoutGeneration,
 }
 
 /// The `html`/`body` boxes give the flow the same layout inputs. Their
@@ -90,7 +110,7 @@ impl FlowKey {
             && self.viewport.1 == other.viewport.1
             && self.text == other.text
             && self.normal_line_height == other.normal_line_height
-            && self.fonts == other.fonts
+            && self.generation == other.generation
     }
 
     /// The `html`/`body` boxes of this key were compared with those of the

@@ -9,7 +9,7 @@
 //! after one revision. Blink keeps an `ImageResourceContent` while an element
 //! holds it and the memory cache by its URL, not per document lifetime.
 
-use super::{ImageId, ImageState, ImageStore};
+use super::{ImageId, ImageStore};
 use std::sync::atomic::Ordering::Relaxed;
 
 /// One image as a record read it: its handle and the state it had
@@ -40,7 +40,8 @@ impl ImageStore {
         }
         // SVG rasters stay: their keys hold every input by content and resource
         // revision, and their cache has its own budget.
-        self.revision += 1;
+        // Changing the budget alone does not change any input. Evictions
+        // above advance the store revision in free_slot.
     }
 
     /// The request `id` is used in this revision.
@@ -55,7 +56,8 @@ impl ImageStore {
     /// is still pending. A load, a failure or a revalidation changes it.
     pub fn image_revision(&self, id: ImageId) -> Option<u64> {
         let entry = self.entry(id)?;
-        let pending = matches!(entry.state, ImageState::Pending);
+        // A refresh keeps the previous pixels until its job completes.
+        let pending = self.pending.contains(&id.slot);
         Some(entry.attempt * 2 + u64::from(pending))
     }
 
