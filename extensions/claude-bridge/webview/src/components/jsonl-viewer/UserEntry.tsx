@@ -1,6 +1,6 @@
 import './user-message.css'
 import { queueLabels } from './queue-labels'
-import { splitUploads, UploadImage } from './UploadImage'
+import { UploadImage } from './UploadImage'
 import { SubmissionBadge } from './SubmissionBadge'
 import type { JSX } from 'preact'
 import type { JsonlEntryData, ContentBlock } from '../../types/jsonl'
@@ -13,33 +13,8 @@ import { ToolResultBlock } from './ToolResultBlock'
 import { BoundedUserText } from './BoundedUserText'
 import { useChatTab } from './chat-tab'
 import { fileName } from '../../lib/file-name'
-
-interface EditorContext {
-  openedFile?: string
-  selectedRange?: { line?: number; startLine?: number; endLine?: number }
-  selectionLabel?: string
-  selectedChars?: number
-  truncated?: boolean
-  textInSelectedRange?: string | null
-}
-
-/** The InputBar appends a fenced ```json editor-context\n{...}\n``` block
- *  at the end of every message when the auto-attach switch is on (see
- *  useTabSend.ts). Strip it from the visible body and surface it as a
- *  compact chip in the header — the raw JSON in the bubble is noise to
- *  the user; the model still sees it because we only post-process the
- *  display, not the JSONL payload. */
-const EDITOR_CTX_RE = /\n*```json editor-context\n([\s\S]*?)\n```\s*$/
-function splitEditorContext(text: string): { body: string; ctx: EditorContext | null } {
-  const m = EDITOR_CTX_RE.exec(text)
-  if (!m) return { body: text, ctx: null }
-  try {
-    const ctx = JSON.parse(m[1]!) as EditorContext
-    return { body: text.slice(0, m.index).replace(/\n+$/, ''), ctx }
-  } catch {
-    return { body: text, ctx: null }
-  }
-}
+import { splitEditorContext, type EditorContext } from '../../lib/own-words'
+import { splitUploads } from '../../lib/split-uploads'
 
 function rangeLabel(r: EditorContext['selectedRange']): string {
   if (!r) return ''

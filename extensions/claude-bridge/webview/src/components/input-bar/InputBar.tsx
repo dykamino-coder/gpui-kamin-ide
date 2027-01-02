@@ -7,6 +7,7 @@ import { togglePlanPermission } from '../dropdown/permission-state'
 import { useBridge } from '../../hooks/useBridge'
 import { useSlashAutocomplete } from '../../hooks/useSlashAutocomplete'
 import { useInputHistory } from '../../hooks/useInputHistory'
+import { historyArrow } from './history-arrows'
 import { useClipboardPaste } from '../../hooks/useClipboardPaste'
 import { useVoiceInput } from '../../hooks/useVoiceInput'
 import { tabHibernation, setTabHibernation } from '../../signals/ui'
@@ -151,8 +152,7 @@ export function InputBar({ children }: { children?: ComponentChildren } = {}): J
         showToast({ type: 'info', title: 'Message delivery', message: NOT_CONNECTED_WARNING })
         return
       }
-      history.push(tabId, message)
-      history.reset(tabId)
+      history.push(tabId, original ? original.draft.text : textareaRef.current?.value ?? '')
       send.sendToTerminal(tabId, message, steer)
       if (!original || matches(original)) clearDraft()
       slashHandlers.hide()
@@ -199,41 +199,10 @@ export function InputBar({ children }: { children?: ComponentChildren } = {}): J
         return
       }
     }
-    // ArrowUp/Down — input history navigation (seed from JSONL on first use)
-    if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && tabId) {
-      const el = textareaRef.current
-      if (!el) return
-      const val = el.value
-      const pos = el.selectionStart ?? 0
-      const atFirstLine = val.slice(0, pos).indexOf('\n') === -1
-      const atLastLine = val.slice(pos).indexOf('\n') === -1
-      if (e.key === 'ArrowUp' && (val === '' || atFirstLine)) {
-        if (!isNotReady) history.seedFromEntries(tabId, jsonlEntriesByTab.peek().get(tabId) ?? [])
-        const prev = history.navigate(tabId, 'up', val)
-        if (prev !== null) {
-          e.preventDefault()
-          el.value = prev
-          setHasText(!!prev)
-          // Direct value assignment does not trigger the textarea's auto-grow handler.
-          el.dispatchEvent(new Event('input', { bubbles: true }))
-          requestAnimationFrame(() => {
-            el.selectionStart = el.selectionEnd = prev.length
-          })
-        }
-      } else if (e.key === 'ArrowDown' && (val === '' || atLastLine)) {
-        const next = history.navigate(tabId, 'down', val)
-        if (next !== null) {
-          e.preventDefault()
-          el.value = next
-          setHasText(!!next)
-          el.dispatchEvent(new Event('input', { bubbles: true }))
-          requestAnimationFrame(() => {
-            el.selectionStart = el.selectionEnd = next.length
-          })
-        }
-      }
-      return
-    }
+    const el = textareaRef.current
+    if (el && tabId && historyArrow(e, el, tabId, history, () => {
+      if (!isNotReady) history.seedFromEntries(tabId, jsonlEntriesByTab.peek().get(tabId) ?? [])
+    })) return setHasText(!!el.value.trim())
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault()
       // Empty Enter never interrupts a running turn; only clicking Stop does.
