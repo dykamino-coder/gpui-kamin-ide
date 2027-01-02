@@ -5,6 +5,7 @@ import { projectFiles } from "./project-files.js"
 import { getWorkspaceFolder } from "./workspace.js"
 
 const FIND_FILE_MAX = 50
+const SCORE_WHOLE_PATH = 2000
 const SCORE_BASENAME_PREFIX = 1000
 const SCORE_BASENAME_CONTAINS = 500
 const SCORE_PATH_CONTAINS = 100
@@ -44,7 +45,7 @@ export async function findFile(query: string): Promise<FindFileHit[]> {
     forget()
     return []
   }
-  const q = query.toLowerCase().trim()
+  const q = query.toLowerCase().trim().replaceAll("\\", "/")
   return best(await filesOf(root, !q), q).map(({ rel, score }) => ({ rel, abs: join(root, rel), score }))
 }
 
@@ -74,8 +75,10 @@ function best(files: readonly string[], q: string): { rel: string; score: number
 
 function scoreFile(rel: string, q: string): number {
   const base = rel.slice(rel.lastIndexOf("/") + 1)
+  if (rel === q) return SCORE_WHOLE_PATH
   if (base.startsWith(q)) return SCORE_BASENAME_PREFIX - base.length
   if (base.includes(q)) return SCORE_BASENAME_CONTAINS - base.length
-  if (rel.includes(q)) return SCORE_PATH_CONTAINS - rel.length
+  // The shorter the better, but never nothing: a deep folder is a match as well.
+  if (rel.includes(q)) return SCORE_PATH_CONTAINS / rel.length
   return 0
 }

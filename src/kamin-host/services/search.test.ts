@@ -53,3 +53,11 @@ it("drops the list after the window, and a list that failed at once", async () =
   await names("a")
   expect(projectFiles).toHaveBeenCalledTimes(3)
 })
+
+it("finds a file by its path, however deep it is and whichever way the slashes lean", async () => {
+  const deep = `${"packages/some-long-name/".repeat(6)}view.ts`
+  projectFiles.mockResolvedValue([`${deep}x`, deep, "src/view.ts"])
+  expect(await names(deep)).toEqual([deep, `${deep}x`])
+  expect(await names("Some-Long-Name\\view.ts")).toEqual([deep, `${deep}x`])
+  expect(await names("nothing/view.ts")).toEqual([])
+})
