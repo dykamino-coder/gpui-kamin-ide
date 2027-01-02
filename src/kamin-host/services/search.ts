@@ -1,7 +1,7 @@
 // Quick Open (Ctrl+P): a fuzzy match of the name with simple position-aware
 // scoring over the files that `.gitignore` leaves.
 import { join } from "node:path"
-import { projectFiles } from "./project-files.js"
+import { projectListing, type ProjectListing } from "./project-files.js"
 import { getWorkspaceFolder } from "./workspace.js"
 
 const FIND_FILE_MAX = 50
@@ -19,20 +19,20 @@ export interface FindFileHit {
   score: number
 }
 
-let listed: { root: string; files: Promise<string[]>; until: NodeJS.Timeout } | undefined
+let listed: { root: string; files: Promise<ProjectListing>; until: NodeJS.Timeout } | undefined
 
 function forget(): void {
   clearTimeout(listed?.until)
   listed = undefined
 }
 
-function filesOf(root: string, opened: boolean): Promise<string[]> {
+function filesOf(root: string, opened: boolean): Promise<ProjectListing> {
   if (listed && !opened && listed.root === root) {
     listed.until.refresh()
     return listed.files
   }
   forget()
-  const files = projectFiles(root, false)
+  const files = projectListing(root, false)
   const now = listed = { root, files, until: setTimeout(forget, KEEP_MS).unref() }
   files.catch(() => { if (listed === now) forget() })
   return files
@@ -46,7 +46,11 @@ export async function findFile(query: string): Promise<FindFileHit[]> {
     return []
   }
   const q = query.toLowerCase().trim().replaceAll("\\", "/")
-  return best(await filesOf(root, !q), q).map(({ rel, score }) => ({ rel, abs: join(root, rel), score }))
+  const { files, complete } = await filesOf(root, !q)
+  const found = best(files, q)
+  // "No matches" would be a claim about files that nobody has looked at.
+  if (!complete && !found.length) throw new Error("The list of files is not complete")
+  return found.map(({ rel, score }) => ({ rel, abs: join(root, rel), score }))
 }
 
 function best(files: readonly string[], q: string): { rel: string; score: number }[] {

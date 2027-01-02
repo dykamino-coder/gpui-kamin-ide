@@ -4,13 +4,16 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { findFile } from "./search.js"
 import { setWorkspaceFolderMirror } from "./workspace.js"
 
-const { projectFiles } = vi.hoisted(() => ({ projectFiles: vi.fn() }))
-vi.mock("./project-files.js", () => ({ projectFiles }))
+const { projectFiles, listing } = vi.hoisted(() => ({ projectFiles: vi.fn(), listing: { complete: true } }))
+vi.mock("./project-files.js", () => ({
+  projectListing: async (root: string, ignored: boolean) => ({ files: await projectFiles(root, ignored) as string[], ...listing }),
+}))
 
 const names = async (query: string) => (await findFile(query)).map(file => file.rel)
 beforeEach(() => {
   vi.useFakeTimers()
   projectFiles.mockReset()
+  listing.complete = true
   setWorkspaceFolderMirror("/w")
 })
 afterEach(async () => {
@@ -60,4 +63,12 @@ it("finds a file by its path, however deep it is and whichever way the slashes l
   expect(await names(deep)).toEqual([deep, `${deep}x`])
   expect(await names("Some-Long-Name\\view.ts")).toEqual([deep, `${deep}x`])
   expect(await names("nothing/view.ts")).toEqual([])
+})
+
+it("shows what a broken-off listing has and never says that the rest is not there", async () => {
+  listing.complete = false
+  projectFiles.mockResolvedValue(["a.ts"])
+  expect(await names("a")).toEqual(["a.ts"])
+  await expect(findFile("zebra")).rejects.toThrow("not complete")
+  expect(projectFiles).toHaveBeenCalledOnce()
 })

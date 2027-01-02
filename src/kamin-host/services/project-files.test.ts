@@ -4,7 +4,7 @@ import { mkdirSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { beforeEach, expect, it, vi } from "vitest"
 import { testDirectories } from "../test-directories.js"
-import { projectFiles } from "./project-files.js"
+import { projectFiles, projectListing } from "./project-files.js"
 
 const program = vi.hoisted(() => ({ run: vi.fn() }))
 const real = process.env.KAMIN_SEARCH_PATH
@@ -30,6 +30,18 @@ it.runIf(!real)("gives relative paths and says when the program is missing", asy
   expect((program.run.mock.calls[1] as [string[]])[0]).not.toContain("--no-ignore")
   program.run.mockResolvedValueOnce(null)
   await expect(projectFiles(root, false)).rejects.toThrow("not available")
+})
+
+it.runIf(!real)("tells a listing that ran out of time or room from a whole one", async () => {
+  const stdout = Buffer.from(`${join(root, "a.ts")}\0`)
+  for (const cut of [{ timedOut: true }, { truncated: true }]) {
+    program.run.mockResolvedValueOnce({ stdout, ...cut })
+    expect(await projectListing(root, false)).toEqual({ files: ["a.ts"], complete: false })
+  }
+  program.run.mockResolvedValueOnce({ stdout })
+  expect(await projectListing(root, false)).toEqual({ files: ["a.ts"], complete: true })
+  program.run.mockResolvedValueOnce({ stdout: Buffer.alloc(0), timedOut: true })
+  await expect(projectFiles(root, true)).rejects.toThrow("in time")
 })
 
 it.runIf(!real)("lists a home folder a few levels deep and without its system folders", async () => {
