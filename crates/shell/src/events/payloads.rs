@@ -8,7 +8,9 @@ pub enum FsUndo {
     /// Переименован from→to → undo = обратно.
     Rename { from: String, to: String },
     /// Удалён (в корзину) → undo = restore из корзины.
-    Delete(String),
+    Delete(String, crate::file_undo::Receipt),
+    /// Успешная операция без безопасной инверсии останавливает историю проекта.
+    Blocked(&'static str),
     /// Вставка: dst создан; cut_src=Some(исходник) для cut → undo = вернуть.
     Paste {
         dst: String,

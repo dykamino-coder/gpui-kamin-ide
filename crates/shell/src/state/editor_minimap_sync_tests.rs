@@ -220,9 +220,9 @@ fn file_guard_switch_prevents_cross_project_undo(cx: &mut TestAppContext) {
         root.fs_undo
             .push(crate::file_undo::Record::capture(root.undo_project().unwrap(), action).unwrap());
         root.apply(snap("b"), cx);
-        assert!(root.take_undo().is_none());
+        assert!(root.next_undo().is_none());
         root.apply(snap("a"), cx);
-        assert!(root.take_undo().is_some());
+        assert!(root.next_undo().is_some());
     });
 }
 

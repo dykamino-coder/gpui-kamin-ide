@@ -27,6 +27,7 @@ fn file_guard_pin_does_not_block_the_first_save() {
     created(
         &tx,
         Some("project"),
+        1,
         &path,
         File::create_new(&path).unwrap(),
     );
@@ -51,7 +52,7 @@ fn review_guard_history_does_not_lock_ancestors() {
     let path = parent.join("sub").join("f.txt");
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     let (tx, rx) = smol::channel::unbounded();
-    created(&tx, Some("a"), &path, File::create_new(&path).unwrap());
+    created(&tx, Some("a"), 1, &path, File::create_new(&path).unwrap());
     let record = rx.try_recv().unwrap();
     fs::rename(&parent, dir.join("renamed")).unwrap();
     drop(record);

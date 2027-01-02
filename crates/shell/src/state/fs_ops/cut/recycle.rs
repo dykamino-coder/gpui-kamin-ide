@@ -1,23 +1,37 @@
-//! Use the same Shell FileOperation service as trash::delete, with a veto
-//! on permanent deletion. A warning alone can offer a destructive fallback.
-use std::{io, path::Path};
+//! Shell сообщает путь конкретной записи в PostDeleteItem. Если Windows
+//! предлагает удалить навсегда, прерываем операцию ещё до удаления.
+use std::{
+    ffi::OsString,
+    io,
+    os::windows::ffi::OsStringExt,
+    path::{Path, PathBuf},
+    sync::{Arc, OnceLock},
+};
 use windows::{
     Win32::{Foundation::E_ABORT, System::Com::*, UI::Shell::*},
     core::{HRESULT, HSTRING, PCWSTR, Ref, Result, implement},
 };
 
-pub(in super::super) fn put(path: &Path) -> io::Result<()> {
+pub(crate) fn put(path: &Path) -> io::Result<()> {
+    send(path).map(drop)
+}
+
+pub(in super::super) fn send(path: &Path) -> io::Result<Option<PathBuf>> {
     let path = std::path::absolute(path)?;
-    recycle(&HSTRING::from(path.as_path())).map_err(io::Error::other)?;
+    let saved = Arc::new(OnceLock::new());
+    recycle(&HSTRING::from(path.as_path()), saved.clone()).map_err(io::Error::other)?;
+    if let Some(bin) = saved.get() {
+        return Ok(Some(bin.clone()));
+    }
     match path.symlink_metadata() {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
         _ => Err(io::Error::other("Could not confirm recycling")),
     }
 }
 
-fn recycle(path: &HSTRING) -> Result<()> {
-    // SAFETY: this is a dedicated paste worker. Balance COM after releasing
-    // all interfaces, including on a failed or aborted operation.
+fn recycle(path: &HSTRING, saved: Arc<OnceLock<PathBuf>>) -> Result<()> {
+    // SAFETY: отдельный рабочий поток. Интерфейсы освобождаются до
+    // CoUninitialize, в том числе при ошибке или отмене.
     unsafe {
         CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
         let result = (|| {
@@ -30,7 +44,7 @@ fn recycle(path: &HSTRING) -> Result<()> {
                     | FOF_ALLOWUNDO,
             )?;
             let item: IShellItem = SHCreateItemFromParsingName(path, None)?;
-            let sink: IFileOperationProgressSink = OnlyRecycle.into();
+            let sink: IFileOperationProgressSink = OnlyRecycle(saved).into();
             op.DeleteItem(&item, &sink)?;
             op.PerformOperations()?;
             if op.GetAnyOperationsAborted()?.as_bool() {
@@ -44,7 +58,7 @@ fn recycle(path: &HSTRING) -> Result<()> {
 }
 
 #[implement(IFileOperationProgressSink)]
-struct OnlyRecycle;
+struct OnlyRecycle(Arc<OnceLock<PathBuf>>);
 
 fn check(flags: u32) -> Result<()> {
     if flags & TSF_DELETE_RECYCLE_IF_POSSIBLE.0 as u32 == 0 {
@@ -63,6 +77,21 @@ impl IFileOperationProgressSink_Impl for OnlyRecycle_Impl {
     fn PreDeleteItem(&self, flags: u32, _: Item<'_>) -> Result<()> {
         check(flags)
     }
+    fn PostDeleteItem(&self, _: u32, _: Item<'_>, status: HRESULT, new: Item<'_>) -> Result<()> {
+        if status.is_ok()
+            && let Some(item) = new.as_ref()
+        {
+            // SAFETY: копируем строку до освобождения памяти Shell.
+            unsafe {
+                if let Ok(name) = item.GetDisplayName(SIGDN_FILESYSPATH) {
+                    let path = OsString::from_wide(name.as_wide());
+                    CoTaskMemFree(Some(name.0.cast()));
+                    let _ = self.0.set(path.into());
+                }
+            }
+        }
+        Ok(())
+    }
     unused_callbacks! {
         StartOperations();
         FinishOperations(HRESULT);
@@ -72,7 +101,6 @@ impl IFileOperationProgressSink_Impl for OnlyRecycle_Impl {
         PostMoveItem(u32,Item<'_>,Item<'_>,&PCWSTR,HRESULT,Item<'_>);
         PreCopyItem(u32,Item<'_>,Item<'_>,&PCWSTR);
         PostCopyItem(u32,Item<'_>,Item<'_>,&PCWSTR,HRESULT,Item<'_>);
-        PostDeleteItem(u32,Item<'_>,HRESULT,Item<'_>);
         PreNewItem(u32,Item<'_>,&PCWSTR);
         PostNewItem(u32,Item<'_>,&PCWSTR,&PCWSTR,u32,HRESULT,Item<'_>);
         UpdateProgress(u32,u32);

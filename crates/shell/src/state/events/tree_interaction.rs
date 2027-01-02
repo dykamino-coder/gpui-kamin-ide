@@ -7,7 +7,6 @@
 use crate::events::EdEvent;
 use crate::events::TreeEvent;
 use crate::host_link::{self, ShellEvent};
-use crate::state::fs_ops::report_failure;
 
 use crate::root::RootView;
 
@@ -159,32 +158,10 @@ impl RootView {
             ShellEvent::Ed(EdEvent::ToggleFileTabsOverflow) => {
                 self.ed.file_tabs_overflow_open = self.toggles_open("file_tabs_overflow");
             }
-            ShellEvent::Ed(EdEvent::PushFsUndo(op)) => {
-                self.fs_undo.push(op);
-                if self.fs_undo.len() > 50 {
-                    self.fs_undo.remove(0);
-                }
-            }
+            ShellEvent::Ed(EdEvent::PushFsUndo(op)) => self.push_undo(op),
+            ShellEvent::Ed(EdEvent::FsFinished(success)) => self.file_finished(success),
             ShellEvent::Ed(EdEvent::UndoFsOp) => self.undo_fs(),
-            ShellEvent::Ed(EdEvent::FsDeletePermanent(path)) => {
-                if !self.allow_file_removal(&path) {
-                    return;
-                }
-                // `fs.delete` оригинала: без корзины и без undo
-                let tx = self.tx.clone();
-                std::thread::spawn(move || {
-                    let meta = std::fs::metadata(&path);
-                    let res = if meta.map(|m| m.is_dir()).unwrap_or(false) {
-                        std::fs::remove_dir_all(&path)
-                    } else {
-                        std::fs::remove_file(&path)
-                    };
-                    if let Err(e) = res {
-                        report_failure(&tx, "delete", &path, &e.to_string());
-                    }
-                    let _ = tx.try_send(ShellEvent::Tree(TreeEvent::RefreshTree));
-                });
-            }
+            ShellEvent::Ed(EdEvent::FsDeletePermanent(path)) => self.delete_entry(path, true),
             // Сюда диспетчер чужого не пришлёт
             _ => {}
         }

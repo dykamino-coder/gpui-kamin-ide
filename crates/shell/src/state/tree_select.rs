@@ -1,7 +1,6 @@
 //! Выбор пути в дереве файлов: раскрытие родителей и подгрузка.
 
 use crate::events::EdEvent;
-use crate::events::TreeEvent;
 use crate::file_names::{file_name_error, is_reserved_name};
 use crate::host_link::ShellEvent;
 use crate::state::fs_ops::{create_new, rename_new, report_failure};
@@ -115,13 +114,18 @@ impl RootView {
                     return;
                 };
                 let project = self.undo_project();
-                std::thread::spawn(move || {
+                self.queue_edit(None, move |order| {
                     let path = std::path::Path::new(&dir).join(&name);
                     match create_new(&path, folder) {
-                        Ok(file) => crate::file_undo::created(&tx, project.as_deref(), &path, file),
-                        Err(e) => report_failure(&tx, "create", &name, &e.to_string()),
+                        Ok(file) => {
+                            crate::file_undo::created(&tx, project.as_deref(), order, &path, file)
+                        }
+                        Err(e) => {
+                            report_failure(&tx, "create", &name, &e.to_string());
+                            return false;
+                        }
                     }
-                    let _ = tx.try_send(ShellEvent::Tree(TreeEvent::RefreshTree));
+                    true
                 });
             }
             ModalAction::RenameFs { path } => {
@@ -129,7 +133,7 @@ impl RootView {
                     return;
                 };
                 let project = self.undo_project();
-                std::thread::spawn(move || {
+                self.queue_edit(None, move |order| {
                     let src = std::path::PathBuf::from(&path);
                     let dst = src
                         .parent()
@@ -144,15 +148,19 @@ impl RootView {
                             crate::file_undo::record(
                                 &tx,
                                 project.as_deref(),
+                                order,
                                 crate::host_link::FsUndo::Rename {
                                     from: src.display().to_string(),
                                     to: dst.display().to_string(),
                                 },
                             );
                         }
-                        Err(e) => report_failure(&tx, "rename", &path, &e.to_string()),
+                        Err(e) => {
+                            report_failure(&tx, "rename", &path, &e.to_string());
+                            return false;
+                        }
                     }
-                    let _ = tx.try_send(ShellEvent::Tree(TreeEvent::RefreshTree));
+                    true
                 });
             }
             ModalAction::RenamePreset { old } => {

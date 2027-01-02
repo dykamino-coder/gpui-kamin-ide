@@ -7,16 +7,17 @@ use std::{
     path::Path,
 };
 #[cfg(windows)]
-mod recycle;
+pub(super) mod recycle;
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
-pub(super) use recycle::put;
+pub(crate) use recycle::put;
 #[cfg(not(windows))]
-pub(super) fn put(path: &Path) -> io::Result<()> {
+pub(crate) fn put(path: &Path) -> io::Result<()> {
     trash::delete(path).map_err(io::Error::other)
 }
 
+#[cfg(test)]
 pub(super) fn cross_volume(
     src: &Path,
     dst: &Path,
@@ -25,6 +26,14 @@ pub(super) fn cross_volume(
 ) -> io::Result<()> {
     copy_recursive(src, dst)?;
     copied();
+    finish_cut(src, dst, bin)
+}
+
+pub(super) fn finish_cut(
+    src: &Path,
+    dst: &Path,
+    bin: impl FnOnce(&Path) -> io::Result<()>,
+) -> io::Result<()> {
     verify(src, dst, 0).map_err(|e| {
         io::Error::other(format!(
             "Copied to {}. The original was kept because verification failed. {e}",
@@ -39,7 +48,17 @@ pub(super) fn cross_volume(
 }
 
 pub(super) fn copy_recursive(src: &Path, dst: &Path) -> io::Result<()> {
-    copy(src, dst, 0)
+    // Только полностью собранная копия получает конечное имя. При сбое
+    // процесса останется явно временный каталог, при ошибке его уберёт TempDir.
+    let parent = dst
+        .parent()
+        .ok_or_else(|| io::Error::other("Missing destination folder"))?;
+    let scratch = tempfile::Builder::new()
+        .prefix(".kamin-partial-")
+        .tempdir_in(parent)?;
+    let staged = scratch.path().join("item");
+    copy(src, &staged, 0)?;
+    crate::disk_entry::when_free(|| crate::disk_entry::move_new(&staged, dst))
 }
 
 fn copy(src: &Path, dst: &Path, depth: usize) -> io::Result<()> {

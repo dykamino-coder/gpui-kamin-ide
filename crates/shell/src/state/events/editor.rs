@@ -6,10 +6,8 @@
 
 use crate::events::CzEvent;
 use crate::events::EdEvent;
-use crate::events::TreeEvent;
 use crate::file_names::norm_path;
 use crate::host_link::ShellEvent;
-use crate::state::fs_ops::report_failure;
 use crate::ui::modal::{Modal, ModalAction};
 use gpui::Context;
 
@@ -155,26 +153,7 @@ impl RootView {
             }
             ShellEvent::ActivateQuickHit(g, index) => self.activate_quick_hit(g, index),
             ShellEvent::Ed(EdEvent::EditorFind) => self.probe_editor_find = true,
-            ShellEvent::Ed(EdEvent::FsDelete(path)) => {
-                if !self.allow_file_removal(&path) {
-                    return;
-                }
-                let tx = self.tx.clone();
-                let project = self.undo_project();
-                std::thread::spawn(move || {
-                    match trash::delete(&path) {
-                        Ok(()) => {
-                            crate::file_undo::record(
-                                &tx,
-                                project.as_deref(),
-                                crate::host_link::FsUndo::Delete(path),
-                            );
-                        }
-                        Err(e) => report_failure(&tx, "delete", &path, &e.to_string()),
-                    }
-                    let _ = tx.try_send(ShellEvent::Tree(TreeEvent::RefreshTree));
-                });
-            }
+            ShellEvent::Ed(EdEvent::FsDelete(path)) => self.delete_entry(path, false),
             ShellEvent::Ed(EdEvent::PathMoved(from, to)) => self.relink_editors(&from, &to, cx),
             ShellEvent::Ed(EdEvent::FilesChanged(paths)) => {
                 let mut pending = std::mem::take(&mut self.ed.pending_reload);

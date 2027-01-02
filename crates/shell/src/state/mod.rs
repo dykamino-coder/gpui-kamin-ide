@@ -50,6 +50,7 @@ mod editor_names;
 mod editor_owners;
 mod editor_transition;
 pub mod events;
+mod file_queue;
 pub mod file_tree_body;
 pub mod frame;
 pub mod frame_ctx;

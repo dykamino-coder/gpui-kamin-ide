@@ -104,7 +104,7 @@ pub struct RootView {
     pub new_session_menu: Option<(f32, f32)>,
     /// RMB-меню таба тула: (слот, id, x, y).
     pub tool_tab_menu: Option<(crate::activity::PanelSlot, String, f32, f32)>,
-    /// Undo-стек файл-операций (Ctrl+Z), кап 50.
+    pub(super) file_queue: super::file_queue::Queue,
     pub fs_undo: Vec<crate::file_undo::Record>,
     /// Сессия в процессе открытия (спиннер на чипе до open в снапшоте).
     pub switching_to: Option<String>,

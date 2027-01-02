@@ -4,6 +4,23 @@ use std::{
     io::{Read, Write},
     os::windows::fs::OpenOptionsExt,
 };
+
+#[test]
+fn interrupted_copy_does_not_publish_a_partial_directory() {
+    let (src, dst) = fixture("partial-folder");
+    let file = src.join("locked");
+    fs::write(&file, "keep").unwrap();
+    let held = fs::File::options()
+        .read(true)
+        .share_mode(0)
+        .open(&file)
+        .unwrap();
+    assert!(super::cross_volume(&src, &dst, || {}).is_err());
+    drop(held);
+    assert_eq!(fs::read(file).unwrap(), b"keep");
+    assert!(!dst.exists());
+}
+
 fn junction(link: &Path, target: &Path) {
     assert!(
         std::process::Command::new("cmd.exe")

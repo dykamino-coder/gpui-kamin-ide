@@ -14,6 +14,7 @@ use std::{
 #[derive(Clone)]
 pub struct Record {
     pub(crate) project: String,
+    pub(crate) order: u64,
     action: FsUndo,
     object: Option<Object>,
 }
@@ -92,7 +93,7 @@ fn target(op: &FsUndo) -> Option<&Path> {
         FsUndo::Create(path)
         | FsUndo::Rename { to: path, .. }
         | FsUndo::Paste { dst: path, .. } => Some(Path::new(path)),
-        FsUndo::Delete(_) => None,
+        FsUndo::Delete(..) | FsUndo::Blocked(_) => None,
     }
 }
 
@@ -114,6 +115,7 @@ impl Record {
         let modified = std::time::UNIX_EPOCH
             .checked_add(std::time::Duration::from_nanos(number("modified")?))?;
         Some(Self {
+            order: 0,
             project,
             action: FsUndo::Rename {
                 from: from.into(),
@@ -126,6 +128,13 @@ impl Record {
                 revision: None,
             }),
         })
+    }
+    pub(crate) fn barrier(&self) -> Option<&'static str> {
+        if let FsUndo::Blocked(reason) = self.action {
+            Some(reason)
+        } else {
+            None
+        }
     }
     pub(crate) fn removal(&self) -> Option<&str> {
         match &self.action {
@@ -154,6 +163,7 @@ impl Record {
             None
         };
         Ok(Self {
+            order: 0,
             project,
             action,
             object,
@@ -187,7 +197,13 @@ impl Record {
         }
     }
     pub(crate) fn checked(self) -> Result<FsUndo, String> {
-        if !self.unchanged().unwrap_or(false) {
+        if !self.unchanged().map_err(|e| match e.kind() {
+            io::ErrorKind::NotFound => "The item was moved or removed.".to_string(),
+            io::ErrorKind::PermissionDenied => {
+                "Access denied. Check file permissions and try again.".to_string()
+            }
+            _ => format!("Could not check the item. {e}"),
+        })? {
             return Err(
                 "The original item was changed, moved or replaced. Nothing was removed.".into(),
             );
@@ -196,48 +212,8 @@ impl Record {
     }
 }
 
-pub(crate) fn created(
-    tx: &smol::channel::Sender<ShellEvent>,
-    project: Option<&str>,
-    path: &Path,
-    file: File,
-) {
-    let Some(project) = project else { return };
-    let capture = || -> io::Result<Record> {
-        let action = FsUndo::Create(path.display().to_string());
-        let props = file.metadata()?;
-        let empty = if props.is_dir() {
-            fs::read_dir(path)?.next().is_none()
-        } else {
-            props.len() == 0
-        };
-        if !empty || disk_entry::info(&file)? != disk_entry::info(&open(path)?)? {
-            return Err(io::Error::other(
-                "Created item changed before undo registration",
-            ));
-        }
-        let revision = Some(revision(path)?);
-        Ok(Record {
-            project: project.into(),
-            action,
-            object: Some(Object::capture(&file, revision)?),
-        })
-    };
-    if let Ok(record) = capture() {
-        let _ = tx.try_send(ShellEvent::Ed(EdEvent::PushFsUndo(record)));
-    }
-}
-
-pub(crate) fn record(
-    tx: &smol::channel::Sender<ShellEvent>,
-    project: Option<&str>,
-    action: FsUndo,
-) {
-    let Some(project) = project else { return };
-    if let Ok(record) = Record::capture(project.into(), action) {
-        let _ = tx.try_send(ShellEvent::Ed(EdEvent::PushFsUndo(record)));
-    }
-}
+mod history;
+pub(crate) use history::{Receipt, created, record};
 
 #[cfg(test)]
 mod tests;

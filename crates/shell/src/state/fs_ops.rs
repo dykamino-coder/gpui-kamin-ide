@@ -15,20 +15,10 @@ pub(crate) fn respond_quick_pick(ticket: u64, indices: Option<Vec<usize>>) {
     crate::host::deferred::reply(ticket, value);
 }
 
-/// Restore из корзины по исходному пути (самый свежий одноимённый).
-pub(crate) fn restore_from_trash(path: &str) -> Result<(), String> {
-    use trash::os_limited::{list, restore_all};
-    let want = std::path::PathBuf::from(path);
-    let newest = list()
-        .map_err(|e| e.to_string())?
-        .into_iter()
-        .filter(|it| it.original_path() == want)
-        .max_by_key(|it| it.time_deleted);
-    match newest {
-        Some(item) => restore_all([item]).map_err(|e| e.to_string()),
-        None => Err("item not found in Recycle Bin".into()),
-    }
-}
+mod restore;
+pub(crate) use cut::put;
+pub(crate) use restore::{recycle, restore_from_trash};
+
 /// Публичная обёртка (VSIX-install перечитывает список после установки).
 pub fn request_extensions_pub(tx: smol::channel::Sender<ShellEvent>) {
     request_extensions(tx);
@@ -161,11 +151,11 @@ fn free_name(dst: PathBuf) -> PathBuf {
         .expect("a free name exists")
 }
 
-/// A recycled source cannot be restored with a reverse rename.
+/// После успешной копии на другой диск отдельно сообщаем результат удаления источника.
 #[derive(Debug)]
 pub(crate) struct Paste {
     pub path: PathBuf,
-    pub undoable: bool,
+    pub cross_drive: Option<io::Result<()>>,
 }
 pub(crate) fn fs_paste(src: &str, target_dir: &str, is_cut: bool) -> io::Result<Paste> {
     let src_p = Path::new(src);
@@ -191,27 +181,30 @@ pub(crate) fn fs_paste(src: &str, target_dir: &str, is_cut: bool) -> io::Result<
         copy_recursive(src_p, &dst)?;
         return Ok(Paste {
             path: dst,
-            undoable: true,
+            cross_drive: None,
         });
     }
     match rename_new(src_p, &wanted) {
         Ok(()) => {}
         Err(e) if e.kind() == io::ErrorKind::CrossesDevices => {
-            cross_volume(src_p, &wanted, || {}, cut::put)?;
+            copy_recursive(src_p, &wanted)?;
+            let result = cut::finish_cut(src_p, &wanted, cut::put);
             return Ok(Paste {
                 path: wanted,
-                undoable: false,
+                cross_drive: Some(result),
             });
         }
         Err(e) => return Err(e),
     }
     Ok(Paste {
         path: wanted,
-        undoable: true,
+        cross_drive: None,
     })
 }
 mod cut;
-use cut::{copy_recursive, cross_volume};
+use cut::copy_recursive;
+#[cfg(test)]
+use cut::cross_volume;
 #[cfg(windows)]
 fn copy_new(src: &Path, dst: &Path) -> io::Result<()> {
     use windows::{
