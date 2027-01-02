@@ -16,6 +16,7 @@ the vendor tree.
 """
 
 import argparse
+import json
 import shutil
 import subprocess
 import sys
@@ -82,10 +83,45 @@ def patch_configs(manifest: dict) -> list[str]:
     return args
 
 
-def cargo(*args: str) -> None:
+def collect_units(lines, output) -> bool:
+    fresh = rebuilt = 0
+    finished = False
+    for line in lines:
+        # libtest shares stdout with Cargo and can itself print JSON.
+        if finished or not line.startswith(b"{"):
+            sys.stdout.buffer.write(line)
+            continue
+        message = json.loads(line)
+        reason = message.get("reason")
+        if reason == "build-finished":
+            finished = message["success"]
+        elif reason in ("compiler-artifact", "build-script-executed"):
+            output.write(line)
+            if reason == "compiler-artifact":
+                if message["fresh"]:
+                    fresh += 1
+                else:
+                    rebuilt += 1
+    print(f"Cargo artifacts: Fresh={fresh} rebuilt={rebuilt}", flush=True)
+    return finished and fresh + rebuilt > 0
+
+
+def cargo(options, *args: str) -> None:
     command = ["cargo", *args]
+    if options.live_output:
+        command.insert(2, "--message-format=json-render-diagnostics")
     print("+", " ".join(command), flush=True)
-    subprocess.run(command, cwd=ROOT, check=True)
+    if not options.live_output:
+        subprocess.run(command, cwd=ROOT, check=True)
+        return
+    with options.live_output.open("ab") as output, subprocess.Popen(
+        command, cwd=ROOT, stdout=subprocess.PIPE
+    ) as process:
+        complete = collect_units(process.stdout, output)
+    if process.returncode:
+        raise subprocess.CalledProcessError(process.returncode, command)
+    if not complete:
+        raise ValueError("incomplete Cargo artifact report")
 
 
 def check(crate: str, features: str, options, patches: list[str]) -> None:
@@ -106,11 +142,11 @@ def check(crate: str, features: str, options, patches: list[str]) -> None:
         if filters:
             if not options.no_test:
                 for name in filters:
-                    cargo("test", "--lib", *common, "--", name)
+                    cargo(options, "test", "--lib", *common, "--", name)
             return
-        cargo("check", "--all-targets", "--keep-going", *common)
+        cargo(options, "check", "--all-targets", "--keep-going", *common)
         if not options.no_test:
-            cargo("test", "--lib", "--tests", *common)
+            cargo(options, "test", "--lib", "--tests", *common)
     finally:
         lock.unlink(missing_ok=True)
 
@@ -123,10 +159,15 @@ def main() -> int:
     parser.add_argument("--jobs", default="4")
     parser.add_argument("--target-dir", default=str(ROOT / "target" / "vendor-gpui"))
     parser.add_argument("--no-test", action="store_true", help="only build all targets")
+    parser.add_argument("--live-output", type=Path, help="write the complete CI build unit list")
     options = parser.parse_args()
     unknown = sorted(set(options.crates) - set(features))
     if unknown:
         parser.error(f"unknown forks: {' '.join(unknown)}")
+    if options.live_output:
+        if options.crates or options.no_test:
+            parser.error("--live-output requires all forks and tests")
+        options.live_output.touch(exist_ok=False)
     patches = patch_configs(manifest)
     failed = []
     for crate in options.crates or features:

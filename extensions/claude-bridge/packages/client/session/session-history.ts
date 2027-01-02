@@ -50,13 +50,15 @@ export class SessionHistory implements SessionHistoryView {
   private readonly statuses: Channel<HistoryStatus>
   private readonly resets = new Channel<void>()
   private readonly invalid = new Channel<{ kind: 'older' | 'segment'; page: InvalidPage }>()
-  /** Open waits per request key: while any waits, the request is not sent again. */
-  private readonly open = new Map<string, number>()
+  /** Open waits per request: while any waits, it is sent again only to another session. */
+  private readonly open = new Map<string, { waits: number; ask: () => boolean }>()
 
-  /** `fault`: where a listener's error goes (the session's listener-error channel). */
+  /** `session`: a page asked before the server has accepted it would end its start.
+   *  `fault`: where a listener's error goes (the session's listener-error channel). */
   constructor(
     private readonly send: (frame: ClientMessage) => boolean,
     private readonly life: Lifetime,
+    private readonly session: () => 'here' | 'coming' | 'none',
     fault?: (error: unknown) => void,
   ) {
     this.pages = new Channel(fault)
@@ -71,10 +73,10 @@ export class SessionHistory implements SessionHistoryView {
   }
 
   older(beforePos: number, range?: { fromTs?: string; toTs?: string }): boolean {
-    return this.send(olderPageRequest(beforePos, range))
+    return this.session() === 'here' && this.send(olderPageRequest(beforePos, range))
   }
   segment(fromTs: string, toTs: string): boolean {
-    return this.send(segmentRequest(fromTs, toTs))
+    return this.session() === 'here' && this.send(segmentRequest(fromTs, toTs))
   }
 
   olderPage(beforePos: number, options: WaitOptions & { range?: { fromTs?: string; toTs?: string } } = {}): Promise<HistoryPage> {
@@ -94,6 +96,12 @@ export class SessionHistory implements SessionHistoryView {
   }
   onStatus(listener: (status: HistoryStatus) => void): Unsubscribe {
     return this.statuses.on(listener)
+  }
+
+  /** The server has accepted the session: what waited for it, or was asked over a
+   *  connection that is gone, is asked now. */
+  started(): void {
+    for (const { ask } of this.open.values()) ask()
   }
 
   /** The session left its conversation for another: the old index and replay
@@ -133,16 +141,14 @@ export class SessionHistory implements SessionHistoryView {
       const offPage = this.pages.on((answer) => matches(answer) && resolve(answer.page))
       const offInvalid = this.invalid.on((answer) => matches(answer) && fail(new SessionError('invalid', answer.page.reason)))
       const offReset = this.resets.on(() => fail(new SessionError('changed', 'The conversation changed before the page came')))
-      const waiting = this.open.get(key) ?? 0
-      this.open.set(key, waiting + 1)
-      if (!waiting && !ask()) fail(new SessionError('unsent', 'The history request could not be sent: no open session'))
+      const asked = this.open.get(key) ?? { waits: 0, ask }
+      this.open.set(key, asked)
+      if (!asked.waits++ && !ask() && this.session() !== 'coming') fail(new SessionError('unsent', 'The history request could not be sent: no open session'))
       return () => {
         offPage()
         offInvalid()
         offReset()
-        const left = (this.open.get(key) ?? 1) - 1
-        if (left > 0) this.open.set(key, left)
-        else this.open.delete(key)
+        if (!--asked.waits) this.open.delete(key)
       }
     })
   }

@@ -55,8 +55,8 @@
 готовые значения и канал событий `tx`, возвращает элемент. Общие мелочи, нужные
 обоим (например, проверка имени файла), лежат отдельным листом — `file_names.rs`.
 
-Проверить правило: `grep -rn "crate::state::" crates/shell/src/ui/` — должно
-быть пусто.
+`python scripts/check_conventions.py` проверяет весь закоммиченный `ui`, включая
+тесты, групповые импорты и `root`. Известные обращения с причинами — в `scripts/shell_ui_gate.py`.
 
 ## Путь события: от клика до пикселя
 
@@ -376,15 +376,15 @@ SVG и процедурные картинки. Для `style` оркестра�
 ## Правила, которых держимся
 
 * **Файл не длиннее 250 строк** — стандарт для handwritten production Rust
-  и Bridge TS/TSX в `extensions/claude-bridge/{server,extension,webview}/src`.
+  и TS/TSX в `extensions/claude-bridge/{server,extension,webview,workspace}/src` и `extensions/claude-bridge/packages`.
   Храповик `python scripts/check_conventions.py` проверяет committed trees:
   новый файл ≤250 строк, существующий >250 не растёт; переименование production
   файла сохраняет исходный размер. Общий CI-шаг conventions проверяет Rust и TS.
   Для TS исключены каталоги `test`, `tests`, `__tests__`, `__mocks__`, `fixtures`,
   `__fixtures__`, `test-fixtures`, `generated`, `__generated__`; суффиксы
   `.test`, `.spec`, `.test-support`, `.generated`, `.gen` перед `.ts`/`.tsx`;
-  generated-комментарии в первых 10 строках, начинающиеся с `@generated`,
-  `Code generated` или `DO NOT EDIT`. Handwritten `.d.ts` входят в проверку.
+  метки в начале комментария в первых 10 строках (`@generated`, `Code generated`, `DO NOT EDIT`).
+  В `workspace/src` и `packages` исключены также `examples`, `test-support`, `dist`, `node_modules`. Ручные `.d.ts` учитываются.
   Узкое Rust-исключение для generated или test fixture кода записывает причину,
   owner и срок пересмотра в `//!`-заголовке файла и в PR; оно не отключает
   храповик и не разрешает разрастать соседние production-модули. Массовая

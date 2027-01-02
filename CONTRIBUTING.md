@@ -325,8 +325,8 @@ PR, который меняет Rust-библиотеки, проверяет `R
 - новые Rust-файлы начинаются с `//!`;
 - handwritten production Rust и Bridge TS/TSX-файл не превышает 250 строк;
   существующее превышение не увеличивается. Для Bridge проверяются
-  `extensions/claude-bridge/{server,extension,webview}/src`, без тестов и
-  generated-кода; точные исключения и Rust-правило описаны в `ARCHITECTURE.md`.
+  `extensions/claude-bridge/{server,extension,webview,workspace}/src` и `extensions/claude-bridge/packages`.
+  Исключения для тестов, примеров и generated-кода и правило Rust описаны в `ARCHITECTURE.md`.
   Массовая косметическая декомпозиция не входит в unrelated fix;
 - комментарий объясняет причину или проверенный инвариант, а не пересказывает
   код;

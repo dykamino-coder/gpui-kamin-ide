@@ -185,6 +185,37 @@ test("cache pruning keeps every unit the build reports and entries without a uni
   }
 });
 
+test("standalone cache prunes removed packages only after the complete fork run", () => {
+  const job = cache.split("\n  standalone:")[1].split("\n  installer:")[0];
+  assert.match(job, /check_vendor_gpui\.py --jobs 4 --live-output .*live-gpui\.jsonl"[\s\S]+if: steps\.build-cache\.outputs\.cache-hit != 'true'[\s\S]+cargo-live-target\.mjs --dir target\/vendor-gpui\/debug --live "gpui=.*live-gpui\.jsonl" --standalone --prune[\s\S]+actions\/cache\/save@/);
+  const directory = mkdtempSync(join(tmpdir(), "kamin-gpui-"));
+  const live = join(directory, "live.jsonl");
+  const run = () => spawnSync(process.execPath, ["scripts/ci/cargo-live-target.mjs",
+    "--dir", directory, "--live", `gpui=${live}`, "--standalone", "--prune"],
+  { encoding: "utf8", env: { ...process.env, GITHUB_STEP_SUMMARY: "" } });
+  try {
+    const paths = ["gpui/1111111111111111", "gpui/2222222222222222", "old/3333333333333333",
+      "gpui/4444444444444444", "old/unknown"].map((p) => join(directory, "build", p, "out"));
+    for (const path of paths) mkdirSync(path, { recursive: true });
+    const unit = (path, extra = {}) => JSON.stringify({ reason: "compiler-artifact", fresh: true, filenames: [path], ...extra });
+    writeFileSync(live, unit("unknown/layout.exe"));
+    assert.notEqual(run().status, 0);
+    assert.ok(paths.every((path) => existsSync(path)));
+    const local = { package_id: "path+file:///vendor/gpui" };
+    writeFileSync(live, [
+      unit(join(paths[0], "check.rmeta"), { package_id: "registry+index#gpui" }),
+      unit(join(paths[1], "build.exe"), { ...local, target: { kind: ["custom-build"] } }),
+      unit(join(paths[3], "tests.exe"), { ...local, target: { kind: ["lib"] } }),
+    ].join("\n"));
+    const result = run();
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(paths.map((path) => existsSync(path)), [true, true, false, false, true]);
+    assert.match(run().stdout, /Pruned 0 dead entries/);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 test("byte summary measures the archive inputs without traversing junctions", () => {
   const directory = mkdtempSync(join(tmpdir(), "kamin-cache-bytes-"));
   const cargo = join(directory, ".cargo");
