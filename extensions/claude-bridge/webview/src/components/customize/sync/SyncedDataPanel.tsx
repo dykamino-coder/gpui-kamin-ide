@@ -1,3 +1,5 @@
+//! Настройки синхронизации и общая область дерева и просмотра файла.
+import styles from './SyncTree.module.css'
 import { Button } from '../../ui/Button'
 import type { JSX } from 'preact'
 import { useState } from 'preact/hooks'
@@ -17,8 +19,8 @@ export function SyncedDataPanel(): JSX.Element {
   const [switches, setSwitches] = useState(false)
 
   return (
-    <div style="height:100%;box-sizing:border-box;display:flex;flex-direction:column;padding:16px;gap:12px;overflow:auto">
-      <div style="display:flex;align-items:center;gap:10px">
+    <div class={styles.panel} style="height:100%;box-sizing:border-box;display:flex;flex-direction:column;padding:16px;gap:12px;overflow:auto">
+      <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px">
         <h2 style="margin:0;font-size: var(--fs-md);color:var(--text-primary);font-weight:600;flex:1">
           <i class="fas fa-cloud-arrow-up" style="margin-right:8px;color:var(--text-secondary)" />
           Synced data on server
@@ -54,46 +56,15 @@ export function SyncedDataPanel(): JSX.Element {
         </div>
       )}
 
-      <div style={`flex:1;display:flex;gap:12px;min-height:240px;overflow:hidden;${switches ? '' : 'visibility:hidden'}`}>
-        <div style="flex:0 0 42%;max-width:520px;display:flex;flex-direction:column;min-height:0;overflow:auto;padding:8px;background:var(--bg-raised);border:1px solid var(--ring-soft);border-radius:var(--radius-md)">
+      <div class={styles.columns} style={{ visibility: switches ? 'visible' : 'hidden' }}>
+        <div class={styles.files}>
           {loading && !data && <QuietNote style="color:var(--text-muted);font-size:var(--fs-xs)">Loading…</QuietNote>}
           {data && !hasAnything && (
             <div style="color:var(--text-muted);font-size:var(--fs-xs);padding:8px 2px">Empty — nothing synced yet</div>
           )}
-          {data && data.user.tree.length > 0 && (
-            <div style="margin-bottom:12px">
-              <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px">
-                <i class="fas fa-user" style="color:var(--text-secondary);font-size:13px" />
-                <span style="color:var(--text-primary);font-weight:600;font-size:var(--fs-sm)">User-level</span>
-              </div>
-              <SyncTree
-                nodes={data.user.tree}
-                depth={0}
-                rootAbs={data.user.path}
-                rootRel={`users/${data.tokenId}`}
-                onSelect={openFile}
-                selectedAbs={selected?.absPath ?? null}
-              />
-            </div>
+          {data && hasAnything && (
+            <SyncTree data={data} onSelect={openFile} selectedAbs={selected?.absPath ?? null} />
           )}
-          {data && data.projects.map(p => (
-            <div key={p.path} style="margin-bottom:12px">
-              <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px">
-                <i class="fas fa-folder" style="color:var(--text-secondary);font-size:13px" />
-                <span style="color:var(--text-primary);font-weight:600;font-size:var(--fs-sm)" title={p.projectPath}>
-                  {p.projectPath.split(/[\\/]/).slice(-2).join('/')}
-                </span>
-              </div>
-              <SyncTree
-                nodes={p.tree}
-                depth={0}
-                rootAbs={p.path}
-                rootRel={''}
-                onSelect={openFile}
-                selectedAbs={selected?.absPath ?? null}
-              />
-            </div>
-          ))}
         </div>
 
         <div style="flex:1;display:flex;flex-direction:column;min-height:0;background:var(--bg-raised);border:1px solid var(--ring-soft);border-radius:var(--radius-md);overflow:hidden">

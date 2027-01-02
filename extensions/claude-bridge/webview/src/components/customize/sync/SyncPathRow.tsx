@@ -1,4 +1,4 @@
-// Copy-on-click monospace path chip. Used for the "Sync base" + "Token dir" rows.
+//! Путь на сервере и кнопка копирования с именем соответствующего поля.
 
 import { Button } from '../../ui/Button'
 import type { JSX } from 'preact'
@@ -15,6 +15,7 @@ export function SyncPathRow({ label, value }: { label: string; value: string | u
       <Button
         onClick={copy}
         disabled={!value}
+        aria-label={`Copy ${label}`}
         data-tooltip="Copy"
       >
         <i class="fas fa-copy" />

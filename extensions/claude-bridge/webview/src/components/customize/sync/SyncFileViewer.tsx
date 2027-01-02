@@ -1,5 +1,4 @@
-// Right-hand viewer column of the synced data panel. Renders an empty placeholder until a tree row is selected,
-// then shows the file path/size header + markdown-or-pre body.
+//! Содержимое выбранного файла с отдельной прокруткой для клавиатуры.
 
 import type { JSX } from 'preact'
 import { renderMarkdown } from '../../../utils/render-markdown'
@@ -35,7 +34,8 @@ export function SyncFileViewer({ selected, fileData, fileLoading, fileError }: P
           </span>
         )}
       </div>
-      <div style="flex:1;overflow:auto;padding:10px 16px;color:var(--text-primary)">
+      <div role="region" aria-label={`Preview of ${selected.label}`} tabIndex={0}
+        style="flex:1;overflow:auto;padding:10px 16px;color:var(--text-primary)">
         {fileLoading && <div style="color:var(--text-muted);font-size:var(--fs-xs)">Loading…</div>}
         {fileError && <div style="color:var(--accent-red);font-size:var(--fs-sm)">{fileError}</div>}
         {fileData && isMarkdown ? (
