@@ -100,7 +100,7 @@ export function SessionMenu({ tabId, title, connected, conversationId }: Props) 
   }
 
   return <>
-    <Button size="bare" class="session-title" aria-label={title} data-tooltip={title} buttonRef={trigger} aria-expanded={open}
+    <Button size="bare" class="session-title" aria-label={title} data-tooltip={title} data-tooltip-cut buttonRef={trigger} aria-expanded={open}
       onMouseDown={keepChatWriter} onClick={() => open ? close() : show()}
       onKeyDown={e => { if (e.key === 'ArrowDown') { e.preventDefault(); show() } }}>
       <span>{title}</span><span class="session-folder" /><i class="fas fa-chevron-down" aria-hidden="true" />
