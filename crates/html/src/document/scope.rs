@@ -71,10 +71,10 @@ pub(super) fn frame_opts(
 /// Собрать кадр всего документа (`Document::render`).
 pub(super) fn render(
     state: &std::rc::Rc<super::state::DocState>,
-    (nodes, tree): (&[crate::dom::Node], u64),
+    (nodes, tree): (&std::rc::Rc<Vec<crate::dom::Node>>, u64),
     opts: &crate::RenderOpts,
 ) -> Vec<gpui::AnyElement> {
-    crate::render::render(nodes, &frame_opts(state, (nodes, tree), opts))
+    crate::render::render_tree(nodes, &frame_opts(state, (nodes, tree), opts), Some(nodes))
         .into_iter()
         .map(|e| Scoped::wrap(state, e))
         .collect()

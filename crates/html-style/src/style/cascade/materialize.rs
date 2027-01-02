@@ -19,6 +19,8 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 mod container_input;
+mod document;
+pub use document::DocumentStyles;
 mod inherited;
 mod materialized;
 pub(crate) use inherited::{inherits_reset, reads_reset_of};
@@ -49,6 +51,7 @@ pub struct ComputedSlot(
 /// made with the slot: a copy made before the first stage reads and fills the same records.
 #[derive(Default)]
 pub(crate) struct SlotShared {
+    watch: Cell<Option<Rc<Cell<bool>>>>,
     container: Cell<(Option<f32>, Option<f32>)>,
     stage: StageMemo,
 }
@@ -135,7 +138,7 @@ pub fn materialize_changed(nodes: &[Node], parent: &Rc<Computed>, vcx: ValueCx<'
     crate::work::add!(FullTreeWalks, 1);
     // Записи арен вычисленного стиля живут с документом, а не с кадром.
     let vcx = vcx.persistent();
-    walk(nodes, parent, inputs(vcx), &mut Vec::new(), vcx)
+    walk(nodes, parent, inputs(vcx), &mut Vec::new(), vcx, None).0
 }
 
 /// Стиль коробки элемента с каскадным стилем `own` под коробкой-родителем со стилем `parent`.

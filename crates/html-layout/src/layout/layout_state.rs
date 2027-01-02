@@ -9,6 +9,7 @@ use std::cell::Cell;
 
 #[derive(Default)]
 pub struct LayoutState {
+    pub styles: crate::style::cascade::materialize::DocumentStyles,
     /// Anchor geometry and fallback selection belonging to this document.
     pub anchors: AnchorState,
     /// Факты неизменяемого дерева; новая computed-публикация их сбрасывает.
