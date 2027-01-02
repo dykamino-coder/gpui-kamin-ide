@@ -51,7 +51,7 @@ test('the page without its host keeps the theme of the workspace', { timeout: 60
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark')
   // An open workspace stays when its host is gone, and says so.
   await fixture.shutdown()
-  await page.locator('[data-lost-link="workspace"]').waitFor()
+  await page.locator('[data-lost-link="workspace"]').first().waitFor()
   assert.equal(await page.locator('#workspace-gate').isHidden(), true)
   assert.equal(await back('body'), DARK)
   await page.getByText('A chat can be opened when it is back.').waitFor()
