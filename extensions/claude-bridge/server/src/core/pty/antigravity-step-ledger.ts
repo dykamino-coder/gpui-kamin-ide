@@ -1,19 +1,14 @@
-// The projected steps of one Antigravity conversation: step_index → digest of
-// its line and the chat entry it continues from. The ledger lives in
-// `${projection}.steps`, one record per line in projection order
-// ("<step_index> <digest> [<parent>|-]"); memory holds only a window of the
-// newest records and a sparse page index, so a long history is read in pages
-// instead of whole. Records reach the file only through flush(), which the
-// projection commits together with its cursor (antigravity-step-commit.ts).
+//! Индекс шагов на диске. В памяти остаются окно последних шагов и границы страниц.
+//! Только flush() фиксирует изменения вместе с курсором проекции.
 import { fileSize } from '../utils/file-state'
 import fs from 'node:fs'
+import { setImmediate } from 'node:timers/promises'
 import { LedgerPages } from './antigravity-ledger-pages'
 import { keepLatest } from '@kamin/bridge-contracts/keep-latest'
 
 export type StepRecord = {
   digest: string
-  /** The chat's last entry before the step; null: the root; undefined: a
-   *  projection written before parents were recorded. */
+  /** Родитель до шага. null у корня, undefined в старом формате. */
   parent?: string | null
 }
 
@@ -67,13 +62,10 @@ function* lines(file: string, from = 0, until = Infinity): Generator<[string, nu
 }
 
 export class StepLedger {
-  /** Newest records already on disk, in insertion order. */
   private window = new Map<number, StepRecord>()
-  /** Records set since the last flush, not yet on disk. */
   private pending = new Map<number, StepRecord>()
   private pages = new LedgerPages()
   private onDisk = 0
-  /** End of the last record read or written. */
   private end = 0
   private lastIndex = -1
   /** Disk records with step_index at or above this were dropped by a rewind. */
@@ -84,10 +76,26 @@ export class StepLedger {
   private constructor(public file: string) {}
 
   /** The ledger in `file`, read once in chunks: only its window and pages stay. */
-  static load(file: string): StepLedger {
+  static load(file: string, deferLarge = false): StepLedger {
     const ledger = new StepLedger(file)
-    for (const [text, offset] of lines(file)) ledger.adopt(text, offset)
+    if (deferLarge && fileSize(file) > 512 * 1024) ledger.deferred = true
+    else for (const [text, offset] of lines(file)) ledger.adopt(text, offset)
     return ledger
+  }
+
+  deferred = false
+
+  async prepare() {
+    if (!this.deferred) return
+    let deadline = performance.now() + 4
+    for (const [text, offset] of lines(this.file)) {
+      this.adopt(text, offset)
+      if (performance.now() >= deadline) {
+        await setImmediate()
+        deadline = performance.now() + 4
+      }
+    }
+    this.deferred = false
   }
 
   /** A ledger that ignores what `file` holds now and replaces it at the next flush. */
@@ -97,7 +105,6 @@ export class StepLedger {
     return ledger
   }
 
-  /** Records kept in memory. */
   get resident(): number {
     return this.window.size + this.pending.size + this.pages.resident
   }
@@ -149,21 +156,40 @@ export class StepLedger {
     this.rewrite = true
   }
 
-  /** Write what was set since the last flush; a rewound or new ledger is
-   *  rewritten whole, page by page. Returns true when the old file was moved to backup. */
+  private appended(encoded: string[], offset: number) {
+    let i = 0
+    for (const [index, record] of this.pending) {
+      const length = Buffer.byteLength(encoded[i++]!)
+      this.index(index, record, offset, length)
+      offset += length
+    }
+    this.pending.clear()
+  }
+
+  // У временной проекции один писатель, а конец индекса известен без stat.
+  async flushReplay() {
+    if (this.rewrite) {
+      this.flush()
+      return
+    }
+    if (!this.pending.size) return
+    const encoded = this.encoded()
+    await fs.promises.appendFile(this.file, encoded.join(''), { mode: 0o600 })
+    this.appended(encoded, this.end)
+  }
+
+  private encoded() {
+    return Array.from(this.pending, ([index, record]) => stepRecordLine(index, record))
+  }
+
+  /** Возвращает true, если прежний индекс перенесён в резерв. */
   flush(backup?: string): boolean {
     if (!this.rewrite) {
       if (!this.pending.size) return false
-      const encoded = Array.from(this.pending, ([index, record]) => stepRecordLine(index, record))
-      let offset = fileSize(this.file)
+      const encoded = this.encoded()
+      const offset = fileSize(this.file)
       fs.appendFileSync(this.file, encoded.join(''), { mode: 0o600 })
-      let i = 0
-      for (const [index, record] of this.pending) {
-        const length = Buffer.byteLength(encoded[i++]!)
-        this.index(index, record, offset, length)
-        offset += length
-      }
-      this.pending.clear()
+      this.appended(encoded, offset)
       return false
     }
     const next = `${this.file}.next`
@@ -205,7 +231,6 @@ export class StepLedger {
     return !!backup
   }
 
-  /** Every record, page by page, in file order (pending ones last). */
   *records(): Generator<[number, StepRecord]> {
     if (this.onDisk)
       for (const [text, offset] of lines(this.file)) {

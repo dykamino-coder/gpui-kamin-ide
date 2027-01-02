@@ -7,15 +7,18 @@ import { previewStream, replayStreams } from './stream-delivery'
 import { AntigravityTranscript } from './antigravity-transcript'
 
 describe('Antigravity transcript projection', () => {
-  it.each(['projection', 'steps', 'cursor'])('preserves a damaged %s rather than resetting its history', (damaged) => {
-    const input = path.join(root, 'transcript.jsonl'),
-      output = path.join(root, 'projected.jsonl')
-    const file = damaged === 'projection' ? output : `${output}.${damaged}`
-    fs.writeFileSync(output, '')
-    fs.writeFileSync(file, 'damaged history')
-    expect(() => new AntigravityTranscript(input, output, 'native', () => {})).toThrow()
-    expect(fs.readFileSync(file, 'utf8')).toBe('damaged history')
-  })
+  it.each(['projection', 'steps', 'cursor'])(
+    'preserves a damaged %s rather than resetting its history',
+    async (damaged) => {
+      const input = path.join(root, 'transcript.jsonl'),
+        output = path.join(root, 'projected.jsonl')
+      const file = damaged === 'projection' ? output : `${output}.${damaged}`
+      fs.writeFileSync(output, '')
+      fs.writeFileSync(file, 'damaged history')
+      await expect(async () => new AntigravityTranscript(input, output, 'native', () => {}).restore()).rejects.toThrow()
+      expect(fs.readFileSync(file, 'utf8')).toBe('damaged history')
+    },
+  )
 
   it.each(['native DB', 'journal'] as const)(
     'streams growing %s snapshots once and stores one final answer',

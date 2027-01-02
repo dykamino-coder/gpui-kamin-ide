@@ -1,53 +1,45 @@
-// Only a decoded, invalid cursor enters recovery. Filesystem errors are retryable
-// and never authorize resetting a projection.
+//! Курсор публикуется последним. После обрыва продолжаем только готовую замену.
+import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
+import path from 'node:path'
 import { warnLog } from '../logging'
 import { fileSize, present, sizeIfPresent } from '../utils/file-state'
 import { StepLedger } from './antigravity-step-ledger'
-import { migrateSource } from './antigravity-source-migration'
 
-export function repairProjection(
-  input: string,
-  output: string,
-  project: Parameters<typeof migrateSource>[0]['project'],
-) {
+export async function backupDamaged(output: string) {
   const steps = output + '.steps'
-  const prev = steps + '.prev'
-  for (const file of [steps, prev]) if (present(file)) StepLedger.load(file)
-  const dir = fs.mkdtempSync(output + '.damaged-')
-  const staged = dir + '/rebuilt'
-  let publishing = false
+  for (const file of [steps, steps + '.prev']) if (present(file)) await StepLedger.load(file, true).prepare()
+  const dir = output + '.damaged-' + randomUUID()
+  fs.mkdirSync(dir, { mode: 0o700 })
   try {
-    // Reuse the native replay and merge. Bridge-only notes, titles and switch
-    // markers cannot be obtained from the native input by replay alone.
-    const save = (file: string, name: string) => fs.copyFileSync(file, dir + '/' + name, fs.constants.COPYFILE_EXCL)
-    save(output + '.cursor', 'cursor')
-    if (present(steps)) save(steps, 'steps')
-    if (present(prev)) save(prev, 'steps.prev')
-    if (present(output)) {
-      save(output, 'projection')
-      fs.copyFileSync(dir + '/projection', staged)
-    } else fs.writeFileSync(staged, '', { mode: 0o600 })
-    const result = migrateSource({
-      input,
-      output: staged,
-      project,
-      cursor: { input: 0, output: 0, parent: null, source: input },
-    })
-    fs.writeFileSync(staged + '.cursor', JSON.stringify(result.cursor), { mode: 0o600 })
-    // Cursor last: an interrupted publication leaves the invalid cursor as
-    // a durable request to run recovery again, plus the prior generation.
-    publishing = true
-    fs.renameSync(staged, output)
-    fs.renameSync(staged + '.steps', steps)
-    result.ledger.file = steps
-    if (present(prev)) fs.rmSync(prev)
-    fs.renameSync(staged + '.cursor', output + '.cursor')
-    warnLog('Recovered Antigravity projection from a damaged cursor', { backup: dir })
-    return result
-  } finally {
-    if (!publishing) fs.rmSync(dir, { recursive: true, force: true })
+    for (const [suffix, name] of [
+      ['.cursor', 'cursor'],
+      ['', 'projection'],
+      ['.steps', 'steps'],
+      ['.steps.prev', 'steps.prev'],
+    ] as const) {
+      if (suffix === '.cursor' || present(output + suffix))
+        await fs.promises.copyFile(output + suffix, path.join(dir, name), fs.constants.COPYFILE_EXCL)
+    }
+    warnLog('Saved Antigravity projection with damaged cursor', { backup: dir })
+    return dir
+  } catch (error) {
+    await fs.promises.rm(dir, { recursive: true, force: true })
+    throw error
   }
+}
+
+// Переименование каталога служит решением о публикации. У каждого файла
+// ровно два положения, поэтому обрыв между любыми двумя rename безопасен.
+export function finishPublication(output: string) {
+  const ready = output + '.ready'
+  if (!present(ready)) return
+  for (const suffix of ['', '.steps', '.cursor']) {
+    const staged = path.join(ready, 'next' + suffix)
+    if (present(staged)) fs.renameSync(staged, output + suffix)
+  }
+  fs.rmSync(output + '.steps.prev', { force: true })
+  fs.rmdirSync(ready)
 }
 
 export function requireEmptyProjection(output: string, steps: string, error: unknown): void {

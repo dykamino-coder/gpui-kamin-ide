@@ -6,19 +6,23 @@ import { checkedCursor } from './antigravity-cursor-validation'
 import fs from 'node:fs'
 import { appendRecord } from '../conversation/journal-record'
 
-export function projectionOutput(fd: number) {
+export const restoring = new Set<string>()
+
+export function projectionOutput(target: number | string) {
   let chunks: string[] = []
   let bytes = 0
   function flush() {
     if (!bytes) return
-    fs.writeFileSync(fd, chunks.join(''))
+    const data = chunks.join('')
     chunks = []
     bytes = 0
+    if (typeof target === 'string') return fs.promises.appendFile(target, data, { mode: 0o600 })
+    fs.writeFileSync(target, data)
   }
   function emit(encoded: string) {
     chunks.push(encoded)
     bytes += Buffer.byteLength(encoded)
-    if (bytes >= 65536) flush()
+    if (typeof target === 'number' && bytes >= 65536) flush()
   }
   return { emit, flush }
 }
@@ -30,7 +34,12 @@ export function appendAntigravityTranscriptMarker(output: string, marker: Switch
   if (!present(output) || !present(cursorFile)) return () => {}
   const prevCursorRaw = fs.readFileSync(cursorFile, 'utf8')
   const cursor = checkedCursor(JSON.parse(prevCursorRaw))
-  if (present(cursorFile + '.pending') || fs.statSync(output).size !== cursor.output)
+  if (
+    restoring.has(output) ||
+    present(output + '.ready') ||
+    present(cursorFile + '.pending') ||
+    fs.statSync(output).size !== cursor.output
+  )
     throw new Error('Antigravity projection has uncommitted steps. Reopen the chat and retry.')
   const prevOutput = cursor.output
   const entry = { ...marker, parentUuid: cursor.parent }
