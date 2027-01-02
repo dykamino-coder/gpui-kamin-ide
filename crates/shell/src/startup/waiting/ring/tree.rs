@@ -12,40 +12,35 @@ pub(crate) struct Tree {
     pub(super) device: IDCompositionDevice,
     pub(super) context: ID3D11DeviceContext,
     pub(crate) root: IDCompositionVisual,
-    whole: IDCompositionEffectGroup,
-    grows: IDCompositionScaleTransform,
+    pub(super) whole: IDCompositionEffectGroup,
+    pub(super) grows: IDCompositionScaleTransform,
     /// The ground of the window and the cross: gone before the ring.
-    behind: IDCompositionEffectGroup,
+    pub(super) behind: IDCompositionEffectGroup,
+    /// Cut where something of the window is worth more.
+    pub(super) stage: IDCompositionVisual,
     /// Its floors stand around its middle.
-    ring: IDCompositionVisual,
-    size: IDCompositionScaleTransform,
+    pub(super) ring: IDCompositionVisual,
+    pub(super) size: IDCompositionScaleTransform,
     /// One over another: the disc, the words, the arc, the haze and the sign.
     /// Each holds the layer of both states.
-    floors: [IDCompositionVisual; 5],
-    loads: Vec<IDCompositionEffectGroup>,
-    ready: Vec<IDCompositionEffectGroup>,
+    pub(super) floors: [IDCompositionVisual; 5],
+    pub(super) loads: Vec<IDCompositionEffectGroup>,
+    pub(super) ready: Vec<IDCompositionEffectGroup>,
     words: Vec<(usize, IDCompositionVisual)>,
     /// How far the sign is from the middle while there are words.
-    down: f32,
+    pub(super) down: f32,
     pub(super) window: (u32, u32),
     pub(super) moves: bool,
 }
 
 const DISC: usize = 0;
-const WORDS: usize = 1;
+pub(super) const WORDS: usize = 1;
 const ARC: usize = 2;
 const HAZE: usize = 3;
-const SIGN: usize = 4;
+pub(super) const SIGN: usize = 4;
 
 /// From nothing to the whole ring.
 const LIGHTS: f64 = 0.5;
-/// The ground opens the window, and the ring goes to its place in it.
-const OPENS: f64 = 0.3;
-const GOES: f64 = 0.5;
-/// The green answer, and when the ring begins to leave after it.
-const GREEN: f64 = 0.14;
-const STAYS: f64 = 0.16;
-const LEAVES: f64 = 0.32;
 
 impl Tree {
     /// `since`: seconds since the first picture of this launch.
@@ -66,12 +61,14 @@ impl Tree {
             root.SetTransform(&grows)?;
             root.SetEffect(&whole)?;
             let back = device.CreateVisual()?;
+            let stage = device.CreateVisual()?;
             let ring = device.CreateVisual()?;
-            for part in [&back, &ring] {
+            for (under, part) in [(&root, &back), (&stage, &ring)] {
                 part.SetOffsetX2((window.0 / 2) as f32)?;
                 part.SetOffsetY2((window.1 / 2) as f32)?;
-                over(&root, part)?;
+                over(under, part)?;
             }
+            over(&root, &stage)?;
             let gone = device.CreateEffectGroup()?;
             back.SetEffect(&gone)?;
             let size = device.CreateScaleTransform()?;
@@ -89,6 +86,7 @@ impl Tree {
                 whole,
                 grows,
                 behind: gone,
+                stage,
                 ring,
                 size,
                 floors: floors.try_into().ok().expect("five"),
@@ -190,59 +188,5 @@ impl Tree {
     pub(crate) fn commit(&self) -> Result<()> {
         // SAFETY: a plain call.
         unsafe { self.device.Commit() }
-    }
-
-    /// Opens the window: only the ring stays, with the sign in its middle.
-    pub(crate) fn open(&self) -> Result<()> {
-        let curves = self.curves(0.0);
-        // SAFETY: plain calls on live objects of this device.
-        unsafe {
-            (self.behind).SetOpacity(&curves.ease((1.0, 0.0), 0.0, OPENS)?)?;
-            let words = self.device.CreateEffectGroup()?;
-            words.SetOpacity(&curves.ease((1.0, 0.0), 0.0, OPENS)?)?;
-            self.floors[WORDS].SetEffect(&words)?;
-            self.floors[SIGN].SetOffsetY(&curves.ease((0.0, -self.down), 0.0, GOES)?)?;
-        }
-        self.commit()
-    }
-
-    /// The ring goes `to` a place of the window, `size` of what it was.
-    pub(crate) fn dock(&self, to: (f32, f32), size: f32) -> Result<()> {
-        let curves = self.curves(0.0);
-        // SAFETY: plain calls on live objects of this device.
-        unsafe {
-            let (x, y) = ((self.window.0 / 2) as f32, (self.window.1 / 2) as f32);
-            (self.ring).SetOffsetX(&curves.ease((x, to.0.round()), 0.0, GOES)?)?;
-            (self.ring).SetOffsetY(&curves.ease((y, to.1.round()), 0.0, GOES)?)?;
-            let shrinks = curves.ease((1.0, size), 0.0, GOES)?;
-            self.size.SetScaleX(&shrinks)?;
-            self.size.SetScaleY(&shrinks)?;
-            self.grows.SetCenterX2(to.0)?;
-            self.grows.SetCenterY2(to.1)?;
-        }
-        self.commit()
-    }
-
-    /// The green answer, then all that is left dissolves. Seconds until it is gone.
-    pub(crate) fn leave(&self, ready: bool) -> Result<f64> {
-        let curves = self.curves(0.0);
-        let begin = if ready { STAYS } else { 0.0 };
-        // SAFETY: plain calls on live objects of this device.
-        unsafe {
-            if ready {
-                for effect in &self.ready {
-                    effect.SetOpacity(&curves.ease((0.0, 1.0), 0.0, GREEN)?)?;
-                }
-                for effect in &self.loads {
-                    effect.SetOpacity(&curves.ease((1.0, 0.0), 0.0, GREEN)?)?;
-                }
-            }
-            (self.whole).SetOpacity(&curves.ease((1.0, 0.0), begin, LEAVES)?)?;
-            let grows = curves.ease((1.0, 1.07), begin, LEAVES)?;
-            self.grows.SetScaleX(&grows)?;
-            self.grows.SetScaleY(&grows)?;
-        }
-        self.commit()?;
-        Ok(begin + LEAVES)
     }
 }

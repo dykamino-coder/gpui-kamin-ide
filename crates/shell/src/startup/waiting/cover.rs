@@ -4,7 +4,7 @@
 
 use super::{
     kept,
-    place::{below_a_notice, moved, place, spot},
+    place::{moved, notices, place, spot},
     ring::{art::State, tree::Tree},
 };
 use crate::host::webview_documents::CHAT_VIEW_ID;
@@ -152,7 +152,7 @@ impl Cover {
         UP.store(true, Ordering::Relaxed);
         root.update(cx, |_, cx| cx.notify());
         let mut open = self.tree.open().is_ok();
-        let (mut at, mut ring, mut green) = (None, None, false);
+        let (mut at, mut ring, mut line, mut green) = (None, None, None, false);
         let ready = loop {
             let waited = began.elapsed();
             if at.is_none() {
@@ -168,6 +168,7 @@ impl Cover {
                     open = false;
                 }
             }
+            self.below_the_notices(ring, &mut line);
             // Not before the window: the first picture of it is worth more.
             if !green && let Ok(state) = self.ready.try_recv() {
                 let since = self.shown.elapsed().as_secs_f64();
@@ -180,15 +181,18 @@ impl Cover {
             let there = THERE.load(Ordering::Relaxed);
             let disturbed = !open
                 || ENOUGH.load(Ordering::Relaxed)
-                || at.as_ref().is_some_and(|(name, at)| moved(*at, name))
-                || ring.is_some_and(|ring| below_a_notice(ring, self.scale));
+                || at.as_ref().is_some_and(|(name, at)| moved(*at, name));
             if let Some(ready) = goes(there, disturbed, waited) {
                 break Some(ready && green && at.is_some());
             }
             wait(Duration::from_millis(8)).await;
         };
-        UP.store(false, Ordering::Relaxed);
-        root.update(cx, |_, cx| cx.notify());
+        // Without the chat the panel shows its own sign again. With it the sign
+        // would be seen through the ring until the page has its first picture.
+        if ready != Some(true) {
+            UP.store(false, Ordering::Relaxed);
+            root.update(cx, |_, cx| cx.notify());
+        }
         let docked = open && at.is_some();
         crate::web::startup_log(format!(
             "[start] ring leaves docked={docked} ready={ready:?} after {:?}",
@@ -197,7 +201,21 @@ impl Cover {
         if let Some(ready) = ready
             && let Ok(seconds) = self.tree.leave(ready)
         {
-            wait(Duration::from_secs_f64(seconds) + FRAME).await;
+            let gone = Instant::now() + Duration::from_secs_f64(seconds) + FRAME;
+            while Instant::now() < gone {
+                self.below_the_notices(ring, &mut line);
+                wait(Duration::from_millis(8)).await;
+            }
+        }
+        if UP.swap(false, Ordering::Relaxed) {
+            root.update(cx, |_, cx| cx.notify());
+        }
+    }
+
+    fn below_the_notices(&self, ring: Option<((f32, f32), f32)>, line: &mut Option<f32>) {
+        let now = ring.and_then(|ring| notices(ring, self.scale));
+        if now != *line && self.tree.cut(now).is_ok() {
+            *line = now;
         }
     }
 }

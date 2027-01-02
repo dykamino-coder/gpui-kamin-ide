@@ -44,10 +44,11 @@ pub(super) fn spot([x, y, w, h]: [f32; 4], scale: f32) -> Option<((f32, f32), f3
     })
 }
 
-/// A notice has come where the ring is: it is worth more.
-pub(super) fn below_a_notice(((x, y), radius): ((f32, f32), f32), scale: f32) -> bool {
-    bounds_of("ov-toasts")
-        .is_some_and(|notices| meets(notices.map(|at| at * scale), (x, y), radius))
+/// The top of the notices where they reach the ring: they are worth more, and
+/// the window that draws them is below it.
+pub(super) fn notices(((x, y), radius): ((f32, f32), f32), scale: f32) -> Option<f32> {
+    let notices = bounds_of("ov-toasts")?.map(|at| at * scale);
+    meets(notices, (x, y), radius * 1.1).then_some(notices[1])
 }
 
 fn meets([left, top, w, h]: [f32; 4], (x, y): (f32, f32), radius: f32) -> bool {
@@ -70,7 +71,7 @@ mod tests {
     }
 
     #[test]
-    fn the_ring_gives_way_to_a_notice() {
+    fn a_notice_that_reaches_the_ring_is_noticed() {
         let ring = ((612.0, 353.0), 100.0);
         assert!(!meets([523.0, 472.0, 350.0, 122.0], ring.0, ring.1));
         assert!(meets([523.0, 380.0, 350.0, 214.0], ring.0, ring.1));
