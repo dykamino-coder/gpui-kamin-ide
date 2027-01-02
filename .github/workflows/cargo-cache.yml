@@ -273,8 +273,12 @@ jobs:
         if: steps.build-cache.outputs.cache-hit != 'true'
         shell: pwsh
         run: |
-          python scripts/check_vendor_gpui.py --jobs 4
+          python scripts/check_vendor_gpui.py --jobs 4 --live-output "$env:RUNNER_TEMP/live-gpui.jsonl"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Drop obsolete units and local targets rebuilt on each checkout
+        if: steps.build-cache.outputs.cache-hit != 'true'
+        run: node scripts/ci/cargo-live-target.mjs --dir target/vendor-gpui/debug --live "gpui=${{ runner.temp }}/live-gpui.jsonl" --standalone --prune
 
       - name: Measure uncompressed cache bytes
         run: node scripts/ci/cargo-cache-size.mjs target/vendor-gpui
