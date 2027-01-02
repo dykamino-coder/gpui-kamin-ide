@@ -1,5 +1,5 @@
-//! Команды дерева выполняются по одной. Только ответ рабочего потока снимает
-//! запись отмены, поэтому повторный Ctrl+Z видит уже обновлённое состояние.
+//! Изменения идут параллельно. Отмена выполняется отдельно от всех операций,
+//! чтобы не переместить или удалить объект, с которым ещё работает дерево.
 use super::{
     fs_ops::{self, rename_new, report_failure},
     model::RootView,
@@ -22,16 +22,24 @@ enum Job {
 #[derive(Default)]
 pub(super) struct Queue {
     pending: VecDeque<Job>,
-    busy: bool,
+    issued: u64,
+    editing: usize,
     undoing: Option<usize>,
 }
 
 impl RootView {
-    pub(super) fn push_undo(&mut self, record: Record) {
-        if let Some(reason) = record.barrier() {
-            crate::host::rpc::toast(&self.tx, "warning", reason.into());
+    fn next_order(&mut self) -> u64 {
+        self.file_queue.issued += 1;
+        self.file_queue.issued
+    }
+
+    pub(super) fn push_undo(&mut self, mut record: Record) {
+        // Для внешнего перемещения первая известная точка — сообщение хоста.
+        if record.order == 0 {
+            record.order = self.next_order();
         }
-        self.fs_undo.push(record);
+        let slot = self.fs_undo.partition_point(|r| r.order <= record.order);
+        self.fs_undo.insert(slot, record);
         self.limit_history();
     }
 
@@ -45,11 +53,12 @@ impl RootView {
     pub(super) fn queue_edit(
         &mut self,
         removal: Option<String>,
-        work: impl FnOnce() -> bool + Send + 'static,
+        work: impl FnOnce(u64) -> bool + Send + 'static,
     ) {
+        let order = self.next_order();
         self.file_queue
             .pending
-            .push_back(Job::Edit(removal, Box::new(work)));
+            .push_back(Job::Edit(removal, Box::new(move || work(order))));
         self.run_next();
     }
 
@@ -61,7 +70,7 @@ impl RootView {
     }
 
     fn run_next(&mut self) {
-        if self.file_queue.busy {
+        if self.file_queue.undoing.is_some() {
             return;
         }
         while let Some(job) = self.file_queue.pending.pop_front() {
@@ -72,10 +81,20 @@ impl RootView {
                         self.stop_repeats();
                         continue;
                     }
+                    self.file_queue.editing += 1;
                     work
                 }
                 Job::Undo(project) => {
                     if self.undo_project().as_ref() != Some(&project) {
+                        continue;
+                    }
+                    if self.file_queue.editing != 0 {
+                        crate::host::rpc::toast(
+                            &tx,
+                            "info",
+                            "Files are still changing. Try Undo again when they're done.".into(),
+                        );
+                        self.stop_repeats();
                         continue;
                     }
                     let Some(index) = self.next_undo() else {
@@ -88,13 +107,14 @@ impl RootView {
                     Box::new(move || undo(op, &tx))
                 }
             };
-            self.file_queue.busy = true;
             std::thread::spawn(move || {
                 let success = work();
                 let _ = tx.try_send(ShellEvent::Ed(EdEvent::FsFinished(success)));
                 let _ = tx.try_send(ShellEvent::Tree(TreeEvent::RefreshTree));
             });
-            return;
+            if self.file_queue.undoing.is_some() {
+                return;
+            }
         }
     }
 
@@ -105,15 +125,16 @@ impl RootView {
     }
 
     pub(super) fn file_finished(&mut self, success: bool) {
-        if let Some(i) = self.file_queue.undoing.take()
-            && success
-        {
+        let Some(i) = self.file_queue.undoing.take() else {
+            self.file_queue.editing -= 1;
+            return;
+        };
+        if success || self.fs_undo[i].barrier().is_some() {
             self.fs_undo.remove(i);
         }
         if !success {
             self.stop_repeats();
         }
-        self.file_queue.busy = false;
         self.limit_history();
         self.run_next();
     }
@@ -121,7 +142,7 @@ impl RootView {
     pub(super) fn delete_entry(&mut self, path: String, permanent: bool) {
         let tx = self.tx.clone();
         let project = self.undo_project();
-        self.queue_edit(Some(path.clone()), move || {
+        self.queue_edit(Some(path.clone()), move |order| {
             let p = Path::new(&path);
             let result = if permanent {
                 let res = if p.is_dir() {
@@ -129,15 +150,13 @@ impl RootView {
                 } else {
                     std::fs::remove_file(p)
                 };
-                res.map(|_| {
-                    FsUndo::Blocked("Permanent deletion cannot be undone. Undo stops here.")
-                })
+                res.map(|_| FsUndo::Blocked("Permanent deletion cannot be undone."))
             } else {
                 fs_ops::recycle(p)
             };
             match result {
                 Ok(action) => {
-                    file_undo::record(&tx, project.as_deref(), action);
+                    file_undo::record(&tx, project.as_deref(), order, action);
                     true
                 }
                 Err(e) => {

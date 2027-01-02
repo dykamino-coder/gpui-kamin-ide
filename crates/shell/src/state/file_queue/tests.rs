@@ -54,7 +54,7 @@ fn failed_undo_retries_and_rapid_undos_follow_the_renames(cx: &mut TestAppContex
         root.apply(ShellEvent::Ed(EdEvent::UndoFsOp), cx);
         assert!(finish(root, rx, cx).contains("already exists"));
         assert_eq!(root.fs_undo.len(), 2);
-        assert!(!root.file_queue.busy);
+        assert!(root.file_queue.undoing.is_none());
         assert_eq!(fs::read(&b).unwrap(), b"occupied");
         fs::remove_file(&b).unwrap();
 
@@ -69,7 +69,24 @@ fn failed_undo_retries_and_rapid_undos_follow_the_renames(cx: &mut TestAppContex
 }
 
 #[gpui::test]
-fn irreversible_edit_stops_undo_even_if_requested_before_completion(cx: &mut TestAppContext) {
+fn successful_permanent_deletion_does_not_show_a_warning(cx: &mut TestAppContext) {
+    with_project(cx, |root, rx, cx| {
+        let dir = crate::test_temp::dir("quiet-delete");
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("item");
+        fs::write(&path, "delete").unwrap();
+        root.delete_entry(path.display().to_string(), true);
+        assert!(finish(root, rx, cx).is_empty());
+        while let Ok(ev) = rx.try_recv() {
+            assert!(!matches!(ev, ShellEvent::Toast(_)));
+        }
+        assert!(!path.exists());
+        assert!(root.fs_undo[0].barrier().is_some());
+    });
+}
+
+#[gpui::test]
+fn irreversible_edit_only_consumes_one_undo(cx: &mut TestAppContext) {
     with_project(cx, |root, rx, cx| {
         let dir = crate::test_temp::dir("undo-stop");
         fs::create_dir_all(&dir).unwrap();
@@ -91,13 +108,82 @@ fn irreversible_edit_stops_undo_even_if_requested_before_completion(cx: &mut Tes
             ShellEvent::Ed(EdEvent::FsDeletePermanent(other.display().to_string())),
             cx,
         );
-        root.undo_fs();
         finish(root, rx, cx);
-        assert!(finish(root, rx, cx).contains("cannot be undone"));
+        root.undo_fs();
         root.undo_fs();
         assert!(finish(root, rx, cx).contains("cannot be undone"));
+        assert!(root.file_queue.undoing.is_none());
+        assert_eq!(root.fs_undo.len(), 1);
         assert_eq!(fs::read(new).unwrap(), b"kept");
+        root.undo_fs();
+        assert!(finish(root, rx, cx).contains("Renamed back to old"));
+        assert_eq!(fs::read(old).unwrap(), b"kept");
         assert!(!other.exists());
+    });
+}
+
+#[gpui::test]
+fn a_slow_edit_does_not_hold_up_an_independent_file(cx: &mut TestAppContext) {
+    with_project(cx, |root, rx, cx| {
+        let dir = crate::test_temp::dir("independent-edit");
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("neighbor");
+        fs::write(&path, "delete").unwrap();
+        let (release, wait) = std::sync::mpsc::channel();
+        root.queue_edit(None, move |_| wait.recv().is_ok());
+        root.delete_entry(path.display().to_string(), true);
+        assert!(finish(root, rx, cx).is_empty());
+        assert!(!path.exists());
+        root.undo_fs();
+        let mut warned = false;
+        while let Ok(ev) = rx.try_recv() {
+            if let ShellEvent::Toast(t) = ev {
+                warned |= t.message.contains("Try Undo again");
+            }
+        }
+        assert!(warned);
+        assert_eq!(root.fs_undo.len(), 1);
+        release.send(()).unwrap();
+        finish(root, rx, cx);
+    });
+}
+
+#[gpui::test]
+fn undo_follows_command_order_even_when_the_first_edit_finishes_last(cx: &mut TestAppContext) {
+    with_project(cx, |root, rx, cx| {
+        let dir = crate::test_temp::dir("command-order");
+        fs::create_dir_all(&dir).unwrap();
+        let (release, wait) = std::sync::mpsc::channel();
+        for (name, gate) in [("first", Some(wait)), ("second", None)] {
+            let tx = root.tx.clone();
+            let src = dir.join(name);
+            let dst = src.with_extension("moved");
+            fs::write(&src, name).unwrap();
+            root.queue_edit(None, move |order| {
+                if let Some(gate) = gate {
+                    gate.recv().unwrap();
+                }
+                fs::rename(&src, &dst).unwrap();
+                file_undo::record(
+                    &tx,
+                    Some("p"),
+                    order,
+                    FsUndo::Rename {
+                        from: src.display().to_string(),
+                        to: dst.display().to_string(),
+                    },
+                );
+                true
+            });
+        }
+        finish(root, rx, cx);
+        assert!(dir.join("second.moved").exists());
+        release.send(()).unwrap();
+        finish(root, rx, cx);
+        root.undo_fs();
+        root.undo_fs();
+        assert!(finish(root, rx, cx).contains("Renamed back to second"));
+        assert!(finish(root, rx, cx).contains("Renamed back to first"));
     });
 }
 

@@ -23,17 +23,17 @@ impl RootView {
         }
     }
 
-    /// Все элементы одной вставки завершаются до следующей команды дерева.
+    /// Элементы одной вставки сохраняют общий номер команды и порядок обхода.
     fn put_files(&mut self, sources: Vec<String>, target_dir: String, is_cut: bool) {
         let tx = self.tx.clone();
         let project = self.undo_project();
-        self.queue_edit(None, move || {
+        self.queue_edit(None, move |order| {
             let mut changed = false;
             for src in sources {
                 match fs_paste(&src, &target_dir, is_cut) {
                     Ok(paste) => {
                         changed = true;
-                        report_paste(&tx, project.as_deref(), src, is_cut, paste);
+                        report_paste(&tx, project.as_deref(), order, src, is_cut, paste);
                     }
                     Err(e) => {
                         let what = if is_cut { "move" } else { "copy" };
@@ -185,6 +185,7 @@ impl RootView {
 fn report_paste(
     tx: &smol::channel::Sender<ShellEvent>,
     project: Option<&str>,
+    order: u64,
     src: String,
     is_cut: bool,
     paste: crate::state::fs_ops::Paste,
@@ -193,10 +194,11 @@ fn report_paste(
     let dst = paste.path.display().to_string();
     if let Some(Err(error)) = paste.cross_drive {
         report_failure(tx, "move", &src, &error.to_string());
-        crate::file_undo::block(
+        crate::file_undo::record(
             tx,
             project,
-            "The move left a copy. Check both locations. Undo stops here.",
+            order,
+            FsUndo::Blocked("The move left a copy. Check both locations."),
         );
         return;
     }
@@ -204,14 +206,14 @@ fn report_paste(
         let _ = tx.try_send(ShellEvent::Ed(EdEvent::PathMoved(src.clone(), dst.clone())));
     }
     let action = if paste.cross_drive.is_some() {
-        FsUndo::Blocked("Moving between drives cannot be undone. Undo stops here.")
+        FsUndo::Blocked("Moving between drives cannot be undone.")
     } else {
         FsUndo::Paste {
             dst,
             cut_src: is_cut.then_some(src),
         }
     };
-    crate::file_undo::record(tx, project, action);
+    crate::file_undo::record(tx, project, order, action);
 }
 
 #[cfg(test)]
@@ -230,7 +232,7 @@ mod tests {
                     Ok(())
                 }),
             };
-            report_paste(&tx, Some("p"), "old".into(), true, paste);
+            report_paste(&tx, Some("p"), 1, "old".into(), true, paste);
             let first = rx.try_recv().unwrap();
             assert_eq!(
                 matches!(first, ShellEvent::Ed(EdEvent::PathMoved(..))),

@@ -114,10 +114,12 @@ impl RootView {
                     return;
                 };
                 let project = self.undo_project();
-                self.queue_edit(None, move || {
+                self.queue_edit(None, move |order| {
                     let path = std::path::Path::new(&dir).join(&name);
                     match create_new(&path, folder) {
-                        Ok(file) => crate::file_undo::created(&tx, project.as_deref(), &path, file),
+                        Ok(file) => {
+                            crate::file_undo::created(&tx, project.as_deref(), order, &path, file)
+                        }
                         Err(e) => {
                             report_failure(&tx, "create", &name, &e.to_string());
                             return false;
@@ -131,7 +133,7 @@ impl RootView {
                     return;
                 };
                 let project = self.undo_project();
-                self.queue_edit(None, move || {
+                self.queue_edit(None, move |order| {
                     let src = std::path::PathBuf::from(&path);
                     let dst = src
                         .parent()
@@ -146,6 +148,7 @@ impl RootView {
                             crate::file_undo::record(
                                 &tx,
                                 project.as_deref(),
+                                order,
                                 crate::host_link::FsUndo::Rename {
                                     from: src.display().to_string(),
                                     to: dst.display().to_string(),

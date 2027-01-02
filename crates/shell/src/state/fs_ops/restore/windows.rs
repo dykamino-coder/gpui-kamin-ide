@@ -50,9 +50,7 @@ pub(crate) fn recycle(path: &Path) -> io::Result<FsUndo> {
     };
     Ok(match capture() {
         Some(receipt) => FsUndo::Delete(path.display().to_string(), receipt),
-        None => FsUndo::Blocked(
-            "The item was recycled, but its identity could not be verified. Undo stops here.",
-        ),
+        None => FsUndo::Blocked("The item was recycled, but its identity could not be verified."),
     })
 }
 

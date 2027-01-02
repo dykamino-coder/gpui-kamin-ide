@@ -14,6 +14,7 @@ use std::{
 #[derive(Clone)]
 pub struct Record {
     pub(crate) project: String,
+    pub(crate) order: u64,
     action: FsUndo,
     object: Option<Object>,
 }
@@ -114,6 +115,7 @@ impl Record {
         let modified = std::time::UNIX_EPOCH
             .checked_add(std::time::Duration::from_nanos(number("modified")?))?;
         Some(Self {
+            order: 0,
             project,
             action: FsUndo::Rename {
                 from: from.into(),
@@ -161,6 +163,7 @@ impl Record {
             None
         };
         Ok(Self {
+            order: 0,
             project,
             action,
             object,
@@ -209,38 +212,8 @@ impl Record {
     }
 }
 
-pub(crate) fn created(
-    tx: &smol::channel::Sender<ShellEvent>,
-    project: Option<&str>,
-    path: &Path,
-    file: File,
-) {
-    let Some(project) = project else { return };
-    let capture = || -> io::Result<Record> {
-        let action = FsUndo::Create(path.display().to_string());
-        let props = file.metadata()?;
-        let empty = if props.is_dir() {
-            fs::read_dir(path)?.next().is_none()
-        } else {
-            props.len() == 0
-        };
-        if !empty || disk_entry::info(&file)? != disk_entry::info(&open(path)?)? {
-            return Err(io::Error::other(
-                "Created item changed before undo registration",
-            ));
-        }
-        let revision = Some(revision(path)?);
-        Ok(Record {
-            project: project.into(),
-            action,
-            object: Some(Object::capture(&file, revision)?),
-        })
-    };
-    register(tx, project, capture());
-}
-
 mod history;
-pub(crate) use history::{Receipt, block, record, register};
+pub(crate) use history::{Receipt, created, record};
 
 #[cfg(test)]
 mod tests;

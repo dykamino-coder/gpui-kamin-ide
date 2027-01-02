@@ -1,5 +1,4 @@
-//! История хранит идентификатор удалённого объекта. Если записать обратное
-//! действие нельзя, отметка об этом закрывает доступ к более старым записям.
+//! Номер команды сохраняется и при неудаче записи обратного действия.
 use super::*;
 use smol::channel::Sender;
 
@@ -15,31 +14,49 @@ pub struct Receipt {
     pub(crate) original: std::sync::Arc<File>,
 }
 
-pub(crate) fn record(tx: &Sender<ShellEvent>, project: Option<&str>, action: FsUndo) {
+pub(crate) fn record(tx: &Sender<ShellEvent>, project: Option<&str>, order: u64, action: FsUndo) {
     let Some(project) = project else { return };
-    register(tx, project, Record::capture(project.into(), action));
+    register(tx, project, order, Record::capture(project.into(), action));
 }
 
-pub(crate) fn register(tx: &Sender<ShellEvent>, project: &str, result: io::Result<Record>) {
-    match result {
-        Ok(record) => {
-            let _ = tx.try_send(ShellEvent::Ed(EdEvent::PushFsUndo(record)));
-        }
-        Err(_) => block(
-            tx,
-            Some(project),
-            "This change could not be saved for undo. Undo stops here.",
-        ),
-    }
+fn register(tx: &Sender<ShellEvent>, project: &str, order: u64, result: io::Result<Record>) {
+    let mut record = result.unwrap_or_else(|_| Record {
+        order,
+        project: project.into(),
+        action: FsUndo::Blocked("This change could not be saved for undo."),
+        object: None,
+    });
+    record.order = order;
+    let _ = tx.try_send(ShellEvent::Ed(EdEvent::PushFsUndo(record)));
 }
-
-pub(crate) fn block(tx: &Sender<ShellEvent>, project: Option<&str>, reason: &'static str) {
-    if let Some(project) = project {
-        let record = Record {
-            project: project.into(),
-            action: FsUndo::Blocked(reason),
-            object: None,
+pub(crate) fn created(
+    tx: &smol::channel::Sender<ShellEvent>,
+    project: Option<&str>,
+    order: u64,
+    path: &Path,
+    file: File,
+) {
+    let Some(project) = project else { return };
+    let capture = || -> io::Result<Record> {
+        let action = FsUndo::Create(path.display().to_string());
+        let props = file.metadata()?;
+        let empty = if props.is_dir() {
+            fs::read_dir(path)?.next().is_none()
+        } else {
+            props.len() == 0
         };
-        let _ = tx.try_send(ShellEvent::Ed(EdEvent::PushFsUndo(record)));
-    }
+        if !empty || disk_entry::info(&file)? != disk_entry::info(&open(path)?)? {
+            return Err(io::Error::other(
+                "Created item changed before undo registration",
+            ));
+        }
+        let revision = Some(revision(path)?);
+        Ok(Record {
+            order,
+            project: project.into(),
+            action,
+            object: Some(Object::capture(&file, revision)?),
+        })
+    };
+    register(tx, project, order, capture());
 }
