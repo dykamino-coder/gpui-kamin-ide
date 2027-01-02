@@ -2,7 +2,7 @@
 //! lines are broken again without a build, the atoms that show are built,
 //! and the frame equals a fresh document's.
 
-use super::tests::{View, frame, open};
+use super::tests::{View, frame, open, rects};
 use crate::layout::reuse::paragraph::{KeepStats, Refusal};
 use gpui::{ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, point, px};
 
@@ -52,6 +52,34 @@ fn compare(cx: &mut TestAppContext, page: &str, widths: &[f32]) -> KeepStats {
         assert_eq!(kept, quads(fcx), "width {width}");
     }
     stats(&view, cx)
+}
+
+#[gpui::test]
+fn replayed_frames_do_not_age_paragraph_plans(cx: &mut TestAppContext) {
+    let page = format!(
+        "<body><main><p><span id=probe style='background:#ccbbaa'>{}</span></p>{}</main>",
+        "alpha beta ".repeat(12),
+        "<p>alpha beta</p>".repeat(40)
+    );
+    let (view, cx) = open(cx, &page);
+    frame(cx);
+    let before = stats(&view, cx);
+    for _ in 0..5 {
+        frame(cx);
+    }
+    resize(&view, cx, 401.);
+    let after = stats(&view, cx);
+    assert!(
+        after.resumed - before.resumed >= 35,
+        "{before:?} -> {after:?}"
+    );
+    let kept = quads(cx);
+    let fragments = rects(&view, cx, "probe").expect("wrapped inline");
+    assert!(fragments.len() >= 2);
+    let (fresh, fcx) = open(cx, &page);
+    resize(&fresh, fcx, 401.);
+    assert_eq!(kept, quads(fcx));
+    assert_eq!(Some(fragments), rects(&fresh, fcx, "probe"));
 }
 
 #[gpui::test]

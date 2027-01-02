@@ -6,7 +6,9 @@ use super::box_repaint_tests::frames;
 use crate::{Document, RenderOpts};
 use gpui::{Context, IntoElement, Render, TestAppContext, VisualTestContext, Window};
 
+mod inline_rects;
 mod random_pages;
+pub(super) use inline_rects::rects;
 
 pub(super) struct View {
     pub(super) doc: Document,
