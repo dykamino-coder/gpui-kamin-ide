@@ -145,3 +145,14 @@ it('blocks repeated Enter while a command is pending', async () => {
   expect(run).toHaveBeenCalledTimes(1)
   await act(async () => finish())
 })
+
+it('says where a chat is instead of its number, and does not find it by the number', () => {
+  act(() => { commands.value = [{ ...command('session.switch.7fe4'), title: 'Invoices', place: 'shop' }, { ...command('session.switch.0aa1'), title: 'Notes', place: '' }] })
+  show()
+  const places = () => [...document.querySelectorAll('.workspace-palette-id')].map(el => el.textContent)
+  expect(places()).toEqual(['shop', ''])
+  search('7fe4')
+  expect(places()).toEqual([])
+  search('shop')
+  expect(places()).toEqual(['shop'])
+})

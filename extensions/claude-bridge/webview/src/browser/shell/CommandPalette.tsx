@@ -13,6 +13,8 @@ export interface WorkspaceCommand {
   id: string
   title: string
   category?: string
+  /** Said at the right in place of an id that means nothing to a person, and searched in its place. */
+  place?: string
   run(): void | Promise<unknown>
   /** Once the palette has given the keyboard back. */
   after?(): void
@@ -69,7 +71,7 @@ function Picker({ commands, pending, input, panel, dismiss }: PickerProps) {
   const rows = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase()
     return commands.filter(command => !command.id.startsWith('_') && command.id !== 'setContext'
-      && (!needle || [command.title, command.id, command.category ?? ''].some(value => value.toLocaleLowerCase().includes(needle))))
+      && (!needle || [command.title, command.place ?? command.id, command.category ?? ''].some(value => value.toLocaleLowerCase().includes(needle))))
   }, [commands, query])
   const { list, active, select, reset, scroll, start, end } = useCommandWindow(rows)
 
@@ -125,13 +127,13 @@ function Picker({ commands, pending, input, panel, dismiss }: PickerProps) {
               const index = start + offset
               return <div key={command.id} id={`workspace-command-${index}`} role="option"
                 aria-posinset={index + 1} aria-setsize={rows.length} aria-selected={active === index} aria-disabled={busy}
-                class="workspace-palette-command" title={command.title + ' · ' + command.id}
+                class="workspace-palette-command" title={[command.title, command.place ?? command.id].filter(Boolean).join(' · ')}
                 onMouseMove={event => {
                   if (event.movementX !== 0 || event.movementY !== 0) select(index)
                 }}
                 onMouseDown={event => event.preventDefault()} onClick={() => void execute(command)}>
                 <span class="workspace-palette-title">{command.category && <span class="workspace-palette-category">{command.category}: </span>}{command.title}</span>
-                <span class="workspace-palette-id">{command.id}</span>
+                <span class="workspace-palette-id">{command.place ?? command.id}</span>
               </div>
             })}
           </div>
