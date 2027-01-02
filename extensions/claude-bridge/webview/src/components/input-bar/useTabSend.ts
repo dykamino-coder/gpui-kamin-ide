@@ -9,6 +9,9 @@ import { hasSubmissionContent } from '@kamin/bridge-submissions'
 import { attachActiveFile, selectionFor } from '../../signals/file-viewer'
 import { editorContext } from './file-selection'
 import { activeTabId } from '../../signals/tabs'
+import { engineInfo } from '../../signals/agent'
+import { chatEngine } from '../../signals/engine-switch'
+import { takesEditorContext } from '../../lib/session-commands'
 import { abortStreamingForTab } from '../../signals/jsonl'
 import { showChatEnd } from '../../lib/open-segment'
 import { sendMessageToTab, rememberOriginal } from '../../lib/send-message'
@@ -40,7 +43,7 @@ export function useTabSend(bridge: KaminBridgeApi): TabSendHandle {
     const text = draft?.text ?? el!.value
     const attachments = draft?.attachments ?? attachSignal.value
     const tabId = target ?? activeTabId.peek()
-    const fileContext = tabId ? captureContext(tabId) : ''
+    const fileContext = tabId && takesEditorContext(engineInfo(chatEngine(tabId)), text) ? captureContext(tabId) : ''
     const trimmed = text.trim()
     if (!fileContext && !hasSubmissionContent(text, attachments.length)) return null
     const imagePaths = attachments.length > 0 ? '\n' + attachments.map(a => a.path).join('\n') : ''
