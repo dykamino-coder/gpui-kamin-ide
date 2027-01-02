@@ -24,13 +24,8 @@ const source = (registeredTools: ReturnType<typeof external>, declared = host) =
   ({ registeredTools, host: declared, engine: 'antigravity' }) as CatalogSource
 
 describe('antigravityToolLoading', () => {
-  it('keeps the shared set, the 06.12 reservation and the plan tools eager and every other tool discoverable, whatever the catalog', () => {
-    // Exactly the 16 of 1.0.185: the shared set, the 06.12 reservation, plan and skills.
-    const upFront = [
-      ...['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Bash', 'PowerShell', 'AskUserQuestion'],
-      ...['BashOutput', 'KillShell', 'WebFetch', 'TodoList', 'TodoWrite'],
-      ...PLAN,
-    ]
+  it('keeps the shared set and the plan tools eager and every other tool discoverable, whatever the catalog', () => {
+    const upFront = ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Bash', 'PowerShell', 'AskUserQuestion', ...PLAN]
     const subsets = [
       MCP_TOOLS.map((t) => t.name),
       BUILTINS,
@@ -73,7 +68,7 @@ describe('the 06.12 many-external-tools case, modelled', () => {
   it('declares the same small set up front with 0 or 400 large external tools', () => {
     const none = upFrontBytes(external(0, 0))
     expect(upFrontBytes(external(400, 4000))).toBe(none)
-    expect(none).toBeLessThan(13 * 1024)
+    expect(none).toBeLessThan(12 * 1024)
     const { eager, onDemand } = antigravityToolLoading(source(external(400, 4000)), 'lazy')
     for (const name of ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Bash', 'PowerShell']) expect(eager).toContain(name)
     expect(onDemand.filter((name) => name.startsWith('ext_'))).toHaveLength(400)
