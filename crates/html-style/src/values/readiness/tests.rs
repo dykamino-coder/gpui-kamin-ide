@@ -1,3 +1,5 @@
+//! Child inputs discovered before and after the root starts observing.
+
 use super::DocumentValues;
 
 #[test]
