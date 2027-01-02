@@ -6,6 +6,7 @@ use super::box_repaint_tests::frames;
 use crate::{Document, RenderOpts};
 use gpui::{Context, IntoElement, Render, TestAppContext, VisualTestContext, Window};
 
+mod metric_scale;
 mod random_pages;
 
 pub(super) struct View {
