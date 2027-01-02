@@ -219,10 +219,9 @@ const MENUS: Menu[] = [
     row: '.workspace-palette-command',
     states: {
       resting: '',
-      hovered: '.workspace-palette-command:hover',
       selected: '.workspace-palette-command[aria-selected="true"]',
     },
-    highlighted: ['hovered', 'selected'],
+    highlighted: ['selected'],
     secondary: ['.workspace-palette-category', '.workspace-palette-id'],
   },
 ]

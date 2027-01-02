@@ -80,7 +80,7 @@ export function WorkspaceShell({ signOut }: { signOut: () => void }) {
     updateShell({ type: 'move', panel: 'agents', slot: 'right' })
   }
   const toggleTheme = () => setTheme(resolvedTheme.value === 'dark' ? 'light' : 'dark')
-  const commands: WorkspaceCommand[] = [
+  const commands = (): WorkspaceCommand[] => [
     { id: 'session.new', title: 'New session', category: 'Sessions', run: () => newSession(false) },
     { id: 'session.folder', title: 'New session (folder…)', category: 'Sessions', run: () => newSession(true) },
     { id: 'settings', title: 'Open settings', run: showSettings },
