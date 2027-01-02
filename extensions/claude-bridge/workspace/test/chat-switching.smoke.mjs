@@ -116,6 +116,19 @@ test('the rows of the last chat stand still while a chat with a taller field com
   assert.deepEqual(held.flatMap(({ seen }, i) => Object.entries(seen).filter(([key, top]) => key in before && Math.abs(top - before[key]) > 1).map(([key, top]) => `frame ${i}: ${key} by ${top - before[key]}`)), [])
 })
 
+for (const picture of [false, true]) test(`a chat with a long draft opens with it: the rows never stand over an empty field${picture ? ', or a picture without its place' : ''}`, { timeout: 90_000 }, async t => {
+  const text = Array.from({ length: 6 }, (_, i) => `line ${i} of a draft`).join('\n')
+  const attachments = picture ? [{ path: `/tmp/bridge-upload-${'a'.repeat(64)}/payload/seen.png`, name: 'seen.png', ext: 'png' }] : []
+  const { page, last } = await openChats(t, { drafts: { [CHATS[1]]: { text, attachments } } }, watchFrames)
+  await page.evaluate(id => { window.__frames.splice(0); window.__chosen(id) }, CHATS[1])
+  await last(CHATS[1]).waitFor()
+  await page.waitForTimeout(1000)
+  assert.equal(await page.locator('#prompt-input').evaluate(el => el.value ?? el.innerText), text)
+  assert.equal(await page.locator('.attachment-item .chat-image-thumb').count(), attachments.length)
+  const drawn = (await page.evaluate(() => window.__frames.splice(0))).filter(frame => frame.chat === CHATS[1]), end = drawn.at(-1).seen
+  assert.deepEqual(drawn.flatMap(({ seen }, i) => Object.entries(seen).filter(([key, top]) => key in end && Math.abs(top - end[key]) > 1).map(([key, top]) => `frame ${i}: ${key} by ${end[key] - top}`)), [])
+})
+
 test('a chat whose connection came back keeps its rows, and the reader keeps the place', { timeout: 90_000 }, async t => {
   const { page } = await openChats(t, { browser: true }, watchFrames)
   await page.waitForTimeout(1000)

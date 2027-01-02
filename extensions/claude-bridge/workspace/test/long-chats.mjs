@@ -5,7 +5,7 @@ export const CHATS = Array.from({ length: 10 }, (_, i) => `chat-${i}`)
 export const ROWS = 4000
 
 /** A host with ten long chats. The page makes their rows, so nothing but the page holds them. */
-function hostOfLongChats({ tabs, config, count, answer, browser, notes, tail, failed }) {
+function hostOfLongChats({ tabs, config, count, answer, browser, notes, tail, failed, drafts }) {
   const answerOf = answer && new Function(`return (${answer})`)()
   // Four rows a turn: a question, a call, its result, an answer. The first
   // guess of their heights is far from the real ones, which is what moves the view.
@@ -47,6 +47,9 @@ function hostOfLongChats({ tabs, config, count, answer, browser, notes, tail, fa
     sent = true
     event('workspace:snapshot-end')
   }
+  const draftOf = tab => ({ revision: drafts[tab] ? 1 : 0, value: { text: drafts[tab]?.text ?? '', attachments: drafts[tab]?.attachments ?? [] } })
+  /** A chat chosen outside the page, in the strip of the program: the draft comes with the switch. */
+  window.__chosen = tab => { shown = tab; event('tab:list-changed', tabs, 2); event('workspace:draft:state', tab, draftOf(tab)); event('tab:switched', tab) }
   const port = browser ? { onHostMessage(receive) {
     const heard = message => receive(message.data)
     addEventListener('message', heard)
@@ -55,6 +58,9 @@ function hostOfLongChats({ tabs, config, count, answer, browser, notes, tail, fa
   window.acquireVsCodeApi = () => ({ ...port, getState: () => null, setState() {}, postMessage({ kind, id, generation, channel, args }) {
     if (channel === 'tab:switch') shown = args[0]
     if (channel === 'workspace:sync') setTimeout(snapshot, 20)
+    // A busy host answers a question late.
+    if (channel === 'workspace:draft:get') return void setTimeout(() => window.postMessage({ kind: 'invoke-reply', id, generation, ok: true, result: draftOf(args[0]) }, '*'), 400)
+    if (channel === 'attachment:image') return void setTimeout(() => window.postMessage({ kind: 'invoke-reply', id, generation, ok: true, result: 'data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA=' }, '*'), 600)
     if (kind === 'invoke') queueMicrotask(() => window.postMessage({ kind: 'invoke-reply', id, generation, ok: true, result: replies[channel] ?? null }, '*'))
     if (channel === 'tab:switch') setTimeout(event, 0, 'tab:switched', args[0])
     if (channel === 'jsonl:request-replay') setTimeout(replay, window.__replayAfter ?? 20, args[0])
@@ -86,9 +92,9 @@ export function watchFrames() {
 }
 
 /** `answer`: the text of the answer of a turn. `browser`: the page of the browser host, which asks for snapshots.
- *  `failed`: every turn ends with the card of an error.
+ *  `failed`: every turn ends with the card of an error. `drafts`: what waits in the fields, by chat.
  *  `notes`: that many rows that draw nothing end each chat, and are all the host sends with the `tail` rows before them: the rest is paged in. */
-export async function openChats(t, { answer, browser: browserHost, notes = 0, tail = 0, failed = false } = {}, ...scripts) {
+export async function openChats(t, { answer, browser: browserHost, notes = 0, tail = 0, failed = false, drafts = {} } = {}, ...scripts) {
   const server = await serveShippedPage()
   t.after(() => new Promise(done => server.close(done)))
   const browser = await chromium.launch()
@@ -97,7 +103,7 @@ export async function openChats(t, { answer, browser: browserHost, notes = 0, ta
   page.setDefaultTimeout(8000)
   const config = { serverUrl: 'ws://fixture.invalid', token: '[fixture]', cwd: '/workspace' }
   const tabs = CHATS.map(id => ({ id, status: 'connected', engine: 'claude', cwd: '/workspace', sessionTitle: id, conversationId: `conversation-${id}` }))
-  await page.addInitScript(hostOfLongChats, { tabs, config, count: ROWS, answer: answer?.toString(), browser: !!browserHost, notes, tail, failed })
+  await page.addInitScript(hostOfLongChats, { tabs, config, count: ROWS, answer: answer?.toString(), browser: !!browserHost, notes, tail, failed, drafts })
   for (const script of scripts) await page.addInitScript(script)
   await page.goto(`http://127.0.0.1:${server.address().port}`)
   const last = id => page.locator(`.chat-panel [data-row-key="${id}-${ROWS - 1}"]`)

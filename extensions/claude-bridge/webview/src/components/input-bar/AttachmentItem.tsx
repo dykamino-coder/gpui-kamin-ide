@@ -15,12 +15,13 @@ interface AttachmentItemProps {
 export function AttachmentItem({ attachment, onRemove }: AttachmentItemProps): JSX.Element {
   // Its name, never its path on this machine.
   const label = attachmentLabel(attachment)
+  const uploaded = isUploadedImage(attachment.path)
   return (
-    <div class="attachment-item" data-tooltip={label}>
+    <div class={`attachment-item${uploaded ? ' attachment-picture' : ''}`} data-tooltip={label}>
       {attachment.dataUri ? (
         <ChatImage src={attachment.dataUri} alt={label} />
-      ) : isUploadedImage(attachment.path) ? (
-        <VerifiedUpload key={attachment.path} file={attachment.path} alt={label} />
+      ) : uploaded ? (
+        <VerifiedUpload key={attachment.path} file={attachment.path} alt={label} reserved />
       ) : (
         <AttachmentLabel name={label} ext={attachment.ext} />
       )}
