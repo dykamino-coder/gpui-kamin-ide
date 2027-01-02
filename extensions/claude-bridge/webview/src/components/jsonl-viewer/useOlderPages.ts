@@ -73,7 +73,7 @@ export function useOlderPages(opts: {
     const page = olderPageRequest(bridge, {
       tab: id, before, range: pageRange(asked.segment), current,
       failed(reason) {
-        if (rows.drawn.current) {
+        if (rows.drawn.current || rows.waiting.current) {
           // The loader itself can make a short chat tall enough to stop the
           // viewport check. Give its first silent fill the same second try.
           if (fill && reason === 'timeout' && timedOut.current !== before) {

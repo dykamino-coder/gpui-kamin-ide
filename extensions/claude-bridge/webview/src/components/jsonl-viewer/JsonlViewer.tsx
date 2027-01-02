@@ -25,6 +25,7 @@ import { getRenderModel } from '../../signals/render-models'
 import { displayRows, type DisplayRows } from '@kamin/bridge-client/chat-view'
 import { turnBoundaryContext } from './turn-boundary-context'
 import { shortAbove } from './fill-viewport'
+import { useFilledOpening } from './filled-opening'
 import { useFirstRows } from './first-rows'
 import { HISTORY_LATE_MS, useHistoryComing } from './history-coming'
 import { historyLoad } from './history-load'
@@ -83,10 +84,15 @@ export function JsonlViewer(): JSX.Element {
   const held = currentEntries.length
   // While the first rows are prepared behind the cover, the screen has none.
   const first = useFirstRows(currentTabId, held)
-  const onScreen = first.preparing ? NO_ROWS : currentEntries
   const older = useOlderPages({ bridge, tab: currentTabId, segment, generation, window: rows })
   const { onNearTop } = older
-
+  const receipts = currentTabId ? submissions.value.get(currentTabId) : undefined
+  const sentHere = !!receipts?.some(item => Date.parse(item.timestamp) >= openedAt)
+  const more = older.above() && !older.status?.failed && !sentHere
+  const filled = useFilledOpening(currentTabId, held)
+  const filling = rows.waiting.current = filled.waits && more
+  useEffect(() => { if (filling) onNearTop(true) }, [filling, onNearTop, older.retries])
+  const onScreen = first.preparing || filling ? NO_ROWS : currentEntries
   // Back at the bottom the cold pages go; useRestingTail bounds the live store.
   const atBottom = chatAtBottom.value
   useEffect(() => {
@@ -126,7 +132,7 @@ export function JsonlViewer(): JSX.Element {
   }, [rows.cap])
   useWindowOfTab(rows, currentTabId, held > 0)
   useEffect(() => rowCacheRef.current.clear(), [currentTabId])
-  const [replayingTab, setReplayingTab] = useShownChat(bridge, currentTabId, onScreen.length, !!missing, generation, rows.drawn, opening || first.preparing)
+  const [replayingTab, setReplayingTab] = useShownChat(bridge, currentTabId, onScreen.length, !!missing, generation, rows.drawn, opening || first.preparing || filling)
 
   const segs = compactSegments.value
   const segIdx = activeSegmentIdx.value
@@ -134,7 +140,6 @@ export function JsonlViewer(): JSX.Element {
   // transcript's real version.
   const structureVersion = opening || ahead ? -1 : currentTabId ? getJsonlStructureVersion(currentTabId) : 0
   const model = getRenderModel(currentTabId ?? '', currentEntries, segs, segIdx, structureVersion)
-  const receipts = currentTabId ? submissions.value.get(currentTabId) : undefined
   const liveSegment = !!currentTabId && !segment && segIdx >= segs.length - 1
   const showActivity = liveSegment && canShowTurnActivity.value && !compactingTabs.value.has(currentTabId) && !generatingImages.value.has(currentTabId)
   const working = showActivity && !!tabWorking.value.get(currentTabId)
@@ -163,13 +168,14 @@ export function JsonlViewer(): JSX.Element {
   // from before this chat was opened stand for a history still being read,
   // unless that history is late: the server may be out of reach.
   const late = useLongWait(hasPending && loadingUnderway && (currentTabId ?? ''), HISTORY_LATE_MS)
-  const unsent = hasPending && (!loadingUnderway || late || !!missing || !!receipts?.some(item => Date.parse(item.timestamp) >= openedAt))
-  const empty = opening || first.preparing || ((onScreen.length === 0 || unread) && !unsent)
+  const unsent = hasPending && (!loadingUnderway || late || !!missing || sentHere)
+  const empty = opening || first.preparing || filling || ((onScreen.length === 0 || unread) && !unsent)
   // ONE loading rule: the cover shows only when there is NOTHING to paint. Rows
   // held here or in the disk mirror always win, and the network replay tops them
   // up silently: a painted conversation is never hidden behind a loader again.
-  const showCover = empty && !missing && !load.reason && (loadingUnderway || first.preparing || unread)
+  const showCover = empty && !missing && !load.reason && (loadingUnderway || first.preparing || filling || unread)
   first.note(showCover, timeline.rows, viewport)
+  filled.useMeasured(containerRef, rows, more)
   const hold = useOldFrame(currentTabId, !empty, showCover)
   // The controls switch immediately. Until the rows switch too, keep
   // their original width so the old answer does not rewrap for a frame.
