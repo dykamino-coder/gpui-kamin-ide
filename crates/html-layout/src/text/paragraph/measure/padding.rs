@@ -214,9 +214,8 @@ impl Paragraph {
         if own == self.indent.hanging {
             return px(0.);
         }
-        let basis = limit.map(|l| self.indent_basis.unwrap_or(l));
-        let pct = self.indent.pct * f32::from(basis.unwrap_or(px(0.)));
-        px(self.indent.px + pct)
+        let basis = limit.map_or(px(0.), |l| self.indent_basis.unwrap_or(l));
+        px(self.indent.at(f32::from(basis)))
     }
     /// Сколько байт в начале строки свисает за левый край.
     ///

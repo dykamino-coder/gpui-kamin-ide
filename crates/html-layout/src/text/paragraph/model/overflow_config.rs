@@ -4,8 +4,8 @@
 //! цвет знака обрыва, знак и предел переноса, позиции табуляции, куски вне
 //! потока, `text-fit`. Здесь же признак расхождения трекинга кусков с общим.
 
-use super::Indent;
 use super::Paragraph;
+use crate::text::paragraph::Indent;
 use crate::text::paragraph::tabs;
 use crate::tolerance::COORD_EPS;
 use gpui::{AnyElement, Hsla, Pixels, SharedString};
@@ -55,7 +55,7 @@ impl Paragraph {
     /// Отступ первой строки (`text-indent`).
     pub fn indent(mut self, indent: Indent) -> Self {
         self.invalidate_prepared();
-        self.indent = indent;
+        self.indent = indent.into();
         self
     }
 }

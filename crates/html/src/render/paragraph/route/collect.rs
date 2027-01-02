@@ -12,7 +12,6 @@ use crate::render::paragraph::atom_piece::{AtomRuby, atom_piece};
 use crate::render::paragraph::edges::has_flow_text;
 use crate::render::paragraph::metrics::atoms_fit_line;
 use crate::style::computed::{BoxStyle, Computed};
-use crate::style::values::value::Len;
 use crate::text::inline;
 use crate::text::ruby::ruby_role;
 use gpui::{AnyElement, IntoElement, div};
@@ -166,27 +165,7 @@ pub(crate) fn paragraph_pieces_routed(
     // Межсловный интервал и отступ первой строки требуют строки из слов, а
     // единый текстовый блок их не умеет — поэтому решение принимается ДО
     // сборки блока, иначе оба свойства молча пропадали.
-    // Отступ первой строки. Абсолютную часть разбор уже свёл к точкам, доля
-    // же берётся от ширины содержащего блока и здесь ещё неизвестна — её
-    // считает раскладка строк, когда ширина решена.
-    // `calc(50% - 3px)` несёт обе части разом: `Paragraph` складывает
-    // `px + pct × ширина строки` сам (`lines.rs`, css-text-3 §2.1).
-    let mixed = match inherited.inh.text_flow.text_indent {
-        Some(Len::Calc(i)) => crate::style::values::value::calc_get(i, vcx).pct_px(),
-        _ => None,
-    };
-    let indent = crate::text::paragraph::Indent {
-        px: match inherited.inh.text_flow.text_indent {
-            Some(Len::Px(v)) => v,
-            _ => mixed.map_or(0.0, |(_, px)| px),
-        },
-        pct: match inherited.inh.text_flow.text_indent {
-            Some(Len::Pct(k)) => k,
-            _ => mixed.map_or(0.0, |(pct, _)| pct),
-        },
-        each_line: inherited.inh.text_flow.text_indent_each_line == Some(true),
-        hanging: inherited.inh.text_flow.text_indent_hanging == Some(true),
-    };
+    let indent = crate::text::paragraph::Indent::of(inherited, vcx);
     // Word spacing and the first-line indent (negative ones included)
     // are computed by the line layout itself (`lines::rules`): no row of words is made for them.
     // Атомы — В СТРОКУ абзаца (CSS 2.1 §9.2.2, §10.8): каждый становится

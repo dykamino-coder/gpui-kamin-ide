@@ -18,7 +18,8 @@ fn break_before_first_line_does_not_consume_collapsed_leading_spaces() {
     paragraph.indent = crate::text::paragraph::Indent {
         px: 17.,
         ..Default::default()
-    };
+    }
+    .into();
     paragraph.fragment.as_ref().unwrap().node.resume.resume(
         crate::layout::fragment::token::fc::InlineState {
             text_pos: 2,
@@ -47,7 +48,8 @@ fn continued_each_line_indent_requires_a_hard_text_break() {
         px: 17.,
         each_line: true,
         ..Default::default()
-    };
+    }
+    .into();
     let cursor = &paragraph.fragment.as_ref().unwrap().node.resume;
     for hard in [false, true] {
         cursor.resume(crate::layout::fragment::token::fc::InlineState {

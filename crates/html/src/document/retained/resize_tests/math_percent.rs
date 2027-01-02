@@ -96,6 +96,25 @@ fn min_and_clamp_with_percentages_size_and_place_boxes(cx: &mut TestAppContext) 
 }
 
 #[gpui::test]
+fn a_text_indent_follows_the_containing_block(cx: &mut TestAppContext) {
+    let page = |indent: &str| {
+        format!(
+            "{HEAD}<div style='text-indent:{indent}'>\
+             <span style='display:inline-block;width:20px;height:10px;background:red'></span></div>"
+        )
+    };
+    same(
+        cx,
+        &page("max(24px, 50% - 150px)"),
+        &[
+            (400., &page("50px")),
+            (800., &page("250px")),
+            (200., &page("24px")),
+        ],
+    );
+}
+
+#[gpui::test]
 fn grid_track_sizes_take_calc_and_math_functions_with_percentages(cx: &mut TestAppContext) {
     // css-grid-2 §7.2.1: a track size is a `<length-percentage>`, the
     // percentage of the grid's inline size; the card-grid idiom

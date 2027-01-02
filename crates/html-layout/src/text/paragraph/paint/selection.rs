@@ -94,7 +94,7 @@ impl Paragraph {
             indent_basis: self.indent_basis,
             vertical_inline: self.vertical_inline,
             hanging: self.hanging,
-            indent: self.indent,
+            indent: self.indent.clone(),
             spacers: self.spacers.clone(),
             spacer_edges: self.spacer_edges.clone(),
             box_extents: self.box_extents.clone(),
